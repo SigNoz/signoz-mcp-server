@@ -10,8 +10,8 @@ permissions:
 
 jobs:
   bump-version:
-    # Only run for stable releases (skip pre-releases like v0.0.2-rc.0)
-    if: "!github.event.release.prerelease"
+    # Fallback to pre-release.yaml: runs after publish and no-ops if the version
+    # files already match the released tag (see "check if bump already applied").
     runs-on: ubuntu-latest
     steps:
       - name: checkout
@@ -27,32 +27,61 @@ jobs:
 
           # Strip the leading 'v' from the tag (v0.1.0 -> 0.1.0)
           VERSION="${GITHUB_REF_NAME#v}"
-          # Belt-and-suspenders: skip pre-release tags even if GitHub checkbox was missed
-          if echo "$GITHUB_REF_NAME" | grep -q '-'; then
-            echo "Pre-release tag detected, skipping."
-            exit 0
-          fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "tag=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
 
           # Find the previous stable tag (exclude -rc, -alpha, -beta etc.)
-          # Sort ascending, find current tag, take the line right before it
-          PREV_TAG=$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=v:refname \
-            | grep -v '-' \
-            | awk -v cur="$GITHUB_REF_NAME" '$0 == cur { print prev; exit } { prev = $0 }')
+          # For stable tags: find current in the sorted list, take the line right before it.
+          # For pre-release tags: take the most recent stable tag (current tag isn't in the list).
+          if echo "$GITHUB_REF_NAME" | grep -q '-'; then
+            PREV_TAG=$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname \
+              | grep -v '-' \
+              | head -1 || true)
+          else
+            PREV_TAG=$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=v:refname \
+              | grep -v '-' \
+              | awk -v cur="$GITHUB_REF_NAME" '$0 == cur { print prev; exit } { prev = $0 }')
+          fi
           echo "prev_tag=${PREV_TAG:-}" >> "$GITHUB_OUTPUT"
 
+      - name: check if bump already applied
+        id: state
+        run: |
+          set -euo pipefail
+          VERSION="${{ steps.version.outputs.version }}"
+          MANIFEST=$(jq -r '.version' manifest.json)
+          SERVER=$(jq -r '.version' server.json)
+          CHANGELOG_HAS_ENTRY=false
+          if grep -q "^## \[${VERSION}\]" CHANGELOG.md 2>/dev/null; then
+            CHANGELOG_HAS_ENTRY=true
+          fi
+
+          # Short-circuit only when *all three* artifacts already reflect this
+          # release. If any is missing (e.g., a partial bump, or CHANGELOG was
+          # never generated), fall through to the full flow — the per-step
+          # idempotency guards keep it safe to re-run.
+          if [ "$MANIFEST" = "$VERSION" ] && [ "$SERVER" = "$VERSION" ] && [ "$CHANGELOG_HAS_ENTRY" = "true" ]; then
+            echo "pre-release workflow already bumped files and changelog to ${VERSION}; post-release will no-op."
+            echo "already_bumped=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "state incomplete (manifest=${MANIFEST} server=${SERVER} changelog_entry=${CHANGELOG_HAS_ENTRY}); post-release will reconcile to ${VERSION}."
+            echo "already_bumped=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: update manifest.json
+        if: steps.state.outputs.already_bumped == 'false'
         run: |
           set -euo pipefail
           jq --arg v "${{ steps.version.outputs.version }}" '.version = $v' manifest.json > tmp.json && mv tmp.json manifest.json
 
       - name: update server.json
+        if: steps.state.outputs.already_bumped == 'false'
         run: |
           set -euo pipefail
           jq --arg v "${{ steps.version.outputs.version }}" '.version = $v' server.json > tmp.json && mv tmp.json server.json
 
       - name: generate changelog entry
+        if: steps.state.outputs.already_bumped == 'false'
         run: |
           set -euo pipefail
 
