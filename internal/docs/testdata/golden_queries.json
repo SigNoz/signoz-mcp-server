@@ -1,182 +1,567 @@
 [
   {
     "query": "send logs to signoz",
-    "expected_top_pages": ["https://signoz.io/docs/logs-management/send-logs-to-signoz/"]
+    "expected_top_pages": [
+      "https://signoz.io/docs/logs-management/send-logs-to-signoz/"
+    ],
+    "style": "keyword",
+    "baseline_rank": 1
   },
   {
     "query": "collect docker container logs",
-    "expected_top_pages": ["https://signoz.io/docs/userguide/collect_docker_logs/"]
+    "expected_top_pages": [
+      "https://signoz.io/docs/userguide/collect_docker_logs/"
+    ],
+    "style": "keyword",
+    "baseline_rank": 3
   },
   {
     "query": "collect kubernetes pod logs",
-    "expected_top_pages": ["https://signoz.io/docs/userguide/collect_kubernetes_pod_logs/"]
+    "expected_top_pages": [
+      "https://signoz.io/docs/userguide/collect_kubernetes_pod_logs/"
+    ],
+    "style": "keyword",
+    "baseline_rank": 1
   },
   {
     "query": "send python logs opentelemetry",
-    "expected_top_pages": ["https://signoz.io/docs/logs-management/send-logs/python-logs/"]
+    "expected_top_pages": [
+      "https://signoz.io/docs/logs-management/send-logs/python-logs/"
+    ],
+    "style": "keyword",
+    "baseline_rank": 1
   },
   {
     "query": "send java logs opentelemetry",
-    "expected_top_pages": ["https://signoz.io/docs/logs-management/send-logs/java-logs/"]
+    "expected_top_pages": [
+      "https://signoz.io/docs/logs-management/send-logs/java-logs/"
+    ],
+    "style": "keyword",
+    "baseline_rank": 1
   },
   {
     "query": "send nodejs winston logs",
-    "expected_top_pages": ["https://signoz.io/docs/logs-management/send-logs/nodejs-winston-logs/"]
+    "expected_top_pages": [
+      "https://signoz.io/docs/logs-management/send-logs/nodejs-winston-logs/"
+    ],
+    "style": "keyword",
+    "baseline_rank": 1
   },
   {
     "query": "send aws lambda nodejs logs",
-    "expected_top_pages": ["https://signoz.io/docs/logs-management/send-logs/aws-lambda-nodejs/"]
+    "expected_top_pages": [
+      "https://signoz.io/docs/logs-management/send-logs/aws-lambda-nodejs/"
+    ],
+    "style": "keyword",
+    "baseline_rank": 1
   },
   {
     "query": "send metrics from go application",
-    "expected_top_pages": ["https://signoz.io/docs/metrics-management/send-metrics/applications/golang/"]
+    "expected_top_pages": [
+      "https://signoz.io/docs/metrics-management/send-metrics/applications/golang/"
+    ],
+    "style": "keyword",
+    "baseline_rank": 1
   },
   {
     "query": "send metrics from nodejs application",
-    "expected_top_pages": ["https://signoz.io/docs/metrics-management/send-metrics/applications/opentelemetry-nodejs/"]
+    "expected_top_pages": [
+      "https://signoz.io/docs/metrics-management/send-metrics/applications/opentelemetry-nodejs/"
+    ],
+    "style": "keyword",
+    "baseline_rank": 1
   },
   {
     "query": "send metrics from python application",
-    "expected_top_pages": ["https://signoz.io/docs/metrics-management/send-metrics/applications/opentelemetry-python/"]
+    "expected_top_pages": [
+      "https://signoz.io/docs/metrics-management/send-metrics/applications/opentelemetry-python/"
+    ],
+    "style": "keyword",
+    "baseline_rank": 1
   },
   {
     "query": "prometheus metrics to signoz",
-    "expected_top_pages": ["https://signoz.io/docs/userguide/prometheus-metrics/"]
+    "expected_top_pages": [
+      "https://signoz.io/docs/userguide/prometheus-metrics/"
+    ],
+    "style": "keyword",
+    "baseline_rank": 1
   },
   {
     "query": "opentelemetry collector configuration",
-    "expected_top_pages": ["https://signoz.io/docs/opentelemetry-collection-agents/opentelemetry-collector/configuration/"]
+    "expected_top_pages": [
+      "https://signoz.io/docs/opentelemetry-collection-agents/opentelemetry-collector/configuration/"
+    ],
+    "style": "keyword",
+    "baseline_rank": 1
   },
   {
     "query": "switch direct export to opentelemetry collector",
-    "expected_top_pages": ["https://signoz.io/docs/opentelemetry-collection-agents/opentelemetry-collector/switch-to-collector/"]
+    "expected_top_pages": [
+      "https://signoz.io/docs/opentelemetry-collection-agents/opentelemetry-collector/switch-to-collector/"
+    ],
+    "style": "keyword",
+    "baseline_rank": 1
   },
   {
     "query": "python opentelemetry instrumentation",
-    "expected_top_pages": ["https://signoz.io/docs/instrumentation/opentelemetry-python/"]
+    "expected_top_pages": [
+      "https://signoz.io/docs/instrumentation/opentelemetry-python/"
+    ],
+    "style": "keyword",
+    "baseline_rank": 1
   },
   {
     "query": "manual python instrumentation",
-    "expected_top_pages": ["https://signoz.io/docs/instrumentation/python/manual-instrumentation/"]
+    "expected_top_pages": [
+      "https://signoz.io/docs/instrumentation/python/manual-instrumentation/"
+    ],
+    "style": "keyword",
+    "baseline_rank": 1
   },
   {
     "query": "java spring boot opentelemetry instrumentation",
-    "expected_top_pages": ["https://signoz.io/docs/instrumentation/java/opentelemetry-java/"]
+    "expected_top_pages": [
+      "https://signoz.io/docs/instrumentation/java/opentelemetry-java/"
+    ],
+    "style": "keyword",
+    "baseline_rank": 1
   },
   {
     "query": "nodejs opentelemetry instrumentation",
-    "expected_top_pages": ["https://signoz.io/docs/instrumentation/javascript/opentelemetry-nodejs/"]
+    "expected_top_pages": [
+      "https://signoz.io/docs/instrumentation/javascript/opentelemetry-nodejs/"
+    ],
+    "style": "keyword",
+    "baseline_rank": 1
   },
   {
     "query": "manual nodejs instrumentation",
-    "expected_top_pages": ["https://signoz.io/docs/instrumentation/javascript/nodejs-manual-instrumentation/"]
+    "expected_top_pages": [
+      "https://signoz.io/docs/instrumentation/javascript/nodejs-manual-instrumentation/"
+    ],
+    "style": "keyword",
+    "baseline_rank": 1
   },
   {
     "query": "go opentelemetry instrumentation",
-    "expected_top_pages": ["https://signoz.io/docs/instrumentation/opentelemetry-golang/"]
+    "expected_top_pages": [
+      "https://signoz.io/docs/instrumentation/opentelemetry-golang/"
+    ],
+    "style": "keyword",
+    "baseline_rank": 1
   },
   {
     "query": "cloudflare workers opentelemetry instrumentation",
-    "expected_top_pages": ["https://signoz.io/docs/instrumentation/opentelemetry-cloudflare/"]
+    "expected_top_pages": [
+      "https://signoz.io/docs/instrumentation/opentelemetry-cloudflare/"
+    ],
+    "style": "keyword",
+    "baseline_rank": 1
   },
   {
     "query": "install signoz with docker compose",
-    "expected_top_pages": ["https://signoz.io/docs/install/docker/"]
+    "expected_top_pages": [
+      "https://signoz.io/docs/install/docker/"
+    ],
+    "style": "keyword",
+    "baseline_rank": 1
   },
   {
     "query": "troubleshooting docker installation",
-    "expected_top_pages": ["https://signoz.io/docs/setup/docker/troubleshooting/faq/"]
+    "expected_top_pages": [
+      "https://signoz.io/docs/setup/docker/troubleshooting/faq/"
+    ],
+    "style": "keyword",
+    "baseline_rank": 1
   },
   {
     "query": "install signoz kubernetes helm",
-    "expected_top_pages": ["https://signoz.io/docs/install/kubernetes/"]
+    "expected_top_pages": [
+      "https://signoz.io/docs/install/kubernetes/"
+    ],
+    "style": "keyword",
+    "baseline_rank": 2
   },
   {
     "query": "deploy signoz on aws",
-    "expected_top_pages": ["https://signoz.io/docs/install/kubernetes/aws/"]
+    "expected_top_pages": [
+      "https://signoz.io/docs/install/kubernetes/aws/"
+    ],
+    "style": "keyword",
+    "baseline_rank": 1
   },
   {
     "query": "deploy signoz on gcp",
-    "expected_top_pages": ["https://signoz.io/docs/install/kubernetes/gcp/"]
+    "expected_top_pages": [
+      "https://signoz.io/docs/install/kubernetes/gcp/"
+    ],
+    "style": "keyword",
+    "baseline_rank": 1
   },
   {
     "query": "deploy signoz digitalocean",
-    "expected_top_pages": ["https://signoz.io/docs/install/digital-ocean/"]
+    "expected_top_pages": [
+      "https://signoz.io/docs/install/digital-ocean/"
+    ],
+    "style": "keyword",
+    "baseline_rank": 1
   },
   {
     "query": "sigNoz cloud quickstart otel demo telemetry",
-    "expected_top_pages": ["https://signoz.io/docs/cloud/quickstart/"]
+    "expected_top_pages": [
+      "https://signoz.io/docs/cloud/quickstart/"
+    ],
+    "style": "keyword",
+    "baseline_rank": 1
   },
   {
     "query": "cloud vs self hosted ingestion",
-    "expected_top_pages": ["https://signoz.io/docs/ingestion/cloud-vs-self-hosted/"]
+    "expected_top_pages": [
+      "https://signoz.io/docs/ingestion/cloud-vs-self-hosted/"
+    ],
+    "style": "keyword",
+    "baseline_rank": 1
   },
   {
     "query": "ingestion keys signoz cloud",
-    "expected_top_pages": ["https://signoz.io/docs/ingestion/signoz-cloud/keys/"]
+    "expected_top_pages": [
+      "https://signoz.io/docs/ingestion/signoz-cloud/keys/"
+    ],
+    "style": "keyword",
+    "baseline_rank": 1
   },
   {
     "query": "manage dashboards in signoz",
-    "expected_top_pages": ["https://signoz.io/docs/userguide/manage-dashboards/"]
+    "expected_top_pages": [
+      "https://signoz.io/docs/userguide/manage-dashboards/"
+    ],
+    "style": "keyword",
+    "baseline_rank": 1
   },
   {
     "query": "dashboard panel types",
-    "expected_top_pages": ["https://signoz.io/docs/dashboards/panel-types/"]
+    "expected_top_pages": [
+      "https://signoz.io/docs/dashboards/panel-types/"
+    ],
+    "style": "keyword",
+    "baseline_rank": 1
   },
   {
     "query": "dashboard query builder",
-    "expected_top_pages": ["https://signoz.io/docs/product-features/query-builder/"]
+    "expected_top_pages": [
+      "https://signoz.io/docs/product-features/query-builder/"
+    ],
+    "style": "keyword",
+    "baseline_rank": 1
   },
   {
     "query": "import dashboard in signoz",
-    "expected_top_pages": ["https://signoz.io/docs/dashboards/import-dashboard/"]
+    "expected_top_pages": [
+      "https://signoz.io/docs/dashboards/import-dashboard/"
+    ],
+    "style": "keyword",
+    "baseline_rank": 1
   },
   {
     "query": "create alerts in signoz",
-    "expected_top_pages": ["https://signoz.io/docs/alerts/"]
+    "expected_top_pages": [
+      "https://signoz.io/docs/alerts/"
+    ],
+    "style": "keyword",
+    "baseline_rank": 0
   },
   {
     "query": "setup alerts notification channel",
-    "expected_top_pages": ["https://signoz.io/docs/setup-alerts-notification/"]
+    "expected_top_pages": [
+      "https://signoz.io/docs/setup-alerts-notification/"
+    ],
+    "style": "keyword",
+    "baseline_rank": 2
   },
   {
     "query": "configure slack notification channel",
-    "expected_top_pages": ["https://signoz.io/docs/alerts-management/notification-channel/slack/"]
+    "expected_top_pages": [
+      "https://signoz.io/docs/alerts-management/notification-channel/slack/"
+    ],
+    "style": "keyword",
+    "baseline_rank": 1
   },
   {
     "query": "metrics based alerts thresholds",
-    "expected_top_pages": ["https://signoz.io/docs/alerts-management/metrics-based-alerts/"]
+    "expected_top_pages": [
+      "https://signoz.io/docs/alerts-management/metrics-based-alerts/"
+    ],
+    "style": "keyword",
+    "baseline_rank": 1
   },
   {
     "query": "logs query troubleshooting",
-    "expected_top_pages": ["https://signoz.io/docs/logs-management/troubleshooting/troubleshooting/"]
+    "expected_top_pages": [
+      "https://signoz.io/docs/logs-management/troubleshooting/troubleshooting/"
+    ],
+    "style": "keyword",
+    "baseline_rank": 2
   },
   {
     "query": "metrics troubleshooting missing data",
-    "expected_top_pages": ["https://signoz.io/docs/metrics-management/troubleshooting/troubleshooting/"]
+    "expected_top_pages": [
+      "https://signoz.io/docs/metrics-management/troubleshooting/troubleshooting/"
+    ],
+    "style": "keyword",
+    "baseline_rank": 2
   },
   {
     "query": "traces troubleshooting missing spans",
-    "expected_top_pages": ["https://signoz.io/docs/traces-management/troubleshooting/troubleshooting/"]
+    "expected_top_pages": [
+      "https://signoz.io/docs/traces-management/troubleshooting/troubleshooting/"
+    ],
+    "style": "keyword",
+    "baseline_rank": 1
   },
   {
     "query": "otel demo sample application",
-    "expected_top_pages": ["https://signoz.io/docs/cloud/quickstart/"]
+    "expected_top_pages": [
+      "https://signoz.io/docs/cloud/quickstart/"
+    ],
+    "style": "keyword",
+    "baseline_rank": 1
   },
   {
     "query": "logs api auth header search logs",
-    "expected_top_pages": ["https://signoz.io/docs/logs-management/logs-api/search-logs/"]
+    "expected_top_pages": [
+      "https://signoz.io/docs/logs-management/logs-api/search-logs/"
+    ],
+    "style": "keyword",
+    "baseline_rank": 1
   },
   {
     "query": "trace api search traces",
-    "expected_top_pages": ["https://signoz.io/docs/traces-management/trace-api/search-traces/"]
+    "expected_top_pages": [
+      "https://signoz.io/docs/traces-management/trace-api/search-traces/"
+    ],
+    "style": "keyword",
+    "baseline_rank": 1
   },
   {
     "query": "clickhouse query performance dashboard panels",
-    "expected_top_pages": ["https://signoz.io/docs/userguide/clickhouse-faqs/"]
+    "expected_top_pages": [
+      "https://signoz.io/docs/userguide/clickhouse-faqs/"
+    ],
+    "style": "keyword",
+    "baseline_rank": 3
   },
   {
     "query": "writing metrics clickhouse query",
-    "expected_top_pages": ["https://signoz.io/docs/userguide/write-a-metrics-clickhouse-query/"]
+    "expected_top_pages": [
+      "https://signoz.io/docs/userguide/write-a-metrics-clickhouse-query/"
+    ],
+    "style": "keyword",
+    "baseline_rank": 1
+  },
+  {
+    "query": "How do I send logs from a Kubernetes cluster to SigNoz Cloud?",
+    "expected_top_pages": [
+      "https://signoz.io/docs/logs-management/send-logs-to-signoz/",
+      "https://signoz.io/docs/userguide/collect_kubernetes_pod_logs/"
+    ],
+    "style": "sentence",
+    "baseline_rank": 2
+  },
+  {
+    "query": "alerting on error rate",
+    "expected_top_pages": [
+      "https://signoz.io/docs/alerts-management/metrics-based-alerts/"
+    ],
+    "style": "sentence",
+    "baseline_rank": 2
+  },
+  {
+    "query": "instrumenting a python fastapi app",
+    "expected_top_pages": [
+      "https://signoz.io/docs/instrumentation/opentelemetry-python/",
+      "https://signoz.io/docs/instrumentation/python/manual-instrumentation/"
+    ],
+    "style": "sentence",
+    "baseline_rank": 1
+  },
+  {
+    "query": "nodejs express instrument",
+    "expected_top_pages": [
+      "https://signoz.io/docs/instrumentation/javascript/opentelemetry-nodejs/",
+      "https://signoz.io/docs/instrumentation/javascript/nodejs-manual-instrumentation/"
+    ],
+    "style": "sentence",
+    "baseline_rank": 0
+  },
+  {
+    "query": "How can I configure a Slack notification channel?",
+    "expected_top_pages": [
+      "https://signoz.io/docs/alerts-management/notification-channel/slack/"
+    ],
+    "style": "sentence",
+    "baseline_rank": 1
+  },
+  {
+    "query": "How do I import a dashboard into SigNoz?",
+    "expected_top_pages": [
+      "https://signoz.io/docs/dashboards/import-dashboard/"
+    ],
+    "style": "sentence",
+    "holdout": true,
+    "baseline_rank": 1
+  },
+  {
+    "query": "Where can I troubleshoot missing spans?",
+    "expected_top_pages": [
+      "https://signoz.io/docs/traces-management/troubleshooting/troubleshooting/"
+    ],
+    "style": "sentence",
+    "holdout": true,
+    "baseline_rank": 0
+  },
+  {
+    "query": "k8s otel collector helm",
+    "expected_top_pages": [
+      "https://signoz.io/docs/opentelemetry-collection-agents/k8s/k8s-infra/overview/"
+    ],
+    "style": "abbreviation",
+    "baseline_rank": 2
+  },
+  {
+    "query": "otel collector configuration",
+    "expected_top_pages": [
+      "https://signoz.io/docs/opentelemetry-collection-agents/opentelemetry-collector/configuration/"
+    ],
+    "style": "abbreviation",
+    "baseline_rank": 1
+  },
+  {
+    "query": "k8s pod logs",
+    "expected_top_pages": [
+      "https://signoz.io/docs/userguide/collect_kubernetes_pod_logs/"
+    ],
+    "style": "abbreviation",
+    "baseline_rank": 1
+  },
+  {
+    "query": "gcp signoz install",
+    "expected_top_pages": [
+      "https://signoz.io/docs/install/kubernetes/gcp/"
+    ],
+    "style": "abbreviation",
+    "baseline_rank": 1
+  },
+  {
+    "query": "kubernetes node memory",
+    "expected_top_pages": [
+      "https://signoz.io/docs/opentelemetry-collection-agents/k8s/k8s-infra/user-guides/k8s-cluster/",
+      "https://signoz.io/docs/dashboards/dashboard-templates/hostmetrics-k8s/"
+    ],
+    "style": "abbreviation",
+    "baseline_rank": 0
+  },
+  {
+    "query": "otel python instrumentation",
+    "expected_top_pages": [
+      "https://signoz.io/docs/instrumentation/opentelemetry-python/"
+    ],
+    "style": "abbreviation",
+    "baseline_rank": 2
+  },
+  {
+    "query": "k8s infra multi cluster",
+    "expected_top_pages": [
+      "https://signoz.io/docs/opentelemetry-collection-agents/k8s/k8s-infra/user-guides/k8s-infra-multi-cluster/"
+    ],
+    "style": "abbreviation",
+    "holdout": true,
+    "baseline_rank": 1
+  },
+  {
+    "query": "prebuilt dashboards",
+    "expected_top_pages": [
+      "https://signoz.io/docs/dashboards/dashboard-templates/overview/"
+    ],
+    "style": "abbreviation",
+    "baseline_rank": 0
+  },
+  {
+    "query": "mute alert",
+    "expected_top_pages": [
+      "https://signoz.io/docs/alerts-management/planned-maintenance/"
+    ],
+    "style": "abbreviation",
+    "baseline_rank": 0
+  },
+  {
+    "query": "silence alerts",
+    "expected_top_pages": [
+      "https://signoz.io/docs/alerts-management/planned-maintenance/"
+    ],
+    "style": "abbreviation",
+    "baseline_rank": 0
+  },
+  {
+    "query": "postgres monitoring",
+    "expected_top_pages": [
+      "https://signoz.io/docs/integrations/postgresql/",
+      "https://signoz.io/docs/dashboards/dashboard-templates/postgresql/"
+    ],
+    "style": "abbreviation",
+    "baseline_rank": 2
+  },
+  {
+    "query": "msteams alert channel",
+    "expected_top_pages": [
+      "https://signoz.io/docs/alerts-management/notification-channel/ms-teams/"
+    ],
+    "style": "abbreviation",
+    "baseline_rank": 1
+  },
+  {
+    "query": "dotnet auto instrumentation",
+    "expected_top_pages": [
+      "https://signoz.io/docs/instrumentation/opentelemetry-dotnet/",
+      "https://signoz.io/docs/instrumentation/dotnet/nuget-instrumentation/"
+    ],
+    "style": "abbreviation",
+    "baseline_rank": 2
+  },
+  {
+    "query": "nodejs instrumentation",
+    "expected_top_pages": [
+      "https://signoz.io/docs/instrumentation/javascript/opentelemetry-nodejs/",
+      "https://signoz.io/docs/instrumentation/javascript/nodejs-manual-instrumentation/",
+      "https://signoz.io/docs/instrumentation/javascript/nodejs-selective-instrumentation/"
+    ],
+    "style": "abbreviation",
+    "baseline_rank": 1
+  },
+  {
+    "query": "mongo monitoring",
+    "expected_top_pages": [
+      "https://signoz.io/docs/integrations/mongodb/",
+      "https://signoz.io/docs/integrations/mongodb-atlas/"
+    ],
+    "style": "abbreviation",
+    "baseline_rank": 0
+  },
+  {
+    "query": "infra monitoring",
+    "expected_top_pages": [
+      "https://signoz.io/docs/infrastructure-monitoring/overview/"
+    ],
+    "style": "abbreviation",
+    "baseline_rank": 0
+  },
+  {
+    "query": "kubernetes infra",
+    "expected_top_pages": [
+      "https://signoz.io/docs/opentelemetry-collection-agents/k8s/k8s-infra/install-k8s-infra/",
+      "https://signoz.io/docs/opentelemetry-collection-agents/k8s/k8s-infra/overview/"
+    ],
+    "style": "abbreviation",
+    "baseline_rank": 1
   }
 ]
