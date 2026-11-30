@@ -107,9 +107,12 @@ func Array(arr []any, offset, limit int) []any {
 // NewMetadata describes the page at offset and limit of total results.
 // NextOffset is -1 on the last page.
 func NewMetadata(total, offset, limit int) Metadata {
-	nextOffset := offset + limit
-	if nextOffset >= total {
-		nextOffset = -1
+	// Compare against the remaining rows instead of computing offset+limit
+	// first: a huge offset (e.g. "9223372036854775807") would overflow into a
+	// negative nextOffset and report hasMore=true past the last page.
+	nextOffset := -1
+	if offset >= 0 && limit > 0 && offset < total && limit < total-offset {
+		nextOffset = offset + limit
 	}
 	return Metadata{
 		Total:      total,
