@@ -1,10 +1,14 @@
+import json
+import subprocess
 import time
 import uuid
+from dataclasses import dataclass
 from typing import Any
 
 import pytest
 import requests
 
+from fixtures.foundry import CLICKHOUSE
 from fixtures.logger import setup_logger
 
 logger = setup_logger(__name__)
@@ -156,7 +160,16 @@ def seed_traces(
     return trace_ids
 
 
-def seed_service_calls(caller: str, callee: str, *, count: int, callee_duration_ns: int, environment: str) -> None:
+def seed_service_calls(
+    caller: str,
+    callee: str,
+    *,
+    count: int,
+    callee_duration_ns: int,
+    environment: str,
+    inner_server_span: bool = False,
+    server_address: str | None = None,
+) -> None:
     """Push `count` traces in which `caller` calls `callee` and every call fails.
 
     Each trace is a caller server span, a caller client span under it, and a
@@ -164,7 +177,9 @@ def seed_service_calls(caller: str, callee: str, *, count: int, callee_duration_
     records a caller -> callee edge. Every span goes out in one export, because
     the graph pairs a parent and child span only when they are ingested together.
     Both services carry `environment` as deployment.environment, the key the
-    graph stores for filtering.
+    graph stores for filtering. `inner_server_span` adds a second caller server
+    span between the root and the client span, as a web framework's own span does.
+    `server_address` sets server.address on the client spans, as HTTP client instrumentation does.
     """
     now = time.time_ns()
     caller_spans, callee_spans = [], []
@@ -173,7 +188,7 @@ def seed_service_calls(caller: str, callee: str, *, count: int, callee_duration_
         root_id, client_id = uuid.uuid4().hex[:16], uuid.uuid4().hex[:16]
         start = now - (count - i) * 1_000_000_000
         end = start + callee_duration_ns + 20_000_000
-        caller_spans += [
+        caller_spans.append(
             {
                 "traceId": trace_id,
                 "spanId": root_id,
@@ -182,16 +197,34 @@ def seed_service_calls(caller: str, callee: str, *, count: int, callee_duration_
                 "startTimeUnixNano": str(start),
                 "endTimeUnixNano": str(end),
                 "status": {"code": 1},
-            },
+            }
+        )
+        client_parent = root_id
+        if inner_server_span:
+            client_parent = uuid.uuid4().hex[:16]
+            caller_spans.append(
+                {
+                    "traceId": trace_id,
+                    "spanId": client_parent,
+                    "parentSpanId": root_id,
+                    "name": "handle checkout",
+                    "kind": 2,  # SPAN_KIND_SERVER
+                    "startTimeUnixNano": str(start + 1_000_000),
+                    "endTimeUnixNano": str(end - 1_000_000),
+                    "status": {"code": 1},
+                }
+            )
+        caller_spans += [
             {
                 "traceId": trace_id,
                 "spanId": client_id,
-                "parentSpanId": root_id,
+                "parentSpanId": client_parent,
                 "name": "POST /reserve",
                 "kind": 3,  # SPAN_KIND_CLIENT
                 "startTimeUnixNano": str(start + 5_000_000),
                 "endTimeUnixNano": str(end - 5_000_000),
                 "status": {"code": 1},
+                "attributes": [_attr("server.address", server_address)] if server_address else [],
             },
         ]
         callee_spans.append(
@@ -385,6 +418,152 @@ def seed_metrics(
     resp = requests.post(f"{OTLP_ENDPOINT}/v1/metrics", json=payload, timeout=30)
     resp.raise_for_status()
     logger.info("seeded %d metric point(s) for %s", count, metric_name)
+
+
+def _post_metric(service_name: str, metric: dict) -> None:
+    payload = {
+        "resourceMetrics": [
+            {
+                "resource": {"attributes": [_attr("service.name", service_name)]},
+                "scopeMetrics": [{"scope": {"name": "signoz-mcp-e2e"}, "metrics": [metric]}],
+            }
+        ]
+    }
+    resp = requests.post(f"{OTLP_ENDPOINT}/v1/metrics", json=payload, timeout=30)
+    resp.raise_for_status()
+
+
+def seed_histogram_minutes(
+    service_name: str, metric_name: str, minutes: list[list[int]], bounds: list[float], *, cumulative: bool
+) -> int:
+    """Push one histogram point per minute, `minutes[i]` holding that minute's bucket counts.
+
+    The points sit mid-minute in completed minutes that end two minutes ago, so a 60s step
+    puts each in its own bucket. A cumulative histogram starts with an all-zero point
+    and then carries running totals; a delta one carries each minute's counts.
+    Returns the start of the first minute in Unix nanoseconds.
+    """
+    first = int((time.time() // 60 - len(minutes) - 2) * 60) * 1_000_000_000
+    started = first - 60_000_000_000
+    attributes = [_attr("service.name", service_name)]
+
+    def point(at_ns: int, counts: list[int], start_ns: int) -> dict:
+        return {
+            "startTimeUnixNano": str(start_ns),
+            "timeUnixNano": str(at_ns),
+            "count": str(sum(counts)),
+            "sum": 0.0,
+            "bucketCounts": [str(c) for c in counts],
+            "explicitBounds": bounds,
+            "attributes": attributes,
+        }
+
+    points = [point(first - 30_000_000_000, [0] * len(minutes[0]), started)] if cumulative else []
+    running = [0] * len(minutes[0])
+    for i, counts in enumerate(minutes):
+        at = first + (i * 60 + 30) * 1_000_000_000
+        running = [a + b for a, b in zip(running, counts)]
+        if cumulative:
+            points.append(point(at, running, started))
+        else:
+            points.append(point(at, counts, at - 60_000_000_000))
+    temporality = 2 if cumulative else 1
+    _post_metric(
+        service_name,
+        {"name": metric_name, "unit": "ms", "histogram": {"dataPoints": points, "aggregationTemporality": temporality}},
+    )
+    logger.info("seeded %d histogram minute(s) for %s", len(minutes), metric_name)
+    return first
+
+
+def seed_steady_counter(service_name: str, metric_name: str, *, per_second: float, minutes: int) -> None:
+    """Push a cumulative counter rising `per_second` with a point every 10s for `minutes` minutes up to one minute ago."""
+    end = int(time.time() - 60) * 1_000_000_000
+    count = minutes * 6 + 1
+    first = end - (count - 1) * 10_000_000_000
+    points = [
+        {
+            "asDouble": per_second * 10 * i,
+            "startTimeUnixNano": str(first - 10_000_000_000),
+            "timeUnixNano": str(first + i * 10_000_000_000),
+            "attributes": [_attr("service.name", service_name)],
+        }
+        for i in range(count)
+    ]
+    _post_metric(
+        service_name,
+        {
+            "name": metric_name,
+            "unit": "1",
+            "sum": {"dataPoints": points, "aggregationTemporality": 2, "isMonotonic": True},
+        },
+    )
+    logger.info("seeded %d counter point(s) for %s", count, metric_name)
+
+
+@dataclass(frozen=True)
+class AuditEvent:
+    """One SigNoz audit event; attributes and resources use the audit attribute names."""
+
+    body: str
+    event_name: str
+    attributes: dict[str, str]
+    resources: dict[str, str]
+    severity: str = "INFO"
+
+
+def seed_audit_events(events: list[AuditEvent]) -> None:
+    """Insert audit events straight into signoz_audit, as SigNoz's querier tests do.
+
+    The cast SigNoz has no license, and its auditor drops events without one, so
+    no API call records a real audit event here.
+    """
+    now = time.time_ns()
+    resource_rows: dict[str, dict] = {}
+    log_rows = []
+    for i, event in enumerate(events):
+        timestamp = now - i * 1_000_000
+        bucket = timestamp // 1_000_000_000 // 1800 * 1800
+        resources = {"service.name": "signoz", **event.resources}
+        # The querier joins rows to resources by fingerprint; any value both tables share works.
+        fingerprint = ";".join(f"{key}={resources[key]}" for key in sorted(resources))
+        resource_rows[fingerprint] = {
+            "labels": json.dumps(resources, separators=(",", ":")),
+            "fingerprint": fingerprint,
+            "seen_at_ts_bucket_start": bucket,
+        }
+        log_rows.append(
+            {
+                "ts_bucket_start": bucket,
+                "resource_fingerprint": fingerprint,
+                "timestamp": timestamp,
+                "observed_timestamp": timestamp,
+                "id": f"{timestamp:020d}-{uuid.uuid4().hex[:8]}",
+                "trace_id": "",
+                "span_id": "",
+                "trace_flags": 0,
+                "severity_text": event.severity,
+                "severity_number": 9 if event.severity == "INFO" else 17,
+                "body": {"message": event.body},
+                "scope": {"name": "signoz.audit", "version": "", "attributes": {}},
+                "attributes": event.attributes,
+                "resource": {"attributes": resources},
+                "event_name": event.event_name,
+            }
+        )
+    _clickhouse_insert("signoz_audit.distributed_logs_resource", list(resource_rows.values()))
+    _clickhouse_insert("signoz_audit.distributed_logs", log_rows)
+    logger.info("seeded %d audit event(s)", len(events))
+
+
+def _clickhouse_insert(table: str, rows: list[dict]) -> None:
+    subprocess.run(
+        ["docker", "exec", "-i", CLICKHOUSE, "clickhouse-client", "--query", f"INSERT INTO {table} FORMAT JSONEachRow"],
+        input="\n".join(json.dumps(row) for row in rows),
+        text=True,
+        capture_output=True,
+        check=True,
+    )
 
 
 def wait_for(check, description: str, timeout: float = POLL_TIMEOUT, interval: float = POLL_INTERVAL) -> Any:

@@ -2,8 +2,11 @@
 // repository's package-local TestGuardrail_* tests.
 package guardrails
 
+// MaxServerInstructionsBytes matches the 4,096 characters Claude Code and Noz
+// keep of server instructions; MaxServerPreambleBytes is the self-contained
+// opening Codex's guidance asks for, which carries the tool routing.
 const (
-	MaxServerInstructionsBytes   = 2048
+	MaxServerInstructionsBytes   = 4096
 	MaxServerPreambleBytes       = 512
 	MaxToolDescriptionBytes      = 1024
 	MaxParameterDescriptionBytes = 1024
@@ -41,6 +44,26 @@ var OfficialServerAliases = []string{"signoz", "signoz-mcp-server", "SigNozMCP"}
 // only schemas allowed above MaxTopLevelProperties. Adding or changing an
 // entry requires explicit guardrail review.
 var GrandfatheredWideSchemaProperties = map[string][]string{
+	// source takes aggregate to 16 on purpose: a separate audit aggregate tool
+	// would repeat every other parameter.
+	"signoz_aggregate_logs": {
+		"aggregations",
+		"end",
+		"filter",
+		"functions",
+		"groupBy",
+		"having",
+		"limit",
+		"orderBy",
+		"requestType",
+		"searchContext",
+		"service",
+		"severity",
+		"source",
+		"start",
+		"stepInterval",
+		"timeRange",
+	},
 	// queryType takes aggregate to 18 on purpose: a separate AI aggregate tool
 	// would repeat every other parameter.
 	"signoz_aggregate_traces": {

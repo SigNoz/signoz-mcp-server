@@ -71,7 +71,8 @@ evolution.
 | Field-local format, units, accepted forms, defaults, constraints, inter-field dependencies, short examples | Parameter description / input schema |
 | Result shape, handles (IDs, `webUrl`), pagination and truncation metadata | Output schema / result envelope |
 | Read-only / destructive / idempotent behavior | Tool annotations |
-| Routing rules and policies shared across several tools | Server instructions |
+| Which tool answers which question, in the user's words, naming tools exactly | Server instructions preamble |
+| Policies shared across several tools | Server instructions |
 | Long grammars, full schemas, complete worked examples, workflows, catalogs | Resources (`signoz://…`) |
 | Live tenant content addressed by ID | Read-only tools (`signoz_get_alert`, `signoz_get_dashboard`); resource template only under RES-1 |
 | Reusable user-invoked multi-step workflows | Prompts |
@@ -84,6 +85,23 @@ evolution.
 - **[SUR-10]** Gate a tool call only on authentication, consent, or
   confirmation of destructive action. A tool MUST NOT hard-require an optional
   documentation or resource fetch before it will work.
+- **[SUR-11] Place each rule where the model reads it.** Clients that defer
+  tool loading show the model only tool names and the server instructions
+  until it loads a tool, and none shows parameter descriptions before then.
+  Models rarely read `signoz://` resources unless a workflow names them as a
+  step, so a rule taught only in a resource is not taught.
+  - Tool routing MUST sit in the server instructions preamble, in the words
+    users use, naming tools exactly.
+  - A tool description SHOULD lead with the words a user would say, since
+    clients match tool search against its opening.
+  - A parameter description teaches how to fill that parameter; it MUST NOT be
+    the only place that steers the model to another tool.
+  - A warning on one tool does not reach a model that loaded another, so each
+    plausible wrong tool for a question needs its own line, and a result note
+    (OUT-7) covers what descriptions cannot.
+  - A rule that prevents a wrong answer or a failed call goes on the parameter
+    or tool it applies to, after it is verified against SigNoz. A resource
+    pointer MAY remain as further reading, not as the rule.
 
 ## 4. Input schemas and parameter behavior
 
@@ -110,7 +128,11 @@ evolution.
 - **[SCH-5] `searchContext`.** Every tool's input schema MUST expose a
   top-level `searchContext` string carrying the user's original request
   verbatim. It MUST NOT appear in the JSON Schema `required` list and MUST NOT
-  be described as optional. (Mechanics for typed schemas are in `CLAUDE.md`.)
+  be described as optional. Treat it as advisory metadata at runtime. A
+  missing or malformed value MUST NOT block an otherwise valid call. Keep it
+  out of upstream requests, including when it appears directly inside `query`
+  on `signoz_execute_builder_query`. (Mechanics for typed schemas are in
+  `CLAUDE.md`.)
 - **[SCH-6]** Inputs SHOULD be shaped for the agent's task (flat, task-named
   parameters like `filter`, `limit`, `start`/`end`), not mirror the backend
   payload structure, except for deliberate body-carrying tools (dashboard/alert
@@ -158,8 +180,10 @@ evolution.
   content that mirrors mutable external material, record provenance and
   freshness so staleness is detectable.
 - **[RES-5]** Server instructions are for routing and policies that span
-  several tools (signal selection, filter-key discovery, timestamp handling,
-  `webUrl` usage). Per-tool detail MUST NOT migrate into server instructions.
+  several tools (which tool answers which question, signal selection,
+  filter-key discovery, timestamp handling, `webUrl` usage). Routing goes in
+  the self-contained preamble before the first heading. Per-tool detail MUST
+  NOT migrate into server instructions.
 
 ## 7. Results, pagination, and partial success
 
@@ -183,6 +207,37 @@ evolution.
   honestly or own the envelope completely. Cross-boundary parsing may fail
   open, but MUST pair with a WARN log or metric (see `CLAUDE.md`, "Testing
   across external contracts").
+
+- **[OUT-6] Notes reach structured readers.** Some clients (Claude Code) show
+  the model only `structuredContent` and drop every text block. A note on a
+  successful structured result MUST also appear in its `notes` array of
+  strings, beside the payload fields; text block 0 stays the serialized
+  `structuredContent`, and each note still follows as its own text block for
+  clients that read `content`. Add every note, handler or decorator, through
+  `appendNotes` (directly or via `structuredResultWithNotes` and `listResult`);
+  `TestGuardrail_StructuredResultNotesGoThroughAppendNotes` rejects any other
+  write to a result's content. Every object output schema declares `notes`.
+  A payload that is not a JSON object, or that already owns a top-level
+  `notes` field, keeps the note as text only and logs a WARN. Text-only
+  results keep notes as text blocks.
+
+- **[OUT-7] Measurement notes.** When a successful query has a shape that
+  commonly answers a different question than the user asked, and it returns
+  a plausible number with no error, the result SHOULD carry a note saying what
+  was measured (for example, every span of a service rather than its
+  requests).
+  - The trigger MUST be narrow and read only the request and metadata the
+    handler already has. A neighbouring request that legitimately asks the
+    other question MUST NOT get the note.
+  - The note MUST stay true when the caller meant the query as written; it
+    states what was measured, and phrases any fix as conditional on the
+    question.
+  - The note names a fix only when the fix was checked against the pinned
+    SigNoz, with an e2e test pinning it.
+  - Build notes in `internal/handler/tools/measurement_notes.go` and count each
+    one in `mcp.tool.result.measurement_notes` by tool and rule.
+  - A trap the server cannot detect from the request gets description or
+    instruction text only, with the reason in the plan.
 
 ## 8. Errors and recovery
 
@@ -294,6 +349,54 @@ section governs the judgment layer.
   highest-priority findings; "no findings" is a valid result. Findings are
   advisory, not blocking.
 
+### Running an EVL-1 evaluation
+
+No harness is checked in. An evaluation is a set of client sessions run against
+two builds of the server, with the result recorded in the PR.
+
+It applies when a PR changes text an agent reads to choose or fill a call: a
+tool or parameter description, a result note, an error text, or the server
+instructions. A new optional parameter counts. Its description loads with the
+tool, so it can change how agents answer questions that never needed it.
+
+1. **Write the prompts and the pass measure before running.** Use the three
+   kinds EVL-1 names:
+   - A direct prompt names the feature.
+   - An indirect prompt states the user's goal in their own words, without the
+     tool or parameter name.
+   - A negative prompt is a neighbouring question that must not take the new
+     path. It is the check that existing workflows still work.
+
+   Add a prompt that reaches the failed call when the change touches an error
+   text or a recovery note. A pass is either the call the agent made (tool and
+   arguments) or its final answer against a known value.
+2. **Run two builds against one backend.** Build the server from the base
+   branch and from the PR head, and point both at the same SigNoz with the
+   same data. Choose data for which the wrong path returns a different answer
+   from the right one, so a miss shows. A fake SigNoz that records requests is
+   enough when only the calls are scored.
+3. **Keep the sessions comparable.** Use the same client and model for both
+   builds. Start each run in a fresh session with only this server configured
+   and no skills or other instruction sources. Alternate the builds instead of
+   running one after the other.
+4. **Repeat each prompt.** Run every prompt at least three times per build and
+   report the passes out of the runs. A single run per build cannot separate a
+   change from run-to-run variation.
+5. **Read the negatives first.** The change passes when no prompt passes less
+   often than on the base branch and the prompts it targets pass more often. A
+   negative that gets worse is a finding even when every target prompt
+   improves. A target prompt that already passed on the base branch is a
+   result to report, not a failure. Compare turns per session too when the
+   change adds a step.
+6. **Record it in the PR and the plan.** Give the client and its version, the
+   model, both commits, the backend and its data, the prompts, and one row per
+   prompt with the passes per build. Say whether the client loaded tools up
+   front or on demand: a client that defers tool loading reads a description
+   only after it searches for the tool. State the limits (how many clients,
+   models, and runs), and name any run you excluded and why.
+
+EVL-1 is a `SHOULD`. A PR that skips the evaluation says why in its body.
+
 ### PR checklist
 
 For any PR touching a client-visible MCP surface, review the applicable items:
@@ -301,6 +404,7 @@ For any PR touching a client-visible MCP surface, review the applicable items:
 **Surface choice & placement**
 - [ ] New surface justified over extending an existing one; names use agent/domain vocabulary; boundary vs nearest neighbor stated (SUR-3, SUR-4, SUR-5, SUR-6)
 - [ ] First-call-critical guidance inline, not resource-only; no optional-doc gating (SUR-1, SUR-9, SUR-10)
+- [ ] Routing in the instructions preamble; descriptions lead with users' words; each rule on the parameter or tool it applies to, verified against SigNoz (SUR-11)
 - [ ] Annotations match end-to-end behavior; mutations are atomic and disclose/report all side effects (SUR-7, SUR-8)
 
 **Schemas**
@@ -321,6 +425,8 @@ For any PR touching a client-visible MCP surface, review the applicable items:
 **Results**
 - [ ] Handles returned where they save a lookup; reads write back cleanly (OUT-1, OUT-2)
 - [ ] Truncation/pagination explicit with next step; partial success only for independent items (OUT-3, OUT-4)
+- [ ] Notes on a structured result also appear in `structuredContent.notes`, added through `appendNotes` (OUT-6)
+- [ ] A silent wrong-answer shape gets a narrow, counted measurement note that stays true for the legitimate question, with any fix verified against SigNoz (OUT-7)
 
 **Errors**
 - [ ] Stable tool-error `code`; validation text names field, problem, accepted forms, next action (ERR-1, ERR-2)
@@ -335,3 +441,6 @@ For any PR touching a client-visible MCP surface, review the applicable items:
 - [ ] No silent breaking change; intentional breaks carry migration note; aliases tracked, not dropped or promised forever (CMP-1, CMP-2)
 - [ ] README/manifest/docs/tests sync done; companion agent-skills outcome stated and linked when needed (CMP-3)
 - [ ] Runtime changes prove both protocol eras on every production transport and enumerate only narrow protocol-owned differences (CMP-4, CMP-5, CMP-6)
+
+**Evaluation**
+- [ ] Changed guidance evaluated before and after with direct, indirect, and negative prompts, with per-build results in the PR; or the reason for skipping stated (EVL-1)
