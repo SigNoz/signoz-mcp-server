@@ -20,3 +20,21 @@ func TestParseParamsClamped(t *testing.T) {
 		t.Fatalf("defaults: limit=%d offset=%d clamped=%v", limit, offset, clamped)
 	}
 }
+
+// A huge offset must not overflow offset+limit into a negative nextOffset
+// that claims more pages exist past the end of the list.
+func TestNewMetadataHugeOffsetIsLastPage(t *testing.T) {
+	const maxInt = int(^uint(0) >> 1)
+	for _, offset := range []int{maxInt, maxInt - 10, 3} {
+		m := NewMetadata(3, offset, DefaultLimit)
+		if m.HasMore || m.NextOffset != -1 {
+			t.Fatalf("offset=%d: hasMore=%v nextOffset=%d, want false -1", offset, m.HasMore, m.NextOffset)
+		}
+	}
+	if m := NewMetadata(120, 50, 50); !m.HasMore || m.NextOffset != 100 {
+		t.Fatalf("middle page: hasMore=%v nextOffset=%d, want true 100", m.HasMore, m.NextOffset)
+	}
+	if m := NewMetadata(100, 50, 50); m.HasMore || m.NextOffset != -1 {
+		t.Fatalf("exact last page: hasMore=%v nextOffset=%d, want false -1", m.HasMore, m.NextOffset)
+	}
+}
