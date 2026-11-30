@@ -50,6 +50,8 @@ type Config struct {
 
 	// MaxRequestBytes caps the size of an inbound MCP HTTP request body.
 	MaxRequestBytes int
+
+	OpenAIAppsChallengeToken string
 }
 
 const (
@@ -79,6 +81,8 @@ const (
 	DocsFullRefreshIntervalEnv = "SIGNOZ_DOCS_FULL_REFRESH_INTERVAL"
 
 	MaxRequestBytesEnv = "MCP_MAX_REQUEST_BYTES"
+
+	OpenAIAppsChallengeTokenEnv = "OPENAI_APPS_CHALLENGE_TOKEN"
 
 	defaultClientCacheSize       = 256
 	defaultClientCacheTTLMinutes = 30
@@ -153,6 +157,8 @@ func LoadConfig() (*Config, error) {
 		DocsRefreshInterval:  docsRefreshInterval,
 		DocsRefreshDisabled:  docsRefreshDisabled,
 		MaxRequestBytes:      getEnvInt(MaxRequestBytesEnv, defaultMaxRequestBytes),
+
+		OpenAIAppsChallengeToken: getEnv(OpenAIAppsChallengeTokenEnv, ""),
 	}, nil
 }
 
