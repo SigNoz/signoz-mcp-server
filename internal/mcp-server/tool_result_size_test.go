@@ -200,27 +200,34 @@ func TestGuardrail_ToolResultsStayWithinSizeBudget(t *testing.T) {
 		arguments map[string]any
 		rows      []map[string]any
 		minUpChar int
+		// wantAdvice is in the note; wantStructured is whether the cut result
+		// keeps a notes-only structuredContent (the tool returned one).
+		wantAdvice     []string
+		wantStructured bool
 	}{
 		{
-			name:      "search_traces limit 100",
-			tool:      "signoz_search_traces",
-			arguments: map[string]any{"limit": "100", "timeRange": "1h"},
-			rows:      rowsOf(100, sizedSpanRow),
-			minUpChar: 100_000,
+			name:       "search_traces limit 100",
+			tool:       "signoz_search_traces",
+			arguments:  map[string]any{"limit": "100", "timeRange": "1h"},
+			rows:       rowsOf(100, sizedSpanRow),
+			minUpChar:  100_000,
+			wantAdvice: []string{`smaller "limit"`, " rows are complete in the output above"},
 		},
 		{
-			name:      "search_traces limit 1000",
-			tool:      "signoz_search_traces",
-			arguments: map[string]any{"limit": "1000", "timeRange": "1h"},
-			rows:      rowsOf(1000, sizedSpanRow),
-			minUpChar: 1_000_000,
+			name:       "search_traces limit 1000",
+			tool:       "signoz_search_traces",
+			arguments:  map[string]any{"limit": "1000", "timeRange": "1h"},
+			rows:       rowsOf(1000, sizedSpanRow),
+			minUpChar:  1_000_000,
+			wantAdvice: []string{`smaller "limit"`, " rows are complete in the output above"},
 		},
 		{
-			name:      "search_logs limit 100",
-			tool:      "signoz_search_logs",
-			arguments: map[string]any{"limit": "100", "timeRange": "1h"},
-			rows:      rowsOf(100, sizedLogRow),
-			minUpChar: 50_000,
+			name:       "search_logs limit 100",
+			tool:       "signoz_search_logs",
+			arguments:  map[string]any{"limit": "100", "timeRange": "1h"},
+			rows:       rowsOf(100, sizedLogRow),
+			minUpChar:  50_000,
+			wantAdvice: []string{`smaller "limit"`, " rows are complete in the output above"},
 		},
 		{
 			name:      "get_trace_details one trace",
@@ -228,6 +235,11 @@ func TestGuardrail_ToolResultsStayWithinSizeBudget(t *testing.T) {
 			arguments: map[string]any{"traceId": "00000000000000000000000000a11ce0"},
 			rows:      rowsOf(1000, sizedSpanRow),
 			minUpChar: 1_000_000,
+			wantAdvice: []string{
+				"signoz_search_traces", "trace_id = '00000000000000000000000000a11ce0'",
+				"duration_nano desc", "limit 100", " spans are complete in the output above",
+			},
+			wantStructured: true,
 		},
 	}
 	for _, tt := range tests {
@@ -243,13 +255,24 @@ func TestGuardrail_ToolResultsStayWithinSizeBudget(t *testing.T) {
 				t.Fatalf("result text is %d characters, want at most %d (guardrails.MaxToolResultChars)", got, guardrails.MaxToolResultChars)
 			}
 			note := blocks[len(blocks)-1]
-			for _, want := range []string{"result truncated", config.MaxResultCharsEnv, `smaller "limit"`} {
-				if !strings.Contains(note, want) {
-					t.Fatalf("last block = %q, want it to contain %q", note, want)
+			want := append([]string{"result truncated", config.MaxResultCharsEnv}, tt.wantAdvice...)
+			for _, w := range want {
+				if !strings.Contains(note, w) {
+					t.Fatalf("last block = %q, want it to contain %q", note, w)
 				}
 			}
-			if _, present := result["structuredContent"]; present {
-				t.Fatalf("truncated result still carries structuredContent, which repeats the full payload")
+			structured, present := result["structuredContent"]
+			if present != tt.wantStructured {
+				t.Fatalf("structuredContent present = %v, want %v", present, tt.wantStructured)
+			}
+			if tt.wantStructured {
+				// A client that reads only structuredContent still gets the
+				// note, and not the payload it repeats.
+				object, _ := structured.(map[string]any)
+				notes, _ := object["notes"].([]any)
+				if len(object) != 1 || len(notes) != 1 || notes[0] != note {
+					t.Fatalf("structuredContent = %.300v, want only the truncation note", structured)
+				}
 			}
 		})
 	}

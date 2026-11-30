@@ -2,7 +2,7 @@
 
 Status: In Progress
 Issue: https://github.com/SigNoz/signoz-mcp-server/issues/452
-PR:
+PR: https://github.com/SigNoz/signoz-mcp-server/pull/459
 
 ## Context
 
@@ -23,10 +23,14 @@ test uses rows with a real instance's attribute volume.
 - `config.MaxResultChars` (env `MCP_MAX_RESULT_CHARS`, positive-only like `MCP_MAX_REQUEST_BYTES`,
   default 50,000) bounds the text characters of one successful tool result.
 - `resultSizeDecorator` runs in `addTool`, so every registered tool passes through it. When the text
-  blocks exceed the cap it cuts the first block at a character boundary, keeps later notes, drops
-  `StructuredContent` (it would repeat the full payload), and appends a note that names the cap and
-  tells the agent to call again with a smaller `limit` or a narrower time range, filter, or field
-  selection. It logs a WARN with the original and capped sizes.
+  blocks exceed the cap it cuts the first block at a character boundary, keeps later notes, and adds
+  a note through `appendNotes` that names the cap and tells the agent to call again with a smaller
+  `limit` or a narrower time range, filter, or field selection. When the payload is a query_range
+  body, the note also says how many of its rows are complete in the cut. A structured result keeps a
+  `StructuredContent` that holds only its `notes` (the payload it repeated is dropped). It logs a
+  WARN with the original and capped sizes.
+- `signoz_get_trace_details` has no `limit` or filter, so its note points to `signoz_search_traces`
+  with `filter: trace_id = '<id>'`, `selectFields`, `orderBy: duration_nano desc` and `limit: 100`.
 - Error results and tools that declare an output schema are not cut. A cut payload cannot validate
   against its schema, and those tools return small bounded results today.
 - `guardrails.MaxToolResultChars` pins the ceiling for the default, and
@@ -58,6 +62,19 @@ test uses rows with a real instance's attribute volume.
 - Decision: default to the 50,000-character line some clients apply, configurable per deployment.
 - Rationale: a larger default would leave the reported results over the line; operators whose client
   accepts more can raise it.
+
+### 2026-11-30 — A cut structured result keeps its notes
+
+- Decision: a cut result that had `StructuredContent` keeps a small one, `{"notes": [...]}`, with its
+  earlier notes and the truncation note. Block 0 stays the cut payload text.
+- Rationale: some clients show the model only `StructuredContent` (#472). Dropping it left those
+  clients with no rows and no note. The notes tell them the result is cut and where to go next; the
+  rows they cannot get in full are what the cap removes. Trimming a structured payload to a valid
+  prefix would need a per-shape row walk for every tool; the next call the note names returns
+  complete, bounded rows.
+- Alternatives: leave `StructuredContent` nil and rely on the text fallback (a client that reads only
+  structured content sees nothing); keep a row-trimmed copy for query_range bodies (a follow-up if
+  structured-only clients matter in practice).
 
 ## Reference Links
 
