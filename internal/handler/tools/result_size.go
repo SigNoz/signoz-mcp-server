@@ -57,7 +57,10 @@ const traceDetailsToolName = "signoz_get_trace_details"
 
 // resultTruncationAdvice returns the advice for the tool whose result is cut.
 // signoz_get_trace_details points to signoz_search_traces, which can order a
-// trace's spans by duration and bound them with a limit.
+// trace's spans by duration and bound them with a limit. The call carries a
+// start of 1000000000000 (the earliest 13-digit millisecond timestamp, the
+// same floor get_trace_details uses), because search_traces otherwise looks
+// only at the last hour and returns nothing for an older trace.
 func resultTruncationAdvice(toolName string, req mcp.CallToolRequest) truncationAdvice {
 	if toolName == traceDetailsToolName {
 		args, _ := req.Params.Arguments.(map[string]any)
@@ -68,7 +71,7 @@ func resultTruncationAdvice(toolName string, req mcp.CallToolRequest) truncation
 				"This tool has no limit or filter. To get the slowest spans of this trace in a bounded result, "+
 					`call signoz_search_traces with filter "trace_id = %s", `+
 					`selectFields "name,duration_nano,span_id,parent_span_id,service.name", `+
-					`orderBy "duration_nano desc" and limit 100.`,
+					`start "1000000000000", orderBy "duration_nano desc" and limit 100.`,
 				querybuilder.QuoteFilterLiteral(traceID)),
 		}
 	}

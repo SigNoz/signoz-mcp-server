@@ -172,7 +172,7 @@ func TestResultTruncationAdviceForTraceDetails(t *testing.T) {
 	for _, want := range []string{
 		`signoz_search_traces`, `filter "trace_id = 'ab\'cd'"`,
 		`selectFields "name,duration_nano,span_id,parent_span_id,service.name"`,
-		`orderBy "duration_nano desc"`, `limit 100`,
+		`start "1000000000000"`, `orderBy "duration_nano desc"`, `limit 100`,
 	} {
 		if !strings.Contains(advice.text, want) {
 			t.Errorf("advice %q lacks %q", advice.text, want)

@@ -30,7 +30,7 @@ test uses rows with a real instance's attribute volume.
   `StructuredContent` that holds only its `notes` (the payload it repeated is dropped). It logs a
   WARN with the original and capped sizes.
 - `signoz_get_trace_details` has no `limit` or filter, so its note points to `signoz_search_traces`
-  with `filter: trace_id = '<id>'`, `selectFields`, `orderBy: duration_nano desc` and `limit: 100`.
+  with `filter: trace_id = '<id>'`, `selectFields`, `start: 1000000000000` (so a trace older than the default last hour is found), `orderBy: duration_nano desc` and `limit: 100`.
 - Error results and tools that declare an output schema are not cut. A cut payload cannot validate
   against its schema, and those tools return small bounded results today.
 - `guardrails.MaxToolResultChars` pins the ceiling for the default, and
