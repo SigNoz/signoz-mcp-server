@@ -55,6 +55,8 @@ type Config struct {
 	// result is cut and tagged with a note. Zero or negative disables the cap
 	// (directly built configs only; the env var accepts positive values).
 	MaxResultChars int
+
+	OpenAIAppsChallengeToken string
 }
 
 const (
@@ -85,6 +87,8 @@ const (
 
 	MaxRequestBytesEnv = "MCP_MAX_REQUEST_BYTES"
 	MaxResultCharsEnv  = "MCP_MAX_RESULT_CHARS"
+
+	OpenAIAppsChallengeTokenEnv = "OPENAI_APPS_CHALLENGE_TOKEN"
 
 	defaultClientCacheSize       = 256
 	defaultClientCacheTTLMinutes = 30
@@ -164,6 +168,8 @@ func LoadConfig() (*Config, error) {
 		DocsRefreshDisabled:  docsRefreshDisabled,
 		MaxRequestBytes:      getEnvInt(MaxRequestBytesEnv, defaultMaxRequestBytes),
 		MaxResultChars:       getEnvInt(MaxResultCharsEnv, defaultMaxResultChars),
+
+		OpenAIAppsChallengeToken: getEnv(OpenAIAppsChallengeTokenEnv, ""),
 	}, nil
 }
 
