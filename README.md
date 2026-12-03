@@ -1004,7 +1004,7 @@ For a known trace ID, return the trace in bounded pieces: an overview, one span,
   - `includeOverview` (optional) - With `spanId` alone: also return the trace's overview beside the span, with 5 spans in each view. Boolean (or the strings `"true"`/`"false"`)
   - `scope` (optional) - `all` (the whole trace), or with a `spanId`: `descendants`, `children`, or `ancestors`. Left out, it is `all`, or `descendants` when `spanId` is sent with a `view` or `search`
   - `view` (optional) - One or more of `error_origins`, `unmarked_failures`, `time_spent`, `ai_usage`, `links`, or `thread` alone. With `traceId` alone the views narrow the overview; a list takes exactly one. Array, or a single string
-  - `search` (optional) - Words, a filter expression, or both, for example `worldpay AND has_error = true`. Returns only the spans that match, as a list
+  - `search` (optional) - A filter expression over span keys, where `search('text')` finds text, ignoring case, in the span name, status message, attributes, resource attributes, and events, for example `search('worldpay') AND has_error = true`. Returns only the spans that match, as a list
   - `selectFields` (optional) - Attribute names to return on each span of a list; discover names with `signoz_get_field_keys` (`signal="traces"`). A single span already has every field. Array, or a comma-separated string
   - `pageSize` (optional) - Spans in each view of the overview (default: 10), in a page of a list (default: 50, max: 1000), or in a page of the thread (default: 20, max: 100)
   - `cursor` (optional) - The cursor a note of the previous result gave, sent with the same other inputs

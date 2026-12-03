@@ -951,7 +951,7 @@
                         "$ref": "#/$defs/TelemetrytypesSource"
                       }
                     ],
-                    "description": "The data source within the signal. Set to meter for Cost Meter metrics; leave empty for regular telemetry."
+                    "description": "The data source within the signal. Set to meter for Cost Meter metrics or audit for audit logs; leave empty for regular telemetry."
                   },
                   "stepInterval": {
                     "allOf": [
@@ -4513,7 +4513,7 @@
                         "$ref": "#/$defs/TelemetrytypesSource"
                       }
                     ],
-                    "description": "The data source within the signal. Set to meter for Cost Meter metrics; leave empty for regular telemetry."
+                    "description": "The data source within the signal. Set to meter for Cost Meter metrics or audit for audit logs; leave empty for regular telemetry."
                   },
                   "stepInterval": {
                     "allOf": [
@@ -4657,7 +4657,7 @@
                         "$ref": "#/$defs/TelemetrytypesSource"
                       }
                     ],
-                    "description": "The data source within the signal. Set to meter for Cost Meter metrics; leave empty for regular telemetry."
+                    "description": "The data source within the signal. Set to meter for Cost Meter metrics or audit for audit logs; leave empty for regular telemetry."
                   },
                   "stepInterval": {
                     "allOf": [
@@ -4801,7 +4801,7 @@
                         "$ref": "#/$defs/TelemetrytypesSource"
                       }
                     ],
-                    "description": "The data source within the signal. Set to meter for Cost Meter metrics; leave empty for regular telemetry."
+                    "description": "The data source within the signal. Set to meter for Cost Meter metrics or audit for audit logs; leave empty for regular telemetry."
                   },
                   "stepInterval": {
                     "allOf": [
@@ -5439,7 +5439,7 @@
                 "type": "string"
               },
               "source": {
-                "description": "The explorer page the view belongs to: traces, logs, metrics, meter or ai_observability. Builder queries inside spec must use the matching signal; meter views use signal metrics with source meter.",
+                "description": "The explorer page the view belongs to: traces, logs, metrics, meter, ai_observability or audit. Builder queries inside spec must use the matching signal; meter views use signal metrics with source meter, and audit views use signal logs with source audit.",
                 "type": "string"
               },
               "spec": {
@@ -7282,7 +7282,7 @@
             "openWorldHint": true,
             "readOnlyHint": true
           },
-          "description": "Use this when the user has a trace ID and asks what happened in it, where it failed, where the time went, or about one span. traceId alone returns the overview: totals, services, and the first spans of each view. traceId with spanId returns that span in full; add includeOverview for the request around it. scope, view, or search return a paged list of spans, each with its place in the tree. Pick by question. Where it failed: view error_origins. Failed with no error span: view unmarked_failures, then the trace's logs. Where the time went: view time_spent. A word or an ID inside the trace: search. Which call under a span failed: spanId with view error_origins. Who called a span: spanId with scope ancestors. An AI agent's conversation: view thread. Every result stays within the size a client shows, and a note names the call that returns the rest. If the trace ID is unknown, find it with signoz_search_traces first. Do not use this to filter spans across traces or for aggregates.",
+          "description": "Use this when the user has a trace ID and asks what happened in it, where it failed, where the time went, or about one span. traceId alone returns the overview: totals, services, and the first spans of each view. traceId with spanId returns that span in full; add includeOverview for the request around it. scope, view, or search return a paged list of spans, each with its place in the tree. Pick by question. Where it failed: view error_origins. Failed with no error span: view unmarked_failures, then the trace's logs. Where the time went: view time_spent. A word or an ID inside the trace: search with search('\u003ctext\u003e'). Which call under a span failed: spanId with view error_origins. Who called a span: spanId with scope ancestors. An AI agent's conversation: view thread. Every result stays within the size a client shows, and a note names the call that returns the rest. If the trace ID is unknown, find it with signoz_search_traces first. Do not use this to filter spans across traces or for aggregates.",
           "inputSchema": {
             "properties": {
               "cursor": {
@@ -7314,7 +7314,7 @@
                 "type": "string"
               },
               "search": {
-                "description": "Returns only the spans that match, as a list. Words match, ignoring case, in the span name, status message, attributes, resource attributes, and events. A filter expression uses span keys. Both combine with AND. Example: worldpay AND has_error = true.",
+                "description": "Returns only the spans that match, as a list. A filter expression over span keys, where search('text') finds text, ignoring case, in the span name, status message, attributes, resource attributes, and events; a second argument (span, attribute, resource, or event) narrows where. Example: search('worldpay') AND has_error = true.",
                 "type": "string"
               },
               "searchContext": {
@@ -9398,7 +9398,7 @@
                         "$ref": "#/$defs/TelemetrytypesSource"
                       }
                     ],
-                    "description": "The data source within the signal. Set to meter for Cost Meter metrics; leave empty for regular telemetry."
+                    "description": "The data source within the signal. Set to meter for Cost Meter metrics or audit for audit logs; leave empty for regular telemetry."
                   },
                   "stepInterval": {
                     "allOf": [
@@ -12960,7 +12960,7 @@
                         "$ref": "#/$defs/TelemetrytypesSource"
                       }
                     ],
-                    "description": "The data source within the signal. Set to meter for Cost Meter metrics; leave empty for regular telemetry."
+                    "description": "The data source within the signal. Set to meter for Cost Meter metrics or audit for audit logs; leave empty for regular telemetry."
                   },
                   "stepInterval": {
                     "allOf": [
@@ -13104,7 +13104,7 @@
                         "$ref": "#/$defs/TelemetrytypesSource"
                       }
                     ],
-                    "description": "The data source within the signal. Set to meter for Cost Meter metrics; leave empty for regular telemetry."
+                    "description": "The data source within the signal. Set to meter for Cost Meter metrics or audit for audit logs; leave empty for regular telemetry."
                   },
                   "stepInterval": {
                     "allOf": [
@@ -13248,7 +13248,7 @@
                         "$ref": "#/$defs/TelemetrytypesSource"
                       }
                     ],
-                    "description": "The data source within the signal. Set to meter for Cost Meter metrics; leave empty for regular telemetry."
+                    "description": "The data source within the signal. Set to meter for Cost Meter metrics or audit for audit logs; leave empty for regular telemetry."
                   },
                   "stepInterval": {
                     "allOf": [
@@ -13864,7 +13864,7 @@
                     "type": "string"
                   },
                   "source": {
-                    "description": "The explorer page the view belongs to: traces, logs, metrics, meter or ai_observability. The machine name cannot be changed; it is identified by the id in the path.",
+                    "description": "The explorer page the view belongs to: traces, logs, metrics, meter, ai_observability or audit. The machine name cannot be changed; it is identified by the id in the path.",
                     "type": "string"
                   },
                   "spec": {

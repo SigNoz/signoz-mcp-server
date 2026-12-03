@@ -5,12 +5,9 @@ package apitypes
 
 // SpantypesSameNameSiblingStats defines model for SpantypesSameNameSiblingStats.
 type SpantypesSameNameSiblingStats struct {
-	// ErrorSpanCount Number of spans in the group that are marked as errors.
-	ErrorSpanCount int `json:"errorSpanCount" jsonschema:"Number of spans in the group that are marked as errors."`
+	ErrorSpanCount int `json:"errorSpanCount"`
+	OwnTimeNano    int `json:"ownTimeNano"`
 
-	// OwnTimeNano Total own time of the group, in nanoseconds.
-	OwnTimeNano int `json:"ownTimeNano" jsonschema:"Total own time of the group, in nanoseconds."`
-
-	// SpanCount Number of spans in the group, this span included.
-	SpanCount int `json:"spanCount" jsonschema:"Number of spans in the group, this span included."`
+	// SpanCount This span included.
+	SpanCount int `json:"spanCount" jsonschema:"This span included."`
 }

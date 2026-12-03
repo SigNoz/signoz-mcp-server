@@ -12,8 +12,8 @@ trace over 1,000 spans is read without its root (nerve-pod#31).
 
 SigNoz is adding routes that return a trace in bounded pieces: `/summary` and `/highlights`,
 `/spans` with `view`, `query`, `selectFields`, `offset` and `limit`, `/spans/{spanID}` and its
-`children`, `descendants` and `ancestors` lists, and the existing `/thread`. They are in SigNoz PRs
-#13653, #13657, #13664, #13667 and #13745, not yet merged or released.
+`children`, `descendants` and `ancestors` lists, and the existing `/thread`. SigNoz PRs #13653,
+#13657, #13664 and #13667 are merged but not released; #13745, which implements `query`, is open.
 
 Open questions:
 
@@ -34,11 +34,12 @@ conversation. The MCP server owns the envelope and three things the routes leave
 Constraints:
 
 - The routes are not in a SigNoz release. `SIGNOZ_SPEC_REF` points at the head of SigNoz/signoz#13745
-  (`eed2c7d177`) so the client is generated from a spec that has them. The pin must move to the first
-  release with the routes before this merges.
+  (`4547ba6bf7`) so the client is generated from a spec that has them. The pin, and the SigNoz image
+  in `tests/casting.yaml`, must move to the first release with the routes before this merges.
 - That spec is newer than the last release in other places too. `make gen` also changed the
-  dashboard create and update input schemas (a description, and `audit` in an enum) and four
-  generated types the server does not read differently.
+  dashboard create and update input schemas, the saved view create and update descriptions (`audit`
+  as a source), the views and notification channel examples resources, and generated types the
+  server does not read differently.
 - The e2e suite casts a SigNoz release without the routes. The e2e tests that call this tool
   (`test_trace_fields.py`, `test_ai_traces.py`, `test_output_envelopes.py`) are not updated yet and
   fail against the pinned release with this change. This PR cannot merge before the SigNoz release.
@@ -53,8 +54,8 @@ Constraints:
 - `internal/client/client.go`, `interface.go` — remove `GetTraceDetails`
 - `internal/handler/tools/trace_details.go` — the handler
 - `internal/handler/tools/traces.go`, `query_param_descriptions.go` — registration and descriptions
-- `internal/mcp-server/testdata/wire-catalog/tools-list.json` — this tool's entry, and the two
-  dashboard entries the regenerated schemas changed
+- `internal/mcp-server/testdata/wire-catalog/` — this tool's entry in `tools-list.json`, and the
+  dashboard and saved view entries and the two examples resources the regenerated spec changed
 - `README.md`, `manifest.json` — the tool reference
 
 ## Key Decisions
@@ -67,6 +68,13 @@ Constraints:
   description (SUR-3, SUR-4).
 - Alternatives rejected: a second tool for the lists. It removes the rules about which input applies
   where, at the cost of one more tool to choose from. Not evaluated.
+
+### 2026-12-03 — `search` takes a filter expression
+
+- Decision: `search` is passed to the routes' `query` as it is. Text is matched with
+  `search('text')` inside the expression, as SigNoz/signoz#13745 implements it.
+- Rationale: #13745 dropped bare words in review, so a filter expression is the only form. The
+  eval ran with bare words, so the `search` guidance was evaluated in its earlier form.
 
 ### 2026-11-26 — `includeOverview` as an input
 
@@ -129,6 +137,8 @@ Constraints:
 - `GOTOOLCHAIN=go1.26.11 make ci` passes on the staged change: format, lint, dependencies, build,
   race tests, guardrails, protocol, conformance, e2e style, and repository docs. `make gen-check`
   was not run.
+- After moving the pin to `4547ba6bf7` and `search` to the `search()` form: `make ci` passes. The
+  live checks above were not repeated.
 - Not run: the e2e suite, for the reason in Approach.
 
 ## Outcome

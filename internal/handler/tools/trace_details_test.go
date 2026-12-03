@@ -209,7 +209,7 @@ func TestGetTraceDetails_ListsPickTheRouteByScope(t *testing.T) {
 		want string
 	}{
 		{map[string]any{"scope": "all"}, spans + "?"},
-		{map[string]any{"search": "worldpay AND has_error = true"}, spans + "?query=worldpay+AND+has_error+%3D+true"},
+		{map[string]any{"search": "search('worldpay') AND has_error = true"}, spans + "?query=search%28%27worldpay%27%29+AND+has_error+%3D+true"},
 		{map[string]any{"spanId": testSpanID, "view": "error_origins"}, spans + "/" + testSpanID + "/descendants?view=error_origins"},
 		{map[string]any{"spanId": testSpanID, "scope": "descendants"}, spans + "/" + testSpanID + "/descendants?"},
 		{map[string]any{"spanId": testSpanID, "scope": "children", "selectFields": []any{"http.route"}}, spans + "/" + testSpanID + "/children?selectFields=http.route"},

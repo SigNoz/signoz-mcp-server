@@ -5,13 +5,11 @@ package apitypes
 
 // SpantypesSpanItem defines model for SpantypesSpanItem.
 type SpantypesSpanItem struct {
-	// Matches Where the words of the query were found, up to three places. A list does not return all attributes or any events, so this is how to see why a span matched. Omitted when the query has no words.
-	Matches *[]SpantypesSpanTextMatch `json:"matches,omitempty" jsonschema:"Where the words of the query were found, up to three places. A list does not return all attributes or any events, so this is how to see why a span matched. Omitted when the query has no words."`
-	Span    SpantypesSpan             `json:"span"`
+	// Matches Where the query's search() text was found, up to three places. Omitted when the query has no search().
+	Matches   *[]SpantypesSpanTextMatch `json:"matches,omitempty" jsonschema:"Where the query's search() text was found, up to three places. Omitted when the query has no search()."`
+	Span      SpantypesSpan             `json:"span"`
+	TreeStats SpantypesSpanTreeStats    `json:"treeStats"`
 
-	// TreeStats Numbers computed from the span's place in the trace.
-	TreeStats SpantypesSpanTreeStats `json:"treeStats" jsonschema:"Numbers computed from the span's place in the trace."`
-
-	// UnmarkedFailureKind Why the span is in the unmarked_failures list: a 4xx or 5xx response (http_4xx, http_5xx), a gRPC status other than OK (grpc_status), or an exception event (exception_event). Omitted for every other span.
-	UnmarkedFailureKind *SpantypesUnmarkedFailureKind `json:"unmarkedFailureKind,omitempty" jsonschema:"Why the span is in the unmarked_failures list: a 4xx or 5xx response (http_4xx, http_5xx), a gRPC status other than OK (grpc_status), or an exception event (exception_event). Omitted for every other span."`
+	// UnmarkedFailureKind Why the span is an unmarked failure. Omitted for other spans.
+	UnmarkedFailureKind *SpantypesUnmarkedFailureKind `json:"unmarkedFailureKind,omitempty" jsonschema:"Why the span is an unmarked failure. Omitted for other spans."`
 }

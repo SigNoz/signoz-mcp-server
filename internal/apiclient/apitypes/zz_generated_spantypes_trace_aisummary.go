@@ -5,11 +5,11 @@ package apitypes
 
 // SpantypesTraceAISummary defines model for SpantypesTraceAISummary.
 type SpantypesTraceAISummary struct {
-	// LlmCallCount Number of LLM calls: spans with gen_ai.request.model.
-	LlmCallCount int                    `json:"llmCallCount" jsonschema:"Number of LLM calls: spans with gen_ai.request.model."`
+	// LlmCallCount Spans with gen_ai.request.model.
+	LlmCallCount int                    `json:"llmCallCount" jsonschema:"Spans with gen_ai.request.model."`
 	Tokens       SpantypesTraceAITokens `json:"tokens"`
 
-	// ToolCallCount Number of tool call spans: spans with gen_ai.tool.name.
-	ToolCallCount int      `json:"toolCallCount" jsonschema:"Number of tool call spans: spans with gen_ai.tool.name."`
+	// ToolCallCount Spans with gen_ai.tool.name.
+	ToolCallCount int      `json:"toolCallCount" jsonschema:"Spans with gen_ai.tool.name."`
 	TotalCost     *float32 `json:"totalCost,omitempty"`
 }

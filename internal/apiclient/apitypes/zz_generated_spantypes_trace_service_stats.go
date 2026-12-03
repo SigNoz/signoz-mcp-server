@@ -5,13 +5,10 @@ package apitypes
 
 // SpantypesTraceServiceStats defines model for SpantypesTraceServiceStats.
 type SpantypesTraceServiceStats struct {
-	// ErrorSpanCount Number of spans of the service that are marked as errors.
-	ErrorSpanCount int `json:"errorSpanCount" jsonschema:"Number of spans of the service that are marked as errors."`
+	ErrorSpanCount int `json:"errorSpanCount"`
 
-	// OwnTimeNano Total own time of the service's spans, in nanoseconds.
-	OwnTimeNano int    `json:"ownTimeNano" jsonschema:"Total own time of the service's spans, in nanoseconds."`
+	// OwnTimeNano Sum of the own time of the service's spans.
+	OwnTimeNano int    `json:"ownTimeNano" jsonschema:"Sum of the own time of the service's spans."`
 	ServiceName string `json:"serviceName"`
-
-	// SpanCount Number of spans of the service.
-	SpanCount int `json:"spanCount" jsonschema:"Number of spans of the service."`
+	SpanCount   int    `json:"spanCount"`
 }

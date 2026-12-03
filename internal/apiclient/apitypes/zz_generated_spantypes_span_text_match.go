@@ -5,9 +5,9 @@ package apitypes
 
 // SpantypesSpanTextMatch defines model for SpantypesSpanTextMatch.
 type SpantypesSpanTextMatch struct {
-	// Field Where the word was found: name, status_message, an attribute as attributes.<name> (for example attributes.http.route), a resource attribute as resource.<name> (for example resource.service.name), or an event by its position as events[<index>] (for example events[0]).
-	Field string `json:"field" jsonschema:"Where the word was found: name, status_message, an attribute as attributes.<name> (for example attributes.http.route), a resource attribute as resource.<name> (for example resource.service.name), or an event by its position as events[<index>] (for example events[0])."`
+	// Field name, status_message, attributes.<name>, resource.<name> or events[<index>].
+	Field string `json:"field" jsonschema:"name, status_message, attributes.<name>, resource.<name> or events[<index>]."`
 
-	// Snippet The text around the word, about 40 characters on each side, for example: Worldpay declined the card.
-	Snippet string `json:"snippet" jsonschema:"The text around the word, about 40 characters on each side, for example: Worldpay declined the card."`
+	// Snippet About 40 characters on each side of the word.
+	Snippet string `json:"snippet" jsonschema:"About 40 characters on each side of the word."`
 }

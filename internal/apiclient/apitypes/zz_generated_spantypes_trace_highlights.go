@@ -5,21 +5,21 @@ package apitypes
 
 // SpantypesTraceHighlights defines model for SpantypesTraceHighlights.
 type SpantypesTraceHighlights struct {
-	// AiUsage The spans with the highest gen_ai cost or token usage. First page of the ai_usage view of the span list. Empty for a trace where no span carries that usage.
-	AiUsage *SpantypesSpanList `json:"aiUsage,omitempty" jsonschema:"The spans with the highest gen_ai cost or token usage. First page of the ai_usage view of the span list. Empty for a trace where no span carries that usage."`
+	// AiUsage First page of the ai_usage view.
+	AiUsage *SpantypesSpanList `json:"aiUsage,omitempty" jsonschema:"First page of the ai_usage view."`
 
-	// ErrorOrigins The spans where an error started. First page of the error_origins view of the span list.
-	ErrorOrigins *SpantypesSpanList `json:"errorOrigins,omitempty" jsonschema:"The spans where an error started. First page of the error_origins view of the span list."`
+	// ErrorOrigins First page of the error_origins view.
+	ErrorOrigins *SpantypesSpanList `json:"errorOrigins,omitempty" jsonschema:"First page of the error_origins view."`
 
-	// Links Spans that link to other spans. First page of the links view of the span list.
-	Links *SpantypesSpanList `json:"links,omitempty" jsonschema:"Spans that link to other spans. First page of the links view of the span list."`
+	// Links First page of the links view.
+	Links *SpantypesSpanList `json:"links,omitempty" jsonschema:"First page of the links view."`
 
-	// Services Totals for each service of the trace, highest own time first.
-	Services []SpantypesTraceServiceStats `json:"services" jsonschema:"Totals for each service of the trace, highest own time first."`
+	// Services Highest own time first.
+	Services []SpantypesTraceServiceStats `json:"services" jsonschema:"Highest own time first."`
 
-	// TimeSpent Where the time went, same-name siblings counted as one. First page of the time_spent view of the span list.
-	TimeSpent *SpantypesSpanList `json:"timeSpent,omitempty" jsonschema:"Where the time went, same-name siblings counted as one. First page of the time_spent view of the span list."`
+	// TimeSpent First page of the time_spent view.
+	TimeSpent *SpantypesSpanList `json:"timeSpent,omitempty" jsonschema:"First page of the time_spent view."`
 
-	// UnmarkedFailures Spans that are not marked as errors but report a 4xx or 5xx response, a gRPC status other than OK, or an exception event. First page of the unmarked_failures view of the span list.
-	UnmarkedFailures *SpantypesSpanList `json:"unmarkedFailures,omitempty" jsonschema:"Spans that are not marked as errors but report a 4xx or 5xx response, a gRPC status other than OK, or an exception event. First page of the unmarked_failures view of the span list."`
+	// UnmarkedFailures First page of the unmarked_failures view.
+	UnmarkedFailures *SpantypesSpanList `json:"unmarkedFailures,omitempty" jsonschema:"First page of the unmarked_failures view."`
 }

@@ -132,10 +132,10 @@ docs-index:
 ##@ Generated SigNoz API client
 
 # Bump SIGNOZ_SPEC_REF with each SigNoz release, then run `make gen` and commit the result.
-# Pinned to the head of SigNoz/signoz#13745, which adds the trace detail routes. Not a release:
-# move it to the first SigNoz release that has them before this merges.
+# Pinned to the head of SigNoz/signoz#13745, which adds search to the trace detail routes. Not a
+# release: move it to the first SigNoz release that has them before this merges.
 SKAFF_VERSION ?= v0.0.9
-SIGNOZ_SPEC_REF ?= eed2c7d1770b531ba64c080e69c9d32705be5569
+SIGNOZ_SPEC_REF ?= 4547ba6bf71375caab272983e112643659ace58d
 SIGNOZ_SPEC_URL := https://raw.githubusercontent.com/SigNoz/signoz/$(SIGNOZ_SPEC_REF)/docs/api/openapi.yml
 SKAFF := bin/skaff-$(SKAFF_VERSION)
 APICLIENT_DIR := internal/apiclient

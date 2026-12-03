@@ -92,7 +92,7 @@ type GetFieldsValuesParams struct {
 	// SearchText Substring to match: against key names for keys, against the values of name for values. Case-insensitive except for the meter source, where it is case-sensitive and % and _ act as wildcards. For keys, a context prefix such as resource.service.name sets fieldContext when it is empty.
 	SearchText *string `form:"searchText,omitempty" json:"searchText,omitempty"`
 
-	// Name The key whose values to return, such as service.name. A context prefix such as resource.service.name sets fieldContext when it is empty.
+	// Name The key whose values to return, such as service.name. With fieldContext set, it is the stored name as is. Otherwise a context prefix such as resource.service.name sets the context and a type suffix such as service.name:string sets fieldDataType when that is empty; as in filter expressions, a prefixed name also matches a key stored under the full name, whose values come first: log.level returns values of a key named log.level, then of the log field level.
 	Name *string `form:"name,omitempty" json:"name,omitempty"`
 
 	// ExistingQuery Filter expression already applied in the explorer. When set, relatedValues lists the values seen on data matching it.
@@ -114,22 +114,22 @@ type ListSpanMapperGroupsParams struct {
 
 // GetTraceHighlightsParams defines parameters for GetTraceHighlights.
 type GetTraceHighlightsParams struct {
-	// Views The lists to return, each named by its view. Default: all of them.
+	// Views The lists to return. Default: all.
 	Views *[]apitypes.SpantypesSpanListView `form:"views,omitempty" json:"views,omitempty"`
 
-	// Limit Number of spans in each list. Default: 10. Maximum: 1000.
+	// Limit Spans in each list. Default: 10. Maximum: 1000.
 	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // ListTraceSpansParams defines parameters for ListTraceSpans.
 type ListTraceSpansParams struct {
-	// View A quick filter on the spans the route covers. Without it every span the route covers is returned, in the route's own order. With it only the spans of that kind are returned, in that kind's order. Whether a span is of a kind is decided on the whole trace, not only on the spans that matched query. error_origins: the spans where an error started, meaning error spans with no failing child, by start time. unmarked_failures: spans that are not marked as errors but report a 4xx or 5xx response, a gRPC status other than OK, or an exception event, by start time. time_spent: one span for each group of same-name siblings, by the group's total own time. ai_usage: the spans that carry gen_ai token or cost usage, by cost, or by tokens when none has a cost; each includes those attributes. links: the spans that link to other spans, by start time.
+	// View Keeps only the spans of one kind, judged on the whole trace, by start time unless stated. error_origins: error spans with no failing child. unmarked_failures: spans not marked as errors with a 4xx or 5xx response, a non-OK gRPC status or an exception event. time_spent: one span per same-name sibling group, by the group's own time. ai_usage: spans with gen_ai token or cost usage, with those attributes, by cost, else tokens. links: spans that link to other spans.
 	View *apitypes.SpantypesSpanListView `form:"view,omitempty" json:"view,omitempty"`
 
-	// Query Returns only the spans that match. Takes words, a filter expression, or both, for example: worldpay AND has_error = true. Words are matched, ignoring case, against the span name, status message, attributes, resource attributes and events. A filter expression uses the keys of a span, such as kind_string or has_error. When view is also given, query is applied first, and the view then keeps the spans of its kind among the ones that matched.
+	// Query A filter expression, for example: search('worldpay') AND has_error = true. search() matches text, ignoring case, in the name, status message, attributes, resource attributes and events; a second argument limits it to span, attribute, resource or event. Applied before view.
 	Query *string `form:"query,omitempty" json:"query,omitempty"`
 
-	// SelectFields Attributes and resource attributes to include on each span, for example http.route or resource.k8s.pod.name. Without it a span includes only service.name. A field that no returned span has is listed in warnings.
+	// SelectFields Attributes or resource attributes to add to each span, for example http.route or resource.k8s.pod.name. Default: service.name only.
 	SelectFields *[]string `form:"selectFields,omitempty" json:"selectFields,omitempty"`
 
 	// Offset Number of spans to skip. Default: 0.
@@ -141,13 +141,13 @@ type ListTraceSpansParams struct {
 
 // ListTraceSpanAncestorsParams defines parameters for ListTraceSpanAncestors.
 type ListTraceSpanAncestorsParams struct {
-	// View A quick filter on the spans the route covers. Without it every span the route covers is returned, in the route's own order. With it only the spans of that kind are returned, in that kind's order. Whether a span is of a kind is decided on the whole trace, not only on the spans that matched query. error_origins: the spans where an error started, meaning error spans with no failing child, by start time. unmarked_failures: spans that are not marked as errors but report a 4xx or 5xx response, a gRPC status other than OK, or an exception event, by start time. time_spent: one span for each group of same-name siblings, by the group's total own time. ai_usage: the spans that carry gen_ai token or cost usage, by cost, or by tokens when none has a cost; each includes those attributes. links: the spans that link to other spans, by start time.
+	// View Keeps only the spans of one kind, judged on the whole trace, by start time unless stated. error_origins: error spans with no failing child. unmarked_failures: spans not marked as errors with a 4xx or 5xx response, a non-OK gRPC status or an exception event. time_spent: one span per same-name sibling group, by the group's own time. ai_usage: spans with gen_ai token or cost usage, with those attributes, by cost, else tokens. links: spans that link to other spans.
 	View *apitypes.SpantypesSpanListView `form:"view,omitempty" json:"view,omitempty"`
 
-	// Query Returns only the spans that match. Takes words, a filter expression, or both, for example: worldpay AND has_error = true. Words are matched, ignoring case, against the span name, status message, attributes, resource attributes and events. A filter expression uses the keys of a span, such as kind_string or has_error. When view is also given, query is applied first, and the view then keeps the spans of its kind among the ones that matched.
+	// Query A filter expression, for example: search('worldpay') AND has_error = true. search() matches text, ignoring case, in the name, status message, attributes, resource attributes and events; a second argument limits it to span, attribute, resource or event. Applied before view.
 	Query *string `form:"query,omitempty" json:"query,omitempty"`
 
-	// SelectFields Attributes and resource attributes to include on each span, for example http.route or resource.k8s.pod.name. Without it a span includes only service.name. A field that no returned span has is listed in warnings.
+	// SelectFields Attributes or resource attributes to add to each span, for example http.route or resource.k8s.pod.name. Default: service.name only.
 	SelectFields *[]string `form:"selectFields,omitempty" json:"selectFields,omitempty"`
 
 	// Offset Number of spans to skip. Default: 0.
@@ -159,13 +159,13 @@ type ListTraceSpanAncestorsParams struct {
 
 // ListTraceSpanChildrenParams defines parameters for ListTraceSpanChildren.
 type ListTraceSpanChildrenParams struct {
-	// View A quick filter on the spans the route covers. Without it every span the route covers is returned, in the route's own order. With it only the spans of that kind are returned, in that kind's order. Whether a span is of a kind is decided on the whole trace, not only on the spans that matched query. error_origins: the spans where an error started, meaning error spans with no failing child, by start time. unmarked_failures: spans that are not marked as errors but report a 4xx or 5xx response, a gRPC status other than OK, or an exception event, by start time. time_spent: one span for each group of same-name siblings, by the group's total own time. ai_usage: the spans that carry gen_ai token or cost usage, by cost, or by tokens when none has a cost; each includes those attributes. links: the spans that link to other spans, by start time.
+	// View Keeps only the spans of one kind, judged on the whole trace, by start time unless stated. error_origins: error spans with no failing child. unmarked_failures: spans not marked as errors with a 4xx or 5xx response, a non-OK gRPC status or an exception event. time_spent: one span per same-name sibling group, by the group's own time. ai_usage: spans with gen_ai token or cost usage, with those attributes, by cost, else tokens. links: spans that link to other spans.
 	View *apitypes.SpantypesSpanListView `form:"view,omitempty" json:"view,omitempty"`
 
-	// Query Returns only the spans that match. Takes words, a filter expression, or both, for example: worldpay AND has_error = true. Words are matched, ignoring case, against the span name, status message, attributes, resource attributes and events. A filter expression uses the keys of a span, such as kind_string or has_error. When view is also given, query is applied first, and the view then keeps the spans of its kind among the ones that matched.
+	// Query A filter expression, for example: search('worldpay') AND has_error = true. search() matches text, ignoring case, in the name, status message, attributes, resource attributes and events; a second argument limits it to span, attribute, resource or event. Applied before view.
 	Query *string `form:"query,omitempty" json:"query,omitempty"`
 
-	// SelectFields Attributes and resource attributes to include on each span, for example http.route or resource.k8s.pod.name. Without it a span includes only service.name. A field that no returned span has is listed in warnings.
+	// SelectFields Attributes or resource attributes to add to each span, for example http.route or resource.k8s.pod.name. Default: service.name only.
 	SelectFields *[]string `form:"selectFields,omitempty" json:"selectFields,omitempty"`
 
 	// Offset Number of spans to skip. Default: 0.
@@ -177,13 +177,13 @@ type ListTraceSpanChildrenParams struct {
 
 // ListTraceSpanDescendantsParams defines parameters for ListTraceSpanDescendants.
 type ListTraceSpanDescendantsParams struct {
-	// View A quick filter on the spans the route covers. Without it every span the route covers is returned, in the route's own order. With it only the spans of that kind are returned, in that kind's order. Whether a span is of a kind is decided on the whole trace, not only on the spans that matched query. error_origins: the spans where an error started, meaning error spans with no failing child, by start time. unmarked_failures: spans that are not marked as errors but report a 4xx or 5xx response, a gRPC status other than OK, or an exception event, by start time. time_spent: one span for each group of same-name siblings, by the group's total own time. ai_usage: the spans that carry gen_ai token or cost usage, by cost, or by tokens when none has a cost; each includes those attributes. links: the spans that link to other spans, by start time.
+	// View Keeps only the spans of one kind, judged on the whole trace, by start time unless stated. error_origins: error spans with no failing child. unmarked_failures: spans not marked as errors with a 4xx or 5xx response, a non-OK gRPC status or an exception event. time_spent: one span per same-name sibling group, by the group's own time. ai_usage: spans with gen_ai token or cost usage, with those attributes, by cost, else tokens. links: spans that link to other spans.
 	View *apitypes.SpantypesSpanListView `form:"view,omitempty" json:"view,omitempty"`
 
-	// Query Returns only the spans that match. Takes words, a filter expression, or both, for example: worldpay AND has_error = true. Words are matched, ignoring case, against the span name, status message, attributes, resource attributes and events. A filter expression uses the keys of a span, such as kind_string or has_error. When view is also given, query is applied first, and the view then keeps the spans of its kind among the ones that matched.
+	// Query A filter expression, for example: search('worldpay') AND has_error = true. search() matches text, ignoring case, in the name, status message, attributes, resource attributes and events; a second argument limits it to span, attribute, resource or event. Applied before view.
 	Query *string `form:"query,omitempty" json:"query,omitempty"`
 
-	// SelectFields Attributes and resource attributes to include on each span, for example http.route or resource.k8s.pod.name. Without it a span includes only service.name. A field that no returned span has is listed in warnings.
+	// SelectFields Attributes or resource attributes to add to each span, for example http.route or resource.k8s.pod.name. Default: service.name only.
 	SelectFields *[]string `form:"selectFields,omitempty" json:"selectFields,omitempty"`
 
 	// Offset Number of spans to skip. Default: 0.
@@ -302,7 +302,7 @@ type GetRuleHistoryTimelineParams struct {
 
 // ListSavedViewsParams defines parameters for ListSavedViews.
 type ListSavedViewsParams struct {
-	// Source Returns only the views of this explorer page: traces, logs, metrics, meter or ai_observability. Defaults to every source.
+	// Source Returns only the views of this explorer page: traces, logs, metrics, meter, ai_observability or audit. Defaults to every source.
 	Source *apitypes.SavedviewtypesSource `form:"source,omitempty" json:"source,omitempty"`
 
 	// Name Returns only the view with this exact machine name.

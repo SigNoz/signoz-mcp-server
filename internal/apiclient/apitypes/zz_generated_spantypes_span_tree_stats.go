@@ -5,21 +5,20 @@ package apitypes
 
 // SpantypesSpanTreeStats defines model for SpantypesSpanTreeStats.
 type SpantypesSpanTreeStats struct {
-	// ChildCount Number of direct children.
-	ChildCount int `json:"childCount" jsonschema:"Number of direct children."`
+	ChildCount int `json:"childCount"`
 
-	// ErrorAncestorCount Number of ancestors in a row, starting at the parent, that are marked as errors. On an error span it shows how far up the error spread.
-	ErrorAncestorCount int `json:"errorAncestorCount" jsonschema:"Number of ancestors in a row, starting at the parent, that are marked as errors. On an error span it shows how far up the error spread."`
+	// ErrorAncestorCount Ancestors marked as errors in an unbroken run up from the parent: how far an error spread.
+	ErrorAncestorCount int `json:"errorAncestorCount" jsonschema:"Ancestors marked as errors in an unbroken run up from the parent: how far an error spread."`
 
-	// Level Depth in the trace: 0 for a root, 1 for its children, and so on.
-	Level int `json:"level" jsonschema:"Depth in the trace: 0 for a root, 1 for its children, and so on."`
+	// Level 0 for a root.
+	Level int `json:"level" jsonschema:"0 for a root."`
 
-	// OwnTimeNano Time spent in the span itself, in nanoseconds: its duration minus the time its children cover.
-	OwnTimeNano int `json:"ownTimeNano" jsonschema:"Time spent in the span itself, in nanoseconds: its duration minus the time its children cover."`
+	// OwnTimeNano Duration minus the time its children cover.
+	OwnTimeNano int `json:"ownTimeNano" jsonschema:"Duration minus the time its children cover."`
 
-	// SameNameSiblings Totals for the spans that share this span's name and parent, this span included. Omitted when no other span does.
-	SameNameSiblings *SpantypesSameNameSiblingStats `json:"sameNameSiblings,omitempty" jsonschema:"Totals for the spans that share this span's name and parent, this span included. Omitted when no other span does."`
+	// SameNameSiblings Totals for the spans with this span's name and parent. Omitted when it has none.
+	SameNameSiblings *SpantypesSameNameSiblingStats `json:"sameNameSiblings,omitempty" jsonschema:"Totals for the spans with this span's name and parent. Omitted when it has none."`
 
-	// SubtreeSpanCount Number of spans below this one, at any depth.
-	SubtreeSpanCount int `json:"subtreeSpanCount" jsonschema:"Number of spans below this one, at any depth."`
+	// SubtreeSpanCount Spans below this one, at any depth.
+	SubtreeSpanCount int `json:"subtreeSpanCount" jsonschema:"Spans below this one, at any depth."`
 }

@@ -139,7 +139,7 @@
           "description": "Read this before composing config for signoz_create_notification_channel or signoz_update_notification_channel unless already read in the same prepared operation. It lists every provider kind SigNoz accepts, each kind's config.spec fields with the required ones marked, and a worked create payload per kind plus two replacement configs.",
           "mimeType": "text/markdown",
           "name": "Notification Channel Reference and Examples",
-          "size": 16538,
+          "size": 16554,
           "uri": "signoz://notification-channel/examples"
         },
         {
@@ -167,7 +167,7 @@
           "description": "Read this after signoz://view/instructions when composing a saved view. It provides complete typed spec payloads for traces, logs, metrics, and Cost Meter sources.",
           "mimeType": "text/markdown",
           "name": "Saved View Examples",
-          "size": 6742,
+          "size": 8053,
           "uri": "signoz://view/examples"
         },
         {

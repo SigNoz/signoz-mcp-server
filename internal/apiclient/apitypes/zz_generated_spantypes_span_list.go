@@ -5,12 +5,11 @@ package apitypes
 
 // SpantypesSpanList defines model for SpantypesSpanList.
 type SpantypesSpanList struct {
-	// Items The spans of this page.
-	Items []SpantypesSpanItem `json:"items" jsonschema:"The spans of this page."`
+	Items []SpantypesSpanItem `json:"items"`
 
-	// Total Number of spans that match the request, across all pages.
-	Total int `json:"total" jsonschema:"Number of spans that match the request, across all pages."`
+	// Total Matching spans across all pages.
+	Total int `json:"total" jsonschema:"Matching spans across all pages."`
 
-	// Warnings Reasons the result may be incomplete, for example a query key that is not known or a selected field that no returned span has. Omitted when there are none.
-	Warnings *[]string `json:"warnings,omitempty" jsonschema:"Reasons the result may be incomplete, for example a query key that is not known or a selected field that no returned span has. Omitted when there are none."`
+	// Warnings Why the result may be incomplete, for example an unknown query key or a selected field no returned span has.
+	Warnings *[]string `json:"warnings,omitempty" jsonschema:"Why the result may be incomplete, for example an unknown query key or a selected field no returned span has."`
 }

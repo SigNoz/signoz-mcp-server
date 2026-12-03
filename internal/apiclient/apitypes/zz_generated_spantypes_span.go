@@ -5,69 +5,63 @@ package apitypes
 
 // SpantypesSpan defines model for SpantypesSpan.
 type SpantypesSpan struct {
-	// Attributes Span attributes. A span read by ID has all of them; a span in a list has only the selected ones.
-	Attributes map[string]interface{} `json:"attributes" jsonschema:"Span attributes. A span read by ID has all of them; a span in a list has only the selected ones."`
+	// Attributes All of them for a span read by ID; the selected ones in a list.
+	Attributes map[string]interface{} `json:"attributes" jsonschema:"All of them for a span read by ID; the selected ones in a list."`
 
-	// DbName Database name. Left out when the span has none, and in a list unless selected.
-	DbName *string `json:"db_name,omitempty" jsonschema:"Database name. Left out when the span has none, and in a list unless selected."`
+	// DbName Omitted when empty, and in a list unless selected.
+	DbName *string `json:"db_name,omitempty" jsonschema:"Omitted when empty, and in a list unless selected."`
 
-	// DbOperation Database operation. Left out when the span has none, and in a list unless selected.
-	DbOperation *string `json:"db_operation,omitempty" jsonschema:"Database operation. Left out when the span has none, and in a list unless selected."`
+	// DbOperation Omitted when empty, and in a list unless selected.
+	DbOperation  *string `json:"db_operation,omitempty" jsonschema:"Omitted when empty, and in a list unless selected."`
+	DurationNano int     `json:"duration_nano"`
 
-	// DurationNano Duration, in nanoseconds.
-	DurationNano int `json:"duration_nano" jsonschema:"Duration, in nanoseconds."`
+	// Events All of them for a span read by ID; none in a list.
+	Events []SpantypesEvent `json:"events" jsonschema:"All of them for a span read by ID; none in a list."`
 
-	// Events Span events. A span read by ID has all of them; a span in a list has none.
-	Events []SpantypesEvent `json:"events" jsonschema:"Span events. A span read by ID has all of them; a span in a list has none."`
+	// ExternalHttpMethod Method of an outgoing HTTP call. Omitted when empty, and in a list unless selected.
+	ExternalHttpMethod *string `json:"external_http_method,omitempty" jsonschema:"Method of an outgoing HTTP call. Omitted when empty, and in a list unless selected."`
 
-	// ExternalHttpMethod HTTP request method of an outgoing call. Left out when the span has none, and in a list unless selected.
-	ExternalHttpMethod *string `json:"external_http_method,omitempty" jsonschema:"HTTP request method of an outgoing call. Left out when the span has none, and in a list unless selected."`
+	// ExternalHttpUrl Host of an outgoing HTTP call. Omitted when empty, and in a list unless selected.
+	ExternalHttpUrl *string `json:"external_http_url,omitempty" jsonschema:"Host of an outgoing HTTP call. Omitted when empty, and in a list unless selected."`
+	HasError        bool    `json:"has_error"`
 
-	// ExternalHttpUrl Host of the URL of an outgoing call. Left out when the span has none, and in a list unless selected.
-	ExternalHttpUrl *string `json:"external_http_url,omitempty" jsonschema:"Host of the URL of an outgoing call. Left out when the span has none, and in a list unless selected."`
+	// HttpHost Host or server address. Omitted when empty, and in a list unless selected.
+	HttpHost *string `json:"http_host,omitempty" jsonschema:"Host or server address. Omitted when empty, and in a list unless selected."`
 
-	// HasError Whether the span is marked as an error.
-	HasError bool `json:"has_error" jsonschema:"Whether the span is marked as an error."`
+	// HttpMethod Omitted when empty, and in a list unless selected.
+	HttpMethod *string `json:"http_method,omitempty" jsonschema:"Omitted when empty, and in a list unless selected."`
 
-	// HttpHost HTTP host or server address. Left out when the span has none, and in a list unless selected.
-	HttpHost *string `json:"http_host,omitempty" jsonschema:"HTTP host or server address. Left out when the span has none, and in a list unless selected."`
+	// HttpUrl Omitted when empty, and in a list unless selected.
+	HttpUrl *string `json:"http_url,omitempty" jsonschema:"Omitted when empty, and in a list unless selected."`
 
-	// HttpMethod HTTP request method. Left out when the span has none, and in a list unless selected.
-	HttpMethod *string `json:"http_method,omitempty" jsonschema:"HTTP request method. Left out when the span has none, and in a list unless selected."`
-
-	// HttpUrl HTTP request URL. Left out when the span has none, and in a list unless selected.
-	HttpUrl *string `json:"http_url,omitempty" jsonschema:"HTTP request URL. Left out when the span has none, and in a list unless selected."`
-
-	// KindString Span kind, for example Server, Client or Internal.
-	KindString string `json:"kind_string" jsonschema:"Span kind, for example Server, Client or Internal."`
+	// KindString For example Server, Client or Internal.
+	KindString string `json:"kind_string" jsonschema:"For example Server, Client or Internal."`
 	Name       string `json:"name"`
 
-	// ParentSpanId ID of the parent span. Empty for a root.
-	ParentSpanId string `json:"parent_span_id" jsonschema:"ID of the parent span. Empty for a root."`
+	// ParentSpanId Empty for a root.
+	ParentSpanId string `json:"parent_span_id" jsonschema:"Empty for a root."`
 
-	// References References to other spans: the parent as CHILD_OF, and each span link as FOLLOWS_FROM.
-	References []SpantypesOtelSpanRef `json:"references" jsonschema:"References to other spans: the parent as CHILD_OF, and each span link as FOLLOWS_FROM."`
+	// References The parent as CHILD_OF, and each span link as FOLLOWS_FROM.
+	References []SpantypesOtelSpanRef `json:"references" jsonschema:"The parent as CHILD_OF, and each span link as FOLLOWS_FROM."`
 
-	// Resource Resource attributes. Always includes service.name. A span read by ID has all of them; a span in a list also has the selected ones.
-	Resource map[string]string `json:"resource" jsonschema:"Resource attributes. Always includes service.name. A span read by ID has all of them; a span in a list also has the selected ones."`
+	// Resource Always has service.name. All of them for a span read by ID; the selected ones in a list.
+	Resource map[string]string `json:"resource" jsonschema:"Always has service.name. All of them for a span read by ID; the selected ones in a list."`
 
-	// ResponseStatusCode HTTP or gRPC status code of the response, for example 404. Empty when the span has none.
-	ResponseStatusCode string `json:"response_status_code" jsonschema:"HTTP or gRPC status code of the response, for example 404. Empty when the span has none."`
+	// ResponseStatusCode HTTP or gRPC status code, for example 404.
+	ResponseStatusCode string `json:"response_status_code" jsonschema:"HTTP or gRPC status code, for example 404."`
 
-	// Scope Instrumentation scope. Left out when the span has none, and in a list unless selected.
-	Scope  *SpantypesScope `json:"scope,omitempty" jsonschema:"Instrumentation scope. Left out when the span has none, and in a list unless selected."`
-	SpanId string          `json:"span_id"`
+	// Scope Instrumentation scope. Omitted when empty, and in a list unless selected.
+	Scope            *SpantypesScope `json:"scope,omitempty" jsonschema:"Instrumentation scope. Omitted when empty, and in a list unless selected."`
+	SpanId           string          `json:"span_id"`
+	StatusCodeString string          `json:"status_code_string"`
 
-	// StatusCodeString OpenTelemetry status code of the span.
-	StatusCodeString string `json:"status_code_string" jsonschema:"OpenTelemetry status code of the span."`
+	// StatusMessage Usually the error text.
+	StatusMessage string `json:"status_message" jsonschema:"Usually the error text."`
 
-	// StatusMessage Status message, usually the error text. Empty when the span has none.
-	StatusMessage string `json:"status_message" jsonschema:"Status message, usually the error text. Empty when the span has none."`
-
-	// TimeUnix Start time, in milliseconds since the Unix epoch.
-	TimeUnix int    `json:"time_unix" jsonschema:"Start time, in milliseconds since the Unix epoch."`
+	// TimeUnix Start time, in Unix milliseconds.
+	TimeUnix int    `json:"time_unix" jsonschema:"Start time, in Unix milliseconds."`
 	TraceId  string `json:"trace_id"`
 
-	// TraceState W3C trace state. Left out when the span has none, and in a list unless selected.
-	TraceState *string `json:"trace_state,omitempty" jsonschema:"W3C trace state. Left out when the span has none, and in a list unless selected."`
+	// TraceState W3C trace state. Omitted when empty, and in a list unless selected.
+	TraceState *string `json:"trace_state,omitempty" jsonschema:"W3C trace state. Omitted when empty, and in a list unless selected."`
 }
