@@ -1356,6 +1356,13 @@ func (m *MCPServer) buildHTTP(s *mcp.Server) *http.Server {
 	mux.HandleFunc("/readyz", readyHandler)
 	mux.HandleFunc("/healthz", readyHandler)
 
+	if token := m.config.OpenAIAppsChallengeToken; token != "" {
+		mux.HandleFunc("GET /.well-known/openai-apps-challenge", func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			_, _ = fmt.Fprint(w, token)
+		})
+	}
+
 	if m.config.OAuthEnabled {
 		oauthHandler := oauth.NewHandler(m.logger, m.config, m.trackOAuthEvent, m.meters)
 		mux.HandleFunc("GET /.well-known/oauth-protected-resource", oauthHandler.HandleProtectedResourceMetadata)
