@@ -5,8 +5,9 @@ teach against the pinned release. One service holds an expensive looping AI
 trace, a cheap AI trace, and a plain trace, so ordering, counting, and exclusion
 assertions can fail: builder_ai_query keeps only AI traces, per-trace filters
 and order keys pick between the two AI traces, per-trace order keys are rejected
-on span rows, plain trace rows come back slowest first, per-trace aggregates
-agree with the trace rows, and a builder_ai_query runs through
+on span rows, a timestamp order on AI trace rows sorts by latest activity, plain
+trace rows come back slowest first, per-trace aggregates agree with the trace
+rows, and a builder_ai_query runs through
 signoz_execute_builder_query and round-trips in an alert and a dashboard panel.
 """
 
@@ -172,6 +173,14 @@ def test_ai_trace_rows_order_by_per_trace_tokens(mcp_client: MCPClient, seeded: 
     assert [r["trace_id"] for r in most_tokens_first] == [seeded.looping, seeded.cheap]
     fewest_tokens_first = ai_rows(mcp_client, seeded, "trace", orderBy="trace.total_tokens asc")
     assert [r["trace_id"] for r in fewest_tokens_first] == [seeded.cheap, seeded.looping]
+
+
+def test_ai_trace_rows_ordered_by_timestamp_sort_by_latest_activity(mcp_client: MCPClient, seeded: Seeded) -> None:
+    """A trace row has no timestamp; the server sends trace.last_activity_time, which SigNoz accepts."""
+    by_timestamp = [r["trace_id"] for r in ai_rows(mcp_client, seeded, "trace", orderBy="timestamp asc")]
+    by_activity = [r["trace_id"] for r in ai_rows(mcp_client, seeded, "trace", orderBy="trace.last_activity_time asc")]
+    assert sorted(by_timestamp) == sorted([seeded.looping, seeded.cheap]), by_timestamp
+    assert by_timestamp == by_activity
 
 
 def test_plain_trace_rows_come_back_slowest_first(mcp_client: MCPClient, seeded: Seeded) -> None:
