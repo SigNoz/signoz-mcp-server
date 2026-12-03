@@ -12,6 +12,7 @@ import (
 	"maps"
 	"regexp"
 	"slices"
+	"sort"
 	"strings"
 
 	signozclient "github.com/SigNoz/signoz-mcp-server/internal/client"
@@ -26,6 +27,7 @@ const (
 	// Notes appear twice in a result: in its structured content and as text blocks.
 	traceNoteRoom           = 4_000
 	traceValueCut           = 500
+	traceValueFloor         = 100
 	traceThreadMessageCut   = 1_000
 	traceOverviewBesideSpan = 5
 	traceThreadView         = "thread"
@@ -139,7 +141,6 @@ func parseTraceDetailsCall(args map[string]any) (*traceDetailsCall, *mcp.CallToo
 	return call, nil
 }
 
-// cleanTraceID accepts a dashed UUID and a whole traceparent header.
 func cleanTraceID(raw string) string {
 	value := strings.ToLower(strings.TrimSpace(raw))
 	if header := traceparentHeader.FindStringSubmatch(value); header != nil {
@@ -163,7 +164,6 @@ func (h *Handler) traceOverview(ctx context.Context, client signozclient.Client,
 	return h.traceResult(ctx, overview, webURL, append(notes, traceCutNote(cut)))
 }
 
-// fetchTraceOverview returns SigNoz's highlights object with the trace summary added.
 func (h *Handler) fetchTraceOverview(ctx context.Context, client signozclient.Client, traceID string, views []string, pageSize int) (map[string]any, *mcp.CallToolResult) {
 	summary, errResult := h.fetchTrace(ctx, traceID, "summary", nil, func() (json.RawMessage, error) {
 		return client.GetTraceSummary(ctx, traceID)
@@ -171,7 +171,7 @@ func (h *Handler) fetchTraceOverview(ctx context.Context, client signozclient.Cl
 	if errResult != nil {
 		return nil, errResult
 	}
-	overview, errResult := h.fetchTrace(ctx, traceID, "highlights", []string{"services"}, func() (json.RawMessage, error) {
+	overview, errResult := h.fetchTrace(ctx, traceID, "highlights", map[string]string{"services": "array"}, func() (json.RawMessage, error) {
 		return client.GetTraceHighlights(ctx, traceID, views, pageSize)
 	})
 	if errResult != nil {
@@ -181,8 +181,6 @@ func (h *Handler) fetchTraceOverview(ctx context.Context, client signozclient.Cl
 	return overview, nil
 }
 
-// shortenTraceOverview drops spans from the end of the overview's views until
-// whole fits the size limit, and says where each view continues.
 func shortenTraceOverview(overview, whole map[string]any) []string {
 	var views []string
 	for key, value := range overview {
@@ -229,7 +227,7 @@ func (h *Handler) traceSingleSpan(ctx context.Context, client signozclient.Clien
 	if errResult != nil {
 		return errResult
 	}
-	notes := fitTraceSpan(span)
+	notes := fitTraceSpan(span, "", traceResultLimit-traceNoteRoom)
 
 	payload := map[string]any{"span": span}
 	if call.includeOverview {
@@ -253,21 +251,19 @@ func (h *Handler) traceSingleSpan(ctx context.Context, client signozclient.Clien
 	return h.traceResult(ctx, payload, webURL, notes)
 }
 
-// fitTraceSpan keeps a span within one result. Its values stay whole unless it
-// is too long; then the longest values are cut, and if that is not enough,
-// events are dropped from the end.
-func fitTraceSpan(span map[string]any) []string {
-	limit := traceResultLimit - traceNoteRoom
+// fitTraceSpan keeps a span within limit. Values are cut before whole fields
+// are dropped, because a cut value still shows what the field holds.
+func fitTraceSpan(span map[string]any, path string, limit int) []string {
 	original := encodeJSON(span)
 	if clientLen(original) <= limit {
 		return nil
 	}
 	var notes, cut []string
-	for valueLimit := limit / 2; valueLimit >= traceValueCut; valueLimit /= 2 {
+	for valueLimit := limit / 2; valueLimit >= traceValueFloor; valueLimit /= 2 {
 		// Each pass starts from the span as SigNoz sent it, so a note gives each value's full length.
 		fresh := decodeTraceObject(original)
 		cut = nil
-		cutLongValues(fresh, "", valueLimit, &cut)
+		cutLongValues(fresh, path, valueLimit, &cut)
 		clear(span)
 		maps.Copy(span, fresh)
 		if clientLen(encodeJSON(span)) <= limit {
@@ -275,19 +271,42 @@ func fitTraceSpan(span map[string]any) []string {
 		}
 	}
 	if len(cut) > 0 {
-		notes = append(notes, fmt.Sprintf("The span is too long for one result, so its longest values were cut: %s.", strings.Join(cut, "; ")))
+		notes = append(notes, fmt.Sprintf("The span is too long for one result, so its longest values were cut: %s.", listTraceCuts(cut)))
 	}
-	if events, ok := span["events"].([]any); ok {
-		kept := events
-		for len(kept) > 0 && clientLen(encodeJSON(span)) > limit {
-			kept = kept[:len(kept)-1]
-			span["events"] = kept
-		}
-		if len(kept) < len(events) {
-			notes = append(notes, fmt.Sprintf("events shows the first %d of %d to fit the size limit.", len(kept), len(events)))
-		}
+	if events, ok := span["events"].([]any); ok && clientLen(encodeJSON(span)) > limit {
+		kept := keepFittingPrefix(span, len(events), limit, func(n int) { span["events"] = events[:n] })
+		notes = append(notes, fmt.Sprintf("%s shows the first %d of %d to fit the size limit.", tracePath(path, "events"), kept, len(events)))
+	}
+	if attributes, ok := span["attributes"].(map[string]any); ok && clientLen(encodeJSON(span)) > limit {
+		names := slices.Sorted(maps.Keys(attributes))
+		kept := keepFittingPrefix(span, len(names), limit, func(n int) {
+			subset := make(map[string]any, n)
+			for _, name := range names[:n] {
+				subset[name] = attributes[name]
+			}
+			span["attributes"] = subset
+		})
+		notes = append(notes, fmt.Sprintf("%s shows the first %d of %d by name to fit the size limit.", tracePath(path, "attributes"), kept, len(names)))
 	}
 	return notes
+}
+
+// keepFittingPrefix applies the longest prefix, of at most n entries, with
+// which span fits within limit, and returns its length.
+func keepFittingPrefix(span map[string]any, n, limit int, apply func(int)) int {
+	kept := max(sort.Search(n+1, func(k int) bool {
+		apply(k)
+		return clientLen(encodeJSON(span)) > limit
+	})-1, 0)
+	apply(kept)
+	return kept
+}
+
+func tracePath(path, key string) string {
+	if path == "" {
+		return key
+	}
+	return path + "." + key
 }
 
 func decodeTraceObject(data []byte) map[string]any {
@@ -315,21 +334,30 @@ func (h *Handler) traceSpanList(ctx context.Context, client signozclient.Client,
 	if errResult != nil {
 		return errResult
 	}
-	data, errResult := h.fetchTrace(ctx, call.traceID, "spans", []string{"items", "total"}, func() (json.RawMessage, error) {
+	data, errResult := h.fetchTrace(ctx, call.traceID, "spans", map[string]string{"items": "array", "total": "number"}, func() (json.RawMessage, error) {
 		return client.ListTraceSpans(ctx, call.traceID, call.spanID, traceScopeRoutes[scope], view, call.search, call.selectFields, position.Offset, call.pageSize)
 	})
 	if errResult != nil {
 		return errResult
 	}
 
-	var cut []string
+	var cut, notes []string
 	items, _ := data["items"].([]any)
 	shown := make([]any, 0, len(items))
+	room := traceResultLimit - traceNoteRoom
 	size := 0
 	for i, item := range items {
 		cutLongValues(item, fmt.Sprintf("items[%d]", i), traceValueCut, &cut)
-		size += clientLen(encodeJSON(item)) + 1
-		if len(shown) > 0 && size > traceResultLimit-traceNoteRoom {
+		itemSize := clientLen(encodeJSON(item)) + 1
+		// A page always shows its first item, so that item alone must fit.
+		if object, ok := item.(map[string]any); ok && len(shown) == 0 && itemSize > room {
+			if span, ok := object["span"].(map[string]any); ok {
+				notes = append(notes, fitTraceSpan(span, fmt.Sprintf("items[%d].span", i), room-(itemSize-clientLen(encodeJSON(span))))...)
+				itemSize = clientLen(encodeJSON(item)) + 1
+			}
+		}
+		size += itemSize
+		if len(shown) > 0 && size > room {
 			break
 		}
 		shown = append(shown, item)
@@ -339,7 +367,6 @@ func (h *Handler) traceSpanList(ctx context.Context, client signozclient.Client,
 	total, _, _ := looseInt(data["total"])
 	last := position.Offset + len(shown)
 	pagination := map[string]any{"hasMore": int64(last) < total}
-	var notes []string
 	switch {
 	case len(shown) == 0:
 		notes = append(notes, fmt.Sprintf("No spans on this page; %d match in all.", total))
@@ -367,7 +394,7 @@ func (h *Handler) traceThread(ctx context.Context, client signozclient.Client, c
 		return errResult
 	}
 	fetch := func(limit int) (map[string]any, *mcp.CallToolResult) {
-		return h.fetchTrace(ctx, call.traceID, "thread", []string{"spans"}, func() (json.RawMessage, error) {
+		return h.fetchTrace(ctx, call.traceID, "thread", map[string]string{"spans": "array"}, func() (json.RawMessage, error) {
 			return client.GetTraceThread(ctx, call.traceID, limit, position.Thread)
 		})
 	}
@@ -418,8 +445,7 @@ func (h *Handler) traceThread(ctx context.Context, client signozclient.Client, c
 	return h.traceResult(ctx, map[string]any{"spans": fit, "pagination": pagination}, webURL, notes)
 }
 
-// trimTraceThreadSpan drops what a conversation does not need from a span and
-// cuts its messages. Fields SigNoz adds later pass through.
+// Fields SigNoz adds to a thread span later pass through.
 func trimTraceThreadSpan(raw any) any {
 	span, ok := raw.(map[string]any)
 	if !ok {
@@ -435,8 +461,6 @@ func trimTraceThreadSpan(raw any) any {
 	return cutLongValues(span, "", traceThreadMessageCut, &cut)
 }
 
-// fitTraceThreadSpan drops the oldest input messages of a span that is too long
-// on its own and returns how many it dropped.
 func fitTraceThreadSpan(span map[string]any) int {
 	messages, _ := span["formattedInput"].([]any)
 	dropped := 0
@@ -448,9 +472,9 @@ func fitTraceThreadSpan(span map[string]any) int {
 	return dropped
 }
 
-// fetchTrace decodes the data object of a trace route. A response without the
-// keys the handler reads is reported, not read as empty.
-func (h *Handler) fetchTrace(ctx context.Context, traceID, route string, required []string, call func() (json.RawMessage, error)) (map[string]any, *mcp.CallToolResult) {
+// fetchTrace decodes the data object of a trace route. A response whose keys
+// the handler reads are missing or of another JSON type is reported, not read as empty.
+func (h *Handler) fetchTrace(ctx context.Context, traceID, route string, required map[string]string, call func() (json.RawMessage, error)) (map[string]any, *mcp.CallToolResult) {
 	body, err := call()
 	if err != nil {
 		h.logUpstreamFailure(ctx, "Failed to get trace details", err, slog.String("traceId", traceID), slog.String("route", route))
@@ -462,14 +486,18 @@ func (h *Handler) fetchTrace(ctx context.Context, traceID, route string, require
 	decoder := json.NewDecoder(bytes.NewReader(body))
 	decoder.UseNumber()
 	decodeErr := decoder.Decode(&envelope)
-	for _, key := range required {
-		if _, ok := envelope.Data[key]; !ok {
-			decodeErr = fmt.Errorf("data.%s is missing", key)
+	for key, kind := range required {
+		if got := jsonKind(envelope.Data[key]); got != kind {
+			decodeErr = fmt.Errorf("data.%s is %s, not %s", key, got, kind)
 		}
 	}
 	if decodeErr != nil || envelope.Data == nil {
+		problem := "data is missing"
+		if decodeErr != nil {
+			problem = decodeErr.Error()
+		}
 		h.logger.WarnContext(ctx, "Unexpected response shape from a trace details route; the upstream contract may have changed",
-			slog.String("traceId", traceID), slog.String("route", route), slog.String("response", logpkg.TruncBody(body)))
+			slog.String("traceId", traceID), slog.String("route", route), slog.String("problem", problem), slog.String("response", logpkg.TruncBody(body)))
 		return nil, upstreamResponseError(fmt.Sprintf("SigNoz returned the trace %s in a shape this tool does not know; retry, and report it if it persists", route))
 	}
 	return envelope.Data, nil
@@ -479,7 +507,35 @@ func (h *Handler) traceResult(ctx context.Context, payload map[string]any, webUR
 	if webURL != "" {
 		payload["webUrl"] = webURL
 	}
-	return structuredResultWithNotes(ctx, h.logger, encodeJSON(payload), notes...)
+	res := structuredResultWithNotes(ctx, h.logger, encodeJSON(payload), notes...)
+	size := 0
+	for _, block := range res.Content {
+		if text, ok := mcp.AsTextContent(block); ok {
+			size += clientLen([]byte(text.Text))
+		}
+	}
+	if size > traceResultLimit {
+		h.logger.WarnContext(ctx, "Trace details result is over the size limit", slog.Int("size", size), slog.Int("limit", traceResultLimit))
+	}
+	return res
+}
+
+func jsonKind(value any) string {
+	switch value.(type) {
+	case []any:
+		return "array"
+	case map[string]any:
+		return "object"
+	case json.Number:
+		return "number"
+	case string:
+		return "string"
+	case bool:
+		return "boolean"
+	case nil:
+		return "null"
+	}
+	return "unknown"
 }
 
 // unusedTraceInputs names the inputs a result did not use, so none is ignored silently.
@@ -501,14 +557,16 @@ func traceCutNote(cut []string) string {
 	if len(cut) == 0 {
 		return ""
 	}
-	shown, more := cut, ""
-	if len(cut) > 8 {
-		shown, more = cut[:8], fmt.Sprintf("; and %d more", len(cut)-8)
-	}
-	return fmt.Sprintf("Values over %d characters were cut: %s%s. Open a span with spanId for its values whole.", traceValueCut, strings.Join(shown, "; "), more)
+	return fmt.Sprintf("Values over %d characters were cut: %s. Open a span with spanId for its values whole.", traceValueCut, listTraceCuts(cut))
 }
 
-// cutLongValues cuts, in place, every string longer than limit and records where.
+func listTraceCuts(cut []string) string {
+	if len(cut) <= 8 {
+		return strings.Join(cut, "; ")
+	}
+	return strings.Join(cut[:8], "; ") + fmt.Sprintf("; and %d more", len(cut)-8)
+}
+
 func cutLongValues(value any, path string, limit int, cut *[]string) any {
 	switch typed := value.(type) {
 	case string:
@@ -534,8 +592,6 @@ func cutLongValues(value any, path string, limit int, cut *[]string) any {
 	return value
 }
 
-// traceCursor is what the opaque cursor holds: the call it belongs to, and the
-// position of the next page.
 type traceCursor struct {
 	Kind   string `json:"k"`
 	Offset int    `json:"o,omitempty"`

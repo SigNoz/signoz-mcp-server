@@ -96,8 +96,9 @@ Constraints:
 ### 2026-11-27 — A single span keeps its values whole
 
 - Decision: `traceId` with `spanId` returns the span as SigNoz sends it. Only a span too long for one
-  result has its longest values cut, then its events dropped from the end. `selectFields` applies to
-  lists only.
+  result has its longest values cut, down to 100 characters, then its events and then its attributes
+  dropped from the end. The first span of a list page is fitted the same way. `selectFields` applies
+  to lists only.
 - Rationale: `/spans/{spanID}` has no field selection, so reading one value whole meant fetching the
   span again and picking it out in the MCP server. That existed only to undo a 500-character cut the
   tool itself made, and it cost an extra call on the stack-trace eval question.

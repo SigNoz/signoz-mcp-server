@@ -105,6 +105,16 @@ func traceErrorCode(t *testing.T, res *mcp.CallToolResult) string {
 	return code
 }
 
+// traceResultSize is the size of every block of a result as a client counts it.
+func traceResultSize(res *mcp.CallToolResult) int {
+	total := 0
+	for _, block := range res.Content {
+		text, _ := mcp.AsTextContent(block)
+		total += clientLen([]byte(text.Text))
+	}
+	return total
+}
+
 func traceCursorIn(t *testing.T, out traceToolResult) string {
 	t.Helper()
 	pagination, _ := out.payload["pagination"].(map[string]any)
@@ -179,19 +189,49 @@ func TestGetTraceDetails_SingleSpanKeepsValuesWholeAndListsCutThem(t *testing.T)
 	assert.LessOrEqual(t, clientLen([]byte(long.text)), traceResultLimit)
 }
 
-func TestGetTraceDetails_SpanWithManyEventsStaysWithinOneResult(t *testing.T) {
+func TestGetTraceDetails_SpanTooLongForOneResultStaysWithinIt(t *testing.T) {
 	events := make([]any, 1000)
 	for i := range events {
 		events[i] = map[string]any{"name": "retry", "attributeMap": map[string]any{"detail": strings.Repeat("y", 200)}}
 	}
-	h, _ := traceUpstream(t, map[string]traceRoute{testTraceBase + "/spans/" + testSpanID: traceJSON(map[string]any{"span_id": testSpanID, "name": "Worker.run", "events": events})})
+	// Values under the 500-character list cut, but too many of them to fit.
+	medium := map[string]any{}
+	for i := range 200 {
+		medium[fmt.Sprintf("payload.%03d", i)] = strings.Repeat("m", 400)
+	}
+	// Values too short to cut.
+	short := map[string]any{}
+	for i := range 5000 {
+		short[fmt.Sprintf("tag.%04d", i)] = "on"
+	}
 
-	_, out := callTraceDetails(t, h, map[string]any{"traceId": testTraceID, "spanId": testSpanID})
+	for _, tc := range []struct {
+		name string
+		span map[string]any
+		note string
+	}{
+		{"many events", map[string]any{"events": events}, "events shows the first"},
+		{"many medium values", map[string]any{"attributes": medium}, "its longest values were cut: attributes.payload."},
+		{"many short attributes", map[string]any{"attributes": short}, "attributes shows the first"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.span["span_id"], tc.span["name"] = testSpanID, "Worker.run"
+			body := traceJSON(tc.span)
+			h, _ := traceUpstream(t, map[string]traceRoute{
+				testTraceBase + "/spans/" + testSpanID: body,
+				testTraceBase + "/spans":               traceJSON(map[string]any{"total": 1, "items": []any{map[string]any{"span": tc.span}}}),
+			})
 
-	shown := len(out.payload["span"].(map[string]any)["events"].([]any))
-	assert.Less(t, shown, 1000)
-	assert.Contains(t, out.notes, fmt.Sprintf("events shows the first %d of 1000 to fit the size limit.", shown))
-	assert.LessOrEqual(t, clientLen([]byte(out.text)), traceResultLimit)
+			res, out := callTraceDetails(t, h, map[string]any{"traceId": testTraceID, "spanId": testSpanID})
+			assert.Contains(t, out.notes, tc.note)
+			assert.LessOrEqual(t, traceResultSize(res), traceResultLimit, "the whole result, notes included")
+
+			// A list page always shows its first span, so that span is fitted too.
+			res, out = callTraceDetails(t, h, map[string]any{"traceId": testTraceID, "scope": "all"})
+			assert.Len(t, out.payload["items"], 1)
+			assert.LessOrEqual(t, traceResultSize(res), traceResultLimit, "the whole list page, notes included")
+		})
+	}
 }
 
 func TestGetTraceDetails_ListsPickTheRouteByScope(t *testing.T) {
@@ -268,12 +308,7 @@ func TestGetTraceDetails_ListPageEndsAtTheSizeLimit(t *testing.T) {
 	*requests = nil
 	_, _ = callTraceDetails(t, h, map[string]any{"traceId": testTraceID, "scope": "all", "pageSize": 200, "cursor": traceCursorIn(t, out)})
 	assert.Equal(t, []string{fmt.Sprintf("%s/spans?limit=200&offset=%d", testTraceBase, shown)}, *requests)
-	total := 0
-	for _, block := range res.Content {
-		text, _ := mcp.AsTextContent(block)
-		total += clientLen([]byte(text.Text))
-	}
-	assert.LessOrEqual(t, total, traceResultLimit, "the whole result, notes included, as a client counts it")
+	assert.LessOrEqual(t, traceResultSize(res), traceResultLimit, "the whole result, notes included, as a client counts it")
 }
 
 func TestGetTraceDetails_ThreadKeepsMessagesAndDropsAttributes(t *testing.T) {
@@ -359,9 +394,11 @@ func TestGetTraceDetails_SigNozErrorsReachTheAgent(t *testing.T) {
 	invalid := traceFixture(t, "invalid_view.json")
 	invalid.status = http.StatusBadRequest
 	changed := "/api/v1/traces/" + strings.Repeat("0", 32)
+	retyped := "/api/v1/traces/" + strings.Repeat("1", 32)
 	h, requests := traceUpstream(t, map[string]traceRoute{
 		testTraceBase + "/spans": invalid,
 		changed + "/spans":       traceJSON(map[string]any{"total": 3}),
+		retyped + "/spans":       traceJSON(map[string]any{"total": 3, "items": map[string]any{}}),
 	})
 
 	// SigNoz, not this tool, knows the views.
@@ -376,7 +413,9 @@ func TestGetTraceDetails_SigNozErrorsReachTheAgent(t *testing.T) {
 	assert.Equal(t, CodeNotFound, traceErrorCode(t, res))
 	assert.Contains(t, out.text, "trace not found")
 
-	// A list without its items is a changed contract, not an empty trace.
-	res, _ = callTraceDetails(t, h, map[string]any{"traceId": strings.Repeat("0", 32), "scope": "all"})
-	assert.Equal(t, CodeUpstreamError, traceErrorCode(t, res))
+	// A list without its items, or with items of another type, is a changed contract, not an empty trace.
+	for _, traceID := range []string{strings.Repeat("0", 32), strings.Repeat("1", 32)} {
+		res, _ = callTraceDetails(t, h, map[string]any{"traceId": traceID, "scope": "all"})
+		assert.Equal(t, CodeUpstreamError, traceErrorCode(t, res), traceID)
+	}
 }
