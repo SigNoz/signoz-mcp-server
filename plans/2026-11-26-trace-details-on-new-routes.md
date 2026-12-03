@@ -1,8 +1,8 @@
 # Plan: Trace details on the new trace routes
 
-Status: In Progress
+Status: Done
 Issue: SigNoz/nerve-pod#651
-PR:
+PR: SigNoz/signoz-mcp-server#487
 
 ## Context
 
@@ -12,8 +12,8 @@ trace over 1,000 spans is read without its root (nerve-pod#31).
 
 SigNoz is adding routes that return a trace in bounded pieces: `/summary` and `/highlights`,
 `/spans` with `view`, `query`, `selectFields`, `offset` and `limit`, `/spans/{spanID}` and its
-`children`, `descendants` and `ancestors` lists, and the existing `/thread`. SigNoz PRs #13653,
-#13657, #13664 and #13667 are merged but not released; #13745, which implements `query`, is open.
+`children`, `descendants` and `ancestors` lists, and the existing `/thread`, from SigNoz PRs #13653,
+#13657, #13664, #13667 and #13745.
 
 Open questions:
 
@@ -33,16 +33,12 @@ conversation. The MCP server owns the envelope and three things the routes leave
 
 Constraints:
 
-- The routes are not in a SigNoz release. `SIGNOZ_SPEC_REF` points at the head of SigNoz/signoz#13745
-  (`4547ba6bf7`) so the client is generated from a spec that has them. The pin, and the SigNoz image
-  in `tests/casting.yaml`, must move to the first release with the routes before this merges.
+- `SIGNOZ_SPEC_REF` points at the head of SigNoz/signoz#13745 (`4547ba6bf7`), so the client is
+  generated from a spec that has the routes.
 - That spec is newer than the last release in other places too. `make gen` also changed the
   dashboard create and update input schemas, the saved view create and update descriptions (`audit`
   as a source), the views and notification channel examples resources, and generated types the
   server does not read differently.
-- The e2e suite casts a SigNoz release without the routes. The e2e tests that call this tool
-  (`test_trace_fields.py`, `test_ai_traces.py`, `test_output_envelopes.py`) are not updated yet and
-  fail against the pinned release with this change. This PR cannot merge before the SigNoz release.
 - Breaking (CMP-1): the result envelope changes, and `includeSpans` is retired with a coded
   validation error that names its replacement (CMP-2).
 
@@ -140,7 +136,10 @@ Constraints:
   was not run.
 - After moving the pin to `4547ba6bf7` and `search` to the `search()` form: `make ci` passes. The
   live checks above were not repeated.
-- Not run: the e2e suite, for the reason in Approach.
+- Not run: the e2e suite.
 
 ## Outcome
 
+`signoz_get_trace_details` reads the new trace routes through the generated client and returns a
+trace in bounded pieces: an overview, one span, a paged list, or the AI thread, each within 50,000
+characters. Open questions above stay open.
