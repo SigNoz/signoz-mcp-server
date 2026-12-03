@@ -4,7 +4,66 @@ Source: the request examples published by the SigNoz OpenAPI spec.
 
 ## Create a view with signoz_create_view
 
-### 1. logs_list_generated_name — Logs list view with a generated name
+### 1. audit_list — Audit logs list view
+
+A list panel over audit logs for dashboard mutations. Audit views are queried as logs with the builder spec source set to audit.
+
+```json
+{
+  "name": "dashboard-audit-events",
+  "schemaVersion": "v2",
+  "source": "audit",
+  "spec": {
+    "displayName": "Dashboard audit events",
+    "panelType": "list",
+    "queries": [
+      {
+        "spec": {
+          "filter": {
+            "expression": "signoz.resource.kind = 'dashboard'"
+          },
+          "limit": 100,
+          "name": "A",
+          "order": [
+            {
+              "direction": "desc",
+              "key": {
+                "name": "timestamp"
+              }
+            },
+            {
+              "direction": "desc",
+              "key": {
+                "name": "id"
+              }
+            }
+          ],
+          "signal": "logs",
+          "source": "audit"
+        },
+        "type": "builder_query"
+      }
+    ],
+    "requestType": "raw",
+    "selectedFields": [
+      {
+        "fieldContext": "log",
+        "fieldDataType": "string",
+        "name": "event_name",
+        "signal": "logs"
+      },
+      {
+        "fieldContext": "resource",
+        "fieldDataType": "string",
+        "name": "signoz.resource.kind",
+        "signal": "logs"
+      }
+    ]
+  }
+}
+```
+
+### 2. logs_list_generated_name — Logs list view with a generated name
 
 A list panel over error logs of one service. generateName lets the server derive the machine name from displayName; the display preferences set the row format and font size.
 
@@ -67,7 +126,7 @@ A list panel over error logs of one service. generateName lets the server derive
 }
 ```
 
-### 2. meter_time_series — Cost meter graph view
+### 3. meter_time_series — Cost meter graph view
 
 A graph panel on the meter explorer. Meter views are queried as metrics with the builder spec source set to meter; the meter rolls up hourly, so the step is 3600 seconds.
 
@@ -103,7 +162,7 @@ A graph panel on the meter explorer. Meter views are queried as metrics with the
 }
 ```
 
-### 3. metrics_time_series — Metrics graph view
+### 4. metrics_time_series — Metrics graph view
 
 A graph panel plotting the per-second request rate of a counter, summed across series at one minute resolution.
 
@@ -145,7 +204,7 @@ A graph panel plotting the per-second request rate of a counter, summed across s
 }
 ```
 
-### 4. traces_list — Traces list view with filter and columns
+### 5. traces_list — Traces list view with filter and columns
 
 A list panel over spans slower than 500ms in one service, ordered newest first, with three explorer columns.
 

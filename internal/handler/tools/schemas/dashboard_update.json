@@ -248,7 +248,7 @@
               "$ref": "#/$defs/TelemetrytypesSource"
             }
           ],
-          "description": "The data source within the signal. Set to meter for Cost Meter metrics; leave empty for regular telemetry."
+          "description": "The data source within the signal. Set to meter for Cost Meter metrics or audit for audit logs; leave empty for regular telemetry."
         },
         "stepInterval": {
           "allOf": [
@@ -615,7 +615,7 @@
           "description": "The dashboard title and description."
         },
         "duration": {
-          "description": "The default time range, as a Prometheus duration such as 1h or 7d. Stored, but not applied by the UI.",
+          "description": "The default time range, as a Prometheus duration such as 1h or 7d. The UI opens the dashboard on it, rounded up to whole minutes, when neither the URL nor the viewer's last pick sets a time range.",
           "type": "string"
         },
         "layouts": {
@@ -3810,7 +3810,7 @@
               "$ref": "#/$defs/TelemetrytypesSource"
             }
           ],
-          "description": "The data source within the signal. Set to meter for Cost Meter metrics; leave empty for regular telemetry."
+          "description": "The data source within the signal. Set to meter for Cost Meter metrics or audit for audit logs; leave empty for regular telemetry."
         },
         "stepInterval": {
           "allOf": [
@@ -3954,7 +3954,7 @@
               "$ref": "#/$defs/TelemetrytypesSource"
             }
           ],
-          "description": "The data source within the signal. Set to meter for Cost Meter metrics; leave empty for regular telemetry."
+          "description": "The data source within the signal. Set to meter for Cost Meter metrics or audit for audit logs; leave empty for regular telemetry."
         },
         "stepInterval": {
           "allOf": [
@@ -4098,7 +4098,7 @@
               "$ref": "#/$defs/TelemetrytypesSource"
             }
           ],
-          "description": "The data source within the signal. Set to meter for Cost Meter metrics; leave empty for regular telemetry."
+          "description": "The data source within the signal. Set to meter for Cost Meter metrics or audit for audit logs; leave empty for regular telemetry."
         },
         "stepInterval": {
           "allOf": [
@@ -4544,6 +4544,7 @@
     },
     "TelemetrytypesSource": {
       "enum": [
+        "audit",
         "meter",
         ""
       ],
