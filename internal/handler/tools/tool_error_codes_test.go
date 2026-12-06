@@ -195,6 +195,9 @@ func TestErrorCodeDecorator_AddsOperationSpecificAuthorizationRecovery(t *testin
 			if !strings.Contains(text, "`signoz_test_operation`") || !strings.Contains(text, tt.wantText) {
 				t.Fatalf("text = %q, want operation-specific recovery", text)
 			}
+			if got := resultStructuredMap(t, result)["message"]; got != text {
+				t.Fatalf("structured message = %#v, want the final text %q", got, text)
+			}
 			if strings.Contains(text, "secret-canary") {
 				t.Fatalf("unparseable body leaked into text: %q", text)
 			}
@@ -250,16 +253,15 @@ func TestErrorCodeDecorator_TypedStructuredContent(t *testing.T) {
 		Count  int64  `json:"count,omitempty"`
 	}
 	tests := []struct {
-		name               string
-		content            any
-		wantCode           string
-		wantCount          any
-		preserveTypedShape bool
+		name      string
+		content   any
+		wantCode  string
+		wantCount any
 	}{
 		{name: "uncoded struct", content: structuredError{Detail: "kept", Count: 42}, wantCode: CodeInternalError, wantCount: json.Number("42")},
 		{name: "uncoded typed map", content: map[string]string{"detail": "kept"}, wantCode: CodeInternalError},
-		{name: "coded struct", content: structuredError{Code: CodeValidationFailed, Detail: "kept"}, wantCode: CodeValidationFailed, preserveTypedShape: true},
-		{name: "coded typed map", content: map[string]string{"code": CodeUnauthorized, "detail": "kept"}, wantCode: CodeUnauthorized, preserveTypedShape: true},
+		{name: "coded struct", content: structuredError{Code: CodeValidationFailed, Detail: "kept"}, wantCode: CodeValidationFailed},
+		{name: "coded typed map", content: map[string]string{"code": CodeUnauthorized, "detail": "kept"}, wantCode: CodeUnauthorized},
 	}
 
 	for _, tt := range tests {
@@ -287,8 +289,8 @@ func TestErrorCodeDecorator_TypedStructuredContent(t *testing.T) {
 			if tt.wantCount != nil && structured["count"] != tt.wantCount {
 				t.Fatalf("count = %#v, want %#v", structured["count"], tt.wantCount)
 			}
-			if tt.preserveTypedShape && reflect.TypeOf(result.StructuredContent) != reflect.TypeOf(tt.content) {
-				t.Fatalf("structured content type = %T, want %T", result.StructuredContent, tt.content)
+			if got := structured["message"]; got != "boom" {
+				t.Fatalf("message = %#v, want the error text", got)
 			}
 		})
 	}
@@ -444,5 +446,10 @@ func TestAlertHistoryNotFoundAddsRecoveryTextAndKeepsItsCodedError(t *testing.T)
 	last, ok := mcp.AsTextContent(result.Content[len(result.Content)-1])
 	if len(result.Content) < 2 || !ok || !strings.HasPrefix(last.Text, `recovery: Verify "id"`) {
 		t.Fatalf("the recovery steps must follow the error as their own text block: %s", allTextBlocks(result))
+	}
+	// Clients that show only StructuredContent still get the recovery steps.
+	message, _ := result.StructuredContent.(map[string]any)["message"].(string)
+	if !strings.Contains(message, "rule does not exist") || !strings.HasSuffix(message, last.Text) {
+		t.Fatalf("structured message must carry every text block: %q", message)
 	}
 }

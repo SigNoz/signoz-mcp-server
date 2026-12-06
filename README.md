@@ -426,6 +426,8 @@ HTTP mode exposes unauthenticated probe endpoints. New Kubernetes deployments sh
 
 > **Result notes:** a note on a result, such as a clamped limit or an input validation notice, follows the JSON as its own text block. A tool that returns `structuredContent` also lists every note in its `notes` array of strings, and text block 0 carries the same JSON, because some clients show the model only `structuredContent`. `notes` is omitted when there are none, and every tool output schema declares it.
 
+> **Error results:** a failed call returns `isError: true` with the error text in its text blocks. `structuredContent` carries a stable `code`, such as `VALIDATION_FAILED` or `UPSTREAM_ERROR`, and the same text as `message`, because some clients show the model only `structuredContent`.
+
 > **Upstream errors:** upstream SigNoz 401 and 403 tool failures carry a stable structured `code` (`UNAUTHORIZED` or `PERMISSION_DENIED`) and numeric `status`. Recognized SigNoz error envelopes may also include bounded `upstreamURL`, `upstreamSuggestions`, `upstreamDetails` (`[{message, suggestions}]`), and `upstreamRetry` (`{delay}` in nanoseconds); the same recovery guidance appears in agent-readable text. Unrecognized bodies use the local status-derived coded fallback instead of raw passthrough, and authorization failures still name the failed tool and immediate recovery action. A 403 on a log, trace, metric, or Query Builder query also says which filter a role limited to some services or environments accepts: a top-level `=` or `IN` condition on `resource.service.name` or `resource.deployment.environment.name`. This error-only addition does not change tool names, schemas or descriptions, success payloads, resources or templates, or prompts.
 
 | Tool | Description |
