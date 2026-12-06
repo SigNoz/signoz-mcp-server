@@ -46,11 +46,9 @@ func (e *ParamError) Error() string {
 	return fmt.Sprintf("%q must be a non-negative integer, got %v", e.Field, e.Value)
 }
 
-// ParseParamsClamped extracts limit and offset from request arguments,
-// clamping the limit to MaxLimit and reporting whether it clamped so handlers
-// can surface a note. Accepts limit/offset as a number or a string. A value
-// that is not a non-negative integer is a *ParamError, never the default; a
-// limit of 0 keeps the default.
+// ParseParamsClamped reads limit and offset as numbers or strings, clamping the
+// limit to MaxLimit and reporting the clamp. A value that is not a non-negative
+// integer is a *ParamError, never the default; a limit of 0 keeps the default.
 func ParseParamsClamped(args any) (limit, offset int, clamped bool, err error) {
 	limit = DefaultLimit
 	offset = DefaultOffset
@@ -82,11 +80,9 @@ func ParseParamsClamped(args any) (limit, offset int, clamped bool, err error) {
 	return limit, offset, clamped, nil
 }
 
-// parseLooseInt accepts an int/float/json.Number/string limit-or-offset value.
-// Mirrors the tools-package looseInt; duplicated here to keep paginate free of
-// an import cycle on the handler package. Out-of-range values saturate, so a
-// huge offset still lands past the end instead of failing back to page zero.
-// A fractional number is not ok: truncating 1.5 would pick a page silently.
+// parseLooseInt mirrors the tools-package looseInt, copied to avoid an import
+// cycle, except that out-of-range integers saturate so a huge offset lands past
+// the end. A fraction is not ok: truncating 1.5 would pick a page silently.
 func parseLooseInt(v any) (value int64, present bool, ok bool) {
 	switch n := v.(type) {
 	case nil:

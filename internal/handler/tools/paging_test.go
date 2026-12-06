@@ -11,12 +11,9 @@ import (
 	mcp "github.com/SigNoz/signoz-mcp-server/internal/mcpcontract"
 )
 
-// A list that SigNoz pages must return no rows for an offset past its end,
-// even one past int32 or near MaxInt, and keep the total SigNoz reports.
-// Bounding a page loop by offset+limit overflowed near MaxInt, so the loop never
-// asked SigNoz and reported total 0. SigNoz stores pricing rules, dashboards, and
-// channels with Bun, which narrows the offset to int32: 4294967296 wraps to 0,
-// MaxInt to -1, and Bun then serves the first page.
+// A paged list must return no rows past its end and keep SigNoz's total, even
+// where offset+limit overflows or where Bun, which SigNoz's pricing, dashboard
+// and channel stores use, narrows the offset to int32 and wraps to page one.
 func TestUpstreamPagedListsReturnNoRowsPastTheEnd(t *testing.T) {
 	const total = 3
 	// Alert rules are paged in memory, so any offset is honored.
@@ -103,10 +100,9 @@ func TestUpstreamPagedListsReturnNoRowsPastTheEnd(t *testing.T) {
 	}
 }
 
-// A list tool must reject a limit or offset that is not a non-negative integer
-// before calling SigNoz, naming the field. The list tools' parser used to fall
-// back to the default for "abc" or -1 and truncate 1.5 to 1, which returns a
-// page the caller did not ask for with nothing saying so.
+// A list tool must reject a limit or offset that is not a non-negative integer,
+// naming the field, before calling SigNoz. Defaulting "abc" or -1 and truncating
+// 1.5 returned a page the caller did not ask for, with nothing saying so.
 func TestListToolsRejectInvalidPageArgumentsBeforeCallingSigNoz(t *testing.T) {
 	handlers := map[string]func(*Handler, context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error){
 		"signoz_list_views":                 (*Handler).handleListViews,

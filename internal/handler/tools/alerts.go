@@ -265,10 +265,9 @@ func (h *Handler) handleListAlertRules(ctx context.Context, req mcp.CallToolRequ
 	if clientErr != nil {
 		return clientErr, nil
 	}
-	// SigNoz pages the v3 list at most alertRulesUpstreamPageSize rules per
-	// call, so the requested window is assembled from as many pages as it spans.
-	// The loop counts rows fetched, not offset+limit, which overflows for an
-	// offset near MaxInt and would skip the request.
+	// SigNoz returns at most alertRulesUpstreamPageSize rules per call, so build
+	// the window from several pages, counting rows fetched: offset+limit
+	// overflows near MaxInt and would skip the request.
 	pagedRules := make([]any, 0, limit)
 	total := 0
 	for pageOffset := offset; len(pagedRules) < limit; {
