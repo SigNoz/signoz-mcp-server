@@ -5,6 +5,7 @@ import (
 	"errors"
 	"math"
 	"strconv"
+	"strings"
 )
 
 const (
@@ -89,12 +90,14 @@ func parseLooseInt(v any) (value int64, present bool, ok bool) {
 		}
 		return i, true, true
 	case string:
-		if n == "" {
+		s := strings.TrimSpace(n)
+		if s == "" {
 			return 0, false, true
 		}
-		// ParseInt returns the saturated value with ErrRange.
-		i, err := strconv.ParseInt(n, 10, 64)
-		if err != nil && !errors.Is(err, strconv.ErrRange) {
+		// ParseInt saturates on ErrRange, but also reports it when overflowing
+		// digits precede junk ("18446744073709551616ms"), so saturate only digits.
+		i, err := strconv.ParseInt(s, 10, 64)
+		if err != nil && (!errors.Is(err, strconv.ErrRange) || strings.TrimLeft(strings.TrimLeft(s, "+-"), "0123456789") != "") {
 			return 0, true, false
 		}
 		return i, true, true

@@ -30,6 +30,10 @@ func TestParseParamsClamped(t *testing.T) {
 			t.Fatalf("offset %v: got %d, want MaxInt so the page is past the end", raw, offset)
 		}
 	}
+	// Overflowing digits followed by junk are unparseable, not a saturated offset.
+	if _, offset, _ := ParseParamsClamped(map[string]any{"offset": "18446744073709551616ms"}); offset != DefaultOffset {
+		t.Fatalf("offset with a unit suffix: got %d, want the default %d", offset, DefaultOffset)
+	}
 }
 
 // A huge offset must not overflow offset+limit into a negative nextOffset

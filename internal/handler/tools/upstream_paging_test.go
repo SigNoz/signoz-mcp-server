@@ -61,7 +61,8 @@ func TestUpstreamPagedListsReturnNoRowsPastTheEnd(t *testing.T) {
 		},
 	}
 	for _, tc := range cases {
-		for _, offset := range []string{"4294967296", "9223372036854775807"} {
+		// Pricing validates a space-padded offset, so pagination must parse it too.
+		for _, offset := range []string{"4294967296", " 4294967296 ", "9223372036854775807"} {
 			t.Run(tc.tool+"/"+offset, func(t *testing.T) {
 				h, _ := newAIToolsHandler(t, func(w http.ResponseWriter, r *http.Request) {
 					if r.URL.Path != tc.path {
@@ -70,6 +71,9 @@ func TestUpstreamPagedListsReturnNoRowsPastTheEnd(t *testing.T) {
 					}
 					sent, _ := strconv.ParseInt(r.URL.Query().Get("offset"), 10, 64)
 					limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+					if limit <= 0 {
+						limit = total // SigNoz applies a positive default limit
+					}
 					start := tc.start(sent)
 					items := make([]string, 0, total)
 					for range min(start+limit, total) - start {
