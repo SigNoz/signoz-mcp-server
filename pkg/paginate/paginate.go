@@ -3,6 +3,7 @@ package paginate
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"strconv"
 	"strings"
@@ -35,19 +36,35 @@ type Response struct {
 	Pagination Metadata `json:"pagination"`
 }
 
+// ParamError reports a limit or offset that is not a non-negative integer.
+type ParamError struct {
+	Field string
+	Value any
+}
+
+func (e *ParamError) Error() string {
+	return fmt.Sprintf("%q must be a non-negative integer, got %v", e.Field, e.Value)
+}
+
 // ParseParamsClamped extracts limit and offset from request arguments,
 // clamping the limit to MaxLimit and reporting whether it clamped so handlers
-// can surface a note. Accepts limit/offset as a number or a string.
-func ParseParamsClamped(args any) (limit, offset int, clamped bool) {
+// can surface a note. Accepts limit/offset as a number or a string. A value
+// that is not a non-negative integer is a *ParamError, never the default; a
+// limit of 0 keeps the default.
+func ParseParamsClamped(args any) (limit, offset int, clamped bool, err error) {
 	limit = DefaultLimit
 	offset = DefaultOffset
 
 	m, ok := args.(map[string]any)
 	if !ok {
-		return limit, offset, false
+		return limit, offset, false, nil
 	}
 
-	if v, present, ok := parseLooseInt(m["limit"]); ok && present && v > 0 {
+	v, present, ok := parseLooseInt(m["limit"])
+	if !ok || v < 0 {
+		return 0, 0, false, &ParamError{Field: "limit", Value: m["limit"]}
+	}
+	if present && v > 0 {
 		if v > MaxLimit {
 			limit = MaxLimit
 			clamped = true
@@ -55,16 +72,21 @@ func ParseParamsClamped(args any) (limit, offset int, clamped bool) {
 			limit = int(v)
 		}
 	}
-	if v, present, ok := parseLooseInt(m["offset"]); ok && present && v >= 0 {
+	v, present, ok = parseLooseInt(m["offset"])
+	if !ok || v < 0 {
+		return 0, 0, false, &ParamError{Field: "offset", Value: m["offset"]}
+	}
+	if present {
 		offset = int(v)
 	}
-	return limit, offset, clamped
+	return limit, offset, clamped, nil
 }
 
 // parseLooseInt accepts an int/float/json.Number/string limit-or-offset value.
 // Mirrors the tools-package looseInt; duplicated here to keep paginate free of
 // an import cycle on the handler package. Out-of-range values saturate, so a
 // huge offset still lands past the end instead of failing back to page zero.
+// A fractional number is not ok: truncating 1.5 would pick a page silently.
 func parseLooseInt(v any) (value int64, present bool, ok bool) {
 	switch n := v.(type) {
 	case nil:
@@ -81,6 +103,9 @@ func parseLooseInt(v any) (value int64, present bool, ok bool) {
 		}
 		if n < -0x1p63 {
 			return math.MinInt64, true, true
+		}
+		if n != math.Trunc(n) {
+			return 0, true, false
 		}
 		return int64(n), true, true
 	case json.Number:

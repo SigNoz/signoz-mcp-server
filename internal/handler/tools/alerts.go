@@ -144,7 +144,10 @@ func parseTriStateBool(args map[string]any, key string) (*bool, error) {
 func (h *Handler) handleListAlerts(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	h.logger.DebugContext(ctx, "Tool called: signoz_list_alerts")
 	args := req.GetArguments()
-	limit, offset, limitClamped := paginate.ParseParamsClamped(args)
+	limit, offset, limitClamped, errResult := pageArgs(args)
+	if errResult != nil {
+		return errResult, nil
+	}
 
 	active, err := parseTriStateBool(args, "active")
 	if err != nil {
@@ -234,7 +237,10 @@ const alertRulesUpstreamPageSize = 200
 
 func (h *Handler) handleListAlertRules(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	h.logger.DebugContext(ctx, "Tool called: signoz_list_alert_rules")
-	limit, offset, limitClamped := paginate.ParseParamsClamped(req.Params.Arguments)
+	limit, offset, limitClamped, errResult := pageArgs(req.Params.Arguments)
+	if errResult != nil {
+		return errResult, nil
+	}
 	args := req.GetArguments()
 	states, err := parseStringList("states", args["states"], "state", "firing", "nodata")
 	if err != nil {

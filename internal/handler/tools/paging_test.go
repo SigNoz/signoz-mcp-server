@@ -102,3 +102,42 @@ func TestUpstreamPagedListsReturnNoRowsPastTheEnd(t *testing.T) {
 		}
 	}
 }
+
+// A list tool must reject a limit or offset that is not a non-negative integer
+// before calling SigNoz, naming the field. The list tools' parser used to fall
+// back to the default for "abc" or -1 and truncate 1.5 to 1, which returns a
+// page the caller did not ask for with nothing saying so.
+func TestListToolsRejectInvalidPageArgumentsBeforeCallingSigNoz(t *testing.T) {
+	handlers := map[string]func(*Handler, context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error){
+		"signoz_list_views":                 (*Handler).handleListViews,
+		"signoz_list_dashboards":            (*Handler).handleListDashboards,
+		"signoz_list_services":              (*Handler).handleListServices,
+		"signoz_get_service_map":            (*Handler).handleGetServiceMap,
+		"signoz_list_alerts":                (*Handler).handleListAlerts,
+		"signoz_list_alert_rules":           (*Handler).handleListAlertRules,
+		"signoz_get_ai_pricing":             (*Handler).handleGetAIPricing,
+		"signoz_list_notification_channels": (*Handler).handleListNotificationChannels,
+		"signoz_search_logs":                (*Handler).handleSearchLogs,
+	}
+	for tool, handle := range handlers {
+		for _, arg := range []struct {
+			field string
+			value any
+		}{{"offset", 1.5}, {"offset", "abc"}, {"offset", -1}, {"limit", 2.5}} {
+			field := arg.field
+			t.Run(fmt.Sprintf("%s/%s=%v", tool, field, arg.value), func(t *testing.T) {
+				h, requests := newAIToolsHandler(t, func(http.ResponseWriter, *http.Request) {})
+				result, err := handle(h, testCtx(), makeToolRequest(tool, map[string]any{field: arg.value}))
+				if err != nil {
+					t.Fatalf("unexpected Go error: %v", err)
+				}
+				if got := resultCode(t, result); got != CodeValidationFailed || !strings.Contains(resultText(t, result), field) {
+					t.Fatalf("code = %q text = %q, want a %s validation error", got, resultText(t, result), field)
+				}
+				if len(requests()) != 0 {
+					t.Fatalf("an invalid %s reached SigNoz", field)
+				}
+			})
+		}
+	}
+}

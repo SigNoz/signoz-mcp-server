@@ -56,12 +56,10 @@ func (h *Handler) handleGetAIPricing(ctx context.Context, req mcp.CallToolReques
 	}
 	searchText, _ := args["searchText"].(string)
 	searchText = strings.TrimSpace(searchText)
-	for _, key := range []string{"limit", "offset"} {
-		if value, present, ok := looseInt(args[key]); present && (!ok || value < 0) {
-			return validationErrorf(key, "must be a non-negative integer, got %v", args[key]), nil
-		}
+	limit, offset, limitClamped, errResult := pageArgs(args)
+	if errResult != nil {
+		return errResult, nil
 	}
-	limit, offset, limitClamped := paginate.ParseParamsClamped(args)
 
 	h.logger.DebugContext(ctx, "Tool called: signoz_get_ai_pricing", slog.String("view", view))
 
