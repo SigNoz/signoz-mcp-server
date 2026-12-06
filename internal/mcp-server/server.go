@@ -730,7 +730,7 @@ func requestTelemetryAttrs(request mcp.Request) []attribute.KeyValue {
 	}
 	clientInfo := serverRequest.ClientInfo()
 	// ClientInfo falls back to the session, which is empty on a stateless server.
-	if params, ok := request.GetParams().(*mcp.InitializeParams); ok && params != nil && params.ClientInfo != nil {
+	if params, ok := request.GetParams().(*mcp.InitializeParams); ok && clientInfo == nil && params != nil {
 		clientInfo = params.ClientInfo
 	}
 	if clientInfo != nil {

@@ -141,7 +141,7 @@ func TestRequestSpansIdentifyClientsThatSendClientInfoOnlyInInitialize(t *testin
 		method    string
 		request   mcp.Request
 		result    mcp.Result
-		wantAttrs map[attribute.Key]string
+		wantAttrs map[attribute.Key]attribute.Value
 	}{
 		{
 			name:   "tool call without clientInfo",
@@ -152,7 +152,7 @@ func TestRequestSpansIdentifyClientsThatSendClientInfoOnlyInInitialize(t *testin
 				return request
 			}(),
 			result:    &mcp.CallToolResult{},
-			wantAttrs: map[attribute.Key]string{otelpkg.UserAgentOriginalKey: userAgent},
+			wantAttrs: map[attribute.Key]attribute.Value{otelpkg.UserAgentOriginalKey: attribute.StringValue(userAgent)},
 		},
 		{
 			name:   "tool call from a client that shares its clientInfo",
@@ -163,7 +163,7 @@ func TestRequestSpansIdentifyClientsThatSendClientInfoOnlyInInitialize(t *testin
 				return request
 			}(),
 			result:    &mcp.CallToolResult{},
-			wantAttrs: map[attribute.Key]string{otelpkg.HTTPRequestHeaderAnthropicClientKey: "cowork"},
+			wantAttrs: map[attribute.Key]attribute.Value{otelpkg.HTTPRequestHeaderAnthropicClientKey: attribute.StringSliceValue([]string{"cowork"})},
 		},
 		{
 			name:   "initialize",
@@ -173,9 +173,9 @@ func TestRequestSpansIdentifyClientsThatSendClientInfoOnlyInInitialize(t *testin
 				ProtocolVersion: "2025-06-18",
 			}},
 			result: &mcp.InitializeResult{},
-			wantAttrs: map[attribute.Key]string{
-				otelpkg.MCPClientNameKey:    "codex-mcp-client",
-				otelpkg.MCPClientVersionKey: "0.48.0",
+			wantAttrs: map[attribute.Key]attribute.Value{
+				otelpkg.MCPClientNameKey:    attribute.StringValue("codex-mcp-client"),
+				otelpkg.MCPClientVersionKey: attribute.StringValue("0.48.0"),
 			},
 		},
 	}
@@ -191,12 +191,8 @@ func TestRequestSpansIdentifyClientsThatSendClientInfoOnlyInInitialize(t *testin
 				t.Fatalf("span count = %d, want 1", len(spans))
 			}
 			for key, want := range tt.wantAttrs {
-				got, ok := spanAttrValue(spans[0].Attributes, key)
-				if got.Type() == attribute.STRINGSLICE && len(got.AsStringSlice()) == 1 {
-					got = attribute.StringValue(got.AsStringSlice()[0])
-				}
-				if !ok || got.AsString() != want {
-					t.Fatalf("span %s = %s (present=%t), want %q", key, got.Emit(), ok, want)
+				if got, ok := spanAttrValue(spans[0].Attributes, key); !ok || got != want {
+					t.Fatalf("span %s = %s %s (present=%t), want %s %s", key, got.Type(), got, ok, want.Type(), want)
 				}
 			}
 		})
