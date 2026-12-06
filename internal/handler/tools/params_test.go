@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -65,8 +66,8 @@ func TestIntArg_NumberOrString(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			got, err := intArg(tt.args, "limit", tt.def)
 			if tt.wantErr {
-				if err == nil {
-					t.Fatalf("expected error, got %d", got)
+				if err == nil || !strings.HasPrefix(err.Error(), validationErrorPrefix+` "limit"`) {
+					t.Fatalf("got %d, %v; want a validation error naming \"limit\"", got, err)
 				}
 				return
 			}

@@ -82,7 +82,7 @@ func looseInt(v any) (value int64, present bool, ok bool) {
 func intArg(args map[string]any, key string, defaultVal int) (int, error) {
 	value, present, ok := looseInt(args[key])
 	if !ok || value < 0 {
-		return 0, fmt.Errorf("invalid %q value %v: must be a non-negative integer", key, args[key])
+		return 0, fmt.Errorf("%s %q %s", validationErrorPrefix, key, nonNegativeIntegerReason(args[key]))
 	}
 	if !present || value == 0 {
 		return defaultVal, nil
@@ -95,9 +95,13 @@ func intArg(args map[string]any, key string, defaultVal int) (int, error) {
 func pageArgs(args any) (limit, offset int, clamped bool, errResult *mcp.CallToolResult) {
 	limit, offset, clamped, err := paginate.ParseParamsClamped(args)
 	if paramErr, ok := errors.AsType[*paginate.ParamError](err); ok {
-		return 0, 0, false, validationErrorf(paramErr.Field, "must be a non-negative integer, as a number or a numeric string; got %s", describeArg(paramErr.Value))
+		return 0, 0, false, validationError(paramErr.Field, nonNegativeIntegerReason(paramErr.Value))
 	}
 	return limit, offset, clamped, nil
+}
+
+func nonNegativeIntegerReason(value any) string {
+	return "must be a non-negative integer, as a number or a numeric string; got " + describeArg(value)
 }
 
 // parseLimit parses a docs-search limit that may be a number or string. Unlike
