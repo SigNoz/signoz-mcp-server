@@ -19,7 +19,6 @@ import (
 
 	"github.com/SigNoz/signoz-mcp-server/pkg/dashboard"
 	logpkg "github.com/SigNoz/signoz-mcp-server/pkg/log"
-	"github.com/SigNoz/signoz-mcp-server/pkg/paginate"
 	"github.com/SigNoz/signoz-mcp-server/pkg/promql"
 	"github.com/SigNoz/signoz-mcp-server/pkg/util"
 )
@@ -319,7 +318,10 @@ const dashboardListMaxLimit = 200
 
 func (h *Handler) handleListDashboards(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	h.logger.DebugContext(ctx, "Tool called: signoz_list_dashboards")
-	limit, offset, limitClamped := paginate.ParseParamsClamped(req.Params.Arguments)
+	limit, offset, limitClamped, errResult := pageArgs(req.Params.Arguments)
+	if errResult != nil {
+		return errResult, nil
+	}
 	// v2 caps the page size tighter than the shared MaxLimit; clamp to the
 	// server cap so the requested limit equals what the server returns and
 	// paging by offset does not overshoot total and silently skip rows.

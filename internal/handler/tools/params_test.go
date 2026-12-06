@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -54,15 +55,19 @@ func TestIntArg_NumberOrString(t *testing.T) {
 		{"number", map[string]any{"limit": float64(25)}, 10, 25, false},
 		{"missing -> default", map[string]any{}, 10, 10, false},
 		{"empty -> default", map[string]any{"limit": ""}, 10, 10, false},
-		{"non-positive -> default", map[string]any{"limit": "0"}, 10, 10, false},
+		{"zero -> default", map[string]any{"limit": "0"}, 10, 10, false},
 		{"unparseable -> error", map[string]any{"limit": "xyz"}, 10, 0, true},
+		{"negative -> error", map[string]any{"limit": float64(-1)}, 10, 0, true},
+		{"fractional -> error", map[string]any{"limit": 2.5}, 10, 0, true},
+		// amd64 converts an out-of-range float to MinInt64, which would fall back to the default.
+		{"number past int64 -> error", map[string]any{"limit": float64(1e19)}, 10, 0, true},
 	}
 	for _, tt := range cases {
 		t.Run(tt.name, func(t *testing.T) {
 			got, err := intArg(tt.args, "limit", tt.def)
 			if tt.wantErr {
-				if err == nil {
-					t.Fatalf("expected error, got %d", got)
+				if err == nil || !strings.HasPrefix(err.Error(), validationErrorPrefix+` "limit"`) {
+					t.Fatalf("got %d, %v; want a validation error naming \"limit\"", got, err)
 				}
 				return
 			}
