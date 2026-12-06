@@ -25,7 +25,8 @@
       ],
       "isError": true,
       "structuredContent": {
-        "code": "VALIDATION_FAILED"
+        "code": "VALIDATION_FAILED",
+        "message": "Parameter validation failed: \"id\" is required. Provide a valid alert rule ID (UUID format). Example: {\"id\": \"0196634d-5d66-75c4-b778-e317f49dab7a\"}"
       }
     }
   }

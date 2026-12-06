@@ -206,8 +206,10 @@ func TestUpstreamError_PreservesCompleteRendererGuidance(t *testing.T) {
 	if err := json.Unmarshal(encoded, &got); err != nil {
 		t.Fatal(err)
 	}
+	text := resultText(t, res)
 	want := map[string]any{
 		"code":                CodeValidationFailed,
+		"message":             text,
 		"status":              float64(http.StatusBadRequest),
 		"upstreamCode":        "invalid_input",
 		"upstreamType":        "invalid-input",
@@ -224,7 +226,6 @@ func TestUpstreamError_PreservesCompleteRendererGuidance(t *testing.T) {
 		t.Fatalf("structured guidance = %#v, want %#v", got, want)
 	}
 
-	text := resultText(t, res)
 	for _, guidance := range []string{
 		"query is invalid",
 		"unknown field",
