@@ -2,7 +2,7 @@
 
 Status: Done
 Issue: https://github.com/SigNoz/nerve-pod/issues/725
-PR:
+PR: https://github.com/SigNoz/signoz-mcp-server/pull/492
 
 ## Context
 
