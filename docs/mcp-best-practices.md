@@ -246,7 +246,10 @@ evolution.
   `NOT_FOUND`, `UPSTREAM_ERROR`, …) plus concise agent-readable text. Other MCP
   surfaces MUST use their protocol-appropriate error channel with equally
   stable semantics. Keep the code set small, add codes deliberately, and treat
-  removals/renames as breaking changes (section 10).
+  removals/renames as breaking changes (section 10). `StructuredContent` also
+  carries the text as `message`, because some clients (Codex, VS Code) show the
+  model only `StructuredContent` when a result has it. `errorCodeDecorator`
+  sets `message` from every text block after the last change to the text.
 - **[ERR-2]** Agent-correctable validation errors MUST name the failing field
   or operation, explain what is wrong, state the accepted forms or
   alternatives, and give the smallest next action — the canonical shape is
@@ -429,7 +432,7 @@ For any PR touching a client-visible MCP surface, review the applicable items:
 - [ ] A silent wrong-answer shape gets a narrow, counted measurement note that stays true for the legitimate question, with any fix verified against SigNoz (OUT-7)
 
 **Errors**
-- [ ] Stable tool-error `code`; validation text names field, problem, accepted forms, next action (ERR-1, ERR-2)
+- [ ] Stable tool-error `code` and `message`; validation text names field, problem, accepted forms, next action (ERR-1, ERR-2)
 - [ ] Inline correction first; recognized backend guidance preserved safely and faithfully; auth/permission failures top-level (ERR-3, ERR-4, ERR-6)
 - [ ] Passthroughs remain faithful; fail-open parsing emits a WARN/metric (OUT-5, ERR-5)
 

@@ -113,8 +113,13 @@ func TestProductionHTTPUpstreamErrorGuidanceWire(t *testing.T) {
 				t.Fatalf("content = %#v, want one text block", result["content"])
 			}
 			block, _ := content[0].(map[string]any)
-			if text, _ := block["text"].(string); !strings.Contains(text, tt.wantText) {
+			text, _ := block["text"].(string)
+			if !strings.Contains(text, tt.wantText) {
 				t.Fatalf("text = %q, want it to carry %q", text, tt.wantText)
+			}
+			// Codex and VS Code show the model only structuredContent.
+			if structured["message"] != text {
+				t.Fatalf("structuredContent.message = %#v, want the text block %q", structured["message"], text)
 			}
 			if strings.Contains(string(response.body), unrecognizedCanary) {
 				t.Fatalf("unrecognized upstream canary leaked through MCP: %s", response.body)
