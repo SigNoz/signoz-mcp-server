@@ -199,6 +199,24 @@ def test_text_panel_create_get_update_patch_defaults_layout_and_cleanup(mcp_clie
         assert "EXISTS is not allowed" in text_blocks(listed("name EXISTS"))
         assert not listed("mcp_e2e_tag EXISTS").get("isError", False)
 
+        # SigNoz stores dashboards with Bun, which narrows the offset to int32. An offset past
+        # int32 must return an empty page, not wrap to offset 0 and return this dashboard.
+        past_int32 = _data(
+            first_json(
+                assert_tool_ok(
+                    mcp_client.call_tool(
+                        "signoz_list_dashboards",
+                        {
+                            "searchContext": "page past the end of the dashboard list",
+                            "filter": f"name CONTAINS '{title}'",
+                            "offset": "4294967296",
+                        },
+                    )
+                )
+            )
+        )
+        assert not past_int32.get("dashboards"), past_int32
+
         deleted_result = assert_tool_ok(
             mcp_client.call_tool(
                 "signoz_delete_dashboard",
