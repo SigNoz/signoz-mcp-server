@@ -101,7 +101,8 @@ func TestGuardrail_EmptyToolResultIncludesSerializedEnvelopeBytes(t *testing.T) 
 func TestReceivingMiddlewareKeepsClientMetadataOutOfMetricLabels(t *testing.T) {
 	server, reader, _ := testServerWithTelemetry(t, logpkg.New("error"))
 	clientName := strings.Repeat("c", util.CallerCorrelationHeaderMaxLen+32)
-	request := &mcp.ListToolsRequest{Params: &mcp.ListToolsParams{Meta: mcp.Meta{
+	const userAgent = "user-agent-canary/1.0"
+	request := &mcp.ListToolsRequest{Extra: &mcp.RequestExtra{Header: http.Header{"User-Agent": {userAgent}, "X-Anthropic-Client": {"anthropic-client-canary"}}}, Params: &mcp.ListToolsParams{Meta: mcp.Meta{
 		mcp.MetaKeyProtocolVersion: modernProtocolVersion,
 		mcp.MetaKeyClientInfo: map[string]any{
 			"name": clientName, "version": "2.3.4",
@@ -124,10 +125,81 @@ func TestReceivingMiddlewareKeepsClientMetadataOutOfMetricLabels(t *testing.T) {
 		t.Fatalf("method calls = %#v, found=%t", methodCalls.DataPoints, found)
 	}
 	encoded := methodCalls.DataPoints[0].Attributes.Encoded(attribute.DefaultEncoder())
-	for _, forbidden := range []string{clientName, "2.3.4", modernProtocolVersion, "sampling", "elicitation"} {
+	for _, forbidden := range []string{clientName, "2.3.4", modernProtocolVersion, "sampling", "elicitation", userAgent, "anthropic-client-canary"} {
 		if strings.Contains(encoded, forbidden) {
 			t.Fatalf("metric attributes contain span-only client metadata %q: %s", forbidden, encoded)
 		}
+	}
+}
+
+// Clients before protocol 2026-07-28 send clientInfo only in initialize, and
+// this server keeps no session, so their later calls carry no client name.
+func TestRequestSpansIdentifyClientsThatSendClientInfoOnlyInInitialize(t *testing.T) {
+	const userAgent = "codex-mcp-client/0.48.0 (Mac OS 26.1.0; arm64)"
+	tests := []struct {
+		name      string
+		method    string
+		request   mcp.Request
+		result    mcp.Result
+		wantAttrs map[attribute.Key]string
+	}{
+		{
+			name:   "tool call without clientInfo",
+			method: "tools/call",
+			request: func() mcp.Request {
+				request := toolRequest("probe", `{}`)
+				request.Extra = &mcp.RequestExtra{Header: http.Header{"User-Agent": {userAgent}}}
+				return request
+			}(),
+			result:    &mcp.CallToolResult{},
+			wantAttrs: map[attribute.Key]string{otelpkg.UserAgentOriginalKey: userAgent},
+		},
+		{
+			name:   "tool call from a client that shares its clientInfo",
+			method: "tools/call",
+			request: func() mcp.Request {
+				request := toolRequest("probe", `{}`)
+				request.Extra = &mcp.RequestExtra{Header: http.Header{"User-Agent": {"node"}, "X-Anthropic-Client": {"cowork"}}}
+				return request
+			}(),
+			result:    &mcp.CallToolResult{},
+			wantAttrs: map[attribute.Key]string{otelpkg.HTTPRequestHeaderAnthropicClientKey: "cowork"},
+		},
+		{
+			name:   "initialize",
+			method: "initialize",
+			request: &mcp.ServerRequest[*mcp.InitializeParams]{Params: &mcp.InitializeParams{
+				ClientInfo:      &mcp.Implementation{Name: "codex-mcp-client", Version: "0.48.0"},
+				ProtocolVersion: "2025-06-18",
+			}},
+			result: &mcp.InitializeResult{},
+			wantAttrs: map[attribute.Key]string{
+				otelpkg.MCPClientNameKey:    "codex-mcp-client",
+				otelpkg.MCPClientVersionKey: "0.48.0",
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			server, _, exporter := testServerWithTelemetry(t, logpkg.New("error"))
+			if _, err := callReceiving(t, server, context.Background(), tt.method, tt.request, tt.result, nil); err != nil {
+				t.Fatal(err)
+			}
+			spans := exporter.GetSpans()
+			if len(spans) != 1 {
+				t.Fatalf("span count = %d, want 1", len(spans))
+			}
+			for key, want := range tt.wantAttrs {
+				got, ok := spanAttrValue(spans[0].Attributes, key)
+				if got.Type() == attribute.STRINGSLICE && len(got.AsStringSlice()) == 1 {
+					got = attribute.StringValue(got.AsStringSlice()[0])
+				}
+				if !ok || got.AsString() != want {
+					t.Fatalf("span %s = %s (present=%t), want %q", key, got.Emit(), ok, want)
+				}
+			}
+		})
 	}
 }
 
