@@ -2,6 +2,8 @@ package paginate
 
 import (
 	"encoding/json"
+	"errors"
+	"math"
 	"strconv"
 )
 
@@ -60,7 +62,8 @@ func ParseParamsClamped(args any) (limit, offset int, clamped bool) {
 
 // parseLooseInt accepts an int/float/json.Number/string limit-or-offset value.
 // Mirrors the tools-package looseInt; duplicated here to keep paginate free of
-// an import cycle on the handler package.
+// an import cycle on the handler package. Out-of-range values saturate, so a
+// huge offset still lands past the end instead of failing back to page zero.
 func parseLooseInt(v any) (value int64, present bool, ok bool) {
 	switch n := v.(type) {
 	case nil:
@@ -70,10 +73,18 @@ func parseLooseInt(v any) (value int64, present bool, ok bool) {
 	case int64:
 		return n, true, true
 	case float64:
+		// Converting an out-of-range float is implementation-defined: amd64
+		// yields MinInt64, which ParseParamsClamped would drop as negative.
+		if n >= 0x1p63 {
+			return math.MaxInt64, true, true
+		}
+		if n < -0x1p63 {
+			return math.MinInt64, true, true
+		}
 		return int64(n), true, true
 	case json.Number:
 		i, err := n.Int64()
-		if err != nil {
+		if err != nil && !errors.Is(err, strconv.ErrRange) {
 			return 0, true, false
 		}
 		return i, true, true
@@ -81,11 +92,12 @@ func parseLooseInt(v any) (value int64, present bool, ok bool) {
 		if n == "" {
 			return 0, false, true
 		}
-		i, err := strconv.Atoi(n)
-		if err != nil {
+		// ParseInt returns the saturated value with ErrRange.
+		i, err := strconv.ParseInt(n, 10, 64)
+		if err != nil && !errors.Is(err, strconv.ErrRange) {
 			return 0, true, false
 		}
-		return int64(i), true, true
+		return i, true, true
 	default:
 		return 0, true, false
 	}

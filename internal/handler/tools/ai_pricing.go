@@ -118,20 +118,11 @@ func (h *Handler) listAIPricingRules(ctx context.Context, client signozclient.Cl
 			return aiPricingOutput{}, upstreamResponseError("SigNoz returned AI pricing rules without data.items and data.total; retry, and report it if it persists")
 		}
 		total = *resp.Data.Total
-		// SigNoz narrows the offset to int32, so a larger one can return rows
-		// from another page instead of none. No rule exists at or past total.
-		if pageOffset >= total {
-			if len(resp.Data.Items) > 0 {
-				h.logger.WarnContext(ctx, "SigNoz returned pricing rules past their total; dropping them",
-					slog.Int("offset", pageOffset), slog.Int("total", total), slog.Int("rows", len(resp.Data.Items)))
-			}
-			break
-		}
 		items = append(items, resp.Data.Items...)
-		if len(resp.Data.Items) < pageLimit || len(resp.Data.Items) >= total-pageOffset {
+		pageOffset += len(resp.Data.Items)
+		if len(resp.Data.Items) < pageLimit || pageOffset >= total {
 			break
 		}
-		pageOffset += len(resp.Data.Items)
 	}
 	return aiPricingOutput{
 		View:       aiPricingViewRules,

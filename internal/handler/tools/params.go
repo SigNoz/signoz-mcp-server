@@ -46,6 +46,11 @@ func looseInt(v any) (value int64, present bool, ok bool) {
 	case int64:
 		return n, true, true
 	case float64:
+		// Converting an out-of-range float is implementation-defined (amd64
+		// yields MinInt64), so reject it like an out-of-range string.
+		if n >= 0x1p63 || n < -0x1p63 {
+			return 0, true, false
+		}
 		return int64(n), true, true
 	case json.Number:
 		i, err := n.Int64()

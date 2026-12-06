@@ -56,6 +56,8 @@ func TestIntArg_NumberOrString(t *testing.T) {
 		{"empty -> default", map[string]any{"limit": ""}, 10, 10, false},
 		{"non-positive -> default", map[string]any{"limit": "0"}, 10, 10, false},
 		{"unparseable -> error", map[string]any{"limit": "xyz"}, 10, 0, true},
+		// amd64 converts an out-of-range float to MinInt64, which would fall back to the default.
+		{"number past int64 -> error", map[string]any{"limit": float64(1e19)}, 10, 0, true},
 	}
 	for _, tt := range cases {
 		t.Run(tt.name, func(t *testing.T) {

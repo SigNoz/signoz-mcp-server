@@ -1,6 +1,9 @@
 package paginate
 
-import "testing"
+import (
+	"math"
+	"testing"
+)
 
 // TestParseParamsClamped pins the uniform per-page clamp for the summary list
 // tools, accepting number-or-string limits.
@@ -18,6 +21,14 @@ func TestParseParamsClamped(t *testing.T) {
 	limit, offset, clamped := ParseParamsClamped(map[string]any{})
 	if limit != DefaultLimit || offset != DefaultOffset || clamped {
 		t.Fatalf("defaults: limit=%d offset=%d clamped=%v", limit, offset, clamped)
+	}
+
+	// An offset past int64, as a string or a JSON number, must stay past the end
+	// of the list instead of falling back to page zero.
+	for _, raw := range []any{"9223372036854775808", float64(1e19)} {
+		if _, offset, _ := ParseParamsClamped(map[string]any{"offset": raw}); offset != math.MaxInt {
+			t.Fatalf("offset %v: got %d, want MaxInt so the page is past the end", raw, offset)
+		}
 	}
 }
 
