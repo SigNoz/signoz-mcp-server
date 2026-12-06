@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"math"
 	"net/http"
 	"strings"
 	"time"
@@ -92,6 +93,13 @@ func optInt(v int) *int {
 		return nil
 	}
 	return &v
+}
+
+// bunListOffset bounds the offset sent to a SigNoz list stored with Bun, which
+// narrows offsets to int32: a larger one wraps and returns an earlier page
+// instead of none. Every offset past MaxInt32 is past the end of such a list.
+func bunListOffset(offset int) int {
+	return min(offset, math.MaxInt32)
 }
 
 func optEnum[T ~string](v string) *T {

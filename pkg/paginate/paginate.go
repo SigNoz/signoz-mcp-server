@@ -2,7 +2,11 @@ package paginate
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
 	"strconv"
+	"strings"
 )
 
 const (
@@ -32,19 +36,33 @@ type Response struct {
 	Pagination Metadata `json:"pagination"`
 }
 
-// ParseParamsClamped extracts limit and offset from request arguments,
-// clamping the limit to MaxLimit and reporting whether it clamped so handlers
-// can surface a note. Accepts limit/offset as a number or a string.
-func ParseParamsClamped(args any) (limit, offset int, clamped bool) {
+// ParamError reports a limit or offset that is not a non-negative integer.
+type ParamError struct {
+	Field string
+	Value any
+}
+
+func (e *ParamError) Error() string {
+	return fmt.Sprintf("%q must be a non-negative integer, got %v", e.Field, e.Value)
+}
+
+// ParseParamsClamped reads limit and offset as numbers or strings, clamping the
+// limit to MaxLimit and reporting the clamp. A value that is not a non-negative
+// integer is a *ParamError, never the default; a limit of 0 keeps the default.
+func ParseParamsClamped(args any) (limit, offset int, clamped bool, err error) {
 	limit = DefaultLimit
 	offset = DefaultOffset
 
 	m, ok := args.(map[string]any)
 	if !ok {
-		return limit, offset, false
+		return limit, offset, false, nil
 	}
 
-	if v, present, ok := parseLooseInt(m["limit"]); ok && present && v > 0 {
+	v, present, ok := parseLooseInt(m["limit"])
+	if !ok || v < 0 {
+		return 0, 0, false, &ParamError{Field: "limit", Value: m["limit"]}
+	}
+	if present && v > 0 {
 		if v > MaxLimit {
 			limit = MaxLimit
 			clamped = true
@@ -52,15 +70,19 @@ func ParseParamsClamped(args any) (limit, offset int, clamped bool) {
 			limit = int(v)
 		}
 	}
-	if v, present, ok := parseLooseInt(m["offset"]); ok && present && v >= 0 {
+	v, present, ok = parseLooseInt(m["offset"])
+	if !ok || v < 0 {
+		return 0, 0, false, &ParamError{Field: "offset", Value: m["offset"]}
+	}
+	if present {
 		offset = int(v)
 	}
-	return limit, offset, clamped
+	return limit, offset, clamped, nil
 }
 
-// parseLooseInt accepts an int/float/json.Number/string limit-or-offset value.
-// Mirrors the tools-package looseInt; duplicated here to keep paginate free of
-// an import cycle on the handler package.
+// parseLooseInt mirrors the tools-package looseInt, copied to avoid an import
+// cycle, except that out-of-range integers saturate so a huge offset lands past
+// the end. A fraction is not ok: truncating 1.5 would pick a page silently.
 func parseLooseInt(v any) (value int64, present bool, ok bool) {
 	switch n := v.(type) {
 	case nil:
@@ -70,22 +92,36 @@ func parseLooseInt(v any) (value int64, present bool, ok bool) {
 	case int64:
 		return n, true, true
 	case float64:
+		// Converting an out-of-range float is implementation-defined: amd64
+		// yields MinInt64, which ParseParamsClamped would drop as negative.
+		if n >= 0x1p63 {
+			return math.MaxInt64, true, true
+		}
+		if n < -0x1p63 {
+			return math.MinInt64, true, true
+		}
+		if n != math.Trunc(n) {
+			return 0, true, false
+		}
 		return int64(n), true, true
 	case json.Number:
 		i, err := n.Int64()
-		if err != nil {
+		if err != nil && !errors.Is(err, strconv.ErrRange) {
 			return 0, true, false
 		}
 		return i, true, true
 	case string:
-		if n == "" {
+		s := strings.TrimSpace(n)
+		if s == "" {
 			return 0, false, true
 		}
-		i, err := strconv.Atoi(n)
-		if err != nil {
+		// ParseInt saturates on ErrRange, but also reports it when overflowing
+		// digits precede junk ("18446744073709551616ms"), so saturate only digits.
+		i, err := strconv.ParseInt(s, 10, 64)
+		if err != nil && (!errors.Is(err, strconv.ErrRange) || strings.TrimLeft(strings.TrimLeft(s, "+-"), "0123456789") != "") {
 			return 0, true, false
 		}
-		return int64(i), true, true
+		return i, true, true
 	default:
 		return 0, true, false
 	}
@@ -107,9 +143,12 @@ func Array(arr []any, offset, limit int) []any {
 // NewMetadata describes the page at offset and limit of total results.
 // NextOffset is -1 on the last page.
 func NewMetadata(total, offset, limit int) Metadata {
-	nextOffset := offset + limit
-	if nextOffset >= total {
-		nextOffset = -1
+	// Compare against the remaining rows instead of computing offset+limit
+	// first: a huge offset (e.g. "9223372036854775807") would overflow into a
+	// negative nextOffset and report hasMore=true past the last page.
+	nextOffset := -1
+	if offset >= 0 && limit > 0 && offset < total && limit < total-offset {
+		nextOffset = offset + limit
 	}
 	return Metadata{
 		Total:      total,

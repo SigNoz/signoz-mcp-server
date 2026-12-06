@@ -149,25 +149,16 @@ func TestGetAIPricing_PermissionDeniedIsCoded(t *testing.T) {
 	}
 }
 
-func TestGetAIPricing_RejectsInvalidArgumentsBeforeCallingSigNoz(t *testing.T) {
-	for _, tc := range []struct {
-		field string
-		args  map[string]any
-	}{
-		{"view", map[string]any{"view": "prices"}},
-		{"limit", map[string]any{"limit": "abc"}},
-		{"offset", map[string]any{"offset": -1}},
-	} {
-		t.Run(tc.field, func(t *testing.T) {
-			h, requests := newAIToolsHandler(t, func(http.ResponseWriter, *http.Request) {})
-			result, _ := h.handleGetAIPricing(testCtx(), makeToolRequest("signoz_get_ai_pricing", tc.args))
-			if got := resultCode(t, result); got != CodeValidationFailed || !strings.Contains(resultText(t, result), `"`+tc.field+`"`) {
-				t.Fatalf("code = %q text = %q, want a %s validation error", got, resultText(t, result), tc.field)
-			}
-			if len(requests()) != 0 {
-				t.Fatalf("an invalid %s reached SigNoz", tc.field)
-			}
-		})
+// Invalid limits and offsets are covered for every list tool by
+// TestListToolsRejectInvalidPageArgumentsBeforeCallingSigNoz.
+func TestGetAIPricing_RejectsAnUnknownViewBeforeCallingSigNoz(t *testing.T) {
+	h, requests := newAIToolsHandler(t, func(http.ResponseWriter, *http.Request) {})
+	result, _ := h.handleGetAIPricing(testCtx(), makeToolRequest("signoz_get_ai_pricing", map[string]any{"view": "prices"}))
+	if got := resultCode(t, result); got != CodeValidationFailed || !strings.Contains(resultText(t, result), `"view"`) {
+		t.Fatalf("code = %q text = %q, want a view validation error", got, resultText(t, result))
+	}
+	if len(requests()) != 0 {
+		t.Fatal("an invalid view reached SigNoz")
 	}
 }
 
