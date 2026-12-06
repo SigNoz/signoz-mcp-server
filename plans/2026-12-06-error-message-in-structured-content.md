@@ -13,7 +13,7 @@ serialized `structured_content` without checking `is_error`; VS Code's
 
 Every tool error result carried `structuredContent` `{"code": ...}` (ERR-1), so on these hosts the
 model got the code without the message: no field name, accepted forms, or next step (ERR-2, ERR-3).
-On cl-nightswatch, 249 of 17,524 Codex tool calls in the 7 days to 2026-12-06 were errors.
+In our production telemetry, 249 of 17,524 Codex tool calls in the 7 days to 2026-12-06 were errors.
 
 ## Approach
 
