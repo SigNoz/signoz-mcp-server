@@ -3,6 +3,30 @@
   "name": "io.github.SigNoz/signoz-mcp-server",
   "description": "SigNoz MCP server: access metrics, traces, logs, alerts, and dashboards via AI assistants",
   "title": "SigNoz MCP Server",
+  "websiteUrl": "https://signoz.io/docs/ai/signoz-mcp-server/",
+  "icons": [
+    {
+      "src": "https://signoz.io/static/favicons/favicon-96x96.png",
+      "mimeType": "image/png",
+      "sizes": [
+        "96x96"
+      ]
+    },
+    {
+      "src": "https://signoz.io/static/favicons/favicon-144x144.png",
+      "mimeType": "image/png",
+      "sizes": [
+        "144x144"
+      ]
+    },
+    {
+      "src": "https://signoz.io/static/favicons/favicon.svg",
+      "mimeType": "image/svg+xml",
+      "sizes": [
+        "any"
+      ]
+    }
+  ],
   "repository": {
     "url": "https://github.com/SigNoz/signoz-mcp-server",
     "source": "github"
@@ -15,6 +39,32 @@
       "transport": {
         "type": "stdio"
       }
+    }
+  ],
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://mcp.us.signoz.cloud/mcp"
+    },
+    {
+      "type": "streamable-http",
+      "url": "https://mcp.us2.signoz.cloud/mcp"
+    },
+    {
+      "type": "streamable-http",
+      "url": "https://mcp.eu.signoz.cloud/mcp"
+    },
+    {
+      "type": "streamable-http",
+      "url": "https://mcp.eu2.signoz.cloud/mcp"
+    },
+    {
+      "type": "streamable-http",
+      "url": "https://mcp.in.signoz.cloud/mcp"
+    },
+    {
+      "type": "streamable-http",
+      "url": "https://mcp.in2.signoz.cloud/mcp"
     }
   ]
 }
