@@ -118,7 +118,7 @@ func TestGuardrail_WireCatalogGoldens(t *testing.T) {
 	t.Run("representative tool and error literals", func(t *testing.T) {
 		cases := []struct{ file, method, params string }{
 			{"tool-success-structured.json", "tools/call", `{"name":"signoz_list_notification_channels","arguments":{}}`},
-			{"tool-success-fail-open-input.json", "tools/call", `{"name":"signoz_list_dashboards","arguments":{"limit":{}}}`},
+			{"tool-success-fail-open-input.json", "tools/call", `{"name":"signoz_list_dashboards","arguments":{"sort":{}}}`},
 			{"tool-error-coded-omitted-arguments.json", "tools/call", `{"name":"signoz_get_alert"}`},
 			{"tool-error-coded-null-arguments.json", "tools/call", `{"name":"signoz_get_alert","arguments":null}`},
 			{"error-unknown-tool.json", "tools/call", `{"name":"signoz_unknown","arguments":{}}`},

@@ -12,7 +12,7 @@ import (
 
 // ListAIPricingRules returns one page of the org's model pricing rules.
 func (s *SigNoz) ListAIPricingRules(ctx context.Context, offset, limit int, search string) (json.RawMessage, error) {
-	params := &apiclient.ListLLMPricingRulesParams{Offset: ptr(offset), Limit: optInt(limit), Q: optString(search)}
+	params := &apiclient.ListLLMPricingRulesParams{Offset: ptr(bunListOffset(offset)), Limit: optInt(limit), Q: optString(search)}
 	s.logger.DebugContext(s.ensureTenantContext(ctx), "Listing AI pricing rules", slog.Int("offset", offset), slog.Int("limit", limit))
 	return s.callAPI(ctx, DefaultQueryTimeout, func(ctx context.Context, api *apiclient.Client) (*http.Response, error) {
 		return api.ListLLMPricingRules(ctx, params)

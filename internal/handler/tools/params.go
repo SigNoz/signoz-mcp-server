@@ -3,8 +3,10 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -46,6 +48,12 @@ func looseInt(v any) (value int64, present bool, ok bool) {
 	case int64:
 		return n, true, true
 	case float64:
+		// Converting an out-of-range float is implementation-defined (amd64
+		// yields MinInt64), so reject it like an out-of-range string, and
+		// reject a fraction rather than truncate it.
+		if n >= 0x1p63 || n < -0x1p63 || n != math.Trunc(n) {
+			return 0, true, false
+		}
 		return int64(n), true, true
 	case json.Number:
 		i, err := n.Int64()
@@ -68,22 +76,32 @@ func looseInt(v any) (value int64, present bool, ok bool) {
 	}
 }
 
-// intArg parses an integer argument that may be a number or a string. A missing
-// or empty value yields defaultVal; a non-positive value also yields defaultVal
-// (callers treat <=0 limits as "use the default"). A present-but-unparseable
-// value is a hard error so the caller can correct it.
+// intArg parses a limit or offset that may be a number or a string. A missing
+// or empty value, or 0, yields defaultVal. A negative, fractional, or
+// unparseable value is a hard error so the caller can correct it.
 func intArg(args map[string]any, key string, defaultVal int) (int, error) {
 	value, present, ok := looseInt(args[key])
-	if !ok {
-		return 0, fmt.Errorf("invalid %q value %v: must be a number", key, args[key])
+	if !ok || value < 0 {
+		return 0, fmt.Errorf("%s %q %s", validationErrorPrefix, key, nonNegativeIntegerReason(args[key]))
 	}
-	if !present {
-		return defaultVal, nil
-	}
-	if value <= 0 {
+	if !present || value == 0 {
 		return defaultVal, nil
 	}
 	return int(value), nil
+}
+
+// pageArgs parses a list tool's limit and offset with paginate's parser. A value
+// that is not a non-negative integer is a validation error naming the field.
+func pageArgs(args any) (limit, offset int, clamped bool, errResult *mcp.CallToolResult) {
+	limit, offset, clamped, err := paginate.ParseParamsClamped(args)
+	if paramErr, ok := errors.AsType[*paginate.ParamError](err); ok {
+		return 0, 0, false, validationError(paramErr.Field, nonNegativeIntegerReason(paramErr.Value))
+	}
+	return limit, offset, clamped, nil
+}
+
+func nonNegativeIntegerReason(value any) string {
+	return "must be a non-negative integer, as a number or a numeric string; got " + describeArg(value)
 }
 
 // parseLimit parses a docs-search limit that may be a number or string. Unlike

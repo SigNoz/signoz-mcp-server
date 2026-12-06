@@ -118,7 +118,10 @@ func (h *Handler) handleGetServiceMap(ctx context.Context, req mcp.CallToolReque
 		return errResult, nil
 	}
 	start, end := windowNanos(window)
-	limit, offset, limitClamped := paginate.ParseParamsClamped(args)
+	limit, offset, limitClamped, errResult := pageArgs(args)
+	if errResult != nil {
+		return errResult, nil
+	}
 
 	h.logger.DebugContext(ctx, "Tool called: signoz_get_service_map",
 		slog.String("start", start), slog.String("end", end),
@@ -262,7 +265,10 @@ func (h *Handler) handleListServices(ctx context.Context, req mcp.CallToolReques
 		return errResult, nil
 	}
 	start, end := windowNanos(window)
-	limit, offset, limitClamped := paginate.ParseParamsClamped(req.Params.Arguments)
+	limit, offset, limitClamped, errResult := pageArgs(req.Params.Arguments)
+	if errResult != nil {
+		return errResult, nil
+	}
 
 	h.logger.DebugContext(ctx, "Tool called: signoz_list_services", slog.String("start", start), slog.String("end", end), slog.Int("limit", limit), slog.Int("offset", offset))
 	client, base, clientErr := h.getResourceClient(ctx)
