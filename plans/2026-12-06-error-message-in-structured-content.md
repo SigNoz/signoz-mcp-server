@@ -1,6 +1,6 @@
 # Plan: Error Message In Structured Content
 
-Status: In Progress
+Status: Done
 Issue: https://github.com/SigNoz/nerve-pod/issues/725
 PR:
 
@@ -71,4 +71,21 @@ panic recovery and the serialization fallback) use `InternalErrorResult`, which 
 
 ## Verification
 
+- `TestProductionHTTPUpstreamErrorGuidanceWire`: over the production HTTP transport, in both protocol
+  eras, an upstream 400's `structuredContent.message` equals its text block.
+- `TestErrorCodeDecorator_AddsOperationSpecificAuthorizationRecovery`: `message` includes the 401/403
+  recovery the decorator appends.
+- `TestAlertHistoryNotFoundAddsRecoveryTextAndKeepsItsCodedError`: `message` is every text block,
+  including the recovery note block, joined by blank lines.
+- Wire catalog: the two `tool-error-coded-*` entries now include `message`.
+- The built server binary over stdio: `signoz_get_alert` with no `id` returned `VALIDATION_FAILED`,
+  and `signoz_list_services` against an unreachable SigNoz returned `UPSTREAM_ERROR`. In both,
+  `structuredContent.message` equaled the text block.
+- `make ci` gates pass. `check-deps` ran as `go mod tidy -diff` plus `go mod verify` against a clean
+  module cache, because the local cache has a modified module directory.
+- EVL-1 skipped: no description, note, error text, or instruction changed; the error text only
+  gains a second location.
+
 ## Outcome
+
+Done. Every coded tool error carries `structuredContent.message`. Success results are unchanged.
