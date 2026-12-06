@@ -448,8 +448,12 @@ func TestAlertHistoryNotFoundAddsRecoveryTextAndKeepsItsCodedError(t *testing.T)
 		t.Fatalf("the recovery steps must follow the error as their own text block: %s", allTextBlocks(result))
 	}
 	// Clients that show only StructuredContent still get the recovery steps.
-	message, _ := result.StructuredContent.(map[string]any)["message"].(string)
-	if !strings.Contains(message, "rule does not exist") || !strings.HasSuffix(message, last.Text) {
-		t.Fatalf("structured message must carry every text block: %q", message)
+	texts := make([]string, 0, len(result.Content))
+	for _, content := range result.Content {
+		text, _ := mcp.AsTextContent(content)
+		texts = append(texts, text.Text)
+	}
+	if got, want := result.StructuredContent.(map[string]any)["message"], strings.Join(texts, "\n\n"); got != want {
+		t.Fatalf("structured message = %q, want every text block %q", got, want)
 	}
 }
