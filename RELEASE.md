@@ -2,7 +2,7 @@
 
 ## Versions
 
-- The version is `.version` in [`manifest.json`](manifest.json) and [`server.json`](server.json), with no `v` prefix: `0.20.0`. `server.json` also pins the image tag the MCP Registry lists.
+- The version is `.version` in [`manifest.json`](manifest.json) and [`server.json`](server.json), with no `v` prefix: `0.20.0`. `server.json` also pins the image tag the MCP Registry lists. Its `remotes` list one hosted URL per SigNoz Cloud region; edit them by hand when a region is added, since the release workflows change only the version and image tag.
 - The git tag and GitHub release are the version with a `v` prefix: `v0.20.0`.
 - Only `vX.Y.Z` and `vX.Y.Z-<suffix>` tags build anything.
 - A version with a suffix such as `-rc.N` is a pre-release. It builds the image, binaries and chart, but is not published to the MCP Registry.
