@@ -16,10 +16,11 @@ const (
 	renderChartToolName = "signoz_render_chart"
 	builderQueryTool    = "signoz_execute_builder_query"
 	timeSeriesRequest   = "time_series"
+	scalarRequest       = "scalar"
 
 	renderChartQueryToolParamDescription = "Tool that runs the query: signoz_query_metrics for a metric, signoz_aggregate_traces for span statistics, signoz_aggregate_logs for log counts and statistics, or signoz_execute_builder_query for a formula across queries, PromQL, or ClickHouse SQL."
 
-	renderChartQueryArgumentsParamDescription = "Arguments for the tool named in queryTool, written as for a direct call to it. requestType defaults to time_series here and no other value is accepted; for signoz_execute_builder_query set query.requestType to time_series. With groupBy, set limit to 10 or fewer, because each group is one line. Example for signoz_aggregate_traces: {\"aggregations\": \"p99(duration_nano)\", \"groupBy\": \"service.name\", \"filter\": \"isEntryPoint = true OR isRoot = true\", \"timeRange\": \"6h\", \"limit\": 5}."
+	renderChartQueryArgumentsParamDescription = "Arguments for the tool named in queryTool, written as for a direct call to it. requestType defaults to time_series here, which draws lines over time; set it to scalar for one total, or with groupBy one bar per group. No other value is accepted. For signoz_execute_builder_query set query.requestType to time_series or scalar. With groupBy, set limit to 10 or fewer, because each group is one line or bar. Example for signoz_aggregate_traces: {\"aggregations\": \"p99(duration_nano)\", \"groupBy\": \"service.name\", \"filter\": \"isEntryPoint = true OR isRoot = true\", \"timeRange\": \"6h\", \"limit\": 5}."
 
 	renderChartTitleParamDescription = "Chart heading, such as \"Checkout p99 latency\". Defaults to the metric or aggregation. Leave out the time range; the chart shows it."
 
@@ -51,7 +52,7 @@ func (h *Handler) RegisterChartHandlers(s *mcp.Server) {
 		mcp.WithMeta(mcpapps.ToolMeta(mcpapps.ChartResourceURI)),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
 		mcp.WithDescription(
-			"Use this only when the user asks to see, plot, chart, or graph a metric, a log count, or a span statistic over time. It runs one time-series query through the tool named in queryTool and returns that tool's result unchanged. Clients that support MCP Apps also draw the result as an interactive chart; other clients show no chart. To answer a question or analyze data, call the query tool directly. When the user asks for a chart up front, call this in place of the query tool, because its result carries the same data."),
+			"Use this only when the user asks to see, plot, chart, or graph a metric, a log count, or a span statistic: over time, as one total, or as one value per group. It runs one time-series or scalar query through the tool named in queryTool and returns that tool's result unchanged. Clients that support MCP Apps also draw the result: lines for a time series, and a number, a bar per group, or a table for a scalar result; other clients show no chart. To answer a question or analyze data, call the query tool directly. When the user asks for a chart up front, call this in place of the query tool, because its result carries the same data."),
 		mcp.WithString("queryTool", mcp.Required(), mcp.Enum(chartQueryTools...), mcp.Description(renderChartQueryToolParamDescription)),
 		mcp.WithObject("queryArguments", mcp.Required(), openObject(), mcp.Description(renderChartQueryArgumentsParamDescription)),
 		mcp.WithString("title", mcp.Description(renderChartTitleParamDescription)),
@@ -111,7 +112,7 @@ func (h *Handler) handleRenderChart(ctx context.Context, req mcp.CallToolRequest
 		h.logger.ErrorContext(ctx, "Failed to encode chart query arguments", slog.String("queryTool", queryTool), slog.Any("error", err))
 		return InternalErrorResult("failed to encode queryArguments: " + err.Error()), nil
 	}
-	rawQueryArgs, errResult = requireTimeSeries(queryTool, queryArgs, rawQueryArgs)
+	rawQueryArgs, requestType, errResult := chartRequestType(queryTool, queryArgs, rawQueryArgs)
 	if errResult != nil {
 		return errResult, nil
 	}
@@ -132,7 +133,7 @@ func (h *Handler) handleRenderChart(ctx context.Context, req mcp.CallToolRequest
 	if err != nil || result == nil || result.IsError {
 		return result, err
 	}
-	h.warnUnchartableResult(ctx, queryTool, result)
+	h.warnUnchartableResult(ctx, queryTool, requestType, result)
 	if mcpapps.SupportOf(ctx) == mcpapps.SupportAbsent {
 		appendNotes(ctx, h.logger, result, chartNotShownNote)
 	}
@@ -150,14 +151,14 @@ func openObject() mcp.PropertyOption {
 
 // chartEnvelopeDriftMarker is the static log marker for a result the chart
 // view cannot draw; grep it in production logs.
-const chartEnvelopeDriftMarker = "chart query result is not a time-series envelope; the chart view shows nothing for it"
+const chartEnvelopeDriftMarker = "chart query result is not the envelope of its request type; the chart view shows nothing for it"
 
-// warnUnchartableResult logs when a successful time-series query did not come
-// back in the envelope the view reads (data.type "time_series" with
+// warnUnchartableResult logs when a successful query did not come back in the
+// envelope the view reads (data.type equal to the request type, with
 // data.data.results[]). The result still goes to the caller unchanged. The view
 // runs in the user's browser and cannot report that SigNoz changed the shape,
 // so this log is the only production signal.
-func (h *Handler) warnUnchartableResult(ctx context.Context, queryTool string, result *mcp.CallToolResult) {
+func (h *Handler) warnUnchartableResult(ctx context.Context, queryTool, requestType string, result *mcp.CallToolResult) {
 	var envelope struct {
 		Data struct {
 			Type string `json:"type"`
@@ -173,11 +174,12 @@ func (h *Handler) warnUnchartableResult(ctx context.Context, queryTool string, r
 		}
 	}
 	err := json.Unmarshal([]byte(block0), &envelope)
-	if err == nil && envelope.Data.Type == timeSeriesRequest && envelope.Data.Data.Results != nil {
+	if err == nil && envelope.Data.Type == requestType && envelope.Data.Data.Results != nil {
 		return
 	}
 	h.logger.WarnContext(ctx, chartEnvelopeDriftMarker,
 		slog.String("queryTool", queryTool),
+		slog.String("requestType", requestType),
 		slog.String("data.type", envelope.Data.Type),
 		slog.Bool("json", err == nil))
 }
@@ -195,39 +197,40 @@ func rawChartQueryArguments(ctx context.Context, queryArgs map[string]any) (json
 	return json.Marshal(queryArgs)
 }
 
-// requireTimeSeries rejects a query that would not return series over time
-// and fills the request type the chart needs where the caller left it out.
-// The builder tool takes a whole query body, so its request type is checked
-// in place and never filled in.
-func requireTimeSeries(queryTool string, queryArgs map[string]any, raw json.RawMessage) (json.RawMessage, *mcp.CallToolResult) {
+// chartRequestType returns the request type the query will run with. It
+// rejects a type the view cannot draw and fills time_series where the caller
+// left the type out. The builder tool takes a whole query body, so its request
+// type is checked in place and never filled in.
+func chartRequestType(queryTool string, queryArgs map[string]any, raw json.RawMessage) (json.RawMessage, string, *mcp.CallToolResult) {
 	if queryTool == builderQueryTool {
 		query, _ := queryArgs["query"].(map[string]any)
 		if query == nil {
-			return nil, validationError("queryArguments.query", "must be a JSON object: the Query Builder request body")
+			return nil, "", validationError("queryArguments.query", "must be a JSON object: the Query Builder request body")
 		}
-		if requestType, _ := query["requestType"].(string); requestType != timeSeriesRequest {
-			return nil, validationErrorf("queryArguments.query.requestType",
-				"must be %q, because this tool charts values over time. For raw or scalar results call %s directly", timeSeriesRequest, builderQueryTool)
+		requestType, _ := query["requestType"].(string)
+		if requestType != timeSeriesRequest && requestType != scalarRequest {
+			return nil, "", validationErrorf("queryArguments.query.requestType",
+				"must be %q or %q, because this tool draws values over time or one value per group. For raw rows call %s directly", timeSeriesRequest, scalarRequest, builderQueryTool)
 		}
-		return raw, nil
+		return raw, requestType, nil
 	}
 
 	switch requestType := queryArgs["requestType"]; requestType {
-	case timeSeriesRequest:
-		return raw, nil
+	case timeSeriesRequest, scalarRequest:
+		return raw, requestType.(string), nil
 	case nil, "":
 		var fields map[string]json.RawMessage
 		if err := json.Unmarshal(raw, &fields); err != nil {
-			return nil, validationErrorf("queryArguments", "must be a JSON object holding the arguments of %s", queryTool)
+			return nil, "", validationErrorf("queryArguments", "must be a JSON object holding the arguments of %s", queryTool)
 		}
 		fields["requestType"] = json.RawMessage(`"` + timeSeriesRequest + `"`)
 		filled, err := json.Marshal(fields)
 		if err != nil {
-			return nil, InternalErrorResult("failed to encode queryArguments: " + err.Error())
+			return nil, "", InternalErrorResult("failed to encode queryArguments: " + err.Error())
 		}
-		return filled, nil
+		return filled, timeSeriesRequest, nil
 	default:
-		return nil, validationErrorf("queryArguments.requestType",
-			"must be %q or omitted, because this tool charts values over time. For a scalar result call %s directly", timeSeriesRequest, queryTool)
+		return nil, "", validationErrorf("queryArguments.requestType",
+			"must be %q or %q; when omitted, this tool uses %q", timeSeriesRequest, scalarRequest, timeSeriesRequest)
 	}
 }

@@ -38,6 +38,14 @@ export function formatNumber(value: number, locale?: string): string {
 	return numberFormat(locale, { maximumSignificantDigits: 4 }).format(value);
 }
 
+/**
+ * A number with every digit that matters, for the place a reader goes to check
+ * the short form: 47,344,161 behind 47.3M.
+ */
+export function formatFull(value: number, locale?: string): string {
+	return numberFormat(locale, { maximumFractionDigits: 6 }).format(value);
+}
+
 const DURATION_STEPS: { limit: number; divisor: number; suffix: string }[] = [
 	{ limit: 1e3, divisor: 1, suffix: "ns" },
 	{ limit: 1e6, divisor: 1e3, suffix: "µs" },

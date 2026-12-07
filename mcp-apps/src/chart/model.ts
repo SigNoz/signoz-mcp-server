@@ -5,14 +5,26 @@
 // The result is the SigNoz query-range envelope the query tools return as the
 // first text block of their result:
 //
-//   data.type                                   "time_series"
+//   data.type                                   "time_series" or "scalar"
 //   data.meta.stepIntervals.<queryName>         seconds
 //   data.warning.warnings[].message             only when SigNoz warns
-//   data.data.results[].queryName
-//   data.data.results[].aggregations[]          null when nothing matched
+//   data.data.results[].queryName               "" when SigNoz merged the queries into one table
+//
+// A time series result adds, per entry of results:
+//
+//   .aggregations[]                             null when nothing matched
 //     .index, .alias
 //     .series[].labels[]  {key: {name}, value}  absent without groupBy
 //     .series[].values[]  {timestamp, value, partial?}   timestamp in Unix ms
+//
+// A scalar result adds, per entry of results:
+//
+//   .columns[]                                  null when nothing matched
+//     .name                                     a group-by key, or __result, __result_0, ...
+//     .queryName, .aggregationIndex
+//     .columnType                               "group" or "aggregation"
+//   .data[]                                     one array per row, one cell per column;
+//                                               "n/a" where a merged table has no value
 //
 // Series and points arrive in no fixed order, and the result never repeats the
 // aggregation expression, so names come from the call's arguments.
@@ -60,6 +72,37 @@ export interface Panel {
 	totalSeries: number;
 }
 
+export interface Column {
+	label: string;
+	/** A group-by key names the row; a value is what the query computed for it. */
+	role: "group" | "value";
+	unit: Unit;
+}
+
+/** A group's name, a computed number, or null where the result has no value. */
+export type Cell = string | number | null;
+
+/**
+ * How the rows of a scalar result read best: headline numbers, one bar per
+ * row, or a table.
+ */
+export type Form = "stat" | "bars" | "table";
+
+/** The rows one query returned, or every query's rows when SigNoz merged them. */
+export interface Section {
+	id: string;
+	title: string;
+	form: Form;
+	columns: Column[];
+	/** One cell per column, in the order SigNoz returned the rows, cut to MAX_ROWS. */
+	rows: Cell[][];
+	/** Rows the query returned before the cut. */
+	totalRows: number;
+}
+
+/** The time a call covered, as far as its arguments say. */
+export type Window = { startMs: number; endMs: number } | { last: string };
+
 export type View =
 	| {
 			kind: "chart";
@@ -69,6 +112,17 @@ export type View =
 			colorOrder: string[];
 			/** Panels the result held beyond MAX_PANELS. */
 			omittedPanels: number;
+			warnings: string[];
+			notes: string[];
+	  }
+	| {
+			kind: "scalar";
+			title: string;
+			sections: Section[];
+			/** Sections the result held beyond MAX_PANELS. */
+			omittedSections: number;
+			/** A scalar result carries no times, so the window comes from the arguments. */
+			window: Window | null;
 			warnings: string[];
 			notes: string[];
 	  }
@@ -85,6 +139,12 @@ export const MAX_PANELS = 6;
  * panel keeps its highest series and says how many it left out.
  */
 export const MAX_SERIES_PER_PANEL = 50;
+
+/** Rows a section keeps. The aggregate tools return up to 10,000 groups. */
+export const MAX_ROWS = 200;
+
+/** Headline numbers one row can hold before a table reads better. */
+export const MAX_STATS = 4;
 
 const DEFAULT_TITLE = "SigNoz chart";
 const EMPTY_LABEL = "(empty)";
@@ -360,6 +420,149 @@ function defaultTitle(input: ToolInput, panels: Panel[]): string {
 	}
 }
 
+/** The note the query tools put after a result when they resolved the window themselves. */
+const WINDOW_NOTE = /^window queried: .*\(Unix ms (\d+) to (\d+)\)$/;
+
+/**
+ * The window a call covered: the one the tool reported, or else what the
+ * arguments say (the builder's bounds, or a tool's start and end or timeRange).
+ */
+function windowOf(input: ToolInput, notes: string[]): Window | null {
+	for (const note of notes) {
+		const match = WINDOW_NOTE.exec(note);
+		if (match) {
+			return { startMs: Number(match[1]), endMs: Number(match[2]) };
+		}
+	}
+	const args = isObject(input.queryArguments) ? input.queryArguments : {};
+	const bounds = input.queryTool === "signoz_execute_builder_query" && isObject(args.query) ? args.query : args;
+	const instant = (value: unknown): number | null => {
+		const number = toFiniteNumber(value);
+		if (number !== null) {
+			return number;
+		}
+		const parsed = typeof value === "string" ? Date.parse(value) : Number.NaN;
+		return Number.isFinite(parsed) ? parsed : null;
+	};
+	const startMs = instant(bounds.start);
+	if (startMs !== null) {
+		// The tools read an omitted end as now, which this page cannot know.
+		const endMs = instant(bounds.end);
+		return endMs !== null && endMs > startMs ? { startMs, endMs } : null;
+	}
+	const last = asString(args.timeRange).trim();
+	return last === "" ? null : { last };
+}
+
+const RESULT_COLUMN = /^__result(_\d+)?$/;
+
+/**
+ * Reads one entry of a scalar result. A value column is named after its
+ * aggregation or formula where the arguments give one, then after a SQL alias,
+ * then after its query.
+ */
+function buildSection(entry: Json, expressions: Map<string, string[]>): Section | null {
+	const rawColumns = asArray(entry.columns).filter(isObject);
+	if (rawColumns.length === 0) {
+		return null;
+	}
+	const valuesPerQuery = new Map<string, number>();
+	for (const column of rawColumns) {
+		if (column.columnType === "aggregation") {
+			const query = asString(column.queryName);
+			valuesPerQuery.set(query, (valuesPerQuery.get(query) ?? 0) + 1);
+		}
+	}
+
+	const columns: Column[] = rawColumns.map((column) => {
+		const name = asString(column.name);
+		if (column.columnType !== "aggregation") {
+			return { label: name || "(unnamed)", role: "group", unit: "number" };
+		}
+		const query = asString(column.queryName);
+		const index = toFiniteNumber(column.aggregationIndex) ?? 0;
+		const named = expressions.get(query) ?? (query.startsWith("F") ? expressions.get("__formula__") : undefined) ?? [];
+		let label = named[index] ?? "";
+		if (label === "" && name !== "" && !RESULT_COLUMN.test(name)) {
+			label = name;
+		}
+		if (label === "") {
+			label = (valuesPerQuery.get(query) ?? 0) > 1 ? `${query} #${index + 1}` : query || "Value";
+		}
+		return { label, role: "value", unit: unitForExpression(label) };
+	});
+	// Two queries can compute the same expression; their query names tell them apart.
+	const seen = new Map<string, number>();
+	for (const column of columns) {
+		seen.set(column.label, (seen.get(column.label) ?? 0) + 1);
+	}
+	columns.forEach((column, position) => {
+		const query = asString(rawColumns[position].queryName);
+		if (column.role === "value" && (seen.get(column.label) ?? 0) > 1 && query !== "") {
+			column.label = `${column.label} (${query})`;
+		}
+	});
+
+	const all = asArray(entry.data).filter(Array.isArray) as unknown[][];
+	if (all.length === 0) {
+		return null;
+	}
+	const rows = all.slice(0, MAX_ROWS).map((row) =>
+		columns.map((column, position): Cell => {
+			const cell = row[position];
+			if (column.role === "value") {
+				return toFiniteNumber(cell);
+			}
+			return cell === null || cell === undefined || cell === "" ? EMPTY_LABEL : String(cell);
+		}),
+	);
+
+	const groups = columns.filter((column) => column.role === "group");
+	const values = columns.filter((column) => column.role === "value");
+	const valueAt = columns.findIndex((column) => column.role === "value");
+	let form: Form = "table";
+	if (groups.length === 0 && rows.length === 1 && values.length >= 1 && values.length <= MAX_STATS) {
+		form = "stat";
+	} else if (groups.length >= 1 && values.length === 1 && rows.every((row) => row[valueAt] === null || (row[valueAt] as number) >= 0)) {
+		// Bars grow from one zero baseline, so a negative value goes to the table.
+		form = "bars";
+	}
+
+	const queryName = asString(entry.queryName);
+	let title = queryName;
+	if (values.length === 1) {
+		title = groups.length > 0 && form !== "table" ? `${values[0].label} by ${groups.map((group) => group.label).join(", ")}` : values[0].label;
+	}
+	return { id: queryName, title, form, columns, rows, totalRows: all.length };
+}
+
+function buildScalarView(call: ToolInput, requestedTitle: string, data: Json, warnings: string[], notes: string[]): View {
+	const expressions = expressionsByQuery(call);
+	const sections: Section[] = [];
+	for (const entry of asArray(isObject(data.data) ? data.data.results : undefined)) {
+		const section = isObject(entry) ? buildSection(entry, expressions) : null;
+		if (section) {
+			sections.push(section);
+		}
+	}
+	// Results come back in no fixed order (a formula's inputs can follow it).
+	sections.sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
+
+	if (sections.length === 0) {
+		return { kind: "empty", title: requestedTitle || defaultTitle(call, []), warnings, notes };
+	}
+	const shown = sections.slice(0, MAX_PANELS);
+	return {
+		kind: "scalar",
+		title: requestedTitle || (shown.length === 1 && shown[0].title !== "" ? shown[0].title : defaultTitle(call, [])),
+		sections: shown,
+		omittedSections: sections.length - shown.length,
+		window: windowOf(call, notes),
+		warnings,
+		notes,
+	};
+}
+
 /** The title to show while the query is still running. */
 export function pendingTitle(input: ToolInput | undefined): string {
 	const title = input ? asString(input.title).trim() : "";
@@ -386,16 +589,19 @@ export function buildView(input: ToolInput | undefined, result: ToolResult): Vie
 	if (!data) {
 		return { kind: "unsupported", title: requestedTitle || DEFAULT_TITLE, message: "This result holds no query data to chart." };
 	}
+	const notes = blocks.slice(1).map((note) => note.trim()).filter((note) => note !== "");
+	const warnings = resultWarnings(data);
+	if (data.type === "scalar") {
+		return buildScalarView(call, requestedTitle, data, warnings, notes);
+	}
 	if (data.type !== "time_series") {
 		return {
 			kind: "unsupported",
 			title: requestedTitle || DEFAULT_TITLE,
-			message: `This result is ${asString(data.type) || "not a time series"}, and the chart draws time series only.`,
+			message: `This result is ${asString(data.type) || "of an unknown type"}, and the chart draws time series and scalar results only.`,
 		};
 	}
 
-	const notes = blocks.slice(1).map((note) => note.trim()).filter((note) => note !== "");
-	const warnings = resultWarnings(data);
 	const expressions = expressionsByQuery(call);
 	const meta = isObject(data.meta) ? data.meta : {};
 	const stepIntervals = isObject(meta.stepIntervals) ? meta.stepIntervals : {};

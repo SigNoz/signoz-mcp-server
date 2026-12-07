@@ -4,15 +4,18 @@
 // arguments and result over postMessage. The page draws them and asks the
 // server for nothing: every number on screen came from the one tool result
 // the model also received.
+//
+// A time series is drawn as lines with uPlot. A scalar result is plain HTML: a
+// headline number, one bar per row, or a table.
 
 import { App, applyDocumentTheme, applyHostFonts, applyHostStyleVariables } from "@modelcontextprotocol/ext-apps";
 import type { McpUiHostContext } from "@modelcontextprotocol/ext-apps";
 import uPlot from "uplot";
 
-import { formatStep, formatTick, formatTimestamp, formatValue, formatWindow } from "./format.ts";
+import { formatFull, formatStep, formatTick, formatTimestamp, formatValue, formatWindow } from "./format.ts";
 import type { Locale } from "./format.ts";
 import { MAX_PANELS, buildView, pendingTitle } from "./model.ts";
-import type { Panel, Series, ToolInput, ToolResult, View } from "./model.ts";
+import type { Panel, Section, Series, ToolInput, ToolResult, View } from "./model.ts";
 
 /** Categorical color slots defined in styles.css. Later series share one gray. */
 const SERIES_SLOTS = 8;
@@ -22,6 +25,8 @@ const PANEL_HEIGHT_STACKED = 180;
 const TOOLTIP_ROWS = 10;
 /** Columns the data table shows before it says how many it left out. */
 const TABLE_COLUMNS = 12;
+/** Bars a section draws before it says how many rows it left to the table. */
+const BAR_ROWS = 20;
 
 const root = document.getElementById("app") as HTMLElement;
 
@@ -413,6 +418,218 @@ function seriesSummary(series: Series[], panel: Panel): string {
 		.join("; ");
 }
 
+/** Every row of a scalar result, with the numbers written as the bars and headline numbers write them. */
+function scalarTable(section: Section, showTitle: boolean): HTMLElement {
+	const scroll = el("div", "table-scroll");
+	const table = el("table", "scalar");
+	const cut = section.totalRows > section.rows.length ? `Showing the first ${section.rows.length} of ${section.totalRows} rows.` : "";
+	const captions = [showTitle ? section.title : "", cut].filter(Boolean);
+	if (captions.length > 0) {
+		table.append(el("caption", undefined, captions.join(" ")));
+	}
+
+	const head = el("tr");
+	for (const column of section.columns) {
+		const cell = el("th", column.role === "group" ? "text" : undefined, column.label);
+		cell.scope = "col";
+		head.append(cell);
+	}
+	const thead = el("thead");
+	thead.append(head);
+
+	const tbody = el("tbody");
+	const rowHeader = section.columns.findIndex((column) => column.role === "group");
+	for (const cells of section.rows) {
+		const row = el("tr");
+		cells.forEach((cell, position) => {
+			const column = section.columns[position];
+			if (column.role === "group") {
+				const name = el(position === rowHeader ? "th" : "td", "text", String(cell));
+				if (position === rowHeader) {
+					(name as HTMLTableCellElement).scope = "row";
+				}
+				row.append(name);
+			} else {
+				row.append(el("td", undefined, formatValue(cell as number | null, column.unit, where.locale)));
+			}
+		});
+		tbody.append(row);
+	}
+	table.append(thead, tbody);
+	scroll.append(table);
+	return scroll;
+}
+
+/** The headline numbers of a one-row result. heading is the title already on screen above them. */
+function stats(section: Section, heading: string): HTMLElement {
+	const values = section.columns.map((column, position) => ({ column, value: section.rows[0][position] as number | null }));
+	const list = el("div", values.length === 1 ? "stats hero" : "stats");
+	for (const { column, value } of values) {
+		const item = el("div", "stat");
+		if (values.length > 1 || column.label !== heading) {
+			item.append(el("div", "stat-label", column.label));
+		}
+		const short = formatValue(value, column.unit, where.locale);
+		item.append(el("div", "stat-value", short));
+		// The short form rounds; the full number sits under it for whoever needs it.
+		const full = value !== null && column.unit === "number" ? formatFull(value, where.locale) : short;
+		if (full !== short) {
+			item.append(el("div", "stat-exact", full));
+		}
+		list.append(item);
+	}
+	return list;
+}
+
+/**
+ * One bar per row on a shared zero baseline, in the order SigNoz returned the
+ * rows. The bars share one color: they compare one measure, and the row label
+ * names each one.
+ */
+function bars(section: Section): { node: HTMLElement; destroy(): void } {
+	const valueAt = section.columns.findIndex((column) => column.role === "value");
+	const column = section.columns[valueAt];
+	const groups = section.columns.map((entry, position) => ({ entry, position })).filter(({ entry }) => entry.role === "group");
+	const rows = section.rows.slice(0, BAR_ROWS).map((cells) => ({
+		label: groups.map(({ position }) => String(cells[position])).join(", "),
+		cells,
+		value: cells[valueAt] as number | null,
+	}));
+	const max = Math.max(0, ...rows.map((row) => row.value ?? 0));
+
+	const host = el("div", "bars");
+	host.tabIndex = 0;
+	host.setAttribute("role", "img");
+	const leading = rows
+		.slice(0, 5)
+		.map((row) => `${row.label} ${formatValue(row.value, column.unit, where.locale)}`)
+		.join("; ");
+	host.setAttribute(
+		"aria-label",
+		`Bar chart of ${section.title}, ${rows.length} rows. ${leading}. Use the up and down arrow keys to read each row; the data table below has every value.`,
+	);
+
+	const tooltip = el("div", "tooltip");
+	tooltip.hidden = true;
+	const nodes = rows.map((row) => {
+		const node = el("div", "bar-row");
+		const track = el("span", "bar-track");
+		const bar = el("span", "bar");
+		bar.style.setProperty("--share", String(max > 0 && row.value !== null ? row.value / max : 0));
+		track.append(bar, el("span", "bar-value", formatValue(row.value, column.unit, where.locale)));
+		node.append(el("span", "bar-label", row.label), track);
+		host.append(node);
+		return node;
+	});
+	host.append(tooltip);
+
+	let active = -1;
+	function show(index: number): void {
+		nodes[active]?.classList.remove("active");
+		active = index;
+		const row = rows[index];
+		if (!row) {
+			tooltip.hidden = true;
+			return;
+		}
+		nodes[index].classList.add("active");
+		tooltip.replaceChildren();
+		for (const { entry, position } of groups) {
+			const line = el("div", "tooltip-pair");
+			line.append(el("span", "tooltip-label", entry.label), el("span", undefined, String(row.cells[position])));
+			tooltip.append(line);
+		}
+		const full = row.value !== null && column.unit === "number" ? formatFull(row.value, where.locale) : formatValue(row.value, column.unit, where.locale);
+		const line = el("div", "tooltip-pair");
+		line.append(el("span", "tooltip-label", column.label), el("span", "tooltip-value", full));
+		tooltip.append(line);
+		tooltip.hidden = false;
+		// Under the row, at the baseline the bars grow from.
+		const track = nodes[index].lastElementChild as HTMLElement;
+		const left = Math.min(track.offsetLeft, Math.max(host.clientWidth - tooltip.offsetWidth, 0));
+		tooltip.style.transform = `translate(${left}px, ${nodes[index].offsetTop + nodes[index].offsetHeight + 4}px)`;
+	}
+
+	nodes.forEach((node, index) => node.addEventListener("pointerenter", () => show(index)));
+	const hide = (): void => show(-1);
+	function onKey(event: KeyboardEvent): void {
+		if (event.key !== "ArrowDown" && event.key !== "ArrowUp") {
+			return;
+		}
+		event.preventDefault();
+		const start = active < 0 ? (event.key === "ArrowDown" ? -1 : rows.length) : active;
+		show(Math.min(Math.max(start + (event.key === "ArrowDown" ? 1 : -1), 0), rows.length - 1));
+	}
+	host.addEventListener("pointerleave", hide);
+	host.addEventListener("blur", hide);
+	host.addEventListener("keydown", onKey);
+
+	return {
+		node: host,
+		destroy() {
+			host.removeEventListener("pointerleave", hide);
+			host.removeEventListener("blur", hide);
+			host.removeEventListener("keydown", onKey);
+		},
+	};
+}
+
+function renderScalar(view: Extract<View, { kind: "scalar" }>): () => void {
+	let subtitle: string | undefined;
+	if (view.window) {
+		subtitle = "last" in view.window ? `Last ${view.window.last}` : formatWindow(view.window.startMs / 1000, view.window.endMs / 1000, where);
+	}
+	root.append(header(view.title, subtitle));
+	for (const warning of view.warnings) {
+		root.append(callout("warning", "SigNoz warning", warning));
+	}
+
+	const stacked = view.sections.length > 1;
+	const charts: { destroy(): void }[] = [];
+	for (const section of view.sections) {
+		const block = el("section", "panel");
+		if (stacked && section.title !== "") {
+			block.append(el("h2", "panel-title", section.title));
+		}
+		switch (section.form) {
+			case "stat":
+				block.append(stats(section, stacked ? section.title : view.title));
+				break;
+			case "bars": {
+				const chart = bars(section);
+				charts.push(chart);
+				block.append(chart.node);
+				if (section.totalRows > BAR_ROWS) {
+					block.append(el("p", "panel-note", `Showing the first ${BAR_ROWS} of ${section.totalRows} rows. The data table has ${section.totalRows > section.rows.length ? "more" : "the rest"}.`));
+				}
+				break;
+			}
+			case "table":
+				block.append(scalarTable(section, false));
+				break;
+		}
+		root.append(block);
+	}
+	if (view.omittedSections > 0) {
+		root.append(el("p", "panel-note", `Showing ${MAX_PANELS} of ${MAX_PANELS + view.omittedSections} queries. The result holds the rest.`));
+	}
+
+	const charted = view.sections.filter((section) => section.form === "bars");
+	if (charted.length > 0) {
+		root.append(disclosure("Data table", () => charted.map((section) => scalarTable(section, charted.length > 1))));
+	}
+	const query = queryDetails(view.notes);
+	if (query) {
+		root.append(query);
+	}
+
+	return () => {
+		for (const chart of charts) {
+			chart.destroy();
+		}
+	};
+}
+
 function renderChart(view: Extract<View, { kind: "chart" }>): () => void {
 	root.append(header(view.title, subtitleFor(view.panels)));
 	for (const warning of view.warnings) {
@@ -488,6 +705,9 @@ function render(): void {
 	switch (view.kind) {
 		case "chart":
 			dispose = renderChart(view);
+			return;
+		case "scalar":
+			dispose = renderScalar(view);
 			return;
 		case "empty": {
 			root.append(header(view.title));
