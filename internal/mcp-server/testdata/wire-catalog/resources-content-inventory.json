@@ -325,12 +325,12 @@
     ]
   },
   {
-    "identity": "ui://signoz/chart-v1.1.html",
+    "identity": "ui://signoz/chart-v2.1.html",
     "contents": [
       {
         "index": 0,
         "kind": "text",
-        "uri": "ui://signoz/chart-v1.1.html",
+        "uri": "ui://signoz/chart-v2.1.html",
         "mimeType": "text/html;profile=mcp-app",
         "_meta": {
           "ui": {
@@ -341,8 +341,8 @@
             "prefersBorder": true
           }
         },
-        "serializedLength": 818687,
-        "sha256": "f169f45bbea80f5bb130b6af9ee902aadf242c96db3d9d2cfcb55b09cce4d242"
+        "serializedLength": 827974,
+        "sha256": "7cda618c309e0cfc235c3f32a49b70a0169bdca0d5f4258d4fe74902ab5b5efb"
       }
     ]
   }
