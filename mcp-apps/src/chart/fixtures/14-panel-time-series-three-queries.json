@@ -1,0 +1,332 @@
+{
+  "tool": "signoz_render_panel",
+  "arguments": {
+    "dashboardId": "019b1e3a-7c5d-7a10-9f6e-2b8f4c1d0a01",
+    "panel": "p99-latency",
+    "start": 1796575980000,
+    "end": 1796576580000
+  },
+  "isError": false,
+  "payload": {
+    "dashboard": {
+      "id": "019b1e3a-7c5d-7a10-9f6e-2b8f4c1d0a01",
+      "title": "Checkout overview",
+      "webUrl": "https://signoz.example.com/dashboard/019b1e3a-7c5d-7a10-9f6e-2b8f4c1d0a01"
+    },
+    "panel": {
+      "id": "p99-latency",
+      "kind": "signoz/TimeSeriesPanel",
+      "options": {
+        "formatting": {
+          "unit": "ns"
+        },
+        "visualization": {
+          "fillSpans": false,
+          "timePreference": "global_time"
+        }
+      },
+      "title": "Latency percentiles"
+    },
+    "query": {
+      "compositeQuery": {
+        "queries": [
+          {
+            "spec": {
+              "aggregations": [
+                {
+                  "expression": "p50(duration_nano)"
+                }
+              ],
+              "disabled": false,
+              "filter": {
+                "expression": "service.name IN $service"
+              },
+              "legend": "p50",
+              "limit": 100,
+              "name": "A",
+              "order": [
+                {
+                  "direction": "desc",
+                  "key": {
+                    "name": "p50(duration_nano)"
+                  }
+                }
+              ],
+              "signal": "traces"
+            },
+            "type": "builder_query"
+          },
+          {
+            "spec": {
+              "aggregations": [
+                {
+                  "expression": "p90(duration_nano)"
+                }
+              ],
+              "disabled": false,
+              "filter": {
+                "expression": "service.name IN $service"
+              },
+              "legend": "p90",
+              "limit": 100,
+              "name": "B",
+              "order": [
+                {
+                  "direction": "desc",
+                  "key": {
+                    "name": "p90(duration_nano)"
+                  }
+                }
+              ],
+              "signal": "traces"
+            },
+            "type": "builder_query"
+          },
+          {
+            "spec": {
+              "aggregations": [
+                {
+                  "expression": "p99(duration_nano)"
+                }
+              ],
+              "disabled": false,
+              "filter": {
+                "expression": "service.name IN $service"
+              },
+              "legend": "p99",
+              "limit": 100,
+              "name": "C",
+              "order": [
+                {
+                  "direction": "desc",
+                  "key": {
+                    "name": "p99(duration_nano)"
+                  }
+                }
+              ],
+              "signal": "traces"
+            },
+            "type": "builder_query"
+          }
+        ]
+      },
+      "end": 1796576580000,
+      "formatOptions": {
+        "fillGaps": false,
+        "formatTableResultForUI": false
+      },
+      "requestType": "time_series",
+      "schemaVersion": "v1",
+      "start": 1796575980000,
+      "variables": {
+        "environment": {
+          "type": "text",
+          "value": "production"
+        },
+        "region": {
+          "type": "custom",
+          "value": "us"
+        },
+        "service": {
+          "type": "dynamic",
+          "value": "__all__"
+        }
+      }
+    },
+    "result": {
+      "data": {
+        "data": {
+          "results": [
+            {
+              "aggregations": [
+                {
+                  "alias": "__result_0",
+                  "index": 0,
+                  "meta": {},
+                  "series": [
+                    {
+                      "values": [
+                        {
+                          "timestamp": 1796575980000,
+                          "value": 108000000
+                        },
+                        {
+                          "timestamp": 1796576040000,
+                          "value": 114679906.9
+                        },
+                        {
+                          "timestamp": 1796576100000,
+                          "value": 120944489.54
+                        },
+                        {
+                          "timestamp": 1796576160000,
+                          "value": 126404246.52
+                        },
+                        {
+                          "timestamp": 1796576220000,
+                          "value": 130719716.59
+                        },
+                        {
+                          "timestamp": 1796576280000,
+                          "value": 133622584.72
+                        },
+                        {
+                          "timestamp": 1796576340000,
+                          "value": 134932364.64
+                        },
+                        {
+                          "timestamp": 1796576400000,
+                          "value": 134567620.57
+                        },
+                        {
+                          "timestamp": 1796576460000,
+                          "value": 132551030.52
+                        },
+                        {
+                          "timestamp": 1796576520000,
+                          "value": 129007976.32
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "queryName": "A"
+            },
+            {
+              "aggregations": [
+                {
+                  "alias": "__result_0",
+                  "index": 0,
+                  "meta": {},
+                  "series": [
+                    {
+                      "values": [
+                        {
+                          "timestamp": 1796575980000,
+                          "value": 227527643.74
+                        },
+                        {
+                          "timestamp": 1796576040000,
+                          "value": 235295489.86
+                        },
+                        {
+                          "timestamp": 1796576100000,
+                          "value": 240520652.5
+                        },
+                        {
+                          "timestamp": 1796576160000,
+                          "value": 242878256.35
+                        },
+                        {
+                          "timestamp": 1796576220000,
+                          "value": 242221717.02
+                        },
+                        {
+                          "timestamp": 1796576280000,
+                          "value": 238591854.94
+                        },
+                        {
+                          "timestamp": 1796576340000,
+                          "value": 232214357.37
+                        },
+                        {
+                          "timestamp": 1796576400000,
+                          "value": 223485746.2
+                        },
+                        {
+                          "timestamp": 1796576460000,
+                          "value": 212948724.21
+                        },
+                        {
+                          "timestamp": 1796576520000,
+                          "value": 201258432.39
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "queryName": "B"
+            },
+            {
+              "aggregations": [
+                {
+                  "alias": "__result_0",
+                  "index": 0,
+                  "meta": {},
+                  "series": [
+                    {
+                      "values": [
+                        {
+                          "timestamp": 1796575980000,
+                          "value": 267166081.98
+                        },
+                        {
+                          "timestamp": 1796576040000,
+                          "value": 266443888.72
+                        },
+                        {
+                          "timestamp": 1796576100000,
+                          "value": 262451040.44
+                        },
+                        {
+                          "timestamp": 1796576160000,
+                          "value": 255435793.11
+                        },
+                        {
+                          "timestamp": 1796576220000,
+                          "value": 245834320.82
+                        },
+                        {
+                          "timestamp": 1796576280000,
+                          "value": 234243596.64
+                        },
+                        {
+                          "timestamp": 1796576340000,
+                          "value": 221384275.63
+                        },
+                        {
+                          "timestamp": 1796576400000,
+                          "value": 208055888.11
+                        },
+                        {
+                          "timestamp": 1796576460000,
+                          "value": 195087128.65
+                        },
+                        {
+                          "timestamp": 1796576520000,
+                          "value": 183284331.9
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "queryName": "C"
+            }
+          ]
+        },
+        "meta": {
+          "bytesScanned": 1,
+          "durationMs": 1,
+          "rowsScanned": 1,
+          "stepIntervals": {
+            "A": 60,
+            "B": 60,
+            "C": 60
+          }
+        },
+        "type": "time_series"
+      },
+      "status": "success"
+    }
+  },
+  "notes": [
+    "window queried: 2026-12-06T16:53:00Z to 2026-12-06T17:03:00Z (Unix ms 1796575980000 to 1796576580000)",
+    "[Decisions applied]\n  query \"A\": limit=100 (request-type default), order=p50(duration_nano) desc (signal-safe default)\n  query \"B\": limit=100 (request-type default), order=p90(duration_nano) desc (signal-safe default)\n  query \"C\": limit=100 (request-type default), order=p99(duration_nano) desc (signal-safe default)\n  NOTE: time_series limits select top groups using the ordering across the entire time range; a short-lived spike can fall outside the selected groups.",
+    "note: in query \"A\", this aggregates every span of service \"$service\" that matches the filter, not its requests; one request can record several spans, including a server span nested inside another. For the service's requests (request count, rate, or latency), add AND (isEntryPoint = true OR isRoot = true) to the filter, as signoz_list_services does.",
+    "note: in query \"B\", this aggregates every span of service \"$service\" that matches the filter, not its requests; one request can record several spans, including a server span nested inside another. For the service's requests (request count, rate, or latency), add AND (isEntryPoint = true OR isRoot = true) to the filter, as signoz_list_services does.",
+    "note: in query \"C\", this aggregates every span of service \"$service\" that matches the filter, not its requests; one request can record several spans, including a server span nested inside another. For the service's requests (request count, rate, or latency), add AND (isEntryPoint = true OR isRoot = true) to the filter, as signoz_list_services does."
+  ]
+}
