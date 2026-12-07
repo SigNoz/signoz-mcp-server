@@ -1,0 +1,454 @@
+// Turns a signoz_render_chart call (its arguments and its result) into what the
+// chart draws. Everything here is plain data in and plain data out, so it runs
+// under `node --test` without a browser.
+//
+// The result is the SigNoz query-range envelope the query tools return as the
+// first text block of their result:
+//
+//   data.type                                   "time_series"
+//   data.meta.stepIntervals.<queryName>         seconds
+//   data.warning.warnings[].message             only when SigNoz warns
+//   data.data.results[].queryName
+//   data.data.results[].aggregations[]          null when nothing matched
+//     .index, .alias
+//     .series[].labels[]  {key: {name}, value}  absent without groupBy
+//     .series[].values[]  {timestamp, value, partial?}   timestamp in Unix ms
+//
+// Series and points arrive in no fixed order, and the result never repeats the
+// aggregation expression, so names come from the call's arguments.
+
+export interface ToolInput {
+	queryTool?: unknown;
+	queryArguments?: unknown;
+	title?: unknown;
+}
+
+export interface ToolResult {
+	content?: unknown;
+	structuredContent?: unknown;
+	isError?: unknown;
+}
+
+/** How a panel's values read: a plain number or a span duration in nanoseconds. */
+export type Unit = "number" | "nanoseconds";
+
+export interface Series {
+	/** Identity across panels: the same group has the same key in each. */
+	key: string;
+	label: string;
+	/** One entry per Panel.times entry; null where the series has no bucket. */
+	values: (number | null)[];
+	/** Mean of the non-null values, used to rank series. */
+	mean: number;
+}
+
+export interface Panel {
+	id: string;
+	title: string;
+	unit: Unit;
+	/** Bucket width in seconds, when SigNoz reported one for the query. */
+	stepSeconds: number | null;
+	/** Group-by keys the series are split on, in label order. */
+	groupKeys: string[];
+	/** Bucket start times in Unix seconds, ascending. */
+	times: number[];
+	/** Buckets SigNoz marked as covering only part of their interval. */
+	partial: boolean[];
+	/** Ranked by mean, highest first, cut to MAX_SERIES_PER_PANEL. */
+	series: Series[];
+	/** Series the query returned for this panel before the cut. */
+	totalSeries: number;
+}
+
+export type View =
+	| {
+			kind: "chart";
+			title: string;
+			panels: Panel[];
+			/** Series keys in the order colors are assigned. */
+			colorOrder: string[];
+			/** Panels the result held beyond MAX_PANELS. */
+			omittedPanels: number;
+			warnings: string[];
+			notes: string[];
+	  }
+	| { kind: "empty"; title: string; warnings: string[]; notes: string[] }
+	| { kind: "error"; title: string; message: string }
+	| { kind: "unsupported"; title: string; message: string };
+
+/** A view with more panels than this is a wall of charts nobody reads. */
+export const MAX_PANELS = 6;
+
+/**
+ * The aggregate tools accept limits up to 10,000 groups. Past a few dozen
+ * lines a chart shows nothing and the canvas work stalls the frame, so each
+ * panel keeps its highest series and says how many it left out.
+ */
+export const MAX_SERIES_PER_PANEL = 50;
+
+const DEFAULT_TITLE = "SigNoz chart";
+const EMPTY_LABEL = "(empty)";
+
+type Json = Record<string, unknown>;
+
+function isObject(value: unknown): value is Json {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function asArray(value: unknown): unknown[] {
+	return Array.isArray(value) ? value : [];
+}
+
+function asString(value: unknown): string {
+	return typeof value === "string" ? value : "";
+}
+
+/** Text of every text block of a tool result, in order. */
+function textBlocks(result: ToolResult): string[] {
+	const blocks: string[] = [];
+	for (const block of asArray(result.content)) {
+		if (isObject(block) && block.type === "text" && typeof block.text === "string") {
+			blocks.push(block.text);
+		}
+	}
+	return blocks;
+}
+
+function parseJsonObject(text: string): Json | null {
+	try {
+		const parsed: unknown = JSON.parse(text);
+		return isObject(parsed) ? parsed : null;
+	} catch {
+		return null;
+	}
+}
+
+/** SigNoz sends numbers; a string is accepted in case a value arrives quoted. */
+function toFiniteNumber(value: unknown): number | null {
+	if (typeof value === "number") {
+		return Number.isFinite(value) ? value : null;
+	}
+	if (typeof value === "string" && value.trim() !== "") {
+		const parsed = Number(value);
+		return Number.isFinite(parsed) ? parsed : null;
+	}
+	return null;
+}
+
+function stringList(value: unknown): string[] {
+	if (typeof value === "string") {
+		return value.trim() === "" ? [] : [value];
+	}
+	return asArray(value).filter((item): item is string => typeof item === "string");
+}
+
+/**
+ * Names for the panels of a call, keyed by queryName then aggregation index.
+ * A name the arguments do not give is left out and the caller falls back to
+ * the query name.
+ */
+function expressionsByQuery(input: ToolInput): Map<string, string[]> {
+	const names = new Map<string, string[]>();
+	const args = isObject(input.queryArguments) ? input.queryArguments : {};
+
+	switch (input.queryTool) {
+		case "signoz_aggregate_traces":
+		case "signoz_aggregate_logs":
+			names.set("A", stringList(args.aggregations));
+			break;
+		case "signoz_query_metrics": {
+			const metric = asString(args.metricName);
+			const formula = asString(args.formula);
+			if (formula !== "") {
+				// A formula call names its inputs itself; only the formula's own
+				// expression is known here, under whichever name SigNoz gives it.
+				names.set("__formula__", [formula]);
+			} else if (metric !== "") {
+				names.set("A", [metric]);
+			}
+			break;
+		}
+		case "signoz_execute_builder_query": {
+			const query = isObject(args.query) ? args.query : {};
+			const composite = isObject(query.compositeQuery) ? query.compositeQuery : {};
+			for (const entry of asArray(composite.queries)) {
+				const spec = isObject(entry) && isObject(entry.spec) ? entry.spec : null;
+				const name = spec ? asString(spec.name) : "";
+				if (!spec || name === "") {
+					continue;
+				}
+				const expression = asString(spec.expression);
+				if (expression !== "") {
+					names.set(name, [expression]);
+					continue;
+				}
+				const aggregations = asArray(spec.aggregations).map((aggregation) => {
+					if (!isObject(aggregation)) {
+						return "";
+					}
+					return asString(aggregation.expression) || asString(aggregation.metricName);
+				});
+				names.set(name, aggregations);
+			}
+			break;
+		}
+	}
+	return names;
+}
+
+/**
+ * Span durations are nanoseconds in SigNoz, and a p99 of 6,300,000,000 on an
+ * axis reads as nothing. No result carries a unit, so this recognizes the one
+ * case the expression itself settles: a value aggregate over duration_nano.
+ * count() and rate() over it are still plain numbers.
+ */
+export function unitForExpression(expression: string): Unit {
+	return /^\s*(avg|min|max|sum|median|p\d{1,3})\(\s*duration_nano\s*\)\s*$/i.test(expression) ? "nanoseconds" : "number";
+}
+
+interface RawSeries {
+	labels: { key: string; value: string }[];
+	points: Map<number, { value: number | null; partial: boolean }>;
+}
+
+function readSeries(series: unknown): RawSeries | null {
+	if (!isObject(series)) {
+		return null;
+	}
+	const labels: RawSeries["labels"] = [];
+	for (const label of asArray(series.labels)) {
+		if (!isObject(label)) {
+			continue;
+		}
+		const key = isObject(label.key) ? asString(label.key.name) : "";
+		const value = label.value;
+		labels.push({ key, value: value === null || value === undefined || value === "" ? EMPTY_LABEL : String(value) });
+	}
+	const points: RawSeries["points"] = new Map();
+	for (const point of asArray(series.values)) {
+		if (!isObject(point)) {
+			continue;
+		}
+		const timestamp = toFiniteNumber(point.timestamp);
+		if (timestamp === null) {
+			continue;
+		}
+		points.set(timestamp, { value: toFiniteNumber(point.value), partial: point.partial === true });
+	}
+	return { labels, points };
+}
+
+function mean(values: (number | null)[]): number {
+	let sum = 0;
+	let count = 0;
+	for (const value of values) {
+		if (value !== null) {
+			sum += value;
+			count += 1;
+		}
+	}
+	return count === 0 ? Number.NEGATIVE_INFINITY : sum / count;
+}
+
+/** A grid longer than this is left as returned instead of filled. */
+const MAX_GRID_BUCKETS = 5000;
+
+/**
+ * SigNoz leaves out a bucket that holds no data, so a sparse series arrives as
+ * a few scattered points. Drawn as returned, a line would join them across the
+ * missing buckets and claim values nobody measured. This puts the timestamps
+ * (Unix ms, ascending) back on the query's regular grid so each missing bucket
+ * is a gap. The width is the one SigNoz reported, or else the smallest spacing
+ * seen; timestamps that do not sit on that grid are returned unchanged.
+ */
+function bucketGrid(ordered: number[], stepSeconds: number | null): number[] {
+	if (ordered.length < 2) {
+		return ordered;
+	}
+	let step = stepSeconds !== null && stepSeconds > 0 ? stepSeconds * 1000 : Number.POSITIVE_INFINITY;
+	if (!Number.isFinite(step)) {
+		for (let index = 1; index < ordered.length; index += 1) {
+			step = Math.min(step, ordered[index] - ordered[index - 1]);
+		}
+	}
+	const first = ordered[0];
+	const buckets = (ordered[ordered.length - 1] - first) / step + 1;
+	if (!Number.isInteger(buckets) || buckets > MAX_GRID_BUCKETS || buckets === ordered.length) {
+		return ordered;
+	}
+	if (ordered.some((timestamp) => (timestamp - first) % step !== 0)) {
+		return ordered;
+	}
+	return Array.from({ length: buckets }, (_, index) => first + index * step);
+}
+
+function buildPanel(id: string, title: string, stepSeconds: number | null, rawSeries: RawSeries[]): Panel | null {
+	const timestamps = new Set<number>();
+	for (const series of rawSeries) {
+		for (const timestamp of series.points.keys()) {
+			timestamps.add(timestamp);
+		}
+	}
+	if (timestamps.size === 0) {
+		return null;
+	}
+	const ordered = bucketGrid([...timestamps].sort((a, b) => a - b), stepSeconds);
+	const partial = ordered.map((timestamp) => rawSeries.some((series) => series.points.get(timestamp)?.partial === true));
+
+	const groupKeys: string[] = [];
+	for (const series of rawSeries) {
+		for (const label of series.labels) {
+			if (label.key !== "" && !groupKeys.includes(label.key)) {
+				groupKeys.push(label.key);
+			}
+		}
+	}
+
+	const all: Series[] = rawSeries.map((series) => {
+		const values = ordered.map((timestamp) => series.points.get(timestamp)?.value ?? null);
+		const label = series.labels.length === 0 ? title : series.labels.map((entry) => entry.value).join(", ");
+		// A label key keeps two groups apart when their values happen to match.
+		const key = series.labels.map((entry) => `${entry.key}=${entry.value}`).join("\u0000");
+		return { key, label, values, mean: mean(values) };
+	});
+	all.sort((a, b) => b.mean - a.mean || a.label.localeCompare(b.label));
+
+	return {
+		id,
+		title,
+		unit: unitForExpression(title),
+		stepSeconds,
+		groupKeys,
+		times: ordered.map((timestamp) => timestamp / 1000),
+		partial,
+		series: all.slice(0, MAX_SERIES_PER_PANEL),
+		totalSeries: all.length,
+	};
+}
+
+function resultWarnings(data: Json): string[] {
+	const warning = isObject(data.warning) ? data.warning : null;
+	if (!warning) {
+		return [];
+	}
+	const messages = asArray(warning.warnings)
+		.map((entry) => (isObject(entry) ? asString(entry.message) : ""))
+		.filter((message) => message !== "");
+	if (messages.length > 0) {
+		return messages;
+	}
+	const summary = asString(warning.message);
+	return summary === "" ? [] : [summary];
+}
+
+function defaultTitle(input: ToolInput, panels: Panel[]): string {
+	if (panels.length === 1) {
+		return panels[0].title;
+	}
+	const args = isObject(input.queryArguments) ? input.queryArguments : {};
+	const metric = asString(args.metricName);
+	if (metric !== "") {
+		return metric;
+	}
+	switch (input.queryTool) {
+		case "signoz_aggregate_traces":
+			return "Span statistics";
+		case "signoz_aggregate_logs":
+			return "Log statistics";
+		default:
+			return DEFAULT_TITLE;
+	}
+}
+
+/** The title to show while the query is still running. */
+export function pendingTitle(input: ToolInput | undefined): string {
+	const title = input ? asString(input.title).trim() : "";
+	return title === "" ? DEFAULT_TITLE : title;
+}
+
+/**
+ * Builds the view for a finished call. It never throws: a result this code
+ * cannot read becomes an "unsupported" view that says so, because the host
+ * mounts the view for every call, including ones that failed.
+ */
+export function buildView(input: ToolInput | undefined, result: ToolResult): View {
+	const call = input ?? {};
+	const requestedTitle = asString(call.title).trim();
+	const blocks = textBlocks(result);
+
+	if (result.isError === true) {
+		const message = blocks.join("\n\n").trim();
+		return { kind: "error", title: requestedTitle || DEFAULT_TITLE, message: message || "The query failed without a message." };
+	}
+
+	const envelope = isObject(result.structuredContent) ? result.structuredContent : parseJsonObject(blocks[0] ?? "");
+	const data = envelope && isObject(envelope.data) ? envelope.data : null;
+	if (!data) {
+		return { kind: "unsupported", title: requestedTitle || DEFAULT_TITLE, message: "This result holds no query data to chart." };
+	}
+	if (data.type !== "time_series") {
+		return {
+			kind: "unsupported",
+			title: requestedTitle || DEFAULT_TITLE,
+			message: `This result is ${asString(data.type) || "not a time series"}, and the chart draws time series only.`,
+		};
+	}
+
+	const notes = blocks.slice(1).map((note) => note.trim()).filter((note) => note !== "");
+	const warnings = resultWarnings(data);
+	const expressions = expressionsByQuery(call);
+	const meta = isObject(data.meta) ? data.meta : {};
+	const stepIntervals = isObject(meta.stepIntervals) ? meta.stepIntervals : {};
+	const results = asArray(isObject(data.data) ? data.data.results : undefined);
+
+	const panels: Panel[] = [];
+	for (const entry of results) {
+		if (!isObject(entry)) {
+			continue;
+		}
+		const queryName = asString(entry.queryName);
+		const named = expressions.get(queryName) ?? (queryName.startsWith("F") ? expressions.get("__formula__") : undefined) ?? [];
+		const aggregations = asArray(entry.aggregations);
+		for (const aggregation of aggregations) {
+			if (!isObject(aggregation)) {
+				continue;
+			}
+			const index = toFiniteNumber(aggregation.index) ?? 0;
+			const rawSeries = asArray(aggregation.series)
+				.map(readSeries)
+				.filter((series): series is RawSeries => series !== null);
+			const expression = named[index] ?? "";
+			const title = expression !== "" ? expression : aggregations.length > 1 ? `${queryName} #${index + 1}` : queryName || DEFAULT_TITLE;
+			const panel = buildPanel(`${queryName}:${index}`, title, toFiniteNumber(stepIntervals[queryName]), rawSeries);
+			if (panel) {
+				panels.push(panel);
+			}
+		}
+	}
+	// Results come back in no fixed order (a formula's inputs can follow it).
+	panels.sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
+
+	if (panels.length === 0) {
+		return { kind: "empty", title: requestedTitle || defaultTitle(call, panels), warnings, notes };
+	}
+
+	const shown = panels.slice(0, MAX_PANELS);
+	const colorOrder: string[] = [];
+	for (const panel of shown) {
+		for (const series of panel.series) {
+			if (!colorOrder.includes(series.key)) {
+				colorOrder.push(series.key);
+			}
+		}
+	}
+
+	return {
+		kind: "chart",
+		title: requestedTitle || defaultTitle(call, shown),
+		panels: shown,
+		colorOrder,
+		omittedPanels: panels.length - shown.length,
+		warnings,
+		notes,
+	};
+}

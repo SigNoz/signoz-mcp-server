@@ -1,0 +1,205 @@
+{
+  "tool": "signoz_execute_builder_query",
+  "arguments": {
+    "query": {
+      "schemaVersion": "v1",
+      "start": 1796575980000,
+      "end": 1796576880000,
+      "requestType": "scalar",
+      "compositeQuery": {
+        "queries": [
+          {
+            "type": "builder_query",
+            "spec": {
+              "name": "A",
+              "signal": "traces",
+              "filter": {
+                "expression": "service.name IN ('checkout-svc', 'cart-svc', 'payment-svc')"
+              },
+              "aggregations": [
+                {
+                  "expression": "countIf(has_error = true)"
+                }
+              ],
+              "groupBy": [
+                {
+                  "name": "service.name",
+                  "fieldContext": "resource"
+                }
+              ]
+            }
+          },
+          {
+            "type": "builder_query",
+            "spec": {
+              "name": "B",
+              "signal": "traces",
+              "filter": {
+                "expression": "service.name IN ('checkout-svc', 'cart-svc', 'payment-svc')"
+              },
+              "aggregations": [
+                {
+                  "expression": "count()"
+                }
+              ],
+              "groupBy": [
+                {
+                  "name": "service.name",
+                  "fieldContext": "resource"
+                }
+              ]
+            }
+          },
+          {
+            "type": "builder_formula",
+            "spec": {
+              "name": "F1",
+              "expression": "A / B"
+            }
+          }
+        ]
+      }
+    }
+  },
+  "isError": false,
+  "payload": {
+    "status": "success",
+    "data": {
+      "type": "scalar",
+      "meta": {
+        "rowsScanned": 64948232,
+        "bytesScanned": 20819008583,
+        "durationMs": 1467,
+        "stepIntervals": {
+          "A": 5,
+          "B": 5,
+          "F1": 5
+        }
+      },
+      "data": {
+        "results": [
+          {
+            "queryName": "A",
+            "columns": [
+              {
+                "name": "service.name",
+                "signal": "",
+                "fieldContext": "",
+                "fieldDataType": "",
+                "queryName": "A",
+                "aggregationIndex": 0,
+                "meta": {},
+                "columnType": "group"
+              },
+              {
+                "name": "__result_0",
+                "signal": "",
+                "fieldContext": "",
+                "fieldDataType": "",
+                "queryName": "A",
+                "aggregationIndex": 0,
+                "meta": {},
+                "columnType": "aggregation"
+              }
+            ],
+            "data": [
+              [
+                "cart-svc",
+                4077
+              ],
+              [
+                "payment-svc",
+                0
+              ],
+              [
+                "checkout-svc",
+                0
+              ]
+            ]
+          },
+          {
+            "queryName": "B",
+            "columns": [
+              {
+                "name": "service.name",
+                "signal": "",
+                "fieldContext": "",
+                "fieldDataType": "",
+                "queryName": "B",
+                "aggregationIndex": 0,
+                "meta": {},
+                "columnType": "group"
+              },
+              {
+                "name": "__result_0",
+                "signal": "",
+                "fieldContext": "",
+                "fieldDataType": "",
+                "queryName": "B",
+                "aggregationIndex": 0,
+                "meta": {},
+                "columnType": "aggregation"
+              }
+            ],
+            "data": [
+              [
+                "checkout-svc",
+                19284131
+              ],
+              [
+                "cart-svc",
+                5993387
+              ],
+              [
+                "payment-svc",
+                236167
+              ]
+            ]
+          },
+          {
+            "queryName": "F1",
+            "columns": [
+              {
+                "name": "service.name",
+                "signal": "",
+                "fieldContext": "",
+                "fieldDataType": "",
+                "queryName": "F1",
+                "aggregationIndex": 0,
+                "meta": {},
+                "columnType": "group"
+              },
+              {
+                "name": "__result",
+                "signal": "",
+                "fieldContext": "",
+                "fieldDataType": "",
+                "queryName": "F1",
+                "aggregationIndex": 0,
+                "meta": {},
+                "columnType": "aggregation"
+              }
+            ],
+            "data": [
+              [
+                "cart-svc",
+                0.00068
+              ],
+              [
+                "checkout-svc",
+                0
+              ],
+              [
+                "payment-svc",
+                0
+              ]
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "notes": [
+    "[Decisions applied]\n  query \"F1\": limit=100 (request-type default), order=__result desc (signal-safe default)"
+  ]
+}

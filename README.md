@@ -408,6 +408,17 @@ Discovery ordering is not a compatibility guarantee. Unknown tools, resources,
 and prompts use the official SDK's standard invalid-params behavior rather than
 legacy implementation-specific wording or error codes.
 
+### MCP Apps
+
+The server supports [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview) (extension `io.modelcontextprotocol/ui`). `signoz_render_chart` links a view, `ui://signoz/chart-v1.html`, that a supporting host draws in the conversation: Claude, Claude Desktop, ChatGPT, VS Code GitHub Copilot, Cursor, Goose, and the others in the [extension support matrix](https://modelcontextprotocol.io/extensions/client-matrix).
+
+- The view is one HTML page embedded in the server binary. It loads nothing from the network and declares no origins, so a host can apply its strictest content security policy.
+- The view draws the arguments and the result of the one tool call the host hands it. It does not call this server or SigNoz, so it shows the same numbers the model received.
+- A client without MCP Apps gets the same tool result and draws nothing. When such a client declares its capabilities, the result carries a note telling the model that no chart is shown. A stateless HTTP request on a protocol version before `2026-07-28` carries no capabilities, so those results carry no note.
+- Only `signoz_render_chart` links a view. A host mounts a view on every call of a linked tool, so the query tools stay unlinked and ordinary investigations add no charts.
+
+The view's sources are in [`mcp-apps/`](mcp-apps/README.md); `make apps` rebuilds the embedded copy.
+
 ### HTTP Probe Endpoints
 
 HTTP mode exposes unauthenticated probe endpoints. New Kubernetes deployments should use `/livez` for `livenessProbe` and `/readyz` for `readinessProbe`.
@@ -488,6 +499,7 @@ HTTP mode exposes unauthenticated probe endpoints. New Kubernetes deployments sh
 | `signoz_list_ai_attribute_mappings` | List the mapping groups that turn vendor AI span attributes into `gen_ai.*` keys |
 | `signoz_test_ai_attribute_mapping` | Run sample spans through the AI attribute mappings without saving anything |
 | `signoz_execute_builder_query` | Query Builder v5 requests the dedicated tools cannot express |
+| `signoz_render_chart` | Chart one time-series query; MCP Apps clients draw the result as an interactive chart |
 | `signoz_list_notification_channels` | List channel IDs, names, and display names without provider settings |
 | `signoz_get_notification_channel` | Get all provider-specific settings for one channel by ID |
 | `signoz_create_notification_channel` | Create a notification channel |
@@ -538,6 +550,8 @@ Docs tools use the same authentication path as other MCP tools.
 | `signoz://view/instructions` | Saved view fields, the v2 typed spec, and read-before-replace workflow |
 | `signoz://view/examples` | Saved-view payloads from the SigNoz OpenAPI spec for logs, traces, metrics, and Cost Meter, plus a replacement body |
 | `signoz://docs/sitemap` | Indexed official-doc catalog and page URLs |
+
+`ui://signoz/chart-v1.html` is also listed. It is the page an [MCP Apps](#mcp-apps) host draws for `signoz_render_chart`, not a guide for agents.
 
 ### Resource Template Migration
 
@@ -1001,6 +1015,17 @@ Return request counts, rates, latency percentiles, error counts, grouped/top-N b
   - `queryType` (optional) - `builder_query` (default) aggregates spans of all traces. Set `builder_ai_query` for AI observability queries: it aggregates spans of AI traces, and `aggregations`, `filter`, and `orderBy` also accept the trace-level fields listed for `signoz_search_traces`, e.g. `avg(trace.estimated_total_cost)`. One call cannot mix trace-level and span-level aggregations. Count AI traces with `count_distinct(trace_id)`. An unknown value runs as `builder_query` with an input validation notice
   - **Time-series ranking note**: the limit selects top groups over the whole requested window, not independently per bucket. Narrow the window or adjust the limit when a short-lived series could otherwise be hidden.
   - **Key-not-found errors**: a filter referencing a key absent from this workspace's traces metadata fails with recovery guidance in the error text plus a machine-readable `missingKeys` array in the structured error content
+
+#### `signoz_render_chart`
+
+Charts a metric, a log count, or a span statistic over time. It runs one time-series query through one of the query tools and returns that tool's result unchanged, so the model reads the same data either way. Hosts that support [MCP Apps](#mcp-apps) also draw the result as an interactive line chart: one panel per aggregation or query, a shared legend that hides and shows series, a tooltip that lists every series at the hovered bucket, and a data table. Use it only when the user asks to see a chart; for analysis, call the query tool directly.
+
+- **Parameters**:
+  - `queryTool` (required) - Tool that runs the query: `signoz_query_metrics`, `signoz_aggregate_traces`, `signoz_aggregate_logs`, or `signoz_execute_builder_query`. Any other value is rejected
+  - `queryArguments` (required) - Arguments for that tool, written as for a direct call to it. `requestType` defaults to `time_series` here; `scalar` is rejected with a coded error that names the query tool to call instead. For `signoz_execute_builder_query`, `query.requestType` must be `time_series`. With `groupBy`, set `limit` to 10 or fewer, because each group is one line
+  - `title` (optional) - Chart heading. Defaults to the metric or the aggregation
+- **Result**: the query tool's result, with its notes. The query tool's validation errors, input validation notices, and SigNoz errors come back as they would on a direct call
+- **The chart**: the eight series with the highest average get their own color and the rest are gray; a panel draws at most 50 series and says how many the query returned. A bucket SigNoz left out is a gap, not a line across it. A bucket SigNoz marked partial is shaded. An aggregate of `duration_nano` is shown as a duration; other values are plain numbers, because results carry no unit
 
 #### `signoz_get_trace_details`
 

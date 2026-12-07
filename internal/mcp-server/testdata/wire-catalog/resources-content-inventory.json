@@ -323,5 +323,27 @@
         "sha256": "0eb546a3c38079cca781645f1e283b25732a7af2ebc7afb789963c4824913882"
       }
     ]
+  },
+  {
+    "identity": "ui://signoz/chart-v1.html",
+    "contents": [
+      {
+        "index": 0,
+        "kind": "text",
+        "uri": "ui://signoz/chart-v1.html",
+        "mimeType": "text/html;profile=mcp-app",
+        "_meta": {
+          "ui": {
+            "csp": {
+              "connectDomains": [],
+              "resourceDomains": []
+            },
+            "prefersBorder": true
+          }
+        },
+        "serializedLength": 817858,
+        "sha256": "1a30341645483cd58958cd69b16d75e68c0a9ea94cb7c513523e52f1c765da2d"
+      }
+    ]
   }
 ]
