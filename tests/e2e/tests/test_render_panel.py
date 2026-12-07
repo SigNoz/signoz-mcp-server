@@ -1,0 +1,298 @@
+"""A saved panel run by signoz_render_panel, against the pinned release.
+
+The tool builds the query_range request the SigNoz UI sends for a panel and
+leaves the dashboard's variables for SigNoz to substitute. SigNoz answers a
+filter whose variable it was not given with no rows and no error, so a mistake
+here reads as "no data". This suite seeds two services with different span
+counts and checks that each way of resolving a variable returns the rows of the
+right one.
+"""
+
+from fixtures.mcpclient import MCPClient, assert_tool_ok
+from fixtures.results import first_block_json, first_text_block, note_blocks, result_code
+from fixtures.telemetry import seed_traces, wait_for
+
+GROUP_BY_SERVICE = [{"name": "service.name", "fieldContext": "resource", "fieldDataType": "string", "signal": "traces"}]
+
+
+def _query(name: str, expressions: list[str], filter_expression: str, grouped: bool, **extra: object) -> dict:
+    spec = {
+        "signal": "traces",
+        "name": name,
+        "aggregations": [{"expression": expression} for expression in expressions],
+        "filter": {"expression": filter_expression},
+        "disabled": False,
+        **extra,
+    }
+    if grouped:
+        spec["groupBy"] = GROUP_BY_SERVICE
+    return spec
+
+
+def _panel(title: str, kind: str, options: dict, request_type: str, plugin: dict) -> dict:
+    return {
+        "kind": "Panel",
+        "spec": {
+            "display": {"name": title},
+            "links": [],
+            "plugin": {"kind": kind, "spec": options},
+            "queries": [{"kind": request_type, "spec": {"name": "A", "plugin": plugin}}],
+        },
+    }
+
+
+def _builder(spec: dict) -> dict:
+    return {"kind": "signoz/BuilderQuery", "spec": spec}
+
+
+def _list_variable(name: str, plugin: dict, **extra: object) -> dict:
+    return {"kind": "ListVariable", "spec": {"name": name, "display": {"name": name}, "plugin": plugin, **extra}}
+
+
+def _dashboard(title: str, small: str, large: str) -> dict:
+    both = f"service.name IN ('{small}', '{large}')"
+    panels = {
+        # Every value of a dynamic variable: SigNoz drops the condition, and the literal one keeps the two services.
+        "by-service": _panel(
+            "Spans by service",
+            "signoz/TimeSeriesPanel",
+            {"visualization": {"timePreference": "global_time", "fillSpans": False}, "formatting": {"unit": "none"}},
+            "time_series",
+            _builder(_query("A", ["count()"], f"service.name IN $service AND {both}", grouped=True)),
+        ),
+        # A saved default.
+        "pinned-count": _panel(
+            "Spans of the pinned service",
+            "signoz/NumberPanel",
+            {
+                "visualization": {"timePreference": "global_time"},
+                "formatting": {"unit": "none", "decimalPrecision": "0"},
+            },
+            "scalar",
+            _builder(_query("A", ["count()"], "service.name = $pinned", grouped=False)),
+        ),
+        # No saved default and no "all": the UI would pick a first value.
+        "needs-host": _panel(
+            "Spans of one host",
+            "signoz/NumberPanel",
+            {"visualization": {"timePreference": "global_time"}},
+            "scalar",
+            _builder(_query("A", ["count()"], f"host.name = $host AND {both}", grouped=False)),
+        ),
+        "summary": _panel(
+            "Service summary",
+            "signoz/TablePanel",
+            {"visualization": {"timePreference": "global_time"}, "formatting": {"columnUnits": {"B": "ns"}}},
+            "scalar",
+            {
+                "kind": "signoz/CompositeQuery",
+                "spec": {
+                    "queries": [
+                        {"type": "builder_query", "spec": _query("A", ["count()"], both, grouped=True, legend="Spans")},
+                        {
+                            "type": "builder_query",
+                            "spec": _query("B", ["p99(duration_nano)"], both, grouped=True, legend="p99"),
+                        },
+                    ]
+                },
+            },
+        ),
+        "bars": _panel(
+            "Spans per minute",
+            "signoz/BarChartPanel",
+            {"visualization": {"timePreference": "global_time", "fillSpans": True, "stackedBarChart": True}},
+            "time_series",
+            _builder(_query("A", ["count()"], both, grouped=True)),
+        ),
+        "top": _panel(
+            "Busiest services",
+            "signoz/TopListPanel",
+            {"visualization": {"timePreference": "global_time"}},
+            "scalar",
+            _builder(
+                _query("A", ["count()"], both, grouped=True, order=[{"key": {"name": "count()"}, "direction": "desc"}])
+            ),
+        ),
+    }
+    variables = [
+        _list_variable(
+            "service",
+            {"kind": "signoz/DynamicVariable", "spec": {"name": "service.name", "signal": "traces"}},
+            allowMultiple=True,
+            allowAllValue=True,
+        ),
+        _list_variable(
+            "pinned",
+            {"kind": "signoz/CustomVariable", "spec": {"customValue": f"{small},{large}"}},
+            allowMultiple=False,
+            allowAllValue=False,
+            defaultValue=small,
+        ),
+        _list_variable(
+            "host",
+            {"kind": "signoz/DynamicVariable", "spec": {"name": "host.name", "signal": "traces"}},
+            allowMultiple=False,
+            allowAllValue=False,
+        ),
+    ]
+    return {
+        "searchContext": f"create a dashboard named {title} with variables and one panel of each drawn kind",
+        "schemaVersion": "v6",
+        "tags": [],
+        "spec": {
+            "display": {"name": title},
+            "variables": variables,
+            "panels": panels,
+            "layouts": [
+                {
+                    "kind": "Grid",
+                    "spec": {
+                        "items": [
+                            {"x": 0, "y": 6 * i, "width": 12, "height": 6, "content": {"$ref": f"#/spec/panels/{key}"}}
+                            for i, key in enumerate(panels)
+                        ]
+                    },
+                }
+            ],
+        },
+    }
+
+
+def _render(mcp_client: MCPClient, dashboard_id: str, panel: str, **extra: object) -> dict:
+    return mcp_client.call_tool(
+        "signoz_render_panel",
+        {
+            "searchContext": f"show the {panel} panel",
+            "dashboardId": dashboard_id,
+            "panel": panel,
+            "timeRange": "15m",
+            **extra,
+        },
+    )
+
+
+def _scalar_rows(result: dict) -> list[list]:
+    (query,) = first_block_json(result)["result"]["data"]["data"]["results"]
+    return query.get("data") or []
+
+
+def _series_services(result: dict) -> set[str]:
+    services = set()
+    for query in first_block_json(result)["result"]["data"]["data"]["results"]:
+        for aggregation in query.get("aggregations") or []:
+            for series in aggregation.get("series") or []:
+                services.update(label["value"] for label in series.get("labels") or [])
+    return services
+
+
+def test_saved_panels_run_with_the_dashboards_variables(mcp_client: MCPClient, test_id: str, telemetry: None) -> None:
+    small, large = f"mcp-e2e-{test_id}-panel-small", f"mcp-e2e-{test_id}-panel-large"
+    seed_traces(small, count=3)
+    seed_traces(large, count=5)
+    title = f"mcp-e2e-panel-{test_id}"
+
+    created = assert_tool_ok(mcp_client.call_tool("signoz_create_dashboard", _dashboard(title, small, large)))
+    payload = first_block_json(created)
+    dashboard_id = payload.get("data", payload)["id"]
+    try:
+        # A saved default reaches SigNoz and selects the pinned service's spans.
+        def pinned_rows() -> list[list] | None:
+            result = _render(mcp_client, dashboard_id, "pinned-count")
+            if result.get("isError", False):
+                return None
+            rows = _scalar_rows(result)
+            return rows if rows and rows[0][0] == 3 else None
+
+        wait_for(pinned_rows, "the pinned service's three spans in the number panel")
+
+        # The caller's value replaces the saved default.
+        overridden = assert_tool_ok(_render(mcp_client, dashboard_id, "pinned-count", variables={"pinned": large}))
+        assert _scalar_rows(overridden) == [[5]], (
+            f"the caller's variable did not select the large service: {overridden}"
+        )
+
+        # The panel can be named by its title, and the result says which panel that was.
+        by_title = first_block_json(assert_tool_ok(_render(mcp_client, dashboard_id, "spans of the pinned service")))
+        assert by_title["panel"]["id"] == "pinned-count"
+        assert by_title["panel"]["kind"] == "signoz/NumberPanel"
+        assert by_title["panel"]["options"]["formatting"] == {"unit": "none", "decimalPrecision": "0"}, (
+            f"the panel's saved display options moved: {by_title['panel']}"
+        )
+        assert by_title["dashboard"]["title"] == title
+        assert by_title["query"]["requestType"] == "scalar"
+        assert by_title["query"]["variables"]["pinned"] == {"type": "custom", "value": small}
+        assert "window queried: " in note_blocks(_render(mcp_client, dashboard_id, "pinned-count"))
+
+        # Every value of a dynamic variable: SigNoz drops that condition and keeps the rest of the filter.
+        everything = assert_tool_ok(_render(mcp_client, dashboard_id, "by-service"))
+        assert first_block_json(everything)["query"]["variables"]["service"] == {"type": "dynamic", "value": "__all__"}
+        assert _series_services(everything) == {small, large}, f"every value did not return both services: {everything}"
+        one = assert_tool_ok(_render(mcp_client, dashboard_id, "by-service", variables={"service": large}))
+        assert _series_services(one) == {large}
+        several = assert_tool_ok(_render(mcp_client, dashboard_id, "by-service", variables={"service": [small, large]}))
+        assert _series_services(several) == {small, large}
+
+        # A variable the panel needs and the dashboard saves no value for is asked for, not guessed.
+        missing = _render(mcp_client, dashboard_id, "needs-host")
+        assert missing.get("isError", False), "a panel with an unresolved variable was run"
+        assert result_code(missing) == "VALIDATION_FAILED"
+        assert "variables.host" in first_text_block(missing)
+
+        # A table: SigNoz merges both queries into one set of rows, with a column per query.
+        table = first_block_json(assert_tool_ok(_render(mcp_client, dashboard_id, "summary")))
+        assert table["query"]["formatOptions"] == {"formatTableResultForUI": True, "fillGaps": False}
+        assert table["panel"]["options"]["formatting"]["columnUnits"] == {"B": "ns"}
+        assert table["result"]["data"]["type"] == "scalar"
+        (merged,) = table["result"]["data"]["data"]["results"]
+        kinds = [column["columnType"] for column in merged["columns"]]
+        assert kinds == ["group", "aggregation", "aggregation"], (
+            f"the merged table's columns moved: {merged['columns']}"
+        )
+        values = [column["queryName"] for column in merged["columns"] if column["columnType"] == "aggregation"]
+        assert values == ["A", "B"], f"a merged value column no longer names its query: {merged['columns']}"
+        assert {row[0]: row[1] for row in merged["data"]} == {small: 3, large: 5}, f"merged rows: {merged['data']}"
+        assert all(200_000_000 <= row[2] <= 300_000_000 for row in merged["data"]), f"p99 is not nanoseconds: {merged}"
+
+        # A bar chart: a time series with gaps filled and the step the UI gives a one-hour window.
+        bars = first_block_json(assert_tool_ok(_render(mcp_client, dashboard_id, "bars")))
+        assert bars["query"]["requestType"] == "time_series"
+        assert bars["query"]["formatOptions"] == {"formatTableResultForUI": False, "fillGaps": True}
+        assert bars["query"]["compositeQuery"]["queries"][0]["spec"]["stepInterval"] == 60
+        assert bars["result"]["data"]["type"] == "time_series"
+        assert bars["panel"]["options"]["visualization"]["stackedBarChart"] is True
+        (bar_query,) = bars["result"]["data"]["data"]["results"]
+        totals = {
+            series["labels"][0]["value"]: sum(point["value"] for point in series["values"])
+            for series in bar_query["aggregations"][0]["series"]
+        }
+        assert totals == {small: 3, large: 5}, f"the bars do not add up to the seeded spans: {totals}"
+
+        # A top list: ranked rows, ten at most when the panel saves no limit.
+        top = first_block_json(assert_tool_ok(_render(mcp_client, dashboard_id, "top")))
+        assert top["query"]["compositeQuery"]["queries"][0]["spec"]["limit"] == 10
+        (top_query,) = top["result"]["data"]["data"]["results"]
+        assert [row[0] for row in top_query["data"]] == [large, small], f"the top list is not ranked: {top_query}"
+
+        # A panel the dashboard does not have is rejected with the ones it does.
+        unknown = _render(mcp_client, dashboard_id, "no such panel")
+        assert unknown.get("isError", False)
+        assert result_code(unknown) == "VALIDATION_FAILED"
+        assert '"pinned-count" "Spans of the pinned service" (NumberPanel)' in first_text_block(unknown)
+    finally:
+        assert_tool_ok(
+            mcp_client.call_tool(
+                "signoz_delete_dashboard",
+                {"searchContext": f"cleanup dashboard {dashboard_id}", "id": dashboard_id},
+            )
+        )
+        gone = mcp_client.call_tool(
+            "signoz_get_dashboard",
+            {"searchContext": f"confirm dashboard {dashboard_id} is gone after cleanup", "id": dashboard_id},
+        )
+        assert gone.get("isError", False), f"dashboard {dashboard_id} remained after cleanup"
+
+
+def test_a_panel_of_a_dashboard_that_does_not_exist_is_not_found(mcp_client: MCPClient) -> None:
+    result = _render(mcp_client, "019b1e3a-0000-7000-8000-000000000000", "anything")
+    assert result.get("isError", False)
+    assert result_code(result) == "NOT_FOUND"
