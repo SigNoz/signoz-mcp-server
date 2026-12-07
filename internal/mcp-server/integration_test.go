@@ -17,6 +17,7 @@ import (
 	"github.com/SigNoz/signoz-mcp-server/internal/config"
 	docsindex "github.com/SigNoz/signoz-mcp-server/internal/docs"
 	"github.com/SigNoz/signoz-mcp-server/internal/handler/tools"
+	"github.com/SigNoz/signoz-mcp-server/internal/mcpapps"
 	"github.com/SigNoz/signoz-mcp-server/pkg/dashboard"
 	logpkg "github.com/SigNoz/signoz-mcp-server/pkg/log"
 	otelpkg "github.com/SigNoz/signoz-mcp-server/pkg/otel"
@@ -547,8 +548,13 @@ func TestIntegration_InitializeListAndReadResources(t *testing.T) {
 	for _, resource := range resourcesResult.Resources {
 		resource := resource
 		t.Run(resource.URI, func(t *testing.T) {
-			if resource.MIMEType != "text/markdown" {
-				t.Errorf("resource MIME type = %q, want text/markdown", resource.MIMEType)
+			// Guides are Markdown for agents; a ui:// resource is a page for an MCP Apps host.
+			wantMIME := "text/markdown"
+			if strings.HasPrefix(resource.URI, "ui://") {
+				wantMIME = mcpapps.ResourceMIMEType
+			}
+			if resource.MIMEType != wantMIME {
+				t.Errorf("resource MIME type = %q, want %s", resource.MIMEType, wantMIME)
 			}
 			// The sitemap is backed by the asynchronously built docs index, which
 			// buildTestServer deliberately does not initialize. Its readable-content

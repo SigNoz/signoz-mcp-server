@@ -1,0 +1,12 @@
+{
+  "tool": "signoz_query_metrics",
+  "arguments": {
+    "metricName": "signoz_calls_total",
+    "timeRange": "15m",
+    "requestType": "scalar",
+    "limit": 3
+  },
+  "isError": true,
+  "payload": "SigNoz API error: unexpected status 400: invalid query 'A': reduceTo is required for aggregation #1 in query 'A' for the scalar request type (Metric queries produce a time series; scalar requests must specify how to reduce it to a single value. Valid values are: sum, count, avg, min, max, last, median)",
+  "notes": []
+}

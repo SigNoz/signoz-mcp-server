@@ -22,3 +22,6 @@ tests/.ruff_cache/
 
 # Protocol CI node tooling
 tools/mcp-ci/node_modules/
+
+# MCP Apps view sources; the image embeds the built copy in internal/mcpapps/assets
+mcp-apps/

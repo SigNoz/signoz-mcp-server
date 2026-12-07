@@ -1,0 +1,62 @@
+{
+  "tool": "signoz_aggregate_traces",
+  "arguments": {
+    "aggregations": [
+      "count()"
+    ],
+    "groupBy": [
+      "service.name"
+    ],
+    "filter": "service.name = 'no-such-service-zzz'",
+    "timeRange": "15m",
+    "limit": 3
+  },
+  "isError": false,
+  "payload": {
+    "status": "success",
+    "data": {
+      "type": "scalar",
+      "meta": {
+        "rowsScanned": 65169,
+        "bytesScanned": 63504543,
+        "durationMs": 189,
+        "stepIntervals": {
+          "A": 5
+        }
+      },
+      "data": {
+        "results": [
+          {
+            "queryName": "A",
+            "columns": [
+              {
+                "name": "service.name",
+                "signal": "",
+                "fieldContext": "",
+                "fieldDataType": "",
+                "queryName": "A",
+                "aggregationIndex": 0,
+                "meta": {},
+                "columnType": "group"
+              },
+              {
+                "name": "__result_0",
+                "signal": "",
+                "fieldContext": "",
+                "fieldDataType": "",
+                "queryName": "A",
+                "aggregationIndex": 0,
+                "meta": {},
+                "columnType": "aggregation"
+              }
+            ],
+            "data": []
+          }
+        ]
+      }
+    }
+  },
+  "notes": [
+    "window queried: 2026-12-06T16:53:32.415Z to 2026-12-06T17:08:32.415Z (Unix ms 1796576012415 to 1796576912415)"
+  ]
+}

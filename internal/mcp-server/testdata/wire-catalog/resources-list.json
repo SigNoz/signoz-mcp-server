@@ -178,6 +178,22 @@
           "uri": "signoz://view/instructions"
         },
         {
+          "_meta": {
+            "ui": {
+              "csp": {
+                "connectDomains": [],
+                "resourceDomains": []
+              },
+              "prefersBorder": true
+            }
+          },
+          "description": "HTML view that an MCP Apps host draws for a signoz_render_chart result. A host loads it by itself; an agent has no reason to read it.",
+          "mimeType": "text/html;profile=mcp-app",
+          "name": "SigNoz Chart View",
+          "size": 747685,
+          "uri": "ui://signoz/chart-v1.html"
+        },
+        {
           "description": "Use this resource when an MCP client needs the indexed official SigNoz documentation catalog and page URLs. Use signoz_search_docs for topical discovery and signoz_fetch_doc for page content.",
           "mimeType": "text/markdown",
           "name": "SigNoz Docs Sitemap",

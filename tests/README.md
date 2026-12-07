@@ -118,6 +118,9 @@ variables: `--reuse`, `--teardown`, `--foundry-binary-path`, `--license-key`.
   and every number the aggregate step note and the metrics guide state: the logs
   and traces minimum over 7 days, the windows that allow 60 s and 5 s buckets, the
   5 s floor, a metric step raised over 7 days, and the Cost Meter step.
+- `test_render_chart.py` — every field of the time-series result that the MCP Apps
+  chart view reads (request type, step per query, aggregation index, series labels,
+  point timestamp, value, and partial flag), the empty shape, and the scalar rejection.
 - `test_logs.py` — seeded log search, explicit scoped/unscoped search grammar,
   quoted terms, body-only legacy search text, and upstream warning preservation.
 - `test_audit_logs.py` — audit events through `source="audit"`: the audit row shape,
