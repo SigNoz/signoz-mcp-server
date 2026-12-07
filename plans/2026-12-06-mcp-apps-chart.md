@@ -1,8 +1,8 @@
 # Plan: MCP Apps Chart View
 
-Status: In Progress
+Status: Done
 Issue: https://github.com/SigNoz/nerve-pod/issues/17
-PR:
+PR: https://github.com/SigNoz/signoz-mcp-server/pull/497
 
 ## Context
 
@@ -232,6 +232,10 @@ sessions cost about $4.20.
 Limits: one client, one model, three runs, and a client that loads every schema. A client that
 defers tool loading shows the model only the tool name until it loads the tool; that path is
 untested.
+
+Before opening the PR on 2026-12-07, all local PR-gate targets passed on the rebased branch
+(`d17e9381`) with Go 1.26.11. `check-deps` passed in a fresh temporary Go module cache after the
+shared cache reported the same modified directory. `actionlint` passed for the changed workflow.
 
 ## Outcome
 
