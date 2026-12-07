@@ -292,3 +292,37 @@ back to the request's API URL. Failed discovery and response-contract violations
 produce a WARN log and the same fallback. Upstream 401/403 responses propagate
 as coded errors before the resource request, so link discovery cannot fail after
 a dashboard mutation has already committed.
+
+## MCP Apps views
+
+The server implements the [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview)
+extension (`io.modelcontextprotocol/ui`). A host that supports it draws an HTML page in a
+sandboxed iframe beside a tool call. The server's part is three declarations and one resource:
+
+- `initialize` and `server/discover` list the extension in `capabilities.extensions`.
+- A tool with a view carries `_meta.ui.resourceUri`, and the flat `_meta["ui/resourceUri"]` that
+  hosts from before the stable specification read.
+- The view is a `ui://` resource with MIME type `text/html;profile=mcp-app`. Its listing and its
+  read contents carry `_meta.ui.csp` with no origins.
+
+`internal/mcpapps` holds these values and embeds the page. `signoz_render_chart`
+(`internal/handler/tools/charts.go`) is the only tool with a view, because a host mounts a view
+on every call of a linked tool. It takes the name of a query tool and that tool's arguments,
+checks that the request is a time series, and calls the query tool's own handler from behind its
+schema validation. The result is the query tool's result, so a client without MCP Apps loses
+nothing and the view reads one shape. The view runs in the user's browser and cannot report a
+result it failed to read, so the tool logs a WARN when a successful result is not a time-series
+envelope.
+
+The page is built from `mcp-apps/` by `make apps` into `internal/mcpapps/assets/`, one
+self-contained file with script and styles inlined. It gets the call's arguments and result
+from the host over `postMessage` and makes no request of its own. The model that turns a result
+into panels and series is plain TypeScript tested with `node --test` against results captured
+from SigNoz; `tests/e2e/tests/test_render_chart.py` checks the same fields against the pinned
+release.
+
+Over stateless HTTP a request carries the client's capabilities only on protocol version
+`2026-07-28` and later. A client on an older version declared them in an `initialize` that later
+requests cannot see, so the server cannot tell whether it renders views. The catalog is therefore
+the same for every client. When a request or a session does declare capabilities without the
+extension, `signoz_render_chart` adds a note that no chart is shown.

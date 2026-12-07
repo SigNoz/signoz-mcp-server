@@ -1,0 +1,239 @@
+{
+  "tool": "signoz_query_metrics",
+  "arguments": {
+    "metricName": "signoz_calls_total",
+    "timeRange": "15m",
+    "stepInterval": 60,
+    "groupBy": [
+      "service.name"
+    ],
+    "limit": 3
+  },
+  "isError": false,
+  "payload": {
+    "status": "success",
+    "data": {
+      "type": "time_series",
+      "meta": {
+        "rowsScanned": 6664455,
+        "bytesScanned": 54837243,
+        "durationMs": 202,
+        "stepIntervals": {
+          "A": 60
+        }
+      },
+      "data": {
+        "results": [
+          {
+            "queryName": "A",
+            "aggregations": [
+              {
+                "index": 0,
+                "alias": "__result_0",
+                "meta": {},
+                "series": [
+                  {
+                    "labels": [
+                      {
+                        "key": {
+                          "name": "service.name",
+                          "signal": "",
+                          "fieldContext": "",
+                          "fieldDataType": ""
+                        },
+                        "value": "checkout-svc"
+                      }
+                    ],
+                    "values": [
+                      {
+                        "timestamp": 1796575980000,
+                        "partial": true,
+                        "value": 20814.783
+                      },
+                      {
+                        "timestamp": 1796576040000,
+                        "value": 20945.983
+                      },
+                      {
+                        "timestamp": 1796576100000,
+                        "value": 21460.933
+                      },
+                      {
+                        "timestamp": 1796576160000,
+                        "value": 21294.283
+                      },
+                      {
+                        "timestamp": 1796576220000,
+                        "value": 21053.183
+                      },
+                      {
+                        "timestamp": 1796576280000,
+                        "value": 20897.767
+                      },
+                      {
+                        "timestamp": 1796576340000,
+                        "value": 20981.45
+                      },
+                      {
+                        "timestamp": 1796576400000,
+                        "value": 22468.25
+                      },
+                      {
+                        "timestamp": 1796576460000,
+                        "value": 21985.95
+                      },
+                      {
+                        "timestamp": 1796576520000,
+                        "value": 21677.683
+                      },
+                      {
+                        "timestamp": 1796576580000,
+                        "value": 21384.7
+                      },
+                      {
+                        "timestamp": 1796576640000,
+                        "value": 21515.4
+                      }
+                    ]
+                  },
+                  {
+                    "labels": [
+                      {
+                        "key": {
+                          "name": "service.name",
+                          "signal": "",
+                          "fieldContext": "",
+                          "fieldDataType": ""
+                        },
+                        "value": "cart-svc"
+                      }
+                    ],
+                    "values": [
+                      {
+                        "timestamp": 1796575980000,
+                        "partial": true,
+                        "value": 6512.167
+                      },
+                      {
+                        "timestamp": 1796576040000,
+                        "value": 6378.15
+                      },
+                      {
+                        "timestamp": 1796576100000,
+                        "value": 6578.467
+                      },
+                      {
+                        "timestamp": 1796576160000,
+                        "value": 6777.633
+                      },
+                      {
+                        "timestamp": 1796576220000,
+                        "value": 7009.75
+                      },
+                      {
+                        "timestamp": 1796576280000,
+                        "value": 6581.217
+                      },
+                      {
+                        "timestamp": 1796576340000,
+                        "value": 6483.117
+                      },
+                      {
+                        "timestamp": 1796576400000,
+                        "value": 6727.9
+                      },
+                      {
+                        "timestamp": 1796576460000,
+                        "value": 6861.283
+                      },
+                      {
+                        "timestamp": 1796576520000,
+                        "value": 6539.167
+                      },
+                      {
+                        "timestamp": 1796576580000,
+                        "value": 7144.45
+                      },
+                      {
+                        "timestamp": 1796576640000,
+                        "value": 6756.4
+                      }
+                    ]
+                  },
+                  {
+                    "labels": [
+                      {
+                        "key": {
+                          "name": "service.name",
+                          "signal": "",
+                          "fieldContext": "",
+                          "fieldDataType": ""
+                        },
+                        "value": "payment-svc"
+                      }
+                    ],
+                    "values": [
+                      {
+                        "timestamp": 1796575980000,
+                        "partial": true,
+                        "value": 260.433
+                      },
+                      {
+                        "timestamp": 1796576040000,
+                        "value": 248.483
+                      },
+                      {
+                        "timestamp": 1796576100000,
+                        "value": 261.533
+                      },
+                      {
+                        "timestamp": 1796576160000,
+                        "value": 275.783
+                      },
+                      {
+                        "timestamp": 1796576220000,
+                        "value": 271.333
+                      },
+                      {
+                        "timestamp": 1796576280000,
+                        "value": 255.333
+                      },
+                      {
+                        "timestamp": 1796576340000,
+                        "value": 260.583
+                      },
+                      {
+                        "timestamp": 1796576400000,
+                        "value": 270.283
+                      },
+                      {
+                        "timestamp": 1796576460000,
+                        "value": 262.433
+                      },
+                      {
+                        "timestamp": 1796576520000,
+                        "value": 249.583
+                      },
+                      {
+                        "timestamp": 1796576580000,
+                        "value": 276.717
+                      },
+                      {
+                        "timestamp": 1796576640000,
+                        "value": 252.567
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "notes": [
+    "window queried: 2026-12-06T16:53:19.121Z to 2026-12-06T17:08:19.121Z (Unix ms 1796575999121 to 1796576899121)",
+    "[Decisions applied]\n  metricName: signoz_calls_total\n  metricType: sum (auto-fetched)\n  temporality: delta (auto-fetched)\n  isMonotonic: true (auto-fetched)\n  stepInterval: 60s (caller-provided)\n  timeAggregation: rate (default for monotonic counter: per-second rate of change)\n  spaceAggregation: sum (default for counter: sums rates across series)\n  requestType: time_series\n  groupBy: service.name\n  result bounds: limit=3 groups, order=__result desc\n  time-series selection: top groups are ranked across the entire time range; a short-lived spike can fall outside the selected groups"
+  ]
+}

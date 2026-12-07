@@ -45,7 +45,7 @@ test:
 ##@ CI
 
 # Everything the PR gate runs except the live e2e suite. Needs Node, uv, and goimports.
-ci: check-fmt lint check-deps check-build test-race check-guardrails check-protocol check-conformance check-e2e-style check-repo-docs
+ci: check-fmt lint check-deps check-build test-race check-guardrails check-protocol check-conformance check-apps check-e2e-style check-repo-docs
 	@echo "✅ All PR-gate checks passed."
 
 # Read-only: lists files that fmt or goimports would rewrite.
@@ -96,6 +96,22 @@ check-conformance: mcp-ci-install
 	@bash -n scripts/test-mcp-conformance.sh
 	@scripts/test-mcp-conformance.sh
 
+apps-install:
+	@npm ci --ignore-scripts --no-audit --no-fund --prefix $(APPS_DIR) >/dev/null
+
+# Type-checks and tests the MCP Apps views, then fails when the committed build differs from a fresh one.
+check-apps: apps-install
+	@echo "🖼️  Checking MCP Apps views..."
+	@npm --prefix $(APPS_DIR) run --silent typecheck
+	@npm --prefix $(APPS_DIR) run --silent test >/dev/null || npm --prefix $(APPS_DIR) run --silent test
+	@npm --prefix $(APPS_DIR) run --silent build >/dev/null
+	@untracked=$$(git ls-files -o --exclude-standard -- $(APPS_ASSETS)); \
+	if ! git diff --exit-code --stat -- $(APPS_ASSETS) || [ -n "$$untracked" ]; then \
+		printf '%s' "$$untracked"; \
+		echo "$${GITHUB_ACTIONS:+::error::}$(APPS_ASSETS) differs from a fresh build. Run 'make apps' and commit the result."; \
+		exit 1; \
+	fi
+
 check-e2e-style:
 	@echo "🐍 Checking e2e Python style..."
 	@cd tests && uv run ruff format --check . && uv run ruff check .
@@ -128,6 +144,19 @@ docs-index:
 	@echo "📚 Rebuilding embedded SigNoz docs corpus (fail-loud if signoz.io/docs/sitemap.md is unreachable)..."
 	@go run ./cmd/build-docs-index
 	@echo "✅ corpus.gob.gz + corpus.manifest.json regenerated. Diff the manifest and commit both files."
+
+##@ MCP Apps views
+
+# The HTML views in $(APPS_ASSETS) are built from $(APPS_DIR) and embedded in the server binary.
+APPS_DIR := mcp-apps
+APPS_ASSETS := internal/mcpapps/assets
+
+.PHONY: apps apps-install check-apps
+
+# Rebuilds the views. Run after changing anything under $(APPS_DIR), and commit the result with it.
+apps: apps-install
+	@npm --prefix $(APPS_DIR) run --silent build
+	@echo "✅ Views rebuilt in $(APPS_ASSETS). Commit them with the source change."
 
 ##@ Generated SigNoz API client
 
