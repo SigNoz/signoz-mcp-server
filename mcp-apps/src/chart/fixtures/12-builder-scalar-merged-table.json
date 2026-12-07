@@ -1,0 +1,195 @@
+{
+  "tool": "signoz_execute_builder_query",
+  "arguments": {
+    "query": {
+      "schemaVersion": "v1",
+      "start": 1796676720000,
+      "end": 1796678520000,
+      "requestType": "scalar",
+      "compositeQuery": {
+        "queries": [
+          {
+            "type": "builder_query",
+            "spec": {
+              "name": "A",
+              "signal": "traces",
+              "aggregations": [
+                {
+                  "expression": "count()"
+                },
+                {
+                  "expression": "p99(duration_nano)"
+                }
+              ],
+              "filter": {
+                "expression": ""
+              },
+              "groupBy": [
+                {
+                  "name": "service.name",
+                  "fieldContext": "resource",
+                  "fieldDataType": "string"
+                }
+              ],
+              "order": [
+                {
+                  "key": {
+                    "name": "count()"
+                  },
+                  "direction": "desc"
+                }
+              ],
+              "limit": 4,
+              "disabled": false
+            }
+          },
+          {
+            "type": "builder_query",
+            "spec": {
+              "name": "B",
+              "signal": "traces",
+              "aggregations": [
+                {
+                  "expression": "count()"
+                }
+              ],
+              "filter": {
+                "expression": "has_error = true"
+              },
+              "groupBy": [
+                {
+                  "name": "service.name",
+                  "fieldContext": "resource",
+                  "fieldDataType": "string"
+                }
+              ],
+              "order": [
+                {
+                  "key": {
+                    "name": "count()"
+                  },
+                  "direction": "desc"
+                }
+              ],
+              "limit": 4,
+              "disabled": false
+            }
+          }
+        ]
+      },
+      "formatOptions": {
+        "formatTableResultForUI": true
+      }
+    }
+  },
+  "isError": false,
+  "payload": {
+    "status": "success",
+    "data": {
+      "type": "scalar",
+      "meta": {
+        "rowsScanned": 84010975,
+        "bytesScanned": 3712213033,
+        "durationMs": 705,
+        "stepIntervals": {
+          "A": 5,
+          "B": 5
+        }
+      },
+      "data": {
+        "results": [
+          {
+            "queryName": "",
+            "columns": [
+              {
+                "name": "service.name",
+                "signal": "",
+                "fieldContext": "",
+                "fieldDataType": "",
+                "queryName": "A",
+                "aggregationIndex": 0,
+                "meta": {},
+                "columnType": "group"
+              },
+              {
+                "name": "__result_0",
+                "signal": "",
+                "fieldContext": "",
+                "fieldDataType": "",
+                "queryName": "A",
+                "aggregationIndex": 0,
+                "meta": {},
+                "columnType": "aggregation"
+              },
+              {
+                "name": "__result_1",
+                "signal": "",
+                "fieldContext": "",
+                "fieldDataType": "",
+                "queryName": "A",
+                "aggregationIndex": 1,
+                "meta": {},
+                "columnType": "aggregation"
+              },
+              {
+                "name": "__result_0",
+                "signal": "",
+                "fieldContext": "",
+                "fieldDataType": "",
+                "queryName": "B",
+                "aggregationIndex": 0,
+                "meta": {},
+                "columnType": "aggregation"
+              }
+            ],
+            "data": [
+              [
+                "checkout-svc",
+                47344161,
+                184812046.14,
+                "n/a"
+              ],
+              [
+                "cart-svc",
+                11627939,
+                319867816.03,
+                26972
+              ],
+              [
+                "payment-svc",
+                463784,
+                881946570.98,
+                "n/a"
+              ],
+              [
+                "inventory-svc",
+                229526,
+                130705397.76,
+                "n/a"
+              ],
+              [
+                "billing-svc",
+                "n/a",
+                "n/a",
+                2048
+              ],
+              [
+                "search-svc",
+                "n/a",
+                "n/a",
+                146
+              ],
+              [
+                "email-svc",
+                "n/a",
+                "n/a",
+                12
+              ]
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "notes": []
+}

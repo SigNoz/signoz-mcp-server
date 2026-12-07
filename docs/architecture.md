@@ -308,18 +308,19 @@ sandboxed iframe beside a tool call. The server's part is three declarations and
 `internal/mcpapps` holds these values and embeds the page. `signoz_render_chart`
 (`internal/handler/tools/charts.go`) is the only tool with a view, because a host mounts a view
 on every call of a linked tool. It takes the name of a query tool and that tool's arguments,
-checks that the request is a time series, and calls the query tool's own handler from behind its
-schema validation. The result is the query tool's result, so a client without MCP Apps loses
-nothing and the view reads one shape. The view runs in the user's browser and cannot report a
-result it failed to read, so the tool logs a WARN when a successful result is not a time-series
-envelope.
+checks that the request is a time series or a scalar, and calls the query tool's own handler from
+behind its schema validation. The result is the query tool's result, so a client without MCP Apps
+loses nothing and the view reads one envelope. The view runs in the user's browser and cannot
+report a result it failed to read, so the tool logs a WARN when a successful result is not the
+envelope of its request type.
 
 The page is built from `mcp-apps/` by `make apps` into `internal/mcpapps/assets/`, one
 self-contained file with script and styles inlined. It gets the call's arguments and result
 from the host over `postMessage` and makes no request of its own. The model that turns a result
-into panels and series is plain TypeScript tested with `node --test` against results captured
+into what the page draws is plain TypeScript tested with `node --test` against results captured
 from SigNoz; `tests/e2e/tests/test_render_chart.py` checks the same fields against the pinned
-release.
+release. A host may cache the page by its URI, so each change to it ships under the next
+`chart-vN.html`.
 
 Over stateless HTTP a request carries the client's capabilities only on protocol version
 `2026-07-28` and later. A client on an older version declared them in an `initialize` that later
