@@ -28,7 +28,7 @@ const (
 	// URI, so every change to the page ships under the next version: a host
 	// then never draws a new result shape with an older copy of the page, or
 	// keeps a copy with a fixed bug.
-	ChartResourceURI = "ui://signoz/chart-v2.html"
+	ChartResourceURI = "ui://signoz/chart-v3.html"
 
 	// legacyResourceURIKey is the flat tool _meta key from before the stable
 	// specification. The reference SDK's registerAppTool still writes both keys

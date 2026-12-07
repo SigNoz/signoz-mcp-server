@@ -1,18 +1,20 @@
-// The chart view: what an MCP Apps host shows for a signoz_render_chart call.
+// The chart view: what an MCP Apps host shows for a signoz_render_chart or
+// signoz_render_panel call.
 //
 // The host loads this page in a sandboxed iframe and sends it the call's
 // arguments and result over postMessage. The page draws them and asks the
 // server for nothing: every number on screen came from the one tool result
 // the model also received.
 //
-// A time series is drawn as lines with uPlot. A scalar result is plain HTML: a
-// headline number, one bar per row, or a table.
+// A time series is drawn with uPlot as lines, areas, or bars, stacked when a
+// saved panel asks for it. A scalar result is plain HTML: a headline number,
+// one bar per row, or a table.
 
 import { App, applyDocumentTheme, applyHostFonts, applyHostStyleVariables } from "@modelcontextprotocol/ext-apps";
 import type { McpUiHostContext } from "@modelcontextprotocol/ext-apps";
 import uPlot from "uplot";
 
-import { formatFull, formatStep, formatTick, formatTimestamp, formatValue, formatWindow } from "./format.ts";
+import { formatFull, formatStep, formatTick, formatTimestamp, formatValue, formatWindow, isPlainUnit } from "./format.ts";
 import type { Locale } from "./format.ts";
 import { MAX_PANELS, buildView, pendingTitle } from "./model.ts";
 import type { Panel, Section, Series, ToolInput, ToolResult, View } from "./model.ts";
@@ -90,10 +92,10 @@ function header(title: string, subtitle?: string): HTMLElement {
 	return block;
 }
 
-function subtitleFor(panels: Panel[]): string {
+function subtitleFor(panels: Panel[], context: string): string {
 	const starts = panels.map((panel) => panel.times[0]);
 	const ends = panels.map((panel) => panel.times[panel.times.length - 1] + (panel.stepSeconds ?? 0));
-	const parts = [formatWindow(Math.min(...starts), Math.max(...ends), where)];
+	const parts = [...(context === "" ? [] : [context]), formatWindow(Math.min(...starts), Math.max(...ends), where)];
 
 	const steps = new Set(panels.map((panel) => panel.stepSeconds));
 	const [step] = [...steps];
@@ -145,6 +147,50 @@ interface Plot {
 	destroy(): void;
 }
 
+/** A color between a series color and the surface, for a fill that must not let the layer under it show. */
+function tint(color: string, surface: string, share: number): string {
+	const channels = (value: string): number[] | null => {
+		const match = /^rgba?\(([^)]+)\)$/.exec(value.trim());
+		const parts = match ? match[1].split(/[\s,/]+/).filter(Boolean).slice(0, 3).map(Number) : [];
+		return parts.length === 3 && parts.every(Number.isFinite) ? parts : null;
+	};
+	const from = channels(color);
+	const to = channels(surface);
+	if (!from || !to) {
+		return color;
+	}
+	return `rgb(${from.map((channel, index) => Math.round(channel * share + to[index] * (1 - share))).join(", ")})`;
+}
+
+/**
+ * What uPlot draws for a stacked panel: each series' value plus those of the
+ * series under it, so painting the tallest first leaves every series its own
+ * band. order lists panel.series from the top of the stack to the bottom. A
+ * hidden series adds nothing. With shares, each bucket's values are scaled to
+ * a total of 100.
+ */
+function stackedValues(panel: Panel, order: number[]): (number | null)[][] {
+	const drawn: (number | null)[][] = order.map(() => new Array<number | null>(panel.times.length).fill(null));
+	for (let bucket = 0; bucket < panel.times.length; bucket += 1) {
+		let total = 0;
+		for (const index of order) {
+			if (!hidden.has(panel.series[index].key)) {
+				total += panel.series[index].values[bucket] ?? 0;
+			}
+		}
+		let running: number | null = null;
+		for (let position = order.length - 1; position >= 0; position -= 1) {
+			const series = panel.series[order[position]];
+			const value = hidden.has(series.key) ? null : series.values[bucket];
+			if (value !== null) {
+				running = (running ?? 0) + (panel.stack === "percent" ? (total === 0 ? 0 : (value / total) * 100) : value);
+			}
+			drawn[position][bucket] = hidden.has(series.key) ? null : running;
+		}
+	}
+	return drawn;
+}
+
 function drawPanel(view: Extract<View, { kind: "chart" }>, panel: Panel, host: HTMLElement, height: number): Plot {
 	const tooltip = el("div", "tooltip");
 	tooltip.hidden = true;
@@ -155,18 +201,27 @@ function drawPanel(view: Extract<View, { kind: "chart" }>, panel: Panel, host: H
 	const surface = cssColor("--color-background-primary");
 	const shade = cssColor("--color-background-secondary");
 	const font = `12px ${getComputedStyle(document.body).fontFamily}`;
-	const colors = panel.series.map((series) => cssColor(seriesVariable(view, series.key)));
+	const stacked = panel.stack !== "none";
+	const bars = panel.mark === "bars";
+	// uPlot paints series in order. A stack is painted from its top band down,
+	// so the series with the highest average ends at the bottom, on the baseline.
+	const order = panel.series.map((_series, index) => (stacked ? panel.series.length - 1 - index : index));
+	const colors = order.map((index) => cssColor(seriesVariable(view, panel.series[index].key)));
+	const step = panel.stepSeconds ?? (panel.times.length > 1 ? panel.times[1] - panel.times[0] : 60);
+	const values = (): (number | null)[][] => (stacked ? stackedValues(panel, order) : order.map((index) => panel.series[index].values));
+	const axisValue = (tick: number): string => (panel.stack === "percent" ? `${tick}%` : formatValue(tick, panel.unit, where.locale));
 
 	const options: uPlot.Options = {
 		width: Math.max(host.clientWidth, 200),
 		height,
 		legend: { show: false },
-		cursor: { y: false, drag: { x: false, y: false }, points: { size: 8, width: 2, stroke: surface, fill: (_u, index) => colors[index - 1] } },
+		cursor: { y: false, drag: { x: false, y: false }, points: { show: !bars, size: 8, width: 2, stroke: surface, fill: (_u, index) => colors[index - 1] } },
 		tzDate: where.timeZone ? (timestamp) => uPlot.tzDate(new Date(timestamp * 1000), where.timeZone as string) : undefined,
 		scales: {
-			x: { time: true },
+			// A bar is centered on its bucket's time, so the axis leaves half a bucket at each end.
+			x: bars ? { time: true, range: (_u, min, max) => [min - step / 2, max + step / 2] } : { time: true },
 			// Non-negative data starts at zero so a small wobble does not read as a cliff.
-			y: { range: { min: { pad: 0.1, soft: 0, mode: 1 }, max: { pad: 0.1, soft: 0, mode: 1 } } },
+			y: panel.stack === "percent" ? { range: [0, 100] } : { range: { min: { pad: 0.1, soft: 0, mode: 1 }, max: { pad: 0.1, soft: 0, mode: 1 } } },
 		},
 		axes: [
 			{
@@ -183,27 +238,35 @@ function drawPanel(view: Extract<View, { kind: "chart" }>, panel: Panel, host: H
 				size: 64,
 				grid: { stroke: grid, width: 1 },
 				ticks: { show: false },
-				values: (_u, ticks) => ticks.map((tick) => formatValue(tick, panel.unit, where.locale)),
+				values: (_u, ticks) => ticks.map(axisValue),
 			},
 		],
 		series: [
 			{},
-			...panel.series.map((series, index): uPlot.Series => {
-				const isolated = isolatedPoints(series.values);
+			...order.map((index, position): uPlot.Series => {
+				const series = panel.series[index];
+				const show = !hidden.has(series.key);
+				if (bars) {
+					// The surface-colored outline is the gap between neighboring bars and bands.
+					return { label: series.label, stroke: surface, width: 1, fill: colors[position], show, paths: uPlot.paths.bars?.({ size: [0.85, 96], align: 0 }), points: { show: false } };
+				}
+				const isolated = stacked ? [] : isolatedPoints(series.values);
 				return {
 					label: series.label,
-					stroke: colors[index],
+					stroke: colors[position],
 					width: 2,
-					show: !hidden.has(series.key),
-					points: { show: isolated.length > 0, size: 6, fill: colors[index], filter: () => isolated },
+					// A stacked band is filled solid so the band under it does not show through; a lone area is a light wash.
+					fill: panel.mark !== "area" ? undefined : stacked ? tint(colors[position], surface, 0.45) : tint(colors[position], surface, 0.12),
+					show,
+					points: { show: isolated.length > 0, size: 6, fill: colors[position], filter: () => isolated },
 				};
 			}),
 		],
 		hooks: { setCursor: [(chart) => showTooltip(chart)], drawAxes: [(chart) => shadePartial(chart)] },
 	};
 
-	const data = [panel.times, ...panel.series.map((series) => series.values)] as uPlot.AlignedData;
-	const chart = new uPlot(options, data, host);
+	const data = (): uPlot.AlignedData => [panel.times, ...values()] as uPlot.AlignedData;
+	const chart = new uPlot(options, data(), host);
 
 	// A partial bucket reads low, and the line into it looks like a drop. The
 	// stretch of the plot that touches one is shaded so the eye discounts it.
@@ -229,8 +292,9 @@ function drawPanel(view: Extract<View, { kind: "chart" }>, panel: Panel, host: H
 			tooltip.hidden = true;
 			return;
 		}
-		const rows = panel.series
-			.map((series, position) => ({ series, color: colors[position], value: series.values[index] }))
+		// The values SigNoz returned, never the stacked heights.
+		const rows = order
+			.map((seriesIndex, position) => ({ series: panel.series[seriesIndex], color: colors[position], value: panel.series[seriesIndex].values[index] }))
 			.filter((row) => !hidden.has(row.series.key) && row.value !== null)
 			.sort((a, b) => (b.value as number) - (a.value as number));
 
@@ -242,13 +306,19 @@ function drawPanel(view: Extract<View, { kind: "chart" }>, panel: Panel, host: H
 		}
 		for (const row of rows.slice(0, TOOLTIP_ROWS)) {
 			const line = el("div", "tooltip-row");
-			const key = el("span", "key");
+			const key = el("span", panel.mark === "line" ? "key" : "key block");
 			key.style.setProperty("--key-color", row.color);
-			line.append(key, el("span", "tooltip-value", formatValue(row.value, panel.unit, where.locale)), el("span", "tooltip-label", row.series.label));
+			line.append(key, el("span", "tooltip-value", formatValue(row.value, panel.unit, where.locale, panel.decimals)), el("span", "tooltip-label", row.series.label));
 			tooltip.append(line);
 		}
 		if (rows.length > TOOLTIP_ROWS) {
 			tooltip.append(el("div", "tooltip-more", `and ${rows.length - TOOLTIP_ROWS} more`));
+		}
+		if (stacked && rows.length > 1) {
+			const total = rows.reduce((sum, row) => sum + (row.value as number), 0);
+			const line = el("div", "tooltip-row total");
+			line.append(el("span"), el("span", "tooltip-value", formatValue(total, panel.unit, where.locale, panel.decimals)), el("span", "tooltip-label", "Total"));
+			tooltip.append(line);
 		}
 		tooltip.hidden = false;
 
@@ -288,7 +358,11 @@ function drawPanel(view: Extract<View, { kind: "chart" }>, panel: Panel, host: H
 	return {
 		chart,
 		syncHidden() {
-			panel.series.forEach((series, index) => chart.setSeries(index + 1, { show: !hidden.has(series.key) }));
+			if (stacked) {
+				// The bands above a hidden series come down by its height.
+				chart.setData(data());
+			}
+			order.forEach((index, position) => chart.setSeries(position + 1, { show: !hidden.has(panel.series[index].key) }));
 		},
 		destroy() {
 			resize.disconnect();
@@ -319,7 +393,7 @@ function legend(view: Extract<View, { kind: "chart" }>, plots: Plot[]): HTMLElem
 		const button = el("button", "legend-item");
 		button.type = "button";
 		button.setAttribute("aria-pressed", String(!hidden.has(key)));
-		const swatch = el("span", "key");
+		const swatch = el("span", view.panels.every((panel) => panel.mark === "line") ? "key" : "key block");
 		swatch.style.setProperty("--key-color", `var(${seriesVariable(view, key)})`);
 		button.append(swatch, el("span", "legend-label", labels.get(key) ?? key));
 		button.addEventListener("click", () => {
@@ -366,7 +440,7 @@ function dataTable(panel: Panel, showTitle: boolean): HTMLElement {
 		label.scope = "row";
 		row.append(label);
 		for (const series of columns) {
-			row.append(el("td", undefined, formatValue(series.values[index], panel.unit, where.locale)));
+			row.append(el("td", undefined, formatValue(series.values[index], panel.unit, where.locale, panel.decimals)));
 		}
 		tbody.append(row);
 	});
@@ -399,12 +473,8 @@ function disclosure(summary: string, build: () => Node[]): HTMLElement {
 	return details;
 }
 
-function queryDetails(notes: string[]): HTMLElement | null {
-	const lines: string[] = [];
-	if (input && typeof input.queryTool === "string") {
-		lines.push(input.queryTool, JSON.stringify(input.queryArguments ?? {}, null, 2));
-	}
-	lines.push(...notes);
+function queryDetails(details: string[], notes: string[]): HTMLElement | null {
+	const lines = [...details, ...notes];
 	if (lines.length === 0) {
 		return null;
 	}
@@ -414,7 +484,7 @@ function queryDetails(notes: string[]): HTMLElement | null {
 function seriesSummary(series: Series[], panel: Panel): string {
 	return series
 		.slice(0, 5)
-		.map((entry) => `${entry.label} averages ${formatValue(Number.isFinite(entry.mean) ? entry.mean : null, panel.unit, where.locale)}`)
+		.map((entry) => `${entry.label} averages ${formatValue(Number.isFinite(entry.mean) ? entry.mean : null, panel.unit, where.locale, panel.decimals)}`)
 		.join("; ");
 }
 
@@ -450,7 +520,7 @@ function scalarTable(section: Section, showTitle: boolean): HTMLElement {
 				}
 				row.append(name);
 			} else {
-				row.append(el("td", undefined, formatValue(cell as number | null, column.unit, where.locale)));
+				row.append(el("td", undefined, formatValue(cell as number | null, column.unit, where.locale, column.decimals)));
 			}
 		});
 		tbody.append(row);
@@ -469,10 +539,10 @@ function stats(section: Section, heading: string): HTMLElement {
 		if (values.length > 1 || column.label !== heading) {
 			item.append(el("div", "stat-label", column.label));
 		}
-		const short = formatValue(value, column.unit, where.locale);
+		const short = formatValue(value, column.unit, where.locale, column.decimals);
 		item.append(el("div", "stat-value", short));
 		// The short form rounds; the full number sits under it for whoever needs it.
-		const full = value !== null && column.unit === "number" ? formatFull(value, where.locale) : short;
+		const full = value !== null && isPlainUnit(column.unit) ? formatFull(value, where.locale) : short;
 		if (full !== short) {
 			item.append(el("div", "stat-exact", full));
 		}
@@ -502,7 +572,7 @@ function bars(section: Section): { node: HTMLElement; destroy(): void } {
 	host.setAttribute("role", "img");
 	const leading = rows
 		.slice(0, 5)
-		.map((row) => `${row.label} ${formatValue(row.value, column.unit, where.locale)}`)
+		.map((row) => `${row.label} ${formatValue(row.value, column.unit, where.locale, column.decimals)}`)
 		.join("; ");
 	host.setAttribute(
 		"aria-label",
@@ -516,7 +586,7 @@ function bars(section: Section): { node: HTMLElement; destroy(): void } {
 		const track = el("span", "bar-track");
 		const bar = el("span", "bar");
 		bar.style.setProperty("--share", String(max > 0 && row.value !== null ? row.value / max : 0));
-		track.append(bar, el("span", "bar-value", formatValue(row.value, column.unit, where.locale)));
+		track.append(bar, el("span", "bar-value", formatValue(row.value, column.unit, where.locale, column.decimals)));
 		node.append(el("span", "bar-label", row.label), track);
 		host.append(node);
 		return node;
@@ -539,7 +609,7 @@ function bars(section: Section): { node: HTMLElement; destroy(): void } {
 			line.append(el("span", "tooltip-label", entry.label), el("span", undefined, String(row.cells[position])));
 			tooltip.append(line);
 		}
-		const full = row.value !== null && column.unit === "number" ? formatFull(row.value, where.locale) : formatValue(row.value, column.unit, where.locale);
+		const full = row.value !== null && isPlainUnit(column.unit) ? formatFull(row.value, where.locale) : formatValue(row.value, column.unit, where.locale, column.decimals);
 		const line = el("div", "tooltip-pair");
 		line.append(el("span", "tooltip-label", column.label), el("span", "tooltip-value", full));
 		tooltip.append(line);
@@ -575,11 +645,11 @@ function bars(section: Section): { node: HTMLElement; destroy(): void } {
 }
 
 function renderScalar(view: Extract<View, { kind: "scalar" }>): () => void {
-	let subtitle: string | undefined;
+	const parts = view.context === "" ? [] : [view.context];
 	if (view.window) {
-		subtitle = "last" in view.window ? `Last ${view.window.last}` : formatWindow(view.window.startMs / 1000, view.window.endMs / 1000, where);
+		parts.push("last" in view.window ? `Last ${view.window.last}` : formatWindow(view.window.startMs / 1000, view.window.endMs / 1000, where));
 	}
-	root.append(header(view.title, subtitle));
+	root.append(header(view.title, parts.length > 0 ? parts.join(" · ") : undefined));
 	for (const warning of view.warnings) {
 		root.append(callout("warning", "SigNoz warning", warning));
 	}
@@ -618,7 +688,7 @@ function renderScalar(view: Extract<View, { kind: "scalar" }>): () => void {
 	if (charted.length > 0) {
 		root.append(disclosure("Data table", () => charted.map((section) => scalarTable(section, charted.length > 1))));
 	}
-	const query = queryDetails(view.notes);
+	const query = queryDetails(view.details, view.notes);
 	if (query) {
 		root.append(query);
 	}
@@ -631,7 +701,7 @@ function renderScalar(view: Extract<View, { kind: "scalar" }>): () => void {
 }
 
 function renderChart(view: Extract<View, { kind: "chart" }>): () => void {
-	root.append(header(view.title, subtitleFor(view.panels)));
+	root.append(header(view.title, subtitleFor(view.panels, view.context)));
 	for (const warning of view.warnings) {
 		root.append(callout("warning", "SigNoz warning", warning));
 	}
@@ -646,15 +716,18 @@ function renderChart(view: Extract<View, { kind: "chart" }>): () => void {
 		const host = el("div", "plot");
 		host.tabIndex = 0;
 		host.setAttribute("role", "img");
+		const form = `${panel.stack === "none" ? "" : "Stacked "}${panel.mark === "bars" ? "bar" : panel.mark === "area" ? "area" : "line"} chart`;
 		host.setAttribute(
 			"aria-label",
-			`Line chart of ${panel.title}, ${panel.times.length} buckets, ${panel.series.length} series. ${seriesSummary(panel.series, panel)}. Use the left and right arrow keys to read each bucket; the data table below has every value.`,
+			`${form[0].toUpperCase()}${form.slice(1).toLowerCase()} of ${panel.title}, ${panel.times.length} buckets, ${panel.series.length} series. ${seriesSummary(panel.series, panel)}. Use the left and right arrow keys to read each bucket; the data table below has every value.`,
 		);
 		section.append(host);
 		root.append(section);
 		plots.push(drawPanel(view, panel, host, stacked ? PANEL_HEIGHT_STACKED : PANEL_HEIGHT));
 
 		const footnotes = [
+			...panel.remarks,
+			panel.stack === "percent" ? "Each bucket is drawn as shares of its total. The tooltip and the data table have the values." : null,
 			panel.totalSeries > panel.series.length ? `Showing the ${panel.series.length} series with the highest average, of ${panel.totalSeries} returned.` : null,
 			partialNote(panel),
 		].filter((note): note is string => note !== null);
@@ -675,7 +748,7 @@ function renderChart(view: Extract<View, { kind: "chart" }>): () => void {
 	}
 
 	root.append(disclosure("Data table", () => view.panels.map((panel) => dataTable(panel, stacked))));
-	const query = queryDetails(view.notes);
+	const query = queryDetails(view.details, view.notes);
 	if (query) {
 		root.append(query);
 	}
@@ -710,12 +783,12 @@ function render(): void {
 			dispose = renderScalar(view);
 			return;
 		case "empty": {
-			root.append(header(view.title));
+			root.append(header(view.title, view.context === "" ? undefined : view.context));
 			for (const warning of view.warnings) {
 				root.append(callout("warning", "SigNoz warning", warning));
 			}
 			root.append(el("p", "message", "The query returned no data for this window."));
-			const query = queryDetails(view.notes);
+			const query = queryDetails(view.details, view.notes);
 			if (query) {
 				root.append(query);
 			}

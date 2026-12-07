@@ -1,0 +1,870 @@
+{
+  "status": "success",
+  "data": {
+    "id": "019b1e3a-7c5d-7a10-9f6e-2b8f4c1d0a01",
+    "name": "checkout-overview-x1y2",
+    "schemaVersion": "v6",
+    "source": "user",
+    "locked": false,
+    "tags": [],
+    "createdAt": "2026-12-01T10:00:00Z",
+    "updatedAt": "2026-12-01T10:00:00Z",
+    "spec": {
+      "display": {
+        "name": "Checkout overview",
+        "description": "Requests, latency, and errors of the checkout services."
+      },
+      "duration": "",
+      "variables": [
+        {
+          "kind": "ListVariable",
+          "spec": {
+            "name": "service",
+            "display": {
+              "name": "Service"
+            },
+            "allowMultiple": true,
+            "allowAllValue": true,
+            "sort": "none",
+            "plugin": {
+              "kind": "signoz/DynamicVariable",
+              "spec": {
+                "name": "service.name",
+                "signal": "traces"
+              }
+            }
+          }
+        },
+        {
+          "kind": "TextVariable",
+          "spec": {
+            "name": "environment",
+            "display": {
+              "name": "Environment"
+            },
+            "value": "production",
+            "constant": false
+          }
+        },
+        {
+          "kind": "ListVariable",
+          "spec": {
+            "name": "region",
+            "display": {
+              "name": "Region"
+            },
+            "allowMultiple": false,
+            "allowAllValue": false,
+            "defaultValue": "us",
+            "sort": "none",
+            "plugin": {
+              "kind": "signoz/CustomVariable",
+              "spec": {
+                "customValue": "us,eu,in"
+              }
+            }
+          }
+        },
+        {
+          "kind": "ListVariable",
+          "spec": {
+            "name": "host",
+            "display": {
+              "name": "Host"
+            },
+            "allowMultiple": false,
+            "allowAllValue": false,
+            "sort": "none",
+            "plugin": {
+              "kind": "signoz/DynamicVariable",
+              "spec": {
+                "name": "host.name",
+                "signal": "traces"
+              }
+            }
+          }
+        }
+      ],
+      "panels": {
+        "request-rate": {
+          "kind": "Panel",
+          "spec": {
+            "display": {
+              "name": "Request rate",
+              "description": "Requests per second for each service."
+            },
+            "links": [],
+            "plugin": {
+              "kind": "signoz/TimeSeriesPanel",
+              "spec": {
+                "visualization": {
+                  "timePreference": "global_time",
+                  "fillSpans": false
+                },
+                "formatting": {
+                  "unit": "reqps",
+                  "decimalPrecision": "1"
+                }
+              }
+            },
+            "queries": [
+              {
+                "kind": "time_series",
+                "spec": {
+                  "name": "A",
+                  "plugin": {
+                    "kind": "signoz/BuilderQuery",
+                    "spec": {
+                      "signal": "traces",
+                      "name": "A",
+                      "aggregations": [
+                        {
+                          "expression": "rate()"
+                        }
+                      ],
+                      "filter": {
+                        "expression": "service.name IN $service"
+                      },
+                      "disabled": false,
+                      "groupBy": [
+                        {
+                          "name": "service.name",
+                          "fieldContext": "resource",
+                          "fieldDataType": "string",
+                          "signal": "traces"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "p99-latency": {
+          "kind": "Panel",
+          "spec": {
+            "display": {
+              "name": "Latency percentiles"
+            },
+            "links": [],
+            "plugin": {
+              "kind": "signoz/TimeSeriesPanel",
+              "spec": {
+                "visualization": {
+                  "timePreference": "global_time",
+                  "fillSpans": false
+                },
+                "formatting": {
+                  "unit": "ns"
+                }
+              }
+            },
+            "queries": [
+              {
+                "kind": "time_series",
+                "spec": {
+                  "name": "A",
+                  "plugin": {
+                    "kind": "signoz/CompositeQuery",
+                    "spec": {
+                      "queries": [
+                        {
+                          "type": "builder_query",
+                          "spec": {
+                            "signal": "traces",
+                            "name": "A",
+                            "aggregations": [
+                              {
+                                "expression": "p50(duration_nano)"
+                              }
+                            ],
+                            "filter": {
+                              "expression": "service.name IN $service"
+                            },
+                            "disabled": false,
+                            "legend": "p50"
+                          }
+                        },
+                        {
+                          "type": "builder_query",
+                          "spec": {
+                            "signal": "traces",
+                            "name": "B",
+                            "aggregations": [
+                              {
+                                "expression": "p90(duration_nano)"
+                              }
+                            ],
+                            "filter": {
+                              "expression": "service.name IN $service"
+                            },
+                            "disabled": false,
+                            "legend": "p90"
+                          }
+                        },
+                        {
+                          "type": "builder_query",
+                          "spec": {
+                            "signal": "traces",
+                            "name": "C",
+                            "aggregations": [
+                              {
+                                "expression": "p99(duration_nano)"
+                              }
+                            ],
+                            "filter": {
+                              "expression": "service.name IN $service"
+                            },
+                            "disabled": false,
+                            "legend": "p99"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "requests-by-service": {
+          "kind": "Panel",
+          "spec": {
+            "display": {
+              "name": "Requests by service"
+            },
+            "links": [],
+            "plugin": {
+              "kind": "signoz/BarChartPanel",
+              "spec": {
+                "visualization": {
+                  "timePreference": "global_time",
+                  "fillSpans": true,
+                  "stackedBarChart": true
+                },
+                "formatting": {
+                  "unit": ""
+                }
+              }
+            },
+            "queries": [
+              {
+                "kind": "time_series",
+                "spec": {
+                  "name": "A",
+                  "plugin": {
+                    "kind": "signoz/BuilderQuery",
+                    "spec": {
+                      "signal": "traces",
+                      "name": "A",
+                      "aggregations": [
+                        {
+                          "expression": "count()"
+                        }
+                      ],
+                      "filter": {
+                        "expression": "service.name IN $service"
+                      },
+                      "disabled": false,
+                      "groupBy": [
+                        {
+                          "name": "service.name",
+                          "fieldContext": "resource",
+                          "fieldDataType": "string",
+                          "signal": "traces"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "request-share": {
+          "kind": "Panel",
+          "spec": {
+            "display": {
+              "name": "Share of requests"
+            },
+            "links": [],
+            "plugin": {
+              "kind": "signoz/AreaChartPanel",
+              "spec": {
+                "visualization": {
+                  "timePreference": "global_time",
+                  "fillSpans": false,
+                  "stack": "percent"
+                },
+                "formatting": {
+                  "unit": ""
+                }
+              }
+            },
+            "queries": [
+              {
+                "kind": "time_series",
+                "spec": {
+                  "name": "A",
+                  "plugin": {
+                    "kind": "signoz/BuilderQuery",
+                    "spec": {
+                      "signal": "traces",
+                      "name": "A",
+                      "aggregations": [
+                        {
+                          "expression": "count()"
+                        }
+                      ],
+                      "filter": {
+                        "expression": "service.name IN $service"
+                      },
+                      "disabled": false,
+                      "groupBy": [
+                        {
+                          "name": "service.name",
+                          "fieldContext": "resource",
+                          "fieldDataType": "string",
+                          "signal": "traces"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "error-count": {
+          "kind": "Panel",
+          "spec": {
+            "display": {
+              "name": "Errors"
+            },
+            "links": [],
+            "plugin": {
+              "kind": "signoz/NumberPanel",
+              "spec": {
+                "visualization": {
+                  "timePreference": "global_time"
+                },
+                "formatting": {
+                  "unit": "",
+                  "decimalPrecision": "0"
+                }
+              }
+            },
+            "queries": [
+              {
+                "kind": "scalar",
+                "spec": {
+                  "name": "A",
+                  "plugin": {
+                    "kind": "signoz/BuilderQuery",
+                    "spec": {
+                      "signal": "traces",
+                      "name": "A",
+                      "aggregations": [
+                        {
+                          "expression": "count()"
+                        }
+                      ],
+                      "filter": {
+                        "expression": "has_error = true AND service.name IN $service"
+                      },
+                      "disabled": false
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "busiest-services": {
+          "kind": "Panel",
+          "spec": {
+            "display": {
+              "name": "Busiest services"
+            },
+            "links": [],
+            "plugin": {
+              "kind": "signoz/TopListPanel",
+              "spec": {
+                "visualization": {
+                  "timePreference": "global_time"
+                },
+                "formatting": {
+                  "unit": ""
+                }
+              }
+            },
+            "queries": [
+              {
+                "kind": "scalar",
+                "spec": {
+                  "name": "A",
+                  "plugin": {
+                    "kind": "signoz/BuilderQuery",
+                    "spec": {
+                      "signal": "traces",
+                      "name": "A",
+                      "aggregations": [
+                        {
+                          "expression": "count()"
+                        }
+                      ],
+                      "filter": {
+                        "expression": "service.name IN $service"
+                      },
+                      "disabled": false,
+                      "groupBy": [
+                        {
+                          "name": "service.name",
+                          "fieldContext": "resource",
+                          "fieldDataType": "string",
+                          "signal": "traces"
+                        }
+                      ],
+                      "order": [
+                        {
+                          "key": {
+                            "name": "count()"
+                          },
+                          "direction": "desc"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "error-split": {
+          "kind": "Panel",
+          "spec": {
+            "display": {
+              "name": "Errors by service"
+            },
+            "links": [],
+            "plugin": {
+              "kind": "signoz/PieChartPanel",
+              "spec": {
+                "visualization": {
+                  "timePreference": "global_time"
+                },
+                "formatting": {
+                  "unit": ""
+                }
+              }
+            },
+            "queries": [
+              {
+                "kind": "scalar",
+                "spec": {
+                  "name": "A",
+                  "plugin": {
+                    "kind": "signoz/BuilderQuery",
+                    "spec": {
+                      "signal": "traces",
+                      "name": "A",
+                      "aggregations": [
+                        {
+                          "expression": "count()"
+                        }
+                      ],
+                      "filter": {
+                        "expression": "has_error = true"
+                      },
+                      "disabled": false,
+                      "groupBy": [
+                        {
+                          "name": "service.name",
+                          "fieldContext": "resource",
+                          "fieldDataType": "string",
+                          "signal": "traces"
+                        }
+                      ],
+                      "order": [
+                        {
+                          "key": {
+                            "name": "count()"
+                          },
+                          "direction": "desc"
+                        }
+                      ],
+                      "limit": 10
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "service-summary": {
+          "kind": "Panel",
+          "spec": {
+            "display": {
+              "name": "Service summary"
+            },
+            "links": [],
+            "plugin": {
+              "kind": "signoz/TablePanel",
+              "spec": {
+                "visualization": {
+                  "timePreference": "global_time"
+                },
+                "formatting": {
+                  "columnUnits": {
+                    "B": "ns"
+                  },
+                  "decimalPrecision": "2"
+                }
+              }
+            },
+            "queries": [
+              {
+                "kind": "scalar",
+                "spec": {
+                  "name": "A",
+                  "plugin": {
+                    "kind": "signoz/CompositeQuery",
+                    "spec": {
+                      "queries": [
+                        {
+                          "type": "builder_query",
+                          "spec": {
+                            "signal": "traces",
+                            "name": "A",
+                            "aggregations": [
+                              {
+                                "expression": "count()"
+                              }
+                            ],
+                            "filter": {
+                              "expression": "service.name IN $service"
+                            },
+                            "disabled": false,
+                            "groupBy": [
+                              {
+                                "name": "service.name",
+                                "fieldContext": "resource",
+                                "fieldDataType": "string",
+                                "signal": "traces"
+                              }
+                            ],
+                            "legend": "Requests",
+                            "order": [
+                              {
+                                "key": {
+                                  "name": "count()"
+                                },
+                                "direction": "desc"
+                              }
+                            ],
+                            "limit": 20
+                          }
+                        },
+                        {
+                          "type": "builder_query",
+                          "spec": {
+                            "signal": "traces",
+                            "name": "B",
+                            "aggregations": [
+                              {
+                                "expression": "p99(duration_nano)"
+                              }
+                            ],
+                            "filter": {
+                              "expression": "service.name IN $service"
+                            },
+                            "disabled": false,
+                            "groupBy": [
+                              {
+                                "name": "service.name",
+                                "fieldContext": "resource",
+                                "fieldDataType": "string",
+                                "signal": "traces"
+                              }
+                            ],
+                            "legend": "p99",
+                            "limit": 20
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "weekly-requests": {
+          "kind": "Panel",
+          "spec": {
+            "display": {
+              "name": "Requests this week"
+            },
+            "links": [],
+            "plugin": {
+              "kind": "signoz/TimeSeriesPanel",
+              "spec": {
+                "visualization": {
+                  "timePreference": "last_1_week",
+                  "fillSpans": false
+                },
+                "formatting": {
+                  "unit": ""
+                }
+              }
+            },
+            "queries": [
+              {
+                "kind": "time_series",
+                "spec": {
+                  "name": "A",
+                  "plugin": {
+                    "kind": "signoz/BuilderQuery",
+                    "spec": {
+                      "signal": "traces",
+                      "name": "A",
+                      "aggregations": [
+                        {
+                          "expression": "count()"
+                        }
+                      ],
+                      "filter": {
+                        "expression": "deployment.environment = $environment"
+                      },
+                      "disabled": false
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "regional-requests": {
+          "kind": "Panel",
+          "spec": {
+            "display": {
+              "name": "Requests in the region"
+            },
+            "links": [],
+            "plugin": {
+              "kind": "signoz/NumberPanel",
+              "spec": {
+                "visualization": {
+                  "timePreference": "global_time"
+                },
+                "formatting": {
+                  "unit": ""
+                }
+              }
+            },
+            "queries": [
+              {
+                "kind": "scalar",
+                "spec": {
+                  "name": "A",
+                  "plugin": {
+                    "kind": "signoz/BuilderQuery",
+                    "spec": {
+                      "signal": "traces",
+                      "name": "A",
+                      "aggregations": [
+                        {
+                          "expression": "count()"
+                        }
+                      ],
+                      "filter": {
+                        "expression": "cloud.region = $region AND host.name = $host"
+                      },
+                      "disabled": false
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "latency-heatmap": {
+          "kind": "Panel",
+          "spec": {
+            "display": {
+              "name": "Latency heatmap"
+            },
+            "links": [],
+            "plugin": {
+              "kind": "signoz/HeatmapPanel",
+              "spec": {
+                "visualization": {
+                  "timePreference": "global_time"
+                }
+              }
+            },
+            "queries": [
+              {
+                "kind": "heatmap",
+                "spec": {
+                  "name": "A",
+                  "plugin": {
+                    "kind": "signoz/BuilderQuery",
+                    "spec": {
+                      "signal": "traces",
+                      "name": "A",
+                      "aggregations": [
+                        {
+                          "expression": "heatmap(duration_nano)"
+                        }
+                      ],
+                      "filter": {
+                        "expression": "service.name IN $service"
+                      },
+                      "disabled": false
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "notes": {
+          "kind": "Panel",
+          "spec": {
+            "display": {
+              "name": "About this dashboard"
+            },
+            "links": [],
+            "plugin": {
+              "kind": "signoz/TextPanel",
+              "spec": {
+                "mode": "markdown",
+                "text": "Checkout is owned by the payments team."
+              }
+            },
+            "queries": []
+          }
+        }
+      },
+      "layouts": [
+        {
+          "kind": "Grid",
+          "spec": {
+            "items": [
+              {
+                "x": 0,
+                "y": 0,
+                "width": 6,
+                "height": 6,
+                "content": {
+                  "$ref": "#/spec/panels/request-rate"
+                }
+              },
+              {
+                "x": 6,
+                "y": 0,
+                "width": 6,
+                "height": 6,
+                "content": {
+                  "$ref": "#/spec/panels/p99-latency"
+                }
+              },
+              {
+                "x": 0,
+                "y": 6,
+                "width": 6,
+                "height": 6,
+                "content": {
+                  "$ref": "#/spec/panels/requests-by-service"
+                }
+              },
+              {
+                "x": 6,
+                "y": 6,
+                "width": 6,
+                "height": 6,
+                "content": {
+                  "$ref": "#/spec/panels/request-share"
+                }
+              },
+              {
+                "x": 0,
+                "y": 12,
+                "width": 6,
+                "height": 6,
+                "content": {
+                  "$ref": "#/spec/panels/error-count"
+                }
+              },
+              {
+                "x": 6,
+                "y": 12,
+                "width": 6,
+                "height": 6,
+                "content": {
+                  "$ref": "#/spec/panels/busiest-services"
+                }
+              },
+              {
+                "x": 0,
+                "y": 18,
+                "width": 6,
+                "height": 6,
+                "content": {
+                  "$ref": "#/spec/panels/error-split"
+                }
+              },
+              {
+                "x": 6,
+                "y": 18,
+                "width": 6,
+                "height": 6,
+                "content": {
+                  "$ref": "#/spec/panels/service-summary"
+                }
+              },
+              {
+                "x": 0,
+                "y": 24,
+                "width": 6,
+                "height": 6,
+                "content": {
+                  "$ref": "#/spec/panels/weekly-requests"
+                }
+              },
+              {
+                "x": 6,
+                "y": 24,
+                "width": 6,
+                "height": 6,
+                "content": {
+                  "$ref": "#/spec/panels/regional-requests"
+                }
+              },
+              {
+                "x": 0,
+                "y": 30,
+                "width": 6,
+                "height": 6,
+                "content": {
+                  "$ref": "#/spec/panels/latency-heatmap"
+                }
+              },
+              {
+                "x": 6,
+                "y": 30,
+                "width": 6,
+                "height": 6,
+                "content": {
+                  "$ref": "#/spec/panels/notes"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

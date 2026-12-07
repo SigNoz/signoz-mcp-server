@@ -122,6 +122,11 @@ variables: `--reuse`, `--teardown`, `--foundry-binary-path`, `--license-key`.
   MCP Apps chart view reads (request type, step per query, aggregation index, series
   labels, point timestamp, value, and partial flag; scalar columns, rows, and the
   queried-window note), the empty shapes, and the rejection of a request for rows.
+- `test_render_panel.py` — a saved panel run by `signoz_render_panel`: the dashboard's
+  variables reach SigNoz and change the rows (a saved default, every value, and a
+  caller's value), a variable nothing resolves is rejected, each panel kind sends the
+  request type SigNoz answers in the shape the view reads, and the result carries the
+  saved display options.
 - `test_logs.py` — seeded log search, explicit scoped/unscoped search grammar,
   quoted terms, body-only legacy search text, and upstream warning preservation.
 - `test_audit_logs.py` — audit events through `source="audit"`: the audit row shape,

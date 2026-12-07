@@ -198,6 +198,10 @@
       "description": "Chart a metric, log count, or span statistic over time, as one total, or per group: runs one time-series or scalar query through a query tool and returns its result unchanged; clients that support MCP Apps also draw it as lines, a number, bars, or a table"
     },
     {
+      "name": "signoz_render_panel",
+      "description": "Run one panel of a saved dashboard with its variables filled in and return the panel, the request, and the result; clients that support MCP Apps also draw it as the panel's type asks"
+    },
+    {
       "name": "signoz_list_notification_channels",
       "description": "List paginated v2 channel summaries; use displayName for alert routing and get for provider settings"
     },
@@ -374,9 +378,9 @@
       "mimeType": "text/markdown"
     },
     {
-      "uri": "ui://signoz/chart-v2.html",
+      "uri": "ui://signoz/chart-v3.html",
       "name": "SigNoz Chart View",
-      "description": "HTML view that an MCP Apps host draws for a signoz_render_chart result. A host loads it by itself; an agent has no reason to read it.",
+      "description": "HTML view that an MCP Apps host draws for a signoz_render_chart or signoz_render_panel result. A host loads it by itself; an agent has no reason to read it.",
       "mimeType": "text/html;profile=mcp-app"
     }
   ],

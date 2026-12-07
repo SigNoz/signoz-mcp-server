@@ -1,0 +1,449 @@
+package tools
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	signozclient "github.com/SigNoz/signoz-mcp-server/internal/client"
+	"github.com/SigNoz/signoz-mcp-server/internal/mcpapps"
+	mcp "github.com/SigNoz/signoz-mcp-server/internal/mcpcontract"
+	logpkg "github.com/SigNoz/signoz-mcp-server/pkg/log"
+	"github.com/SigNoz/signoz-mcp-server/pkg/util"
+)
+
+// panelDashboardID is the id of testdata/render_panel_dashboard.json, a
+// dashboard with one panel of each kind and one variable of each resolution.
+const panelDashboardID = "019b1e3a-7c5d-7a10-9f6e-2b8f4c1d0a01"
+
+const panelScalarResponse = `{"status":"success","data":{"type":"scalar","meta":{"stepIntervals":{"A":60}},"data":{"results":[{"queryName":"A","columns":[{"name":"__result_0","queryName":"A","aggregationIndex":0,"columnType":"aggregation"}],"data":[[7]]}]}}}`
+
+// panelCatalog registers the full catalog over a SigNoz that serves the test
+// dashboard and answers every query_range call with the response for its
+// request type. It records each query_range request.
+func panelCatalog(t *testing.T) (*Handler, *mcp.Server, *[]map[string]any) {
+	t.Helper()
+	dashboard, err := os.ReadFile("testdata/render_panel_dashboard.json")
+	require.NoError(t, err)
+
+	var bodies []map[string]any
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v2/dashboards/"+panelDashboardID:
+			_, _ = w.Write(dashboard)
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v5/query_range":
+			raw, err := io.ReadAll(r.Body)
+			require.NoError(t, err)
+			var body map[string]any
+			require.NoError(t, json.Unmarshal(raw, &body))
+			bodies = append(bodies, body)
+			if body["requestType"] == "scalar" {
+				_, _ = w.Write([]byte(panelScalarResponse))
+				return
+			}
+			_, _ = w.Write([]byte(chartSeriesResponse))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"status":"error","error":{"code":"dashboard_not_found","message":"dashboard not found"}}`))
+		}
+	}))
+	t.Cleanup(upstream.Close)
+
+	h := newTestHandler(signozclient.NewClient(logpkg.New("error"), upstream.URL, "test-api-key", "SIGNOZ-API-KEY", nil))
+	server := newMCPTestServer()
+	h.RegisterAllToolHandlers(server)
+	return h, server, &bodies
+}
+
+// savedPanelFilter is the filter of a panel's first query in the test dashboard.
+func savedPanelFilter(t *testing.T, panel string) string {
+	t.Helper()
+	raw, err := os.ReadFile("testdata/render_panel_dashboard.json")
+	require.NoError(t, err)
+	dashboard, err := decodeSavedDashboard(raw)
+	require.NoError(t, err)
+	plugin := dashboard.Spec.Panels[panel].Spec.Queries[0].Spec.Plugin
+	var spec struct {
+		Filter  struct{ Expression string }
+		Queries []struct {
+			Spec struct{ Filter struct{ Expression string } }
+		}
+	}
+	require.NoError(t, json.Unmarshal(plugin.Spec, &spec))
+	if len(spec.Queries) > 0 {
+		return spec.Queries[0].Spec.Filter.Expression
+	}
+	return spec.Filter.Expression
+}
+
+func renderPanel(t *testing.T, server *mcp.Server, arguments string) *mcp.CallToolResult {
+	t.Helper()
+	return callTool(testCtx(), t, server, renderPanelToolName, arguments)
+}
+
+func panelArguments(panel string, extra string) string {
+	arguments := `{"dashboardId":"` + panelDashboardID + `","panel":"` + panel + `"`
+	if extra != "" {
+		arguments += "," + extra
+	}
+	return arguments + "}"
+}
+
+// A panel is drawn from the request the SigNoz UI sends for it: the request
+// type and options of its kind, its saved query inside the right envelope, and
+// the dashboard's variables.
+func TestRenderPanel_SendsTheRequestTheUISendsForEachPanelKind(t *testing.T) {
+	const allServices = `{"type":"dynamic","value":"__all__"}`
+	tests := []struct {
+		panel           string
+		wantRequestType string
+		wantFormat      string
+		// wantEnvelopes is the type of each query sent, in order.
+		wantEnvelopes []string
+		check         func(t *testing.T, specs []map[string]any)
+	}{
+		{"request-rate", "time_series", `{"fillGaps":false,"formatTableResultForUI":false}`, []string{"builder_query"}, nil},
+		{"p99-latency", "time_series", `{"fillGaps":false,"formatTableResultForUI":false}`, []string{"builder_query", "builder_query", "builder_query"},
+			func(t *testing.T, specs []map[string]any) {
+				require.Equal(t, []any{"p50", "p90", "p99"}, []any{specs[0]["legend"], specs[1]["legend"], specs[2]["legend"]})
+			}},
+		// A bar chart fills gaps when the panel says so, and gets a step that keeps the bars readable.
+		{"requests-by-service", "time_series", `{"fillGaps":true,"formatTableResultForUI":false}`, []string{"builder_query"},
+			func(t *testing.T, specs []map[string]any) { require.EqualValues(t, 60, specs[0]["stepInterval"]) }},
+		{"request-share", "time_series", `{"fillGaps":false,"formatTableResultForUI":false}`, []string{"builder_query"}, nil},
+		{"error-count", "scalar", `{"fillGaps":false,"formatTableResultForUI":false}`, []string{"builder_query"}, nil},
+		// A top list with no saved limit shows ten rows.
+		{"busiest-services", "scalar", `{"fillGaps":false,"formatTableResultForUI":false}`, []string{"builder_query"},
+			func(t *testing.T, specs []map[string]any) { require.EqualValues(t, 10, specs[0]["limit"]) }},
+		{"error-split", "scalar", `{"fillGaps":false,"formatTableResultForUI":false}`, []string{"builder_query"}, nil},
+		// A table asks SigNoz to merge its queries into one set of rows.
+		{"service-summary", "scalar", `{"fillGaps":false,"formatTableResultForUI":true}`, []string{"builder_query", "builder_query"},
+			func(t *testing.T, specs []map[string]any) { require.EqualValues(t, 20, specs[0]["limit"]) }},
+	}
+	for _, tc := range tests {
+		t.Run(tc.panel, func(t *testing.T) {
+			_, server, bodies := panelCatalog(t)
+
+			result := renderPanel(t, server, panelArguments(tc.panel, `"start":1796575980000,"end":1796579580000`))
+
+			require.False(t, result.IsError, allTextBlocks(result))
+			require.Len(t, *bodies, 1)
+			body := (*bodies)[0]
+			require.Equal(t, tc.wantRequestType, body["requestType"])
+			require.EqualValues(t, 1796575980000, body["start"])
+			require.EqualValues(t, 1796579580000, body["end"])
+			requireJSONEqual(t, tc.wantFormat, body["formatOptions"])
+			requireJSONEqual(t, allServices, body["variables"].(map[string]any)["service"])
+
+			queries := body["compositeQuery"].(map[string]any)["queries"].([]any)
+			var types []string
+			var specs []map[string]any
+			for _, query := range queries {
+				envelope := query.(map[string]any)
+				types = append(types, envelope["type"].(string))
+				specs = append(specs, envelope["spec"].(map[string]any))
+			}
+			require.Equal(t, tc.wantEnvelopes, types)
+			// The saved query goes out as stored: its filter still names the variable for SigNoz to fill.
+			require.Equal(t, savedPanelFilter(t, tc.panel), specs[0]["filter"].(map[string]any)["expression"])
+			if tc.check != nil {
+				tc.check(t, specs)
+			}
+		})
+	}
+}
+
+// The result names the panel that was drawn and carries the request that ran
+// beside SigNoz's answer, so a model can read the numbers and run the query
+// again, and the view can name what it draws.
+func TestRenderPanel_ReturnsThePanelTheRequestAndSigNozsResult(t *testing.T) {
+	_, server, bodies := panelCatalog(t)
+
+	// The dashboard link is built on the SigNoz URL of the request's tenant.
+	ctx := util.SetSigNozURL(testCtx(), "https://signoz.example.com")
+	result := callTool(ctx, t, server, renderPanelToolName, panelArguments("Errors", `"timeRange":"6h"`))
+
+	require.False(t, result.IsError, allTextBlocks(result))
+	var payload struct {
+		Dashboard struct{ ID, Title, WebURL string }
+		Panel     struct {
+			ID, Title, Kind string
+			Options         map[string]any
+		}
+		Query  map[string]any
+		Result json.RawMessage
+		Notes  []string
+	}
+	require.NoError(t, json.Unmarshal([]byte(textContent(t, result)), &payload))
+	require.Equal(t, panelDashboardID, payload.Dashboard.ID)
+	require.Equal(t, "Checkout overview", payload.Dashboard.Title)
+	require.Equal(t, "https://signoz.example.com/dashboard/"+panelDashboardID, payload.Dashboard.WebURL)
+	// The panel was named by its title; the result gives its id.
+	require.Equal(t, "error-count", payload.Panel.ID)
+	require.Equal(t, "Errors", payload.Panel.Title)
+	require.Equal(t, "signoz/NumberPanel", payload.Panel.Kind)
+	requireJSONEqual(t, `{"unit":"","decimalPrecision":"0"}`, payload.Panel.Options["formatting"])
+	require.JSONEq(t, panelScalarResponse, string(payload.Result))
+	// The request in the result is the one SigNoz received.
+	require.Equal(t, (*bodies)[0], payload.Query)
+	require.EqualValues(t, 6*60*60*1000, payload.Query["end"].(float64)-payload.Query["start"].(float64))
+
+	// The notes reach a client that reads only the structured result, and one that reads only text.
+	require.NotEmpty(t, payload.Notes)
+	require.Contains(t, payload.Notes[0], "window queried: ")
+	require.Contains(t, allTextBlocks(result), payload.Notes[0])
+	structured, err := json.Marshal(result.StructuredContent)
+	require.NoError(t, err)
+	require.JSONEq(t, textContent(t, result), string(structured))
+}
+
+// A variable takes the caller's value, or else the selection the dashboard
+// opens with: its saved default, or every value when it allows that.
+func TestRenderPanel_FillsTheDashboardsVariables(t *testing.T) {
+	tests := []struct {
+		name      string
+		panel     string
+		variables string
+		// want is the variables the request carries, by name.
+		want map[string]string
+	}{
+		{"no value given", "request-rate", ``, map[string]string{
+			"service":     `{"type":"dynamic","value":"__all__"}`,
+			"environment": `{"type":"text","value":"production"}`,
+			"region":      `{"type":"custom","value":"us"}`,
+		}},
+		{"one value", "request-rate", `"variables":{"service":"payment-svc"}`, map[string]string{"service": `{"type":"dynamic","value":"payment-svc"}`}},
+		{"several values", "request-rate", `"variables":{"service":["payment-svc","cart-svc"]}`, map[string]string{"service": `{"type":"dynamic","value":["payment-svc","cart-svc"]}`}},
+		{"a text variable", "weekly-requests", `"variables":{"environment":"staging"}`, map[string]string{"environment": `{"type":"text","value":"staging"}`}},
+		{"a variable with no default, when given", "regional-requests", `"variables":{"host":"web-1","region":"eu"}`, map[string]string{
+			"host":   `{"type":"dynamic","value":"web-1"}`,
+			"region": `{"type":"custom","value":"eu"}`,
+		}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			_, server, bodies := panelCatalog(t)
+
+			result := renderPanel(t, server, panelArguments(tc.panel, tc.variables))
+
+			require.False(t, result.IsError, allTextBlocks(result))
+			require.Len(t, *bodies, 1)
+			sent := (*bodies)[0]["variables"].(map[string]any)
+			for name, want := range tc.want {
+				requireJSONEqual(t, want, sent[name])
+			}
+			// A variable no panel query needs and nothing resolves is left out, not guessed.
+			if tc.panel != "regional-requests" {
+				require.NotContains(t, sent, "host")
+			}
+		})
+	}
+}
+
+// The window is the call's when it gives one, then the panel's own saved
+// range, then the default. A panel's own range that was used or replaced is
+// said, because it differs from what the caller may expect.
+func TestRenderPanel_ResolvesTheWindow(t *testing.T) {
+	const hour = 60 * 60 * 1000
+	tests := []struct {
+		name       string
+		panel      string
+		arguments  string
+		wantLength int64
+		wantNote   string
+	}{
+		{"the default", "request-rate", ``, hour, ""},
+		{"the call's range", "request-rate", `"timeRange":"6h"`, 6 * hour, ""},
+		{"the panel's own range", "weekly-requests", ``, 7 * 24 * hour, "this panel is saved with its own range (last_1_week), which this call used"},
+		{"the call's range over the panel's", "weekly-requests", `"timeRange":"30m"`, hour / 2, "this panel is saved with its own range (last_1_week); the range of this call replaced it"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			_, server, bodies := panelCatalog(t)
+
+			result := renderPanel(t, server, panelArguments(tc.panel, tc.arguments))
+
+			require.False(t, result.IsError, allTextBlocks(result))
+			body := (*bodies)[0]
+			require.EqualValues(t, tc.wantLength, body["end"].(float64)-body["start"].(float64))
+			if tc.wantNote == "" {
+				require.NotContains(t, allTextBlocks(result), "saved with its own range")
+			} else {
+				require.Contains(t, allTextBlocks(result), tc.wantNote)
+			}
+		})
+	}
+}
+
+// A request that cannot be drawn is rejected before any query runs, with the
+// field and the way out named.
+func TestRenderPanel_RejectsWhatItCannotDraw(t *testing.T) {
+	tests := []struct {
+		name      string
+		arguments string
+		wantText  string
+	}{
+		{"an unknown panel", panelArguments("latency", ""),
+			`"panel" "latency" is neither a panel id nor a panel title of this dashboard. Its panels: "busiest-services" "Busiest services" (TopListPanel); "error-count" "Errors" (NumberPanel)`},
+		{"a panel kind with no mark", panelArguments("latency-heatmap", ""),
+			`"panel" "Latency heatmap" is a signoz/HeatmapPanel, which this tool does not draw. It draws time series, area chart, bar chart, number, table, top list, and pie chart panels`},
+		{"a text panel", panelArguments("notes", ""), `"panel" "About this dashboard" is a text panel, which runs no query. Read its text with signoz_get_dashboard`},
+		{"a variable the dashboard does not have", panelArguments("request-rate", `"variables":{"svc":"payment-svc"}`),
+			`"variables.svc" is not a variable of this dashboard. Its variables: service, environment, region, host`},
+		{"a variable with no values", panelArguments("request-rate", `"variables":{"service":[]}`), `"variables.service" must name at least one value`},
+		{"a variable that is an object", panelArguments("request-rate", `"variables":{"service":{"name":"payment-svc"}}`),
+			`"variables.service" must be a string, number, or boolean, or an array of them`},
+		// The UI would pick the first host it finds; the tool asks instead of guessing one.
+		{"a variable the panel needs and the dashboard saves no value for", panelArguments("regional-requests", ""),
+			`"variables.host" is required for this panel: the dashboard saves no default for it. Find values with signoz_get_field_values (name "host.name", signal "traces")`},
+		{"no panel", `{"dashboardId":"` + panelDashboardID + `"}`, `"panel"`},
+		{"no dashboard", `{"panel":"Errors"}`, `"dashboardId"`},
+		{"an end with no start", panelArguments("request-rate", `"end":1796579580000`), `start`},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			_, server, bodies := panelCatalog(t)
+
+			result := renderPanel(t, server, tc.arguments)
+
+			require.True(t, result.IsError, allTextBlocks(result))
+			require.Equal(t, CodeValidationFailed, resultCode(t, result))
+			require.Contains(t, textContent(t, result), tc.wantText)
+			require.Empty(t, *bodies, "a panel that cannot be drawn reached SigNoz")
+		})
+	}
+}
+
+// SigNoz's own errors come back with their code: a dashboard that does not
+// exist, and a query SigNoz refuses.
+func TestRenderPanel_KeepsSigNozsErrors(t *testing.T) {
+	t.Run("an unknown dashboard", func(t *testing.T) {
+		_, server, bodies := panelCatalog(t)
+
+		result := renderPanel(t, server, `{"dashboardId":"019b1e3a-0000-7000-8000-000000000000","panel":"Errors"}`)
+
+		require.True(t, result.IsError)
+		require.Equal(t, CodeNotFound, resultCode(t, result))
+		require.Empty(t, *bodies)
+	})
+
+	t.Run("a query SigNoz refuses", func(t *testing.T) {
+		dashboard, err := os.ReadFile("testdata/render_panel_dashboard.json")
+		require.NoError(t, err)
+		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			if r.Method == http.MethodGet {
+				_, _ = w.Write(dashboard)
+				return
+			}
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"status":"error","error":{"code":"invalid_input","message":"unknown function boom()"}}`))
+		}))
+		t.Cleanup(upstream.Close)
+		h := newTestHandler(signozclient.NewClient(logpkg.New("error"), upstream.URL, "test-api-key", "SIGNOZ-API-KEY", nil))
+		server := newMCPTestServer()
+		h.RegisterAllToolHandlers(server)
+
+		result := renderPanel(t, server, panelArguments("Errors", ""))
+
+		require.True(t, result.IsError)
+		require.Equal(t, CodeValidationFailed, resultCode(t, result))
+		require.Contains(t, textContent(t, result), "unknown function boom()")
+	})
+}
+
+// SigNoz returns no rows, and no error, for a filter that names a variable the
+// request does not carry. The result says so, and the server logs it, because
+// "no data" would otherwise look like an answer.
+func TestRenderPanel_SaysWhenAFilterNamesAVariableNobodySet(t *testing.T) {
+	dashboard, err := os.ReadFile("testdata/render_panel_dashboard.json")
+	require.NoError(t, err)
+	// The dashboard as it would be had someone deleted the variable its panels still use.
+	orphaned := bytes.Replace(dashboard, []byte(`"name": "service",`), []byte(`"name": "service_old",`), 1)
+	require.NotEqual(t, string(dashboard), string(orphaned))
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodGet {
+			_, _ = w.Write(orphaned)
+			return
+		}
+		_, _ = w.Write([]byte(chartSeriesResponse))
+	}))
+	t.Cleanup(upstream.Close)
+	h := newTestHandler(signozclient.NewClient(logpkg.New("error"), upstream.URL, "test-api-key", "SIGNOZ-API-KEY", nil))
+	var logs bytes.Buffer
+	h.logger = slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelWarn}))
+	server := newMCPTestServer()
+	h.RegisterAllToolHandlers(server)
+
+	result := renderPanel(t, server, panelArguments("request-rate", ""))
+
+	require.False(t, result.IsError, allTextBlocks(result))
+	require.Contains(t, allTextBlocks(result), "the panel's filter refers to $service, which this request gave no value for")
+	require.Contains(t, logs.String(), panelUnknownReferenceMarker)
+
+	// A dashboard whose variables are all declared gets neither.
+	logs.Reset()
+	_, declared, _ := panelCatalog(t)
+	require.NotContains(t, allTextBlocks(renderPanel(t, declared, panelArguments("request-rate", ""))), "refers to $")
+}
+
+// A client that declared its capabilities without MCP Apps draws nothing, so
+// the model is told not to promise a chart.
+func TestRenderPanel_SaysWhenTheClientShowsNoChart(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		support  mcpapps.Support
+		wantNote bool
+	}{
+		{"capabilities without MCP Apps", mcpapps.SupportAbsent, true},
+		{"no capabilities on the request", mcpapps.SupportUnknown, false},
+		{"MCP Apps declared", mcpapps.SupportPresent, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, _, _ := panelCatalog(t)
+			request := makeToolRequest(renderPanelToolName, map[string]any{"dashboardId": panelDashboardID, "panel": "Errors"})
+
+			result, err := h.handleRenderPanel(mcpapps.WithSupport(testCtx(), tc.support), request)
+
+			require.NoError(t, err)
+			require.False(t, result.IsError, allTextBlocks(result))
+			require.Equal(t, tc.wantNote, strings.Contains(allTextBlocks(result), chartNotShownNote))
+		})
+	}
+}
+
+// The step of a bar chart follows the window, as it does in the SigNoz UI, so
+// a week of bars is not ten thousand of them.
+func TestRenderPanel_BarChartStepFollowsTheWindow(t *testing.T) {
+	for _, tc := range []struct {
+		timeRange string
+		wantStep  int
+	}{
+		{"30m", 60},
+		{"1h", 60},
+		{"3h", 120},
+		{"5h", 180},
+		{"1d", 1200},
+		{"1w", 7800},
+	} {
+		t.Run(tc.timeRange, func(t *testing.T) {
+			_, server, bodies := panelCatalog(t)
+
+			result := renderPanel(t, server, panelArguments("requests-by-service", `"timeRange":"`+tc.timeRange+`"`))
+
+			require.False(t, result.IsError, allTextBlocks(result))
+			_, envelope := sentEnvelope(t, (*bodies)[0])
+			require.EqualValues(t, tc.wantStep, envelope["spec"].(map[string]any)["stepInterval"])
+		})
+	}
+}
