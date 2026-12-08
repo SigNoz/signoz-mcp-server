@@ -1,8 +1,8 @@
 # Plan: MCP Apps Scalar Results
 
-Status: In Progress
+Status: Done
 Issue: https://github.com/SigNoz/nerve-pod/issues/17
-PR:
+PR: https://github.com/SigNoz/signoz-mcp-server/pull/498
 
 ## Context
 
