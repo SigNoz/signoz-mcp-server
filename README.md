@@ -401,6 +401,7 @@ The server supports [MCP Apps](https://modelcontextprotocol.io/extensions/apps/o
 - The view is one HTML page embedded in the server binary. It loads nothing from the network and declares no origins, so a host can apply its strictest content security policy.
 - The view draws the arguments and the result of the one tool call the host hands it. It does not call this server or SigNoz, so it shows the same numbers the model received.
 - A client without MCP Apps gets the same tool result and draws nothing. When such a client declares its capabilities, the result carries a note telling the model that no chart is shown. A stateless HTTP request on a protocol version before `2026-07-28` carries no capabilities, so those results carry no note.
+- The model cannot see whether the host drew the view, and a host with a chart tool of its own can draw the same data a second time. The descriptions of both render tools tell the model to treat the chart as shown and not to draw it again, unless a note in the result says the client shows none or the user says none appeared.
 - Only `signoz_render_chart` and `signoz_render_panel` link a view. A host mounts a view on every call of a linked tool, so the query tools stay unlinked and ordinary investigations add no charts.
 
 The view's sources are in [`mcp-apps/`](mcp-apps/README.md); `make apps` rebuilds the embedded copy.

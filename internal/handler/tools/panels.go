@@ -192,7 +192,7 @@ func (h *Handler) RegisterPanelHandlers(s *mcp.Server) {
 		mcp.WithMeta(mcpapps.ToolMeta(mcpapps.ChartResourceURI)),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
 		mcp.WithDescription(
-			"Use this only when the user asks to see, show, or render a panel of a saved SigNoz dashboard. It runs the panel's saved query over the panel's time range, with the dashboard's variables filled in, and returns the panel, the request that ran, and SigNoz's result. Clients that support MCP Apps also draw it as the panel's type asks: lines, areas, or bars over time, a number, a bar per row, or a table; other clients show no chart. To list a dashboard's panels or read their definitions, call signoz_get_dashboard. To chart a query that no panel saves, call signoz_render_chart."),
+			"Use this only when the user asks to see, show, or render a panel of a saved SigNoz dashboard. It runs the panel's saved query over the panel's time range, with the dashboard's variables filled in, and returns the panel, the request that ran, and SigNoz's result. A client that supports MCP Apps draws it for the user as the panel's type asks: lines, areas, or bars over time, a number, a bar per row, or a table. "+chartShownRule+" To list a dashboard's panels or read their definitions, call signoz_get_dashboard. To chart a query that no panel saves, call signoz_render_chart."),
 		mcp.WithString("dashboardId", mcp.Required(), mcp.Description(renderPanelDashboardIDParamDescription)),
 		mcp.WithString("panel", mcp.Required(), mcp.Description(renderPanelPanelParamDescription)),
 		mcp.WithObject("variables", openObject(), mcp.Description(renderPanelVariablesParamDescription)),
