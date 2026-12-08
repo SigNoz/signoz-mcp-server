@@ -396,7 +396,7 @@ legacy implementation-specific wording or error codes.
 
 ### MCP Apps
 
-The server supports [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview) (extension `io.modelcontextprotocol/ui`). `signoz_render_chart` links a view, `ui://signoz/chart-v1.html`, that a supporting host draws in the conversation: Claude, Claude Desktop, ChatGPT, VS Code GitHub Copilot, Cursor, Goose, and the others in the [extension support matrix](https://modelcontextprotocol.io/extensions/client-matrix).
+The server supports [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview) (extension `io.modelcontextprotocol/ui`). `signoz_render_chart` links a view, `ui://signoz/chart-v2.html`, that a supporting host draws in the conversation: Claude, Claude Desktop, ChatGPT, VS Code GitHub Copilot, Cursor, Goose, and the others in the [extension support matrix](https://modelcontextprotocol.io/extensions/client-matrix).
 
 - The view is one HTML page embedded in the server binary. It loads nothing from the network and declares no origins, so a host can apply its strictest content security policy.
 - The view draws the arguments and the result of the one tool call the host hands it. It does not call this server or SigNoz, so it shows the same numbers the model received.
@@ -537,7 +537,7 @@ Docs tools use the same authentication path as other MCP tools.
 | `signoz://view/examples` | Saved-view payloads from the SigNoz OpenAPI spec for logs, traces, metrics, and Cost Meter, plus a replacement body |
 | `signoz://docs/sitemap` | Indexed official-doc catalog and page URLs |
 
-`ui://signoz/chart-v1.html` is also listed. It is the page an [MCP Apps](#mcp-apps) host draws for `signoz_render_chart`, not a guide for agents.
+`ui://signoz/chart-v2.html` is also listed. It is the page an [MCP Apps](#mcp-apps) host draws for `signoz_render_chart`, not a guide for agents.
 
 ### Resource Template Migration
 
@@ -1004,14 +1004,16 @@ Return request counts, rates, latency percentiles, error counts, grouped/top-N b
 
 #### `signoz_render_chart`
 
-Charts a metric, a log count, or a span statistic over time. It runs one time-series query through one of the query tools and returns that tool's result unchanged, so the model reads the same data either way. Hosts that support [MCP Apps](#mcp-apps) also draw the result as an interactive line chart: one panel per aggregation or query, a shared legend that hides and shows series, a tooltip that lists every series at the hovered bucket, and a data table. Use it only when the user asks to see a chart; for analysis, call the query tool directly.
+Charts a metric, a log count, or a span statistic: over time, as one total, or as one value per group. It runs one time-series or scalar query through one of the query tools and returns that tool's result unchanged, so the model reads the same data either way. Hosts that support [MCP Apps](#mcp-apps) also draw the result. A time series is an interactive line chart: one panel per aggregation or query, a shared legend that hides and shows series, a tooltip that lists every series at the hovered bucket, and a data table. A scalar result is a headline number, one bar per group, or a table. Use it only when the user asks to see a chart; for analysis, call the query tool directly.
 
 - **Parameters**:
   - `queryTool` (required) - Tool that runs the query: `signoz_query_metrics`, `signoz_aggregate_traces`, `signoz_aggregate_logs`, or `signoz_execute_builder_query`. Any other value is rejected
-  - `queryArguments` (required) - Arguments for that tool, written as for a direct call to it. `requestType` defaults to `time_series` here; `scalar` is rejected with a coded error that names the query tool to call instead. For `signoz_execute_builder_query`, `query.requestType` must be `time_series`. With `groupBy`, set `limit` to 10 or fewer, because each group is one line
+  - `queryArguments` (required) - Arguments for that tool, written as for a direct call to it. `requestType` defaults to `time_series` here; set it to `scalar` for one total or one value per group. Any other value is rejected with a coded error. For `signoz_execute_builder_query`, `query.requestType` must be `time_series` or `scalar`. With `groupBy`, set `limit` to 10 or fewer, because each group is one line or bar
   - `title` (optional) - Chart heading. Defaults to the metric or the aggregation
 - **Result**: the query tool's result, with its notes. The query tool's validation errors, input validation notices, and SigNoz errors come back as they would on a direct call
-- **The chart**: the eight series with the highest average get their own color and the rest are gray; a panel draws at most 50 series and says how many the query returned. A bucket SigNoz left out is a gap, not a line across it. A bucket SigNoz marked partial is shaded. An aggregate of `duration_nano` is shown as a duration; other values are plain numbers, because results carry no unit
+- **The line chart**: the eight series with the highest average get their own color and the rest are gray; a panel draws at most 50 series and says how many the query returned. A bucket SigNoz left out is a gap, not a line across it. A bucket SigNoz marked partial is shaded
+- **A scalar result**: the shape of the result picks the form, and no parameter overrides it. One row without groups is up to four headline numbers. Groups with one value each are one bar per group, in the order SigNoz returned them, for the first 20 rows; the data table holds up to 200. Anything else is a table, including groups with a negative value and queries that SigNoz merged with `formatOptions.formatTableResultForUI`. Several queries or a formula draw one section per query
+- **Units**: an aggregate of `duration_nano` is shown as a duration; other values are plain numbers, because results carry no unit
 
 #### `signoz_get_trace_details`
 

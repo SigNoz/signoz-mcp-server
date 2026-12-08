@@ -8310,9 +8310,9 @@
         {
           "_meta": {
             "ui": {
-              "resourceUri": "ui://signoz/chart-v1.html"
+              "resourceUri": "ui://signoz/chart-v2.html"
             },
-            "ui/resourceUri": "ui://signoz/chart-v1.html"
+            "ui/resourceUri": "ui://signoz/chart-v2.html"
           },
           "annotations": {
             "destructiveHint": false,
@@ -8320,12 +8320,12 @@
             "openWorldHint": true,
             "readOnlyHint": true
           },
-          "description": "Use this only when the user asks to see, plot, chart, or graph a metric, a log count, or a span statistic over time. It runs one time-series query through the tool named in queryTool and returns that tool's result unchanged. Clients that support MCP Apps also draw the result as an interactive chart; other clients show no chart. To answer a question or analyze data, call the query tool directly. When the user asks for a chart up front, call this in place of the query tool, because its result carries the same data.",
+          "description": "Use this only when the user asks to see, plot, chart, or graph a metric, a log count, or a span statistic: over time, as one total, or as one value per group. It runs one time-series or scalar query through the tool named in queryTool and returns that tool's result unchanged. Clients that support MCP Apps also draw the result: lines for a time series, and a number, a bar per group, or a table for a scalar result; other clients show no chart. To answer a question or analyze data, call the query tool directly. When the user asks for a chart up front, call this in place of the query tool, because its result carries the same data.",
           "inputSchema": {
             "properties": {
               "queryArguments": {
                 "additionalProperties": {},
-                "description": "Arguments for the tool named in queryTool, written as for a direct call to it. requestType defaults to time_series here and no other value is accepted; for signoz_execute_builder_query set query.requestType to time_series. With groupBy, set limit to 10 or fewer, because each group is one line. Example for signoz_aggregate_traces: {\"aggregations\": \"p99(duration_nano)\", \"groupBy\": \"service.name\", \"filter\": \"isEntryPoint = true OR isRoot = true\", \"timeRange\": \"6h\", \"limit\": 5}.",
+                "description": "Arguments for the tool named in queryTool, written as for a direct call to it. requestType defaults to time_series here, which draws lines over time; set it to scalar for one total, or with groupBy one bar per group. No other value is accepted. For signoz_execute_builder_query set query.requestType to time_series or scalar. With groupBy, set limit to 10 or fewer, because each group is one line or bar. Example for signoz_aggregate_traces: {\"aggregations\": \"p99(duration_nano)\", \"groupBy\": \"service.name\", \"filter\": \"isEntryPoint = true OR isRoot = true\", \"timeRange\": \"6h\", \"limit\": 5}.",
                 "type": "object"
               },
               "queryTool": {

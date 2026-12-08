@@ -18,6 +18,8 @@ import (
 	logpkg "github.com/SigNoz/signoz-mcp-server/pkg/log"
 )
 
+const chartScalarResponse = `{"status":"success","data":{"type":"scalar","meta":{"stepIntervals":{"A":5}},"data":{"results":[{"queryName":"A","columns":[{"name":"service.name","queryName":"A","aggregationIndex":0,"columnType":"group"},{"name":"__result_0","queryName":"A","aggregationIndex":0,"columnType":"aggregation"}],"data":[["checkout-svc",7]]}]}}}`
+
 const chartSeriesResponse = `{"status":"success","data":{"type":"time_series","meta":{"stepIntervals":{"A":60}},"data":{"results":[{"queryName":"A","aggregations":[{"index":0,"alias":"__result_0","meta":{},"series":[{"values":[{"timestamp":1796575980000,"value":7}]}]}]}]}}}`
 
 // chartCatalog registers the full catalog on a server whose SigNoz answers
@@ -41,24 +43,37 @@ func callTool(ctx context.Context, t *testing.T, server *mcp.Server, name string
 // get exactly what the query tool returns, and SigNoz must get the same request.
 func TestRenderChart_ReturnsWhatTheQueryToolReturns(t *testing.T) {
 	const builderQuery = `{"query":{"schemaVersion":"v1","start":1796575980000,"end":1796576880000,"requestType":"time_series","compositeQuery":{"queries":[{"type":"builder_query","spec":{"name":"A","signal":"traces","aggregations":[{"expression":"count()"}]}}]}}}`
+	scalarBuilderQuery := strings.Replace(builderQuery, `"time_series"`, `"scalar"`, 1)
 	tests := []struct {
+		name      string
 		queryTool string
-		// arguments leaves requestType out wherever the query tool has one.
-		arguments  string
-		directArgs string
-		wantSignal string
+		// arguments leaves requestType out wherever a time series is wanted
+		// and the query tool has the parameter.
+		arguments       string
+		directArgs      string
+		wantSignal      string
+		wantRequestType string
 	}{
-		{"signoz_aggregate_traces", `{"aggregations":"p99(duration_nano)","groupBy":"service.name","start":1796575980000,"end":1796576880000}`,
-			`{"aggregations":"p99(duration_nano)","groupBy":"service.name","start":1796575980000,"end":1796576880000,"requestType":"time_series"}`, "traces"},
-		{"signoz_aggregate_logs", `{"aggregations":"count()","start":1796575980000,"end":1796576880000}`,
-			`{"aggregations":"count()","start":1796575980000,"end":1796576880000,"requestType":"time_series"}`, "logs"},
-		{"signoz_query_metrics", `{"metricName":"system.cpu.utilization","metricType":"gauge","start":1796575980000,"end":1796576880000}`,
-			`{"metricName":"system.cpu.utilization","metricType":"gauge","start":1796575980000,"end":1796576880000,"requestType":"time_series"}`, "metrics"},
-		{"signoz_execute_builder_query", builderQuery, builderQuery, "traces"},
+		{"span statistics over time", "signoz_aggregate_traces", `{"aggregations":"p99(duration_nano)","groupBy":"service.name","start":1796575980000,"end":1796576880000}`,
+			`{"aggregations":"p99(duration_nano)","groupBy":"service.name","start":1796575980000,"end":1796576880000,"requestType":"time_series"}`, "traces", "time_series"},
+		{"log counts over time", "signoz_aggregate_logs", `{"aggregations":"count()","start":1796575980000,"end":1796576880000}`,
+			`{"aggregations":"count()","start":1796575980000,"end":1796576880000,"requestType":"time_series"}`, "logs", "time_series"},
+		{"a metric over time", "signoz_query_metrics", `{"metricName":"system.cpu.utilization","metricType":"gauge","start":1796575980000,"end":1796576880000}`,
+			`{"metricName":"system.cpu.utilization","metricType":"gauge","start":1796575980000,"end":1796576880000,"requestType":"time_series"}`, "metrics", "time_series"},
+		{"a builder query over time", "signoz_execute_builder_query", builderQuery, builderQuery, "traces", "time_series"},
+		{"one span statistic per group", "signoz_aggregate_traces", `{"aggregations":"count()","groupBy":"service.name","start":1796575980000,"end":1796576880000,"requestType":"scalar"}`,
+			`{"aggregations":"count()","groupBy":"service.name","start":1796575980000,"end":1796576880000,"requestType":"scalar"}`, "traces", "scalar"},
+		{"one metric total", "signoz_query_metrics", `{"metricName":"system.cpu.utilization","metricType":"gauge","start":1796575980000,"end":1796576880000,"requestType":"scalar","reduceTo":"avg"}`,
+			`{"metricName":"system.cpu.utilization","metricType":"gauge","start":1796575980000,"end":1796576880000,"requestType":"scalar","reduceTo":"avg"}`, "metrics", "scalar"},
+		{"a scalar builder query", "signoz_execute_builder_query", scalarBuilderQuery, scalarBuilderQuery, "traces", "scalar"},
 	}
 	for _, tc := range tests {
-		t.Run(tc.queryTool, func(t *testing.T) {
-			server, bodies := chartCatalog(t, chartSeriesResponse)
+		t.Run(tc.name, func(t *testing.T) {
+			response := chartSeriesResponse
+			if tc.wantRequestType == "scalar" {
+				response = chartScalarResponse
+			}
+			server, bodies := chartCatalog(t, response)
 
 			charted := callTool(testCtx(), t, server, renderChartToolName,
 				`{"queryTool":"`+tc.queryTool+`","queryArguments":`+tc.arguments+`,"title":"Any title"}`)
@@ -68,31 +83,31 @@ func TestRenderChart_ReturnsWhatTheQueryToolReturns(t *testing.T) {
 
 			require.Equal(t, allTextBlocks(direct), allTextBlocks(charted))
 			require.Equal(t, direct.StructuredContent, charted.StructuredContent)
-			require.JSONEq(t, chartSeriesResponse, textContent(t, charted))
+			require.JSONEq(t, response, textContent(t, charted))
 
 			require.Len(t, *bodies, 2)
 			require.Equal(t, (*bodies)[1], (*bodies)[0], "the chart call and the direct call sent SigNoz different requests")
 			requestType, envelope := sentEnvelope(t, (*bodies)[0])
-			require.Equal(t, "time_series", requestType)
+			require.Equal(t, tc.wantRequestType, requestType)
 			require.Equal(t, tc.wantSignal, envelope["spec"].(map[string]any)["signal"])
 		})
 	}
 }
 
-// A request that cannot produce series over time is rejected before SigNoz is
-// called, with the field and the fix named.
+// A request the view cannot draw (rows, or no request at all) is rejected
+// before SigNoz is called, with the field and the fix named.
 func TestRenderChart_RejectsWhatItCannotChart(t *testing.T) {
 	tests := []struct {
 		name      string
 		arguments string
 		wantText  string
 	}{
-		{"a scalar aggregate", `{"queryTool":"signoz_aggregate_traces","queryArguments":{"aggregations":"count()","requestType":"scalar"}}`,
-			`"queryArguments.requestType" must be "time_series" or omitted, because this tool charts values over time. For a scalar result call signoz_aggregate_traces directly`},
+		{"an aggregate with a request type that returns rows", `{"queryTool":"signoz_aggregate_traces","queryArguments":{"aggregations":"count()","requestType":"raw"}}`,
+			`"queryArguments.requestType" must be "time_series" or "scalar"; when omitted, this tool uses "time_series"`},
 		{"a raw builder query", `{"queryTool":"signoz_execute_builder_query","queryArguments":{"query":{"start":1,"end":2,"requestType":"raw"}}}`,
-			`"queryArguments.query.requestType" must be "time_series", because this tool charts values over time. For raw or scalar results call signoz_execute_builder_query directly`},
+			`"queryArguments.query.requestType" must be "time_series" or "scalar", because this tool draws values over time or one value per group. For raw rows call signoz_execute_builder_query directly`},
 		{"a builder query with no request type", `{"queryTool":"signoz_execute_builder_query","queryArguments":{"query":{"start":1,"end":2}}}`,
-			`"queryArguments.query.requestType" must be "time_series"`},
+			`"queryArguments.query.requestType" must be "time_series" or "scalar"`},
 		{"builder arguments with no query", `{"queryTool":"signoz_execute_builder_query","queryArguments":{"requestType":"time_series"}}`,
 			`"queryArguments.query" must be a JSON object`},
 		{"a tool that returns rows", `{"queryTool":"signoz_search_logs","queryArguments":{}}`,
@@ -202,20 +217,24 @@ func TestRenderChart_SaysWhenTheClientShowsNoChart(t *testing.T) {
 }
 
 // The chart view runs in the user's browser and cannot report a result it
-// could not read. When a time-series query comes back in another shape, the
-// server logs it; the result still goes out unchanged.
+// could not read. When a query comes back in another shape than its request
+// type returns, the server logs it; the result still goes out unchanged.
 func TestRenderChart_WarnsWhenSigNozReturnsAnotherShape(t *testing.T) {
-	const scalar = `{"status":"success","data":{"type":"scalar","data":{"results":[{"queryName":"A","columns":[],"data":[]}]}}}`
 	const empty = `{"status":"success","data":{"type":"time_series","data":{"results":[{"queryName":"A","aggregations":null}]}}}`
+	const emptyScalar = `{"status":"success","data":{"type":"scalar","data":{"results":[{"queryName":"A","columns":null,"data":[]}]}}}`
 	tests := []struct {
-		name     string
-		response string
-		wantWarn bool
+		name        string
+		requestType string
+		response    string
+		wantWarn    bool
 	}{
-		{"a series", chartSeriesResponse, false},
-		{"a query that matched nothing", empty, false},
-		{"a scalar result for a time-series request", scalar, true},
-		{"a result with no results array", `{"status":"success","data":{"type":"time_series","data":{}}}`, true},
+		{"a series", "time_series", chartSeriesResponse, false},
+		{"a query that matched nothing", "time_series", empty, false},
+		{"a scalar result for a time-series request", "time_series", chartScalarResponse, true},
+		{"a result with no results array", "time_series", `{"status":"success","data":{"type":"time_series","data":{}}}`, true},
+		{"rows for a scalar request", "scalar", chartScalarResponse, false},
+		{"a scalar query that matched nothing", "scalar", emptyScalar, false},
+		{"a series for a scalar request", "scalar", chartSeriesResponse, true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -226,7 +245,7 @@ func TestRenderChart_WarnsWhenSigNozReturnsAnotherShape(t *testing.T) {
 			h.RegisterAllToolHandlers(server)
 
 			result := callTool(testCtx(), t, server, renderChartToolName,
-				`{"queryTool":"signoz_execute_builder_query","queryArguments":{"query":{"schemaVersion":"v1","start":1796575980000,"end":1796576880000,"requestType":"time_series","compositeQuery":{"queries":[{"type":"builder_query","spec":{"name":"A","signal":"traces","aggregations":[{"expression":"count()"}]}}]}}}}`)
+				`{"queryTool":"signoz_execute_builder_query","queryArguments":{"query":{"schemaVersion":"v1","start":1796575980000,"end":1796576880000,"requestType":"`+tc.requestType+`","compositeQuery":{"queries":[{"type":"builder_query","spec":{"name":"A","signal":"traces","aggregations":[{"expression":"count()"}]}}]}}}}`)
 
 			require.False(t, result.IsError, allTextBlocks(result))
 			require.JSONEq(t, tc.response, textContent(t, result))

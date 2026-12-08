@@ -4,7 +4,7 @@ Sources of the HTML views the SigNoz MCP server ships for [MCP Apps](https://mod
 
 | View | Resource | Drawn for |
 |---|---|---|
-| Chart | `ui://signoz/chart-v1.html` | `signoz_render_chart` |
+| Chart | `ui://signoz/chart-v2.html` | `signoz_render_chart` |
 
 ## Build
 
@@ -19,9 +19,9 @@ The built file is committed because `go build` embeds it. After `make apps` chan
 
 ## Layout
 
-- `src/chart/model.ts` turns the call's arguments and result into panels and series. No DOM, so `node --test` runs it.
+- `src/chart/model.ts` turns the call's arguments and result into what the page draws: panels and series for a time series, sections of rows for a scalar result. No DOM, so `node --test` runs it.
 - `src/chart/format.ts` formats numbers, durations, and times.
-- `src/chart/main.ts` talks to the host through the `App` client of `@modelcontextprotocol/ext-apps` and draws with uPlot.
+- `src/chart/main.ts` talks to the host through the `App` client of `@modelcontextprotocol/ext-apps`. It draws a time series with uPlot and a scalar result as plain HTML: headline numbers, bars, or a table.
 - `src/chart/styles.css` reads the host's style variables for surface, text, and type, with SigNoz fallbacks. The eight series colors are the view's own; their order keeps adjacent series apart for colorblind readers on both the light and the dark surface, so check a change with a palette validator.
 - `src/chart/fixtures/` holds results captured from SigNoz through the query tools, with names replaced by synthetic ones.
 
@@ -29,7 +29,7 @@ The built file is committed because `go build` embeds it. After `make apps` chan
 
 - A view draws only what the tool result holds. It does not call the server.
 - Text from arguments and results goes into the page with `textContent`, never as markup.
-- Hosts cache a view by its URI. When a change to the tool's result would break the page a host already cached, publish the new page under a new URI (`chart-v2.html`) and point the tool at it. A change the old page still draws correctly keeps the URI.
+- A host may cache a view by its URI. Every change to the page ships under the next version (`chart-v3.html` after `chart-v2.html`): raise `ChartResourceURI` in `internal/mcpapps/apps.go` in the same change.
 - When the view reads a new field of the result, add it to `tests/e2e/tests/test_render_chart.py`. The view cannot report a field SigNoz renamed; that suite is what fails.
 
 ## Preview in a host

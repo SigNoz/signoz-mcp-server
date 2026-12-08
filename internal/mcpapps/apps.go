@@ -24,11 +24,11 @@ const (
 	// for a view. Hosts refuse to render a ui:// resource served as anything else.
 	ResourceMIMEType = "text/html;profile=mcp-app"
 
-	// ChartResourceURI names the chart view. Hosts cache a view by its URI, so
-	// the version in the name changes only when an older copy of the page could
-	// no longer draw what signoz_render_chart returns. A change the older page
-	// still renders correctly keeps the URI.
-	ChartResourceURI = "ui://signoz/chart-v1.html"
+	// ChartResourceURI names the chart view. A host may cache a view by its
+	// URI, so every change to the page ships under the next version: a host
+	// then never draws a new result shape with an older copy of the page, or
+	// keeps a copy with a fixed bug.
+	ChartResourceURI = "ui://signoz/chart-v2.html"
 
 	// legacyResourceURIKey is the flat tool _meta key from before the stable
 	// specification. The reference SDK's registerAppTool still writes both keys

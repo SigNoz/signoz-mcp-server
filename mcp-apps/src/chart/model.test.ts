@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { MAX_PANELS, MAX_SERIES_PER_PANEL, buildView, unitForExpression } from "./model.ts";
+import { MAX_PANELS, MAX_ROWS, MAX_SERIES_PER_PANEL, buildView, unitForExpression } from "./model.ts";
 import type { ToolInput, ToolResult, View } from "./model.ts";
 
 interface Fixture {
@@ -33,6 +33,11 @@ function load(name: string): { input: ToolInput; result: ToolResult } {
 function chart(view: View): Extract<View, { kind: "chart" }> {
 	assert.equal(view.kind, "chart");
 	return view as Extract<View, { kind: "chart" }>;
+}
+
+function scalar(view: View): Extract<View, { kind: "scalar" }> {
+	assert.equal(view.kind, "scalar");
+	return view as Extract<View, { kind: "scalar" }>;
 }
 
 function ascending(values: number[]): boolean {
@@ -154,14 +159,148 @@ test("a failed call shows the error text instead of a chart", () => {
 	assert.ok(view.kind === "error" && view.message.includes('"requestType" "bogus" is invalid'));
 });
 
-test("a scalar result is reported as not chartable", () => {
-	for (const name of ["03-metrics-scalar-grouped", "04-traces-scalar-grouped", "09-builder-formula-scalar"]) {
-		const { input, result } = load(name);
-		const view = buildView(input, result);
+test("one ungrouped value is a headline number over the window the tool queried", () => {
+	const { input, result } = load("11-logs-scalar-single");
+	const view = scalar(buildView(input, result));
 
-		assert.equal(view.kind, "unsupported", name);
-		assert.ok(view.kind === "unsupported" && view.message.includes("scalar"), name);
+	assert.equal(view.title, "count()");
+	assert.deepEqual(view.window, { startMs: 1796678976457, endMs: 1796679876457 });
+	assert.equal(view.sections.length, 1);
+	const [section] = view.sections;
+	assert.equal(section.form, "stat");
+	assert.deepEqual(section.columns, [{ label: "count()", role: "value", unit: "number" }]);
+	assert.deepEqual(section.rows, [[58195253]]);
+});
+
+test("one value per group is a bar per row, in the order SigNoz returned the rows", () => {
+	const traces = load("04-traces-scalar-grouped");
+	const [byService] = scalar(buildView(traces.input, traces.result)).sections;
+
+	assert.equal(byService.form, "bars");
+	assert.equal(byService.title, "count() by service.name");
+	assert.deepEqual(
+		byService.columns.map((column) => `${column.role} ${column.label}`),
+		["group service.name", "value count()"],
+	);
+	assert.deepEqual(
+		byService.rows.map((row) => row[0]),
+		["checkout-svc", "cart-svc", "payment-svc"],
+	);
+	assert.ok(byService.rows.every((row) => typeof row[1] === "number"));
+
+	const metrics = load("03-metrics-scalar-grouped");
+	const [byMetric] = scalar(buildView(metrics.input, metrics.result)).sections;
+	assert.equal(byMetric.form, "bars");
+	assert.equal(byMetric.title, "signoz_calls_total by service.name");
+});
+
+test("a scalar formula call is one section per query, named from the request", () => {
+	const { input, result } = load("09-builder-formula-scalar");
+	const view = scalar(buildView(input, result));
+
+	assert.deepEqual(
+		view.sections.map((section) => `${section.id} ${section.form} ${section.title}`),
+		["A bars countIf(has_error = true) by service.name", "B bars count() by service.name", "F1 bars A / B by service.name"],
+	);
+	// The builder request carries its own bounds, and its result has no window note.
+	assert.deepEqual(view.window, { startMs: 1796575980000, endMs: 1796576880000 });
+});
+
+test("queries SigNoz merged into one table keep a column per aggregation and a gap where a query has no row", () => {
+	const { input, result } = load("12-builder-scalar-merged-table");
+	const [table] = scalar(buildView(input, result)).sections;
+
+	assert.equal(table.form, "table");
+	assert.deepEqual(
+		table.columns.map((column) => `${column.label} [${column.unit}]`),
+		["service.name [number]", "count() (A) [number]", "p99(duration_nano) [nanoseconds]", "count() (B) [number]"],
+	);
+	// SigNoz writes "n/a" where a query returned no row for the group.
+	assert.deepEqual(table.rows[0], ["checkout-svc", 47344161, 184812046.14, null]);
+	assert.deepEqual(table.rows[4], ["billing-svc", null, null, 2048]);
+	assert.equal(table.totalRows, 7);
+});
+
+// SigNoz results in the shapes the fixtures do not cover, built by hand.
+function scalarResult(columns: [name: string, type: "group" | "aggregation", index?: number][], rows: unknown[][]): ToolResult {
+	const payload = {
+		status: "success",
+		data: {
+			type: "scalar",
+			data: {
+				results: [
+					{
+						queryName: "A",
+						columns: columns.map(([name, columnType, aggregationIndex = 0]) => ({ name, queryName: "A", aggregationIndex, columnType })),
+						data: rows,
+					},
+				],
+			},
+		},
+	};
+	return { content: [{ type: "text", text: JSON.stringify(payload) }] };
+}
+
+test("a scalar query that matched nothing is an empty view, with or without its columns", () => {
+	for (const name of ["07-empty-traces-scalar", "07-empty-metrics-scalar"]) {
+		const { input, result } = load(name);
+		assert.equal(buildView(input, result).kind, "empty", name);
 	}
+	// A grouped traces query that matches nothing still names its columns.
+	const named = scalarResult([["service.name", "group"], ["__result_0", "aggregation"]], []);
+	assert.equal(buildView({ queryTool: "signoz_aggregate_traces", queryArguments: { aggregations: "count()" } }, named).kind, "empty");
+});
+
+
+test("a few ungrouped values are headline numbers, each named after its aggregation", () => {
+	const input: ToolInput = { queryTool: "signoz_aggregate_traces", queryArguments: { aggregations: ["count()", "p99(duration_nano)"], timeRange: "6h" } };
+	const view = scalar(buildView(input, scalarResult([["__result_0", "aggregation", 0], ["__result_1", "aggregation", 1]], [[1200, 6.3e9]])));
+
+	const [section] = view.sections;
+	assert.equal(section.form, "stat");
+	assert.deepEqual(
+		section.columns.map((column) => `${column.label} [${column.unit}]`),
+		["count() [number]", "p99(duration_nano) [nanoseconds]"],
+	);
+	// No tool note and no bounds in the arguments: the window is the range the caller asked for.
+	assert.deepEqual(view.window, { last: "6h" });
+});
+
+test("grouped rows with a negative value go to the table, because bars grow from zero", () => {
+	const input: ToolInput = { queryTool: "signoz_aggregate_logs", queryArguments: { aggregations: "count()" } };
+	const columns: Parameters<typeof scalarResult>[0] = [["service.name", "group"], ["__result_0", "aggregation"]];
+
+	assert.equal(scalar(buildView(input, scalarResult(columns, [["a", 5], ["b", -2]]))).sections[0].form, "table");
+	assert.equal(scalar(buildView(input, scalarResult(columns, [["a", 5], ["b", 0]]))).sections[0].form, "bars");
+});
+
+test("a SQL alias names its column, and a group with no value is labeled as empty", () => {
+	const input: ToolInput = { queryTool: "signoz_execute_builder_query", queryArguments: { query: { compositeQuery: { queries: [{ type: "clickhouse_sql", spec: { name: "A", query: "SELECT ..." } }] } } } };
+	const view = scalar(buildView(input, scalarResult([["region", "group"], ["requests", "aggregation"]], [[null, 7], ["", 3]])));
+
+	const [section] = view.sections;
+	assert.deepEqual(
+		section.columns.map((column) => column.label),
+		["region", "requests"],
+	);
+	assert.deepEqual(section.rows, [["(empty)", 7], ["(empty)", 3]]);
+});
+
+test("a section keeps its first rows and reports how many the query returned", () => {
+	const rows = Array.from({ length: MAX_ROWS + 50 }, (_, index) => [`service-${index}`, index]);
+	const view = scalar(buildView({ queryTool: "signoz_aggregate_logs", queryArguments: { aggregations: "count()" } }, scalarResult([["service.name", "group"], ["__result_0", "aggregation"]], rows)));
+
+	const [section] = view.sections;
+	assert.equal(section.rows.length, MAX_ROWS);
+	assert.equal(section.totalRows, MAX_ROWS + 50);
+	assert.equal(section.rows[0][0], "service-0");
+});
+
+test("a result type the view does not draw says which it is", () => {
+	const view = buildView({}, { content: [{ type: "text", text: JSON.stringify({ status: "success", data: { type: "raw", data: { results: [] } } }) }] });
+
+	assert.equal(view.kind, "unsupported");
+	assert.ok(view.kind === "unsupported" && view.message.includes("raw"));
 });
 
 test("a result that is not the query envelope does not throw", () => {

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { formatDuration, formatNumber, formatStep, formatTick, formatTimestamp, formatValue, formatWindow } from "./format.ts";
+import { formatDuration, formatFull, formatNumber, formatStep, formatTick, formatTimestamp, formatValue, formatWindow } from "./format.ts";
 
 test("numbers are written in full below 10,000 and compact above", () => {
 	assert.equal(formatNumber(0, "en-US"), "0");
@@ -11,6 +11,12 @@ test("numbers are written in full below 10,000 and compact above", () => {
 	assert.equal(formatNumber(12_940, "en-US"), "12.9K");
 	assert.equal(formatNumber(4_200_000, "en-US"), "4.2M");
 	assert.equal(formatNumber(-20_923.4, "en-US"), "-20.9K");
+});
+
+test("the full form keeps the digits the short form rounds away", () => {
+	assert.equal(formatNumber(47344161, "en-US"), "47.3M");
+	assert.equal(formatFull(47344161, "en-US"), "47,344,161");
+	assert.equal(formatFull(36.4671234567, "en-US"), "36.467123");
 });
 
 test("a nanosecond duration is written in the unit that keeps it short", () => {
