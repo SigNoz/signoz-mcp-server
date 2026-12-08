@@ -325,6 +325,19 @@ body {
 	background: var(--key-color, var(--series-rest));
 }
 
+/* A filled mark (a bar or an area) is keyed by a block of its color. */
+.key.block {
+	width: 10px;
+	height: 10px;
+	border-radius: 2px;
+}
+
+.tooltip-row.total {
+	margin-top: 4px;
+	padding-top: 4px;
+	border-top: var(--border-width-regular) solid var(--color-border-secondary);
+}
+
 .legend {
 	display: flex;
 	flex-wrap: wrap;

@@ -4,7 +4,7 @@ Sources of the HTML views the SigNoz MCP server ships for [MCP Apps](https://mod
 
 | View | Resource | Drawn for |
 |---|---|---|
-| Chart | `ui://signoz/chart-v2.html` | `signoz_render_chart` |
+| Chart | `ui://signoz/chart-v3.html` | `signoz_render_chart`, `signoz_render_panel` |
 
 ## Build
 
@@ -19,18 +19,18 @@ The built file is committed because `go build` embeds it. After `make apps` chan
 
 ## Layout
 
-- `src/chart/model.ts` turns the call's arguments and result into what the page draws: panels and series for a time series, sections of rows for a scalar result. No DOM, so `node --test` runs it.
-- `src/chart/format.ts` formats numbers, durations, and times.
-- `src/chart/main.ts` talks to the host through the `App` client of `@modelcontextprotocol/ext-apps`. It draws a time series with uPlot and a scalar result as plain HTML: headline numbers, bars, or a table.
+- `src/chart/model.ts` turns the call's arguments and result into what the page draws: panels and series for a time series, sections of rows for a scalar result. For a `signoz_render_panel` result it also reads the saved panel: its title, unit, stacking, and legends. No DOM, so `node --test` runs it.
+- `src/chart/format.ts` formats numbers, times, and values in the units a panel saves.
+- `src/chart/main.ts` talks to the host through the `App` client of `@modelcontextprotocol/ext-apps`. It draws a time series with uPlot, as lines, areas, or bars, and a scalar result as plain HTML: headline numbers, bars, or a table.
 - `src/chart/styles.css` reads the host's style variables for surface, text, and type, with SigNoz fallbacks. The eight series colors are the view's own; their order keeps adjacent series apart for colorblind readers on both the light and the dark surface, so check a change with a palette validator.
-- `src/chart/fixtures/` holds results captured from SigNoz through the query tools, with names replaced by synthetic ones.
+- `src/chart/fixtures/` holds results captured from SigNoz through the query tools, with names replaced by synthetic ones. The `panel-*` files are `signoz_render_panel` results for the dashboard in `internal/handler/tools/testdata/render_panel_dashboard.json`, with a synthetic SigNoz answer in the captured shape.
 
 ## Changing a view
 
 - A view draws only what the tool result holds. It does not call the server.
 - Text from arguments and results goes into the page with `textContent`, never as markup.
-- A host may cache a view by its URI. Every change to the page ships under the next version (`chart-v3.html` after `chart-v2.html`): raise `ChartResourceURI` in `internal/mcpapps/apps.go` in the same change.
-- When the view reads a new field of the result, add it to `tests/e2e/tests/test_render_chart.py`. The view cannot report a field SigNoz renamed; that suite is what fails.
+- A host may cache a view by its URI. Every change to the page ships under the next version (`chart-v4.html` after `chart-v3.html`): raise `ChartResourceURI` in `internal/mcpapps/apps.go` in the same change.
+- When the view reads a new field of the result, add it to `tests/e2e/tests/test_render_chart.py`, or to `test_render_panel.py` for a field of a saved panel. The view cannot report a field SigNoz renamed; those suites are what fail.
 
 ## Preview in a host
 
@@ -38,6 +38,6 @@ The [basic-host](https://github.com/modelcontextprotocol/ext-apps/tree/main/exam
 
 1. Run the server over HTTP against a SigNoz instance: `TRANSPORT_MODE=http MCP_SERVER_PORT=8000 SIGNOZ_URL=... SIGNOZ_API_KEY=... go run ./cmd/server`.
 2. basic-host connects from the browser, and the server refuses browser cross-origin requests. Put a local proxy in front of the server that adds CORS headers and drops the `Sec-Fetch-*` request headers, and give basic-host the proxy's URL in `SERVERS`.
-3. Pick `signoz_render_chart`, enter its arguments as JSON, and call it.
+3. Pick `signoz_render_chart` or `signoz_render_panel`, enter its arguments as JSON, and call it.
 
 Claude, ChatGPT, and VS Code connect from their own backends and need no proxy; [Testing MCP Apps](https://github.com/modelcontextprotocol/ext-apps/blob/main/docs/testing-mcp-apps.md) describes connecting them to a local server through a tunnel.

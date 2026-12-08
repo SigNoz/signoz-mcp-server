@@ -2,6 +2,10 @@
 // and then sanitized: structure and values are as returned, names are synthetic.
 // Each holds the query tool, the arguments sent to it, the JSON of the first
 // result block, and the text of the blocks after it.
+//
+// The panel-* fixtures are results of signoz_render_panel for the dashboard in
+// internal/handler/tools/testdata/render_panel_dashboard.json. The tool built
+// each one; the SigNoz answer inside it is synthetic, in the captured shape.
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -22,7 +26,7 @@ function load(name: string): { input: ToolInput; result: ToolResult } {
 	const fixture = JSON.parse(readFileSync(new URL(`./fixtures/${name}.json`, import.meta.url), "utf8")) as Fixture;
 	const first = typeof fixture.payload === "string" ? fixture.payload : JSON.stringify(fixture.payload);
 	return {
-		input: { queryTool: fixture.tool, queryArguments: fixture.arguments },
+		input: fixture.tool === "signoz_render_panel" ? (fixture.arguments as ToolInput) : { queryTool: fixture.tool, queryArguments: fixture.arguments },
 		result: {
 			content: [first, ...fixture.notes].map((text) => ({ type: "text", text })),
 			isError: fixture.isError,
@@ -55,7 +59,7 @@ test("an ungrouped metric is one panel with one series named after the metric", 
 	assert.equal(panel.series[0].label, "signoz_calls_total");
 	assert.deepEqual(panel.groupKeys, []);
 	assert.equal(panel.stepSeconds, 60);
-	assert.equal(panel.unit, "number");
+	assert.equal(panel.unit, "");
 	assert.ok(ascending(panel.times));
 	assert.equal(panel.series[0].values.length, panel.times.length);
 });
@@ -83,7 +87,7 @@ test("two aggregations become two panels that share series colors and durations 
 	);
 	assert.deepEqual(
 		view.panels.map((panel) => panel.unit),
-		["number", "nanoseconds"],
+		["", "ns"],
 	);
 	// Each service is one entity: it keeps one color slot in both panels.
 	assert.equal(view.colorOrder.length, 3);
@@ -168,7 +172,7 @@ test("one ungrouped value is a headline number over the window the tool queried"
 	assert.equal(view.sections.length, 1);
 	const [section] = view.sections;
 	assert.equal(section.form, "stat");
-	assert.deepEqual(section.columns, [{ label: "count()", role: "value", unit: "number" }]);
+	assert.deepEqual(section.columns, [{ label: "count()", role: "value", unit: "", decimals: null }]);
 	assert.deepEqual(section.rows, [[58195253]]);
 });
 
@@ -213,7 +217,7 @@ test("queries SigNoz merged into one table keep a column per aggregation and a g
 	assert.equal(table.form, "table");
 	assert.deepEqual(
 		table.columns.map((column) => `${column.label} [${column.unit}]`),
-		["service.name [number]", "count() (A) [number]", "p99(duration_nano) [nanoseconds]", "count() (B) [number]"],
+		["service.name []", "count() (A) []", "p99(duration_nano) [ns]", "count() (B) []"],
 	);
 	// SigNoz writes "n/a" where a query returned no row for the group.
 	assert.deepEqual(table.rows[0], ["checkout-svc", 47344161, 184812046.14, null]);
@@ -260,7 +264,7 @@ test("a few ungrouped values are headline numbers, each named after its aggregat
 	assert.equal(section.form, "stat");
 	assert.deepEqual(
 		section.columns.map((column) => `${column.label} [${column.unit}]`),
-		["count() [number]", "p99(duration_nano) [nanoseconds]"],
+		["count() []", "p99(duration_nano) [ns]"],
 	);
 	// No tool note and no bounds in the arguments: the window is the range the caller asked for.
 	assert.deepEqual(view.window, { last: "6h" });
@@ -402,9 +406,153 @@ test("a panel keeps its highest series and reports how many the query returned",
 
 test("only a value aggregate over duration_nano reads as a duration", () => {
 	for (const expression of ["p99(duration_nano)", "avg(duration_nano)", " P50( duration_nano ) ", "sum(duration_nano)"]) {
-		assert.equal(unitForExpression(expression), "nanoseconds", expression);
+		assert.equal(unitForExpression(expression), "ns", expression);
 	}
 	for (const expression of ["count()", "count(duration_nano)", "rate(duration_nano)", "p99(http.server.duration)", "A / B", ""]) {
-		assert.equal(unitForExpression(expression), "number", expression);
+		assert.equal(unitForExpression(expression), "", expression);
 	}
+});
+
+// signoz_render_panel: the saved panel decides the title, the unit, and the marks.
+
+test("a saved time series panel is one chart under the panel's title and the dashboard's name", () => {
+	const { input, result } = load("13-panel-time-series-grouped");
+	const view = chart(buildView(input, result));
+
+	assert.equal(view.title, "Request rate");
+	assert.equal(view.context, "Checkout overview");
+	assert.equal(view.panels.length, 1);
+	const [panel] = view.panels;
+	assert.equal(panel.mark, "line");
+	assert.equal(panel.stack, "none");
+	// The panel saves its unit and decimal places; the expression implies neither.
+	assert.equal(panel.unit, "reqps");
+	assert.equal(panel.decimals, 1);
+	assert.deepEqual(panel.groupKeys, ["service.name"]);
+	assert.deepEqual(
+		panel.series.map((series) => series.label),
+		["checkout-svc", "cart-svc", "payment-svc"],
+	);
+	// The disclosure shows the request that ran, which the call's arguments do not hold.
+	assert.ok(view.details.some((line) => line.includes('"requestType": "time_series"')));
+	assert.ok(view.details.some((line) => line.includes("Request rate (TimeSeriesPanel)")));
+});
+
+test("the queries of a saved panel share one chart, each series named by its legend", () => {
+	const { input, result } = load("14-panel-time-series-three-queries");
+	const view = chart(buildView(input, result));
+
+	assert.equal(view.panels.length, 1);
+	const [panel] = view.panels;
+	assert.deepEqual(
+		panel.series.map((series) => series.label).sort(),
+		["p50", "p90", "p99"],
+	);
+	assert.equal(panel.unit, "ns");
+	assert.equal(new Set(view.colorOrder).size, 3);
+});
+
+test("a stacked bar chart panel is bars that stack", () => {
+	const { input, result } = load("15-panel-bar-chart-stacked");
+	const [panel] = chart(buildView(input, result)).panels;
+
+	assert.equal(panel.mark, "bars");
+	assert.equal(panel.stack, "normal");
+	assert.equal(panel.series.length, 3);
+	assert.deepEqual(panel.remarks, []);
+});
+
+test("an area chart panel keeps its saved stacking", () => {
+	const { input, result } = load("16-panel-area-chart-percent");
+	const [panel] = chart(buildView(input, result)).panels;
+
+	assert.equal(panel.mark, "area");
+	assert.equal(panel.stack, "percent");
+});
+
+// A panel result with its options changed, for the saved settings the fixtures do not cover.
+function withPanel(name: string, change: (payload: { panel: { kind: string; title: string; options: Record<string, unknown> }; result: { data: { data: { results: { aggregations: { series: { values: { value: number }[] }[] }[] }[] } } } }) => void): View {
+	const { input, result } = load(name);
+	const payload = JSON.parse((result.content as { text: string }[])[0].text);
+	change(payload);
+	return buildView(input, { ...result, content: [{ type: "text", text: JSON.stringify(payload) }] });
+}
+
+test("an unstacked bar chart panel with several series is drawn as lines and says so", () => {
+	const view = chart(withPanel("15-panel-bar-chart-stacked", (payload) => (payload.panel.options.visualization = { stackedBarChart: false })));
+	const [panel] = view.panels;
+
+	assert.equal(panel.mark, "line");
+	assert.equal(panel.stack, "none");
+	assert.match(panel.remarks[0], /not stacked, so its 3 series are drawn as lines/);
+});
+
+test("a stack with a value below zero is drawn unstacked and says so", () => {
+	const view = chart(withPanel("16-panel-area-chart-percent", (payload) => (payload.result.data.data.results[0].aggregations[0].series[0].values[0].value = -5)));
+	const [panel] = view.panels;
+
+	assert.equal(panel.stack, "none");
+	assert.match(panel.remarks[0], /below zero/);
+});
+
+test("a panel with no title is named after what its query computes", () => {
+	const view = chart(withPanel("13-panel-time-series-grouped", (payload) => (payload.panel.title = "")));
+
+	assert.equal(view.title, "rate()");
+});
+
+test("a saved number panel is a headline number with the panel's decimal places", () => {
+	const { input, result } = load("17-panel-number");
+	const view = scalar(buildView(input, result));
+
+	assert.equal(view.title, "Errors");
+	assert.equal(view.context, "Checkout overview");
+	assert.deepEqual(view.window, { startMs: 1796575980000, endMs: 1796576580000 });
+	const [section] = view.sections;
+	assert.equal(section.form, "stat");
+	assert.deepEqual(section.columns, [{ label: "count()", role: "value", unit: "", decimals: 0 }]);
+});
+
+test("a saved top list panel is a bar per row in the order the query ranked them", () => {
+	const { input, result } = load("18-panel-top-list");
+	const [section] = scalar(buildView(input, result)).sections;
+
+	assert.equal(section.form, "bars");
+	assert.deepEqual(
+		section.rows.map((row) => row[0]),
+		["checkout-svc", "cart-svc", "payment-svc"],
+	);
+});
+
+test("a saved table panel stays a table, with each column's legend and unit", () => {
+	const { input, result } = load("19-panel-table-merged");
+	const [section] = scalar(buildView(input, result)).sections;
+
+	assert.equal(section.form, "table");
+	assert.deepEqual(
+		section.columns.map((column) => `${column.label} [${column.unit}] ${column.decimals}`),
+		["service.name [] null", "Requests [] 2", "p99 [ns] 2"],
+	);
+
+	// One group column and one value column would be bars anywhere else.
+	const narrow = scalar(withPanel("18-panel-top-list", (payload) => (payload.panel.kind = "signoz/TablePanel")));
+	assert.equal(narrow.sections[0].form, "table");
+});
+
+test("a host that hands over only structured content still gets the panel and its notes", () => {
+	const { input, result } = load("17-panel-number");
+	const blocks = result.content as { text: string }[];
+	const structuredContent = { ...JSON.parse(blocks[0].text), notes: blocks.slice(1).map((block) => block.text) };
+	const view = scalar(buildView(input, { structuredContent, content: [] }));
+
+	assert.equal(view.title, "Errors");
+	assert.deepEqual(view.window, { startMs: 1796575980000, endMs: 1796576580000 });
+	assert.ok(view.notes.length > 0);
+});
+
+test("a failed panel call is titled with the panel that was asked for", () => {
+	const view = buildView({ panel: "Errors" }, { isError: true, content: [{ type: "text", text: 'Parameter validation failed: "panel" ...' }] });
+
+	assert.equal(view.kind, "error");
+	assert.equal(view.title, "Errors");
 });

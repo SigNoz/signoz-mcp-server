@@ -305,9 +305,9 @@ sandboxed iframe beside a tool call. The server's part is three declarations and
 - The view is a `ui://` resource with MIME type `text/html;profile=mcp-app`. Its listing and its
   read contents carry `_meta.ui.csp` with no origins.
 
-`internal/mcpapps` holds these values and embeds the page. `signoz_render_chart`
-(`internal/handler/tools/charts.go`) is the only tool with a view, because a host mounts a view
-on every call of a linked tool. It takes the name of a query tool and that tool's arguments,
+`internal/mcpapps` holds these values and embeds the page. Only the two render tools link the
+view, because a host mounts a view on every call of a linked tool. `signoz_render_chart`
+(`internal/handler/tools/charts.go`) takes the name of a query tool and that tool's arguments,
 checks that the request is a time series or a scalar, and calls the query tool's own handler from
 behind its schema validation. The result is the query tool's result, so a client without MCP Apps
 loses nothing and the view reads one envelope. The view runs in the user's browser and cannot
@@ -322,8 +322,22 @@ from SigNoz; `tests/e2e/tests/test_render_chart.py` checks the same fields again
 release. A host may cache the page by its URI, so each change to it ships under the next
 `chart-vN.html`.
 
+`signoz_render_panel` (`internal/handler/tools/panels.go`) draws one panel of a saved dashboard.
+It reads the dashboard, builds the `query_range` request the SigNoz UI sends for that panel, and
+runs it through the handler of `signoz_execute_builder_query`, so the same result bounds, notes,
+and error texts apply. The request follows the panel's kind (request type, table merging, gap
+filling, the bar chart step, the top list limit) as `panelDrawings` records it from the UI's
+panel definitions. Variables go to SigNoz in the request's `variables` field, which SigNoz
+substitutes itself: each takes the caller's value, or else the selection the dashboard opens
+with. SigNoz returns no rows, and no error, for a filter that names a variable the request does
+not carry. So a variable the panel uses and nothing resolves is rejected, and a filter that names
+an undeclared variable adds a note and a WARN log. The result wraps SigNoz's response with the
+panel, its saved display options, and the request, which is what the view needs to title the
+chart, pick the mark, and apply the unit. `tests/e2e/tests/test_render_panel.py` checks the
+request against the pinned release.
+
 Over stateless HTTP a request carries the client's capabilities only on protocol version
 `2026-07-28` and later. A client on an older version declared them in an `initialize` that later
 requests cannot see, so the server cannot tell whether it renders views. The catalog is therefore
 the same for every client. When a request or a session does declare capabilities without the
-extension, `signoz_render_chart` adds a note that no chart is shown.
+extension, the render tools add a note that no chart is shown.

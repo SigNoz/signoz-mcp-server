@@ -28,11 +28,26 @@
 //
 // Series and points arrive in no fixed order, and the result never repeats the
 // aggregation expression, so names come from the call's arguments.
+//
+// signoz_render_panel returns that envelope inside an object that also names
+// the saved panel and holds the request that ran:
+//
+//   dashboard.title
+//   panel.title, panel.kind                     signoz/TimeSeriesPanel, ...
+//   panel.options                               the panel's saved display options
+//     .formatting.unit, .decimalPrecision, .columnUnits
+//     .visualization.stackedBarChart, .stack
+//   query                                       the query_range request
+//   result                                      the envelope above
+
+import type { Decimals, Unit } from "./format.ts";
 
 export interface ToolInput {
 	queryTool?: unknown;
 	queryArguments?: unknown;
 	title?: unknown;
+	/** The panel signoz_render_panel was asked for: an id or a title. */
+	panel?: unknown;
 }
 
 export interface ToolResult {
@@ -41,8 +56,11 @@ export interface ToolResult {
 	isError?: unknown;
 }
 
-/** How a panel's values read: a plain number or a span duration in nanoseconds. */
-export type Unit = "number" | "nanoseconds";
+/** How a time series is marked: a line, a line over a filled area, or a bar per bucket. */
+export type Mark = "line" | "area" | "bars";
+
+/** Whether series share one baseline, stack on each other, or stack as shares of the bucket's total. */
+export type Stack = "none" | "normal" | "percent";
 
 export interface Series {
 	/** Identity across panels: the same group has the same key in each. */
@@ -58,6 +76,12 @@ export interface Panel {
 	id: string;
 	title: string;
 	unit: Unit;
+	/** Decimal places the saved panel asks for, or null. */
+	decimals: Decimals;
+	mark: Mark;
+	stack: Stack;
+	/** What a reader should know about how this panel is drawn. */
+	remarks: string[];
 	/** Bucket width in seconds, when SigNoz reported one for the query. */
 	stepSeconds: number | null;
 	/** Group-by keys the series are split on, in label order. */
@@ -77,6 +101,8 @@ export interface Column {
 	/** A group-by key names the row; a value is what the query computed for it. */
 	role: "group" | "value";
 	unit: Unit;
+	/** Decimal places the saved panel asks for, or null. */
+	decimals: Decimals;
 }
 
 /** A group's name, a computed number, or null where the result has no value. */
@@ -112,6 +138,10 @@ export type View =
 			colorOrder: string[];
 			/** Panels the result held beyond MAX_PANELS. */
 			omittedPanels: number;
+			/** The dashboard a saved panel belongs to. */
+			context: string;
+			/** What ran, for the Query disclosure. */
+			details: string[];
 			warnings: string[];
 			notes: string[];
 	  }
@@ -119,6 +149,8 @@ export type View =
 			kind: "scalar";
 			title: string;
 			sections: Section[];
+			context: string;
+			details: string[];
 			/** Sections the result held beyond MAX_PANELS. */
 			omittedSections: number;
 			/** A scalar result carries no times, so the window comes from the arguments. */
@@ -126,7 +158,7 @@ export type View =
 			warnings: string[];
 			notes: string[];
 	  }
-	| { kind: "empty"; title: string; warnings: string[]; notes: string[] }
+	| { kind: "empty"; title: string; context: string; details: string[]; warnings: string[]; notes: string[] }
 	| { kind: "error"; title: string; message: string }
 	| { kind: "unsupported"; title: string; message: string };
 
@@ -263,12 +295,15 @@ function expressionsByQuery(input: ToolInput): Map<string, string[]> {
  * count() and rate() over it are still plain numbers.
  */
 export function unitForExpression(expression: string): Unit {
-	return /^\s*(avg|min|max|sum|median|p\d{1,3})\(\s*duration_nano\s*\)\s*$/i.test(expression) ? "nanoseconds" : "number";
+	return /^\s*(avg|min|max|sum|median|p\d{1,3})\(\s*duration_nano\s*\)\s*$/i.test(expression) ? "ns" : "";
 }
 
 interface RawSeries {
 	labels: { key: string; value: string }[];
 	points: Map<number, { value: number | null; partial: boolean }>;
+	/** Set when several queries share one panel, so each series names its query. */
+	label?: string;
+	key?: string;
 }
 
 function readSeries(series: unknown): RawSeries | null {
@@ -342,7 +377,18 @@ function bucketGrid(ordered: number[], stepSeconds: number | null): number[] {
 	return Array.from({ length: buckets }, (_, index) => first + index * step);
 }
 
-function buildPanel(id: string, title: string, stepSeconds: number | null, rawSeries: RawSeries[]): Panel | null {
+/** How a panel is drawn when nothing saved says otherwise: unstacked lines in the unit its expression implies. */
+interface Drawing {
+	unit?: Unit;
+	decimals: Decimals;
+	mark: Mark;
+	stack: Stack;
+	remarks: string[];
+}
+
+const PLAIN_DRAWING: Drawing = { decimals: null, mark: "line", stack: "none", remarks: [] };
+
+function buildPanel(id: string, title: string, stepSeconds: number | null, rawSeries: RawSeries[], drawing: Drawing = PLAIN_DRAWING): Panel | null {
 	const timestamps = new Set<number>();
 	for (const series of rawSeries) {
 		for (const timestamp of series.points.keys()) {
@@ -366,9 +412,9 @@ function buildPanel(id: string, title: string, stepSeconds: number | null, rawSe
 
 	const all: Series[] = rawSeries.map((series) => {
 		const values = ordered.map((timestamp) => series.points.get(timestamp)?.value ?? null);
-		const label = series.labels.length === 0 ? title : series.labels.map((entry) => entry.value).join(", ");
+		const label = series.label ?? (series.labels.length === 0 ? title : series.labels.map((entry) => entry.value).join(", "));
 		// A label key keeps two groups apart when their values happen to match.
-		const key = series.labels.map((entry) => `${entry.key}=${entry.value}`).join("\u0000");
+		const key = series.key ?? series.labels.map((entry) => `${entry.key}=${entry.value}`).join("\u0000");
 		return { key, label, values, mean: mean(values) };
 	});
 	all.sort((a, b) => b.mean - a.mean || a.label.localeCompare(b.label));
@@ -376,7 +422,11 @@ function buildPanel(id: string, title: string, stepSeconds: number | null, rawSe
 	return {
 		id,
 		title,
-		unit: unitForExpression(title),
+		unit: drawing.unit ?? unitForExpression(title),
+		decimals: drawing.decimals,
+		mark: drawing.mark,
+		stack: drawing.stack,
+		remarks: drawing.remarks,
 		stepSeconds,
 		groupKeys,
 		times: ordered.map((timestamp) => timestamp / 1000),
@@ -461,7 +511,7 @@ const RESULT_COLUMN = /^__result(_\d+)?$/;
  * aggregation or formula where the arguments give one, then after a SQL alias,
  * then after its query.
  */
-function buildSection(entry: Json, expressions: Map<string, string[]>): Section | null {
+function buildSection(entry: Json, expressions: Map<string, string[]>, saved?: Saved): Section | null {
 	const rawColumns = asArray(entry.columns).filter(isObject);
 	if (rawColumns.length === 0) {
 		return null;
@@ -477,19 +527,29 @@ function buildSection(entry: Json, expressions: Map<string, string[]>): Section 
 	const columns: Column[] = rawColumns.map((column) => {
 		const name = asString(column.name);
 		if (column.columnType !== "aggregation") {
-			return { label: name || "(unnamed)", role: "group", unit: "number" };
+			return { label: name || "(unnamed)", role: "group", unit: "", decimals: null };
 		}
 		const query = asString(column.queryName);
 		const index = toFiniteNumber(column.aggregationIndex) ?? 0;
 		const named = expressions.get(query) ?? (query.startsWith("F") ? expressions.get("__formula__") : undefined) ?? [];
-		let label = named[index] ?? "";
+		const expression = named[index] ?? "";
+		// A saved legend without placeholders is the name its author gave the value.
+		const legend = saved?.legends.get(query) ?? "";
+		let label = legend !== "" && !legend.includes("{{") && (valuesPerQuery.get(query) ?? 0) === 1 ? legend : expression;
 		if (label === "" && name !== "" && !RESULT_COLUMN.test(name)) {
 			label = name;
 		}
 		if (label === "") {
 			label = (valuesPerQuery.get(query) ?? 0) > 1 ? `${query} #${index + 1}` : query || "Value";
 		}
-		return { label, role: "value", unit: unitForExpression(label) };
+		let unit = unitForExpression(expression || label);
+		if (saved) {
+			// A table saves a unit per column, under the query's name, the query and
+			// expression, or a SQL alias. Every other kind saves one unit.
+			const perColumn = asString(saved.columnUnits[query]) || asString(saved.columnUnits[`${query}.${expression}`]) || asString(saved.columnUnits[name]);
+			unit = (saved.kind === TABLE_PANEL ? perColumn : saved.unit) || unit;
+		}
+		return { label, role: "value", unit, decimals: saved?.decimals ?? null };
 	});
 	// Two queries can compute the same expression; their query names tell them apart.
 	const seen = new Map<string, number>();
@@ -521,7 +581,9 @@ function buildSection(entry: Json, expressions: Map<string, string[]>): Section 
 	const values = columns.filter((column) => column.role === "value");
 	const valueAt = columns.findIndex((column) => column.role === "value");
 	let form: Form = "table";
-	if (groups.length === 0 && rows.length === 1 && values.length >= 1 && values.length <= MAX_STATS) {
+	if (saved?.kind === TABLE_PANEL) {
+		// A table panel stays a table whatever its rows look like.
+	} else if (groups.length === 0 && rows.length === 1 && values.length >= 1 && values.length <= MAX_STATS) {
 		form = "stat";
 	} else if (groups.length >= 1 && values.length === 1 && rows.every((row) => row[valueAt] === null || (row[valueAt] as number) >= 0)) {
 		// Bars grow from one zero baseline, so a negative value goes to the table.
@@ -536,11 +598,14 @@ function buildSection(entry: Json, expressions: Map<string, string[]>): Section 
 	return { id: queryName, title, form, columns, rows, totalRows: all.length };
 }
 
-function buildScalarView(call: ToolInput, requestedTitle: string, data: Json, warnings: string[], notes: string[]): View {
-	const expressions = expressionsByQuery(call);
+function buildScalarView(call: ToolInput, requestedTitle: string, data: Json, warnings: string[], notes: string[], saved?: Saved): View {
+	const source = saved ? saved.call : call;
+	const expressions = expressionsByQuery(source);
+	const context = saved?.dashboardTitle ?? "";
+	const details = saved ? savedDetails(saved) : callDetails(call);
 	const sections: Section[] = [];
 	for (const entry of asArray(isObject(data.data) ? data.data.results : undefined)) {
-		const section = isObject(entry) ? buildSection(entry, expressions) : null;
+		const section = isObject(entry) ? buildSection(entry, expressions, saved) : null;
 		if (section) {
 			sections.push(section);
 		}
@@ -548,24 +613,189 @@ function buildScalarView(call: ToolInput, requestedTitle: string, data: Json, wa
 	// Results come back in no fixed order (a formula's inputs can follow it).
 	sections.sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
 
+	const savedTitle = saved?.title ?? "";
 	if (sections.length === 0) {
-		return { kind: "empty", title: requestedTitle || defaultTitle(call, []), warnings, notes };
+		return { kind: "empty", title: requestedTitle || savedTitle || defaultTitle(call, []), context, details, warnings, notes };
 	}
 	const shown = sections.slice(0, MAX_PANELS);
 	return {
 		kind: "scalar",
-		title: requestedTitle || (shown.length === 1 && shown[0].title !== "" ? shown[0].title : defaultTitle(call, [])),
+		title: requestedTitle || savedTitle || (shown.length === 1 && shown[0].title !== "" ? shown[0].title : defaultTitle(call, [])),
 		sections: shown,
+		context,
+		details,
 		omittedSections: sections.length - shown.length,
-		window: windowOf(call, notes),
+		window: windowOf(source, notes),
 		warnings,
 		notes,
 	};
 }
 
+const TABLE_PANEL = "signoz/TablePanel";
+
+/** What a saved panel adds to how its result is named and drawn. */
+interface Saved {
+	dashboardTitle: string;
+	title: string;
+	kind: string;
+	unit: Unit;
+	decimals: Decimals;
+	columnUnits: Json;
+	/** How an area chart panel stacks. */
+	stack: Stack;
+	stackedBars: boolean;
+	/** Saved legends by query name. */
+	legends: Map<string, string>;
+	/** The request that ran. */
+	query: Json;
+	/** That request as a signoz_execute_builder_query call, which names its series the same way. */
+	call: ToolInput;
+}
+
+/** Reads a signoz_render_panel result: the saved panel and the envelope inside it. */
+function readSaved(first: Json | null): { saved: Saved; envelope: Json } | null {
+	if (!first || !isObject(first.panel) || !isObject(first.result)) {
+		return null;
+	}
+	const panel = first.panel;
+	const options = isObject(panel.options) ? panel.options : {};
+	const formatting = isObject(options.formatting) ? options.formatting : {};
+	const visualization = isObject(options.visualization) ? options.visualization : {};
+	const query = isObject(first.query) ? first.query : {};
+
+	const legends = new Map<string, string>();
+	const composite = isObject(query.compositeQuery) ? query.compositeQuery : {};
+	for (const entry of asArray(composite.queries)) {
+		const spec = isObject(entry) && isObject(entry.spec) ? entry.spec : null;
+		const legend = spec ? asString(spec.legend).trim() : "";
+		if (spec && asString(spec.name) !== "" && legend !== "") {
+			legends.set(asString(spec.name), legend);
+		}
+	}
+	const digits = toFiniteNumber(formatting.decimalPrecision);
+	return {
+		saved: {
+			dashboardTitle: isObject(first.dashboard) ? asString(first.dashboard.title) : "",
+			title: asString(panel.title).trim(),
+			kind: asString(panel.kind),
+			unit: asString(formatting.unit),
+			decimals: formatting.decimalPrecision === "full" ? "full" : digits !== null && Number.isInteger(digits) && digits >= 0 && digits <= 15 ? digits : null,
+			columnUnits: isObject(formatting.columnUnits) ? formatting.columnUnits : {},
+			stack: visualization.stack === "normal" || visualization.stack === "percent" ? visualization.stack : "none",
+			stackedBars: visualization.stackedBarChart === true,
+			legends,
+			query,
+			call: { queryTool: "signoz_execute_builder_query", queryArguments: { query } },
+		},
+		envelope: first.result,
+	};
+}
+
+function savedDetails(saved: Saved): string[] {
+	return [`Dashboard: ${saved.dashboardTitle}`, `Panel: ${saved.title} (${saved.kind.replace("signoz/", "")})`, JSON.stringify(saved.query, null, 2)];
+}
+
+function callDetails(call: ToolInput): string[] {
+	return typeof call.queryTool === "string" ? [call.queryTool, JSON.stringify(call.queryArguments ?? {}, null, 2)] : [];
+}
+
+/** A saved legend with each {{key}} replaced by the series' value for that key. */
+function renderLegend(legend: string, labels: RawSeries["labels"]): string {
+	return legend.replace(/\{\{\s*([^}]+?)\s*\}\}/g, (_match, key: string) => labels.find((label) => label.key === key)?.value ?? "").trim();
+}
+
+/**
+ * A saved time series panel is one chart: SigNoz draws every query of a panel
+ * on one pair of axes, so the series of all of them are merged here and each
+ * is named after its query's legend or expression.
+ */
+function buildSavedChart(saved: Saved, data: Json, warnings: string[], notes: string[]): View {
+	const expressions = expressionsByQuery(saved.call);
+	const meta = isObject(data.meta) ? data.meta : {};
+	const stepIntervals = isObject(meta.stepIntervals) ? meta.stepIntervals : {};
+
+	const streams: { id: string; name: string; legend: string; step: number | null; series: RawSeries[] }[] = [];
+	for (const entry of asArray(isObject(data.data) ? data.data.results : undefined)) {
+		if (!isObject(entry)) {
+			continue;
+		}
+		const queryName = asString(entry.queryName);
+		const named = expressions.get(queryName) ?? [];
+		const aggregations = asArray(entry.aggregations);
+		for (const aggregation of aggregations) {
+			if (!isObject(aggregation)) {
+				continue;
+			}
+			const index = toFiniteNumber(aggregation.index) ?? 0;
+			const series = asArray(aggregation.series)
+				.map(readSeries)
+				.filter((candidate): candidate is RawSeries => candidate !== null && candidate.points.size > 0);
+			if (series.length === 0) {
+				continue;
+			}
+			const expression = named[index] ?? "";
+			streams.push({
+				id: `${queryName}:${index}`,
+				name: expression !== "" ? expression : aggregations.length > 1 ? `${queryName} #${index + 1}` : queryName || DEFAULT_TITLE,
+				legend: saved.legends.get(queryName) ?? "",
+				step: toFiniteNumber(stepIntervals[queryName]),
+				series,
+			});
+		}
+	}
+	streams.sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
+
+	const context = saved.dashboardTitle;
+	const details = savedDetails(saved);
+	const title = saved.title || streams[0]?.name || DEFAULT_TITLE;
+	const all: RawSeries[] = [];
+	let step: number | null = null;
+	for (const stream of streams) {
+		if (stream.step !== null) {
+			step = step === null ? stream.step : Math.min(step, stream.step);
+		}
+		for (const series of stream.series) {
+			const group = series.labels.map((label) => label.value).join(", ");
+			let label = stream.legend !== "" ? renderLegend(stream.legend, series.labels) : "";
+			if (label === "") {
+				label = group === "" ? stream.name : streams.length > 1 ? `${stream.name}: ${group}` : group;
+			}
+			all.push({ ...series, label, key: [stream.id, ...series.labels.map((entry) => `${entry.key}=${entry.value}`)].join("\u0000") });
+		}
+	}
+
+	const remarks: string[] = [];
+	let mark: Mark = "line";
+	let stack: Stack = "none";
+	if (saved.kind === "signoz/AreaChartPanel") {
+		mark = "area";
+		stack = all.length > 1 ? saved.stack : "none";
+	} else if (saved.kind === "signoz/BarChartPanel") {
+		if (saved.stackedBars || all.length <= 1) {
+			mark = "bars";
+			stack = saved.stackedBars && all.length > 1 ? "normal" : "none";
+		} else {
+			remarks.push(`This bar chart panel is not stacked, so its ${all.length} series are drawn as lines to keep each one readable.`);
+		}
+	}
+	// A stack adds heights up from zero, which a value below zero has none of.
+	if (stack !== "none" && all.some((series) => [...series.points.values()].some((point) => point.value !== null && point.value < 0))) {
+		stack = "none";
+		mark = mark === "bars" ? "line" : mark;
+		remarks.push("Some values are below zero, so the series are drawn as they are, not stacked.");
+	}
+
+	const unit = saved.unit !== "" ? saved.unit : streams.length > 0 && streams.every((stream) => unitForExpression(stream.name) === "ns") ? "ns" : "";
+	const panel = buildPanel("panel", title, step, all, { unit, decimals: saved.decimals, mark, stack, remarks });
+	if (!panel) {
+		return { kind: "empty", title, context, details, warnings, notes };
+	}
+	return { kind: "chart", title, panels: [panel], colorOrder: panel.series.map((series) => series.key), omittedPanels: 0, context, details, warnings, notes };
+}
+
 /** The title to show while the query is still running. */
 export function pendingTitle(input: ToolInput | undefined): string {
-	const title = input ? asString(input.title).trim() : "";
+	const title = input ? asString(input.title).trim() || asString(input.panel).trim() : "";
 	return title === "" ? DEFAULT_TITLE : title;
 }
 
@@ -581,27 +811,38 @@ export function buildView(input: ToolInput | undefined, result: ToolResult): Vie
 
 	if (result.isError === true) {
 		const message = blocks.join("\n\n").trim();
-		return { kind: "error", title: requestedTitle || DEFAULT_TITLE, message: message || "The query failed without a message." };
+		return { kind: "error", title: pendingTitle(call), message: message || "The query failed without a message." };
 	}
 
-	const envelope = isObject(result.structuredContent) ? result.structuredContent : parseJsonObject(blocks[0] ?? "");
+	const first = isObject(result.structuredContent) ? result.structuredContent : parseJsonObject(blocks[0] ?? "");
+	const panelResult = readSaved(first);
+	const saved = panelResult?.saved;
+	const envelope = panelResult ? panelResult.envelope : first;
 	const data = envelope && isObject(envelope.data) ? envelope.data : null;
 	if (!data) {
-		return { kind: "unsupported", title: requestedTitle || DEFAULT_TITLE, message: "This result holds no query data to chart." };
+		return { kind: "unsupported", title: saved?.title || pendingTitle(call), message: "This result holds no query data to chart." };
 	}
-	const notes = blocks.slice(1).map((note) => note.trim()).filter((note) => note !== "");
+	let notes = blocks.slice(1).map((note) => note.trim()).filter((note) => note !== "");
+	if (notes.length === 0 && first) {
+		// A host that hands over only structured content keeps the notes there.
+		notes = asArray(first.notes).filter((note): note is string => typeof note === "string" && note.trim() !== "");
+	}
 	const warnings = resultWarnings(data);
 	if (data.type === "scalar") {
-		return buildScalarView(call, requestedTitle, data, warnings, notes);
+		return buildScalarView(call, requestedTitle, data, warnings, notes, saved);
 	}
 	if (data.type !== "time_series") {
 		return {
 			kind: "unsupported",
-			title: requestedTitle || DEFAULT_TITLE,
+			title: saved?.title || pendingTitle(call),
 			message: `This result is ${asString(data.type) || "of an unknown type"}, and the chart draws time series and scalar results only.`,
 		};
 	}
+	if (saved) {
+		return buildSavedChart(saved, data, warnings, notes);
+	}
 
+	const details = callDetails(call);
 	const expressions = expressionsByQuery(call);
 	const meta = isObject(data.meta) ? data.meta : {};
 	const stepIntervals = isObject(meta.stepIntervals) ? meta.stepIntervals : {};
@@ -635,7 +876,7 @@ export function buildView(input: ToolInput | undefined, result: ToolResult): Vie
 	panels.sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
 
 	if (panels.length === 0) {
-		return { kind: "empty", title: requestedTitle || defaultTitle(call, panels), warnings, notes };
+		return { kind: "empty", title: requestedTitle || defaultTitle(call, panels), context: "", details, warnings, notes };
 	}
 
 	const shown = panels.slice(0, MAX_PANELS);
@@ -654,6 +895,8 @@ export function buildView(input: ToolInput | undefined, result: ToolResult): Vie
 		panels: shown,
 		colorOrder,
 		omittedPanels: panels.length - shown.length,
+		context: "",
+		details,
 		warnings,
 		notes,
 	};

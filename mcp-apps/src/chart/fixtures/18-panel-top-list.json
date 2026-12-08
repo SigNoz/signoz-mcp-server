@@ -1,0 +1,151 @@
+{
+  "tool": "signoz_render_panel",
+  "arguments": {
+    "dashboardId": "019b1e3a-7c5d-7a10-9f6e-2b8f4c1d0a01",
+    "panel": "busiest-services",
+    "start": 1796575980000,
+    "end": 1796576580000
+  },
+  "isError": false,
+  "payload": {
+    "dashboard": {
+      "id": "019b1e3a-7c5d-7a10-9f6e-2b8f4c1d0a01",
+      "title": "Checkout overview",
+      "webUrl": "https://signoz.example.com/dashboard/019b1e3a-7c5d-7a10-9f6e-2b8f4c1d0a01"
+    },
+    "panel": {
+      "id": "busiest-services",
+      "kind": "signoz/TopListPanel",
+      "options": {
+        "formatting": {
+          "unit": ""
+        },
+        "visualization": {
+          "timePreference": "global_time"
+        }
+      },
+      "title": "Busiest services"
+    },
+    "query": {
+      "compositeQuery": {
+        "queries": [
+          {
+            "spec": {
+              "aggregations": [
+                {
+                  "expression": "count()"
+                }
+              ],
+              "disabled": false,
+              "filter": {
+                "expression": "service.name IN $service"
+              },
+              "groupBy": [
+                {
+                  "fieldContext": "resource",
+                  "fieldDataType": "string",
+                  "name": "service.name",
+                  "signal": "traces"
+                }
+              ],
+              "limit": 10,
+              "name": "A",
+              "order": [
+                {
+                  "direction": "desc",
+                  "key": {
+                    "name": "count()"
+                  }
+                }
+              ],
+              "signal": "traces"
+            },
+            "type": "builder_query"
+          }
+        ]
+      },
+      "end": 1796576580000,
+      "formatOptions": {
+        "fillGaps": false,
+        "formatTableResultForUI": false
+      },
+      "requestType": "scalar",
+      "schemaVersion": "v1",
+      "start": 1796575980000,
+      "variables": {
+        "environment": {
+          "type": "text",
+          "value": "production"
+        },
+        "region": {
+          "type": "custom",
+          "value": "us"
+        },
+        "service": {
+          "type": "dynamic",
+          "value": "__all__"
+        }
+      }
+    },
+    "result": {
+      "data": {
+        "data": {
+          "results": [
+            {
+              "columns": [
+                {
+                  "aggregationIndex": 0,
+                  "columnType": "group",
+                  "fieldContext": "",
+                  "fieldDataType": "",
+                  "meta": {},
+                  "name": "service.name",
+                  "queryName": "A",
+                  "signal": ""
+                },
+                {
+                  "aggregationIndex": 0,
+                  "columnType": "aggregation",
+                  "fieldContext": "",
+                  "fieldDataType": "",
+                  "meta": {},
+                  "name": "__result_0",
+                  "queryName": "A",
+                  "signal": ""
+                }
+              ],
+              "data": [
+                [
+                  "checkout-svc",
+                  19090528
+                ],
+                [
+                  "cart-svc",
+                  5923249
+                ],
+                [
+                  "payment-svc",
+                  234110
+                ]
+              ],
+              "queryName": "A"
+            }
+          ]
+        },
+        "meta": {
+          "bytesScanned": 1,
+          "durationMs": 1,
+          "rowsScanned": 1,
+          "stepIntervals": {
+            "A": 60
+          }
+        },
+        "type": "scalar"
+      },
+      "status": "success"
+    }
+  },
+  "notes": [
+    "window queried: 2026-12-06T16:53:00Z to 2026-12-06T17:03:00Z (Unix ms 1796575980000 to 1796576580000)"
+  ]
+}

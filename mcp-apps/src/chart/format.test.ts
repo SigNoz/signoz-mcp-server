@@ -28,11 +28,60 @@ test("a nanosecond duration is written in the unit that keeps it short", () => {
 	assert.equal(formatDuration(0, "en-US"), "0 ns");
 });
 
-test("a missing value is a dash in either unit", () => {
-	assert.equal(formatValue(null, "number", "en-US"), "–");
-	assert.equal(formatValue(null, "nanoseconds", "en-US"), "–");
-	assert.equal(formatValue(1_500_000, "nanoseconds", "en-US"), "1.5 ms");
+test("a missing value is a dash in any unit", () => {
+	assert.equal(formatValue(null, "", "en-US"), "–");
+	assert.equal(formatValue(null, "ns", "en-US"), "–");
+	assert.equal(formatValue(null, "By", "en-US"), "–");
 });
+
+test("a time unit is scaled from the unit the panel saves", () => {
+	assert.equal(formatValue(187, "ms", "en-US"), "187 ms");
+	assert.equal(formatValue(6300, "ms", "en-US"), "6.3 s");
+	assert.equal(formatValue(0.25, "s", "en-US"), "250 ms");
+	assert.equal(formatValue(90, "s", "en-US"), "1.5 min");
+	assert.equal(formatValue(42_500, "ns", "en-US"), "42.5 µs");
+	assert.equal(formatValue(36, "h", "en-US"), "1.5 d");
+});
+
+test("bytes step by 1000 for the SI units and by 1024 for the IEC ones", () => {
+	assert.equal(formatValue(1_500_000, "By", "en-US"), "1.5 MB");
+	assert.equal(formatValue(1_500_000, "decbytes", "en-US"), "1.5 MB");
+	assert.equal(formatValue(1_572_864, "bytes", "en-US"), "1.5 MiB");
+	assert.equal(formatValue(2_500, "Bps", "en-US"), "2.5 kB/s");
+	assert.equal(formatValue(512, "bytes", "en-US"), "512 B");
+	assert.equal(formatValue(3, "gbytes", "en-US"), "3 GiB");
+	// SigNoz's own ids for the same units.
+	assert.equal(formatValue(2_500, "By/s", "en-US"), "2.5 kB/s");
+	assert.equal(formatValue(1_500, "kBy", "en-US"), "1.5 MB");
+	assert.equal(formatValue(2, "GBy", "en-US"), "2 GB");
+	assert.equal(formatValue(1_536, "KiBy", "en-US"), "1.5 MiB");
+	assert.equal(formatValue(3, "GiBy", "en-US"), "3 GiB");
+});
+
+test("a percent is as saved, and a ratio is scaled to one", () => {
+	assert.equal(formatValue(42.5, "percent", "en-US"), "42.5%");
+	assert.equal(formatValue(0.425, "percentunit", "en-US"), "42.5%");
+});
+
+test("a unit that only labels the number follows it, and an unknown one is written as saved", () => {
+	assert.equal(formatValue(1284, "reqps", "en-US"), "1,284 req/s");
+	assert.equal(formatValue(12, "{count}/s", "en-US"), "12 c/s");
+	assert.equal(formatValue(12, "{read}/s", "en-US"), "12 rd/s");
+	assert.equal(formatValue(1284, "{count}", "en-US"), "1,284");
+	assert.equal(formatValue(7, "{pod}", "en-US"), "7 {pod}");
+	assert.equal(formatValue(1284, "none", "en-US"), "1,284");
+	assert.equal(formatValue(1284, "short", "en-US"), "1,284");
+});
+
+test("a panel's decimal places replace this view's own rounding", () => {
+	assert.equal(formatValue(36.4671, "", "en-US"), "36.47");
+	assert.equal(formatValue(36.4671, "", "en-US", 0), "36");
+	assert.equal(formatValue(36.4671, "", "en-US", 3), "36.467");
+	assert.equal(formatValue(36.4671, "", "en-US", "full"), "36.4671");
+	assert.equal(formatValue(187.456, "ms", "en-US", 1), "187.5 ms");
+	assert.equal(formatValue(47_344_161, "", "en-US", 2), "47.34M");
+});
+
 
 test("a bucket width is written in its largest whole unit", () => {
 	assert.equal(formatStep(5), "5 s");
