@@ -341,3 +341,9 @@ Over stateless HTTP a request carries the client's capabilities only on protocol
 requests cannot see, so the server cannot tell whether it renders views. The catalog is therefore
 the same for every client. When a request or a session does declare capabilities without the
 extension, the render tools add a note that no chart is shown.
+
+No result says that a chart was shown: a declared extension does not prove that the host mounted
+the view. The render tools' descriptions carry the rule instead. They tell the model to treat the
+chart as shown, unless that note or the user says otherwise, and not to draw the same data with
+another chart tool. Without the rule, a host that ships a chart tool of its own (Claude Desktop)
+drew a second chart from the same result.

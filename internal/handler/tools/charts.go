@@ -29,6 +29,13 @@ const (
 	// note: most HTTP clients cannot declare capabilities per request, and
 	// many of them do render the chart.
 	chartNotShownNote = "note: this client did not declare MCP Apps support, so it shows no chart for this result. Give the user the values; do not say a chart is displayed."
+
+	// chartShownRule goes in the description of each render tool. The model
+	// cannot see whether the client drew the chart, so a host with a chart
+	// tool of its own (Claude Desktop) drew the same data a second time. The
+	// rule is in the description, not in a result note, because a description
+	// also reaches a client whose capabilities the server never sees.
+	chartShownRule = "Treat the chart as shown unless a note in the result says the client shows none or the user says none appeared: do not draw the same data again with another chart tool."
 )
 
 // chartQueryTools are the tools signoz_render_chart can run: the ones that
@@ -53,7 +60,7 @@ func (h *Handler) RegisterChartHandlers(s *mcp.Server) {
 		mcp.WithMeta(mcpapps.ToolMeta(mcpapps.ChartResourceURI)),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
 		mcp.WithDescription(
-			"Use this only when the user asks to see, plot, chart, or graph a metric, a log count, or a span statistic: over time, as one total, or as one value per group. It runs one time-series or scalar query through the tool named in queryTool and returns that tool's result unchanged. Clients that support MCP Apps also draw the result: lines for a time series, and a number, a bar per group, or a table for a scalar result; other clients show no chart. To answer a question or analyze data, call the query tool directly. When the user asks for a chart up front, call this in place of the query tool, because its result carries the same data."),
+			"Use this only when the user asks to see, plot, chart, or graph a metric, a log count, or a span statistic: over time, as one total, or as one value per group. It runs one time-series or scalar query through the tool named in queryTool and returns that tool's result unchanged. A client that supports MCP Apps draws that result for the user: lines for a time series, and a number, a bar per group, or a table for a scalar result. "+chartShownRule+" To answer a question or analyze data, call the query tool directly. When the user asks for a chart up front, call this in place of the query tool, because its result carries the same data."),
 		mcp.WithString("queryTool", mcp.Required(), mcp.Enum(chartQueryTools...), mcp.Description(renderChartQueryToolParamDescription)),
 		mcp.WithObject("queryArguments", mcp.Required(), openObject(), mcp.Description(renderChartQueryArgumentsParamDescription)),
 		mcp.WithString("title", mcp.Description(renderChartTitleParamDescription)),
