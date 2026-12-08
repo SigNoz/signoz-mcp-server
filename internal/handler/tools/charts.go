@@ -30,11 +30,9 @@ const (
 	// many of them do render the chart.
 	chartNotShownNote = "note: this client did not declare MCP Apps support, so it shows no chart for this result. Give the user the values; do not say a chart is displayed."
 
-	// chartShownRule goes in the description of each render tool. The model
-	// cannot see whether the client drew the chart, so a host with a chart
-	// tool of its own (Claude Desktop) drew the same data a second time. The
-	// rule is in the description, not in a result note, because a description
-	// also reaches a client whose capabilities the server never sees.
+	// chartShownRule stops a host with its own chart tool (Claude Desktop) from
+	// drawing the data twice: the model cannot see whether the view was drawn.
+	// It is in the descriptions so that it reaches clients that declare nothing.
 	chartShownRule = "Treat the chart as shown unless a note in the result says the client shows none or the user says none appeared: do not draw the same data again with another chart tool."
 )
 
