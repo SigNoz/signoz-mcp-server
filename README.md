@@ -1579,7 +1579,8 @@ Use Query Builder v5 only when the dedicated tools cannot express the request, s
 | Variable          | Description                                                                    | Required                            |
 | ----------------- | ------------------------------------------------------------------------------ | ----------------------------------- |
 | `SIGNOZ_URL`      | SigNoz instance URL                                                            | Yes (stdio); Optional (http with OAuth) |
-| `SIGNOZ_API_KEY`  | SigNoz API key (get from Settings → Service Accounts in the SigNoz UI) | Yes (stdio); Optional (http with OAuth) |
+| `SIGNOZ_API_KEY`  | SigNoz API key (get from Settings → Service Accounts in the SigNoz UI) | Yes (stdio, unless `SIGNOZ_IMPERSONATION_ENABLED=true`); Optional (http with OAuth) |
+| `SIGNOZ_IMPERSONATION_ENABLED` | Set to `true` when SigNoz runs with `SIGNOZ_IDENTN_IMPERSONATION_ENABLED=true`, a development mode where SigNoz serves every request as its root user and checks no API keys. The server then starts without `SIGNOZ_API_KEY`, and requests that carry no credential go to `SIGNOZ_URL` without an API key. Requires `SIGNOZ_URL`; cannot be combined with `OAUTH_ENABLED`. | No |
 | `LOG_LEVEL`       | Logging level: `info`(default), `debug`, `warn`, `error`                       | No                                  |
 | `LOG_STACKTRACE`  | Error-level log lines include a stack trace by default. Set to `false` to leave it out. | No |
 | `TRANSPORT_MODE`  | MCP transport mode: `stdio`(default) or `http`                                 | No                                  |

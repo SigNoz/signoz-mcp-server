@@ -487,6 +487,63 @@ func TestAuthMiddlewareConfigAPIKeyStaysWithConfigURL(t *testing.T) {
 	}
 }
 
+func TestAuthMiddlewareImpersonationServesConfigURLWithoutCredential(t *testing.T) {
+	cases := []struct {
+		name      string
+		customURL string
+		wantCode  int
+	}{
+		{name: "no X-SigNoz-URL", customURL: "", wantCode: http.StatusOK},
+		{name: "config instance", customURL: "https://Signoz.example.com/", wantCode: http.StatusOK},
+		{name: "other instance", customURL: "https://other.example.com", wantCode: http.StatusUnauthorized},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv(config.TransportMode, "http")
+			t.Setenv(config.SignozURL, "https://signoz.example.com")
+			t.Setenv(config.SignozApiKey, "")
+			t.Setenv("SIGNOZ_IMPERSONATION_ENABLED", "true")
+			cfg, err := config.LoadConfig()
+			if err != nil {
+				t.Fatal(err)
+			}
+			server := &MCPServer{logger: logpkg.New("error"), config: cfg, analytics: noopanalytics.New()}
+			req := httptest.NewRequest(http.MethodPost, "/mcp", nil)
+			if tc.customURL != "" {
+				req.Header.Set("X-SigNoz-URL", tc.customURL)
+			}
+
+			rr := httptest.NewRecorder()
+			nextCalled := false
+			server.authMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				nextCalled = true
+				apiKey, _ := util.GetAPIKey(r.Context())
+				signozURL, _ := util.GetSigNozURL(r.Context())
+				w.Header().Set("X-API-Key", apiKey)
+				w.Header().Set("X-SigNoz-URL", signozURL)
+				w.WriteHeader(http.StatusOK)
+			})).ServeHTTP(rr, req)
+
+			if rr.Code != tc.wantCode {
+				t.Fatalf("status = %d, want %d", rr.Code, tc.wantCode)
+			}
+			if tc.wantCode != http.StatusOK {
+				if nextCalled {
+					t.Fatalf("next handler must not run when a credential-less request names another instance")
+				}
+				return
+			}
+			if got := rr.Header().Get("X-API-Key"); got != "" {
+				t.Fatalf("api key = %q, want none", got)
+			}
+			if got := rr.Header().Get("X-SigNoz-URL"); got != "https://signoz.example.com" {
+				t.Fatalf("signoz url = %q, want %q", got, "https://signoz.example.com")
+			}
+		})
+	}
+}
+
 func TestAuthMiddlewareWithoutAllowlistServesOnlyConfigURL(t *testing.T) {
 	cases := []struct {
 		name      string
