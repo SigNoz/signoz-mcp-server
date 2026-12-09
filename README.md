@@ -1177,7 +1177,8 @@ Runs a SigNoz Query Builder v5 request that the dedicated tools cannot express, 
 | Variable          | Description                                                                    | Required                            |
 | ----------------- | ------------------------------------------------------------------------------ | ----------------------------------- |
 | `SIGNOZ_URL`      | SigNoz instance URL                                                            | Yes (stdio); Optional (http with OAuth) |
-| `SIGNOZ_API_KEY`  | SigNoz API key (get from Settings → API Keys in the SigNoz UI) | Yes (stdio); Optional (http with OAuth) |
+| `SIGNOZ_API_KEY`  | SigNoz API key (get from Settings → API Keys in the SigNoz UI) | Yes (stdio, unless `SIGNOZ_IMPERSONATION_ENABLED=true`); Optional (http with OAuth) |
+| `SIGNOZ_IMPERSONATION_ENABLED` | Set to `true` when SigNoz runs with `SIGNOZ_IDENTN_IMPERSONATION_ENABLED=true`, a development mode where SigNoz serves every request as its root user and checks no API keys. The server then starts without `SIGNOZ_API_KEY`, and requests that carry no credential go to `SIGNOZ_URL` without an API key. Requires `SIGNOZ_URL`; cannot be combined with `OAUTH_ENABLED`. | No |
 | `LOG_LEVEL`       | Logging level: `info`(default), `debug`, `warn`, `error`                       | No                                  |
 | `TRANSPORT_MODE`  | MCP transport mode: `stdio`(default) or `http`                                 | No                                  |
 | `MCP_SERVER_HOST` | Host/interface for HTTP transport mode (default: empty, which listens on all interfaces). Set to `127.0.0.1` for loopback-only access. | No |

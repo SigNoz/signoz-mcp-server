@@ -91,7 +91,7 @@ func (h *Handler) GetClient(ctx context.Context) (signozclient.Client, error) {
 	signozURL, _ := util.GetSigNozURL(ctx)
 	authHeader, _ := util.GetAuthHeader(ctx)
 
-	if apiKey == "" || signozURL == "" {
+	if signozURL == "" || (apiKey == "" && !h.impersonates(signozURL)) {
 		return nil, fmt.Errorf("missing tenant credentials in context (apiKey or signozURL)")
 	}
 
@@ -121,4 +121,10 @@ func (h *Handler) GetClient(ctx context.Context) (signozclient.Client, error) {
 	newClient.SetMeters(h.meters)
 	h.clientCache.Add(cacheKey, newClient)
 	return newClient, nil
+}
+
+// impersonates reports whether a request without a credential may go to
+// signozURL: only the operator's own instance, and only with impersonation on.
+func (h *Handler) impersonates(signozURL string) bool {
+	return h.config != nil && h.config.ImpersonationEnabled && h.config.ResolveInstanceURL(signozURL) == h.config.URL
 }

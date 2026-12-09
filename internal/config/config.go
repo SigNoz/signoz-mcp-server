@@ -20,6 +20,11 @@ type Config struct {
 	Host          string
 	Port          string
 
+	// ImpersonationEnabled lets requests that carry no credential go to URL
+	// without an API key, for a SigNoz that impersonates its root user
+	// (SIGNOZ_IDENTN_IMPERSONATION_ENABLED) and so checks no API keys.
+	ImpersonationEnabled bool
+
 	OAuthEnabled     bool
 	OAuthTokenSecret string
 	OAuthIssuerURL   string
@@ -64,6 +69,7 @@ const (
 
 	SignozCustomHeaders     = "SIGNOZ_CUSTOM_HEADERS"
 	InstanceURLAllowlistEnv = "SIGNOZ_INSTANCE_URL_ALLOWLIST"
+	ImpersonationEnabledEnv = "SIGNOZ_IMPERSONATION_ENABLED"
 	ClientCacheSize         = "CLIENT_CACHE_SIZE"
 	ClientCacheTTL          = "CLIENT_CACHE_TTL_MINUTES"
 
@@ -134,6 +140,11 @@ func LoadConfig() (*Config, error) {
 		log.Printf("INFO: SigNoz URL allowlist enabled via %s; only matching SigNoz hosts will be served", InstanceURLAllowlistEnv)
 	}
 
+	impersonationEnabled := getEnvBool(ImpersonationEnabledEnv, false)
+	if impersonationEnabled {
+		log.Printf("WARN: %s is set; requests that carry no credential go to %s without an API key", ImpersonationEnabledEnv, SignozURL)
+	}
+
 	return &Config{
 		URL:                  url,
 		APIKey:               getEnv(SignozApiKey, ""),
@@ -141,6 +152,7 @@ func LoadConfig() (*Config, error) {
 		TransportMode:        getEnv(TransportMode, "stdio"),
 		Host:                 getEnv(MCPHost, ""),
 		Port:                 getEnv(MCPPort, "8000"),
+		ImpersonationEnabled: impersonationEnabled,
 		OAuthEnabled:         getEnvBool(OAuthEnabledEnv, false),
 		OAuthTokenSecret:     getEnv(OAuthTokenSecretEnv, ""),
 		OAuthIssuerURL:       strings.TrimSuffix(getEnv(OAuthIssuerURLEnv, ""), "/"),
@@ -229,9 +241,20 @@ func (c *Config) AllowsInstanceURL(signozURL string) bool {
 }
 
 func (c *Config) ValidateConfig() error {
+	// Only the operator's own instance is trusted without a credential, and an
+	// OAuth challenge would never be sent, since such requests are served.
+	if c.ImpersonationEnabled {
+		if c.URL == "" {
+			return fmt.Errorf("%s is required when %s is set", SignozURL, ImpersonationEnabledEnv)
+		}
+		if c.OAuthEnabled {
+			return fmt.Errorf("%s cannot be used with %s", ImpersonationEnabledEnv, OAuthEnabledEnv)
+		}
+	}
+
 	// In HTTP mode, API key can come from Authorization header, so it's optional.
 	// In stdio mode, API key must be provided via environment variable.
-	if c.TransportMode == "stdio" && c.APIKey == "" {
+	if c.TransportMode == "stdio" && c.APIKey == "" && !c.ImpersonationEnabled {
 		return fmt.Errorf("SIGNOZ_API_KEY is required for stdio mode")
 	}
 
