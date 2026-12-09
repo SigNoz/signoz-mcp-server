@@ -31,6 +31,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 
+
+## [1.1.1] - 2026-12-09
+
+### Documentation
+- fix the binary install steps and say how to upgrade safely ([#505](https://github.com/SigNoz/signoz-mcp-server/pull/505))
+
+### Other
+- post-release v1.1.0 ([#504](https://github.com/SigNoz/signoz-mcp-server/pull/504))
+
 ## [1.1.0] - 2026-12-09
 
 ### Added
@@ -653,3 +662,4 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 [1.0.0]: https://github.com/SigNoz/signoz-mcp-server/compare/v0.20.0...v1.0.0
 [1.0.1]: https://github.com/SigNoz/signoz-mcp-server/compare/v1.0.0...v1.0.1
 [1.1.0]: https://github.com/SigNoz/signoz-mcp-server/compare/v1.0.1...v1.1.0
+[1.1.1]: https://github.com/SigNoz/signoz-mcp-server/compare/v1.1.0...v1.1.1
