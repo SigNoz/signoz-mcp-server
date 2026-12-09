@@ -30,6 +30,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 
+
+## [1.1.0] - 2026-12-09
+
+### Added
+- accept feedback messages of up to 8000 characters ([#502](https://github.com/SigNoz/signoz-mcp-server/pull/502))
+- list the hosted regional endpoints and icons in server.json ([#495](https://github.com/SigNoz/signoz-mcp-server/pull/495))
+- identify the MCP client on every request span ([#493](https://github.com/SigNoz/signoz-mcp-server/pull/493))
+- support OpenAI Apps domain verification ([#490](https://github.com/SigNoz/signoz-mcp-server/pull/490))
+
+### Fixed
+- show error text to clients that read only structuredContent ([#492](https://github.com/SigNoz/signoz-mcp-server/pull/492))
+- stop list tools returning a page the caller did not ask for ([#494](https://github.com/SigNoz/signoz-mcp-server/pull/494))
+
 ## [1.0.1] - 2026-11-27
 
 ### Added
@@ -639,3 +652,4 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 [0.20.0]: https://github.com/SigNoz/signoz-mcp-server/compare/v0.19.0...v0.20.0
 [1.0.0]: https://github.com/SigNoz/signoz-mcp-server/compare/v0.20.0...v1.0.0
 [1.0.1]: https://github.com/SigNoz/signoz-mcp-server/compare/v1.0.0...v1.0.1
+[1.1.0]: https://github.com/SigNoz/signoz-mcp-server/compare/v1.0.1...v1.1.0
