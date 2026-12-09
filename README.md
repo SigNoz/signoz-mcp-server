@@ -193,9 +193,23 @@ curl -L https://github.com/SigNoz/signoz-mcp-server/releases/latest/download/sig
 
 # Linux (amd64)
 curl -L https://github.com/SigNoz/signoz-mcp-server/releases/latest/download/signoz-mcp-server_linux_amd64.tar.gz | tar xz
+
+# Linux (arm64)
+curl -L https://github.com/SigNoz/signoz-mcp-server/releases/latest/download/signoz-mcp-server_linux_arm64.tar.gz | tar xz
 ```
 
-This extracts a `signoz-mcp-server` binary in the current directory. Move it somewhere on your PATH or note the absolute path for the config below.
+This extracts a directory named for your platform, such as `signoz-mcp-server_darwin_arm64/`, with the binary at `bin/signoz-mcp-server`. Install the binary in a directory of your choice and use its absolute path in the config below. For example, on macOS (Apple Silicon):
+
+```bash
+mkdir -p ~/.local/bin
+install -m 755 signoz-mcp-server_darwin_arm64/bin/signoz-mcp-server ~/.local/bin/signoz-mcp-server
+```
+
+#### Upgrade
+
+Download the new release the same way and run the same `install` command. Then restart whatever runs the binary so it starts the new one: your MCP client in stdio mode, or the server process in HTTP mode.
+
+Don't copy the new binary over the old one with `cp` while a process, such as your MCP client, is still running the old binary. On macOS (Apple Silicon), the new binary is then killed at launch (`zsh: killed`, and "Code Signature Invalid" in the crash report). On Linux, the copy fails with `Text file busy`. `install` on macOS and GNU coreutils removes the old file before writing the new one, which avoids both. Without `install`, delete the old binary with `rm` before copying the new one.
 
 ### Go Install
 
