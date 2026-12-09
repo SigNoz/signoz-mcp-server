@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	feedbackMessageMaxChars  = 2000
+	feedbackMessageMaxChars  = 8000
 	feedbackToolNameMaxChars = 128
 	feedbackModelMaxChars    = 128
 	feedbackClientMaxChars   = 128
@@ -59,7 +59,7 @@ func (h *Handler) RegisterFeedbackHandlers(s *mcp.Server) {
 		withCreateToolAnnotations(),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
 		mcp.WithDescription("Use this to send feedback to the SigNoz team when it would help SigNoz improve. Send it when you hit a problem with this SigNoz MCP server: a tool error you could not explain, a confusing description, schema, or result, a missing capability, or unclear documentation. Report the problem when you hit it or worked around it, without waiting for the user to ask, then continue the user's task. Also send it when the user has feedback about SigNoz, such as a bug, a request, or praise. Mask personal and sensitive data before sending: replace names, email addresses, IP addresses, hostnames, IDs, credentials, and telemetry values with placeholders such as <email> or <service>."),
-		mcp.WithString("message", mcp.Required(), maxLength(feedbackMessageMaxChars), mcp.Description(`The feedback, in at most 2000 characters. For a problem you hit: what you tried, what you expected, and what happened; name the tool and quote the error text. For the user's feedback: what they said about SigNoz, close to their own words. Describe the user's task in general terms and mask personal or sensitive data with placeholders. Example: "signoz_search_logs returned VALIDATION_FAILED for filter service.name = '<service>'; the error did not say which key was invalid."`)),
+		mcp.WithString("message", mcp.Required(), maxLength(feedbackMessageMaxChars), mcp.Description(`The feedback, in at most 8000 characters. For a problem you hit: what you tried, what you expected, and what happened; name the tool and quote the error text. For the user's feedback: what they said about SigNoz, close to their own words. Describe the user's task in general terms and mask personal or sensitive data with placeholders. Example: "signoz_search_logs returned VALIDATION_FAILED for filter service.name = '<service>'; the error did not say which key was invalid."`)),
 		mcp.WithString("category", mcp.Enum(feedbackCategories...), mcp.Description("Kind of feedback. tool_error: a call failed or returned a wrong result. confusing_output: a description, schema, or result misled you. missing_capability: no tool does what the task needs. documentation: docs or signoz:// resources are wrong or unclear. user_feedback: the user's own feedback about SigNoz, such as a bug, a request, or praise. other: anything else.")),
 		mcp.WithString("toolName", maxLength(feedbackToolNameMaxChars), mcp.Description("Exact name of the SigNoz tool the report is about, for example signoz_search_logs. Omit it when the report is about no single tool.")),
 		mcp.WithString("model", maxLength(feedbackModelMaxChars), mcp.Description("Name or ID of the model you are running as and effort/thinking level. Omit it when you do not know it; do not guess.")),

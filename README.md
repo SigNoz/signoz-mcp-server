@@ -1142,7 +1142,7 @@ saying so.
 Lets the agent send feedback to the SigNoz team in two cases. The agent hit a problem with this MCP server: a tool error it could not explain, a confusing description, schema, or result, a missing capability, or unclear documentation. Or the user has feedback about SigNoz, such as a bug, a request, or praise. The tool description tells the agent to mask personal and sensitive data (names, email addresses, IP addresses, hostnames, IDs, credentials, telemetry values) before sending. See [Agent feedback](#agent-feedback) for what leaves the server and how to turn it off.
 
 - **Parameters**:
-  - `message` (required) - What the agent tried, expected, and saw, or what the user said about SigNoz. At most 2000 characters (`maxLength` in the schema)
+  - `message` (required) - What the agent tried, expected, and saw, or what the user said about SigNoz. At most 8000 characters (`maxLength` in the schema)
   - `category` (optional) - One of `tool_error`, `confusing_output`, `missing_capability`, `documentation`, `user_feedback`, `user_frustration`, `other`
   - `toolName` (optional) - Name of the tool the report is about. At most 128 characters (`maxLength` in the schema)
   - `model` (optional) - Name or ID of the model the agent runs as, with its effort or thinking level, when it knows them. At most 128 characters (`maxLength` in the schema)
@@ -1215,7 +1215,7 @@ Each report carries:
 
 | Property | Description |
 |---|---|
-| `feedbackMessage` | The report, at most 2000 characters. The tool tells the agent to mask personal and sensitive data first |
+| `feedbackMessage` | The report, at most 8000 characters. The tool tells the agent to mask personal and sensitive data first |
 | `feedbackCategory`, `feedbackToolName` | The optional category and tool name the agent passed |
 | `feedbackModel` | The model, and effort or thinking level, the agent says it runs as, when it passed one. The server cannot check it |
 | `feedbackClient` | The app the agent says hosts it, when it passed one. The server cannot check it, and keeps it apart from `clientName` |
