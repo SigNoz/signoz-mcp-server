@@ -144,7 +144,10 @@ func parseTriStateBool(args map[string]any, key string) (*bool, error) {
 func (h *Handler) handleListAlerts(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	h.logger.DebugContext(ctx, "Tool called: signoz_list_alerts")
 	args := req.GetArguments()
-	limit, offset, limitClamped := paginate.ParseParamsClamped(args)
+	limit, offset, limitClamped, errResult := pageArgs(args)
+	if errResult != nil {
+		return errResult, nil
+	}
 
 	active, err := parseTriStateBool(args, "active")
 	if err != nil {
@@ -234,7 +237,10 @@ const alertRulesUpstreamPageSize = 200
 
 func (h *Handler) handleListAlertRules(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	h.logger.DebugContext(ctx, "Tool called: signoz_list_alert_rules")
-	limit, offset, limitClamped := paginate.ParseParamsClamped(req.Params.Arguments)
+	limit, offset, limitClamped, errResult := pageArgs(req.Params.Arguments)
+	if errResult != nil {
+		return errResult, nil
+	}
 	args := req.GetArguments()
 	states, err := parseStringList("states", args["states"], "state", "firing", "nodata")
 	if err != nil {
@@ -259,12 +265,13 @@ func (h *Handler) handleListAlertRules(ctx context.Context, req mcp.CallToolRequ
 	if clientErr != nil {
 		return clientErr, nil
 	}
-	// SigNoz pages the v3 list at most alertRulesUpstreamPageSize rules per
-	// call, so the requested window is assembled from as many pages as it spans.
+	// SigNoz returns at most alertRulesUpstreamPageSize rules per call, so build
+	// the window from several pages, counting rows fetched: offset+limit
+	// overflows near MaxInt and would skip the request.
 	pagedRules := make([]any, 0, limit)
 	total := 0
-	for pageOffset := offset; pageOffset < offset+limit; {
-		pageLimit := min(alertRulesUpstreamPageSize, offset+limit-pageOffset)
+	for pageOffset := offset; len(pagedRules) < limit; {
+		pageLimit := min(alertRulesUpstreamPageSize, limit-len(pagedRules))
 		page := params
 		page.Limit, page.Offset = &pageLimit, &pageOffset
 		rules, err := client.ListAlertRules(ctx, &page)

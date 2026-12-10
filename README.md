@@ -193,9 +193,23 @@ curl -L https://github.com/SigNoz/signoz-mcp-server/releases/latest/download/sig
 
 # Linux (amd64)
 curl -L https://github.com/SigNoz/signoz-mcp-server/releases/latest/download/signoz-mcp-server_linux_amd64.tar.gz | tar xz
+
+# Linux (arm64)
+curl -L https://github.com/SigNoz/signoz-mcp-server/releases/latest/download/signoz-mcp-server_linux_arm64.tar.gz | tar xz
 ```
 
-This extracts a `signoz-mcp-server` binary in the current directory. Move it somewhere on your PATH or note the absolute path for the config below.
+This extracts a directory named for your platform, such as `signoz-mcp-server_darwin_arm64/`, with the binary at `bin/signoz-mcp-server`. Install the binary in a directory of your choice and use its absolute path in the config below. For example, on macOS (Apple Silicon):
+
+```bash
+mkdir -p ~/.local/bin
+install -m 755 signoz-mcp-server_darwin_arm64/bin/signoz-mcp-server ~/.local/bin/signoz-mcp-server
+```
+
+#### Upgrade
+
+Download the new release the same way and run the same `install` command. Then restart whatever runs the binary so it starts the new one: your MCP client in stdio mode, or the server process in HTTP mode.
+
+Don't copy the new binary over the old one with `cp` while a process, such as your MCP client, is still running the old binary. On macOS (Apple Silicon), the new binary is then killed at launch (`zsh: killed`, and "Code Signature Invalid" in the crash report). On Linux, the copy fails with `Text file busy`. `install` on macOS and GNU coreutils removes the old file before writing the new one, which avoids both. Without `install`, delete the old binary with `rm` before copying the new one.
 
 ### Go Install
 
@@ -425,6 +439,8 @@ HTTP mode exposes unauthenticated probe endpoints. New Kubernetes deployments sh
 > **Input validation:** calls are never rejected for schema mismatches. Arguments are validated against each tool's advertised schema; a mismatched call still runs best-effort, and the successful result carries a deterministic appended `Input validation notice:` naming the affected top-level parameter when it can be derived safely from the advertised schema. Complex root-only mismatches use a generic fallback. Mismatches are also counted in the `mcp.tool.validation.mismatches` metric. Arguments a tool's schema does not declare are not rejected either: a successful result carries an appended `Input validation notice:` naming the ones the tool ignored. Short identifier-like names are listed and any other name is only counted. An argument the handler takes on purpose draws no notice: a legacy alias it reads (`ruleId`, `viewId`, `filterExpression` on `signoz_get_alert_history`, `query` on `signoz_search_docs`); a field `signoz_create_alert`, `signoz_update_alert`, `signoz_create_dashboard`, or `signoz_create_view` sends to SigNoz in the resource body, where SigNoz decides what it means; and a read-only field of a fetched dashboard sent back to `signoz_update_dashboard`, which strips those fields before the update. That tool reports `locked: true`, because it can't lock a dashboard. A few tools reject undeclared arguments with a coded error instead, such as the retired log `query` alias or an unknown notification-channel field. Every undeclared argument is also logged at WARN with its name and counted in the same metric under path `<undeclared>` and constraint `undeclared_argument`.
 
 > **Result notes:** a note on a result, such as a clamped limit or an input validation notice, follows the JSON as its own text block. A tool that returns `structuredContent` also lists every note in its `notes` array of strings, and text block 0 carries the same JSON, because some clients show the model only `structuredContent`. `notes` is omitted when there are none, and every tool output schema declares it.
+
+> **Error results:** a failed call returns `isError: true` with the error text in its text blocks. `structuredContent` carries a stable `code`, such as `VALIDATION_FAILED` or `UPSTREAM_ERROR`, and the same text as `message`, because some clients show the model only `structuredContent`.
 
 > **Upstream errors:** upstream SigNoz 401 and 403 tool failures carry a stable structured `code` (`UNAUTHORIZED` or `PERMISSION_DENIED`) and numeric `status`. Recognized SigNoz error envelopes may also include bounded `upstreamURL`, `upstreamSuggestions`, `upstreamDetails` (`[{message, suggestions}]`), and `upstreamRetry` (`{delay}` in nanoseconds); the same recovery guidance appears in agent-readable text. Unrecognized bodies use the local status-derived coded fallback instead of raw passthrough, and authorization failures still name the failed tool and immediate recovery action. A 403 on a log, trace, metric, or Query Builder query also says which filter a role limited to some services or environments accepts: a top-level `=` or `IN` condition on `resource.service.name` or `resource.deployment.environment.name`. This error-only addition does not change tool names, schemas or descriptions, success payloads, resources or templates, or prompts.
 
@@ -1159,7 +1175,7 @@ saying so.
 Lets the agent send feedback to the SigNoz team in two cases. The agent hit a problem with this MCP server: a tool error it could not explain, a confusing description, schema, or result, a missing capability, or unclear documentation. Or the user has feedback about SigNoz, such as a bug, a request, or praise. The tool description tells the agent to mask personal and sensitive data (names, email addresses, IP addresses, hostnames, IDs, credentials, telemetry values) before sending. See [Agent feedback](#agent-feedback) for what leaves the server and how to turn it off.
 
 - **Parameters**:
-  - `message` (required) - What the agent tried, expected, and saw, or what the user said about SigNoz. At most 2000 characters (`maxLength` in the schema)
+  - `message` (required) - What the agent tried, expected, and saw, or what the user said about SigNoz. At most 8000 characters (`maxLength` in the schema)
   - `category` (optional) - One of `tool_error`, `confusing_output`, `missing_capability`, `documentation`, `user_feedback`, `user_frustration`, `other`
   - `toolName` (optional) - Name of the tool the report is about. At most 128 characters (`maxLength` in the schema)
   - `model` (optional) - Name or ID of the model the agent runs as, with its effort or thinking level, when it knows them. At most 128 characters (`maxLength` in the schema)
@@ -1232,7 +1248,7 @@ Each report carries:
 
 | Property | Description |
 |---|---|
-| `feedbackMessage` | The report, at most 2000 characters. The tool tells the agent to mask personal and sensitive data first |
+| `feedbackMessage` | The report, at most 8000 characters. The tool tells the agent to mask personal and sensitive data first |
 | `feedbackCategory`, `feedbackToolName` | The optional category and tool name the agent passed |
 | `feedbackModel` | The model, and effort or thinking level, the agent says it runs as, when it passed one. The server cannot check it |
 | `feedbackClient` | The app the agent says hosts it, when it passed one. The server cannot check it, and keeps it apart from `clientName` |

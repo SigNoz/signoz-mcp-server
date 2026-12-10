@@ -89,6 +89,26 @@ func TestSubmitFeedback_DeliversTheReportWithTheCallersOrg(t *testing.T) {
 	}
 }
 
+func TestSubmitFeedback_DeliversAReportAtTheLengthLimitWhole(t *testing.T) {
+	server, delivered := newFeedbackServer(t, true, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"status":"success","data":{"id":"sa-1","orgId":"org-1"}}`))
+	})
+	// Counted in characters, not bytes: the multi-byte prefix must not eat into the limit.
+	message := "é" + strings.Repeat("a", 7999)
+
+	result := callRegisteredTool(t, server, "signoz_submit_feedback", `{"message":"`+message+`"}`)
+
+	if result.IsError {
+		t.Fatalf("a report of 8000 characters was refused: %s", textContent(t, result))
+	}
+	if len(*delivered) != 1 {
+		t.Fatalf("delivered %d reports, want 1", len(*delivered))
+	}
+	if got := (*delivered)[0].feedback.Message; got != message {
+		t.Fatalf("delivered a message of %d bytes, want the %d bytes that were sent", len(got), len(message))
+	}
+}
+
 func TestSubmitFeedback_TurnedOffSendsNothing(t *testing.T) {
 	server, delivered := newFeedbackServer(t, false, nil)
 
@@ -114,7 +134,7 @@ func TestSubmitFeedback_RejectsInvalidReportsBeforeCallingSigNoz(t *testing.T) {
 	}{
 		{name: "missing message", arguments: `{"category":"tool_error"}`, wantText: `"message" cannot be empty`},
 		{name: "blank message", arguments: `{"message":"   "}`, wantText: `"message" cannot be empty`},
-		{name: "message over the limit", arguments: `{"message":"` + strings.Repeat("a", 2001) + `"}`, wantText: `"message" must be at most 2000 characters`},
+		{name: "message over the limit", arguments: `{"message":"` + strings.Repeat("a", 8001) + `"}`, wantText: `"message" must be at most 8000 characters`},
 		{name: "unknown category", arguments: `{"message":"x","category":"bug"}`, wantText: `"category" must be one of: tool_error, `},
 		{name: "category of the wrong type", arguments: `{"message":"x","category":7}`, wantText: `"category" must be a string`},
 		{name: "tool name over the limit", arguments: `{"message":"x","toolName":"` + strings.Repeat("t", 129) + `"}`, wantText: `"toolName" must be at most 128 characters`},

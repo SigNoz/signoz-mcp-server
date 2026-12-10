@@ -25,8 +25,8 @@ import (
 // failure (inspect status/code before retrying).
 //
 // Error results also carry a machine-readable `code` via StructuredContent
-// (and sometimes extra fields like status), leaving the text block unchanged,
-// so clients can branch on stable fields instead of string-matching prose.
+// (and sometimes extra fields like status), so clients can branch on stable
+// fields instead of string-matching prose, plus the text as `message`.
 
 const (
 	// validationErrorPrefix is the canonical prefix for all parameter/validation failures.
@@ -101,8 +101,7 @@ var assistantAuthEnvelopeCodes = map[string]struct{}{
 }
 
 // errorWithCode builds an error result whose text block is message and whose
-// StructuredContent carries {"code": code} — the single shaping point for all
-// coded error results.
+// StructuredContent carries {"code": code, "message": message}.
 func errorWithCode(code, message string) *mcp.CallToolResult {
 	return errorWithStructuredContent(code, message, nil)
 }
@@ -153,7 +152,35 @@ func errorWithStructuredContent(code, message string, fields map[string]any) *mc
 		structured[key] = value
 	}
 	res.StructuredContent = structured
+	mirrorErrorMessage(res)
 	return res
+}
+
+// errorMessageKey carries an error result's text in StructuredContent, because
+// Codex and VS Code show the model only StructuredContent when a result has it.
+const errorMessageKey = "message"
+
+// mirrorErrorMessage sets StructuredContent "message" to the result's text
+// blocks joined by blank lines. Call it again after any later change to the text.
+func mirrorErrorMessage(res *mcp.CallToolResult) {
+	if res == nil || !res.IsError {
+		return
+	}
+	texts := make([]string, 0, len(res.Content))
+	for _, content := range res.Content {
+		if text, ok := mcp.AsTextContent(content); ok && text.Text != "" {
+			texts = append(texts, text.Text)
+		}
+	}
+	if len(texts) == 0 {
+		return
+	}
+	structured, _ := toolerrors.NormalizeStructuredContent(res.StructuredContent)
+	if structured == nil {
+		structured = map[string]any{}
+	}
+	structured[errorMessageKey] = strings.Join(texts, "\n\n")
+	res.StructuredContent = structured
 }
 
 // ensureCodedToolError is the final safety net for registered tool handlers.
