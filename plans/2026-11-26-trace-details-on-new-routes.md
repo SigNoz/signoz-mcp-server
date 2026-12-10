@@ -138,7 +138,15 @@ Constraints:
   was not run.
 - After moving the pin to `4547ba6bf7` and `search` to the `search()` form: `make ci` passes. The
   live checks above were not repeated.
-- Not run: the e2e suite.
+- After moving the pin to the v0.154.0 release (`9a3653e19e`), with the e2e cast on SigNoz v0.154.0
+  and collector v0.144.17: `make ci` passes, and the e2e suite in CI passes (125 passed, 1 skipped as
+  on main). The three e2e tests that called this tool now check the overview for `traceId` alone,
+  the span list with and without `selectFields`, the whole span for `spanId`, and `NOT_FOUND` for an
+  unknown trace. The e2e fixture reads the paged service account list SigNoz v0.154.0 returns.
+- Review: the tool description now says `view` alone narrows the overview. That wording was not
+  evaluated; it matches what the handler already does. A thread span still over the limit after
+  its input messages are dropped is left as is; the result logs a WARN, and a fallback waits on
+  real use.
 
 ## Outcome
 
