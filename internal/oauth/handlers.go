@@ -70,6 +70,9 @@ const authFailureDisallowedSignozURL = "disallowed_signoz_url"
 const (
 	authFailureInstanceNotFound    = "instance_not_found"
 	authFailureInstanceUnreachable = "instance_unreachable"
+	// authFailureMCPServerURL marks a form submission whose instance URL is
+	// this MCP server's own address rather than a SigNoz workspace.
+	authFailureMCPServerURL = "mcp_server_url"
 )
 
 type authorizeTemplateData struct {
@@ -242,6 +245,26 @@ func (h *Handler) HandleAuthorizeSubmit(w http.ResponseWriter, r *http.Request) 
 	// allowlist rejection, bad credentials, unreachable or missing instance —
 	// is attributed to the tenant in mcp.oauth.failures.
 	r = r.WithContext(util.SetSigNozURL(r.Context(), normalizedURL))
+	// Users often paste the MCP server's address (the one their client is
+	// configured with) into the instance URL field. Probing it returns the MCP
+	// router's 404, which reads as "couldn't reach", so name the mistake
+	// instead. A deployment that serves SigNoz on the same origin keeps working.
+	if util.SameSigNozOrigin(normalizedURL, h.issuerURL()) && !util.SameSigNozOrigin(normalizedURL, h.config.URL) {
+		h.renderAuthorizePage(w, r, http.StatusBadRequest, authorizeTemplateData{
+			ClientID:            params.ClientID,
+			ClientName:          params.ClientName,
+			RedirectURI:         params.RedirectURI,
+			State:               params.State,
+			CodeChallenge:       params.CodeChallenge,
+			CodeChallengeMethod: params.CodeChallengeMethod,
+			Scope:               params.Scope,
+			SignozURL:           normalizedURL,
+			ErrorMessage:        "That's the address of this MCP server, not your SigNoz workspace. Enter the URL you use to open SigNoz in your browser, for example your-instance.signoz.cloud.",
+			ErrorCode:           "invalid_request",
+			FailureReason:       authFailureMCPServerURL,
+		})
+		return
+	}
 	// Reject disallowed backends before probing them, so the server never
 	// dials — or issues a token for — a host it will not serve.
 	if !h.config.AllowsInstanceURL(normalizedURL) {
