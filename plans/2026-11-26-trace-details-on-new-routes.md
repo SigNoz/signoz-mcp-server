@@ -33,12 +33,14 @@ conversation. The MCP server owns the envelope and three things the routes leave
 
 Constraints:
 
-- `SIGNOZ_SPEC_REF` points at the head of SigNoz/signoz#13745 (`4547ba6bf7`), so the client is
-  generated from a spec that has the routes.
-- That spec is newer than the last release in other places too. `make gen` also changed the
-  dashboard create and update input schemas, the saved view create and update descriptions (`audit`
-  as a source), the views and notification channel examples resources, and generated types the
-  server does not read differently.
+- `SIGNOZ_SPEC_REF` points at the SigNoz v0.154.0 release commit (`9a3653e19e`), the first release
+  with SigNoz/signoz#13745, so the client is generated from a spec that has the routes. The e2e
+  cast runs the v0.154.0 image with collector v0.144.17, the pair SigNoz's own integration CI runs.
+- Moving from v0.151.0 also changes things beyond the routes. `make gen` changed the dashboard
+  create and update input schemas (the `signoz/DistributionPanel` kind, which the v0.154.0 UI
+  renders), the field key and value lookup descriptions (`audit` as a source), the alert history
+  type (`relatedAuditLogsLink`), and the span type the routes return (optional fields and
+  descriptions).
 - Breaking (CMP-1): the result envelope changes, and `includeSpans` is retired with a coded
   validation error that names its replacement (CMP-2).
 

@@ -1382,6 +1382,191 @@
                 ],
                 "type": "object"
               },
+              "DashboardtypesDistributionAxes": {
+                "properties": {
+                  "x": {
+                    "allOf": [
+                      {
+                        "$ref": "#/$defs/DashboardtypesDistributionXAxis"
+                      }
+                    ],
+                    "description": "The bucket axis."
+                  },
+                  "y": {
+                    "allOf": [
+                      {
+                        "$ref": "#/$defs/DashboardtypesDistributionYAxis"
+                      }
+                    ],
+                    "description": "The count axis."
+                  }
+                },
+                "type": "object"
+              },
+              "DashboardtypesDistributionChartAppearance": {
+                "properties": {
+                  "percentiles": {
+                    "allOf": [
+                      {
+                        "$ref": "#/$defs/DashboardtypesDistributionPercentiles"
+                      }
+                    ],
+                    "description": "Percentile markers drawn across the bucket axis."
+                  }
+                },
+                "type": "object"
+              },
+              "DashboardtypesDistributionPanelSpec": {
+                "properties": {
+                  "axes": {
+                    "allOf": [
+                      {
+                        "$ref": "#/$defs/DashboardtypesDistributionAxes"
+                      }
+                    ],
+                    "description": "The X (bucket) axis range and Y (count) axis scale."
+                  },
+                  "chartAppearance": {
+                    "allOf": [
+                      {
+                        "$ref": "#/$defs/DashboardtypesDistributionChartAppearance"
+                      }
+                    ],
+                    "description": "Percentile markers."
+                  },
+                  "formatting": {
+                    "allOf": [
+                      {
+                        "$ref": "#/$defs/DashboardtypesPanelFormatting"
+                      }
+                    ],
+                    "description": "Unit and decimal precision of the bucket bounds; counts take no unit."
+                  },
+                  "legend": {
+                    "allOf": [
+                      {
+                        "$ref": "#/$defs/DashboardtypesLegend"
+                      }
+                    ],
+                    "description": "Legend placement and series colors."
+                  },
+                  "visualization": {
+                    "allOf": [
+                      {
+                        "$ref": "#/$defs/DashboardtypesDistributionVisualization"
+                      }
+                    ],
+                    "description": "The time range the bucket counts are summed over, and how groups stack."
+                  }
+                },
+                "type": "object"
+              },
+              "DashboardtypesDistributionPercentileValues": {
+                "items": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "maxItems": 5,
+                "type": "array",
+                "uniqueItems": true
+              },
+              "DashboardtypesDistributionPercentiles": {
+                "properties": {
+                  "enabled": {
+                    "description": "Whether percentile markers are drawn. Null draws them.",
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  },
+                  "values": {
+                    "allOf": [
+                      {
+                        "$ref": "#/$defs/DashboardtypesDistributionPercentileValues"
+                      }
+                    ],
+                    "description": "The percentiles to mark, each greater than 0 and less than 100, at most 5, no repeats. Null or omitted marks 50, 90 and 99; [] marks none."
+                  }
+                },
+                "required": [
+                  "values"
+                ],
+                "type": "object"
+              },
+              "DashboardtypesDistributionStackMode": {
+                "enum": [
+                  "normal",
+                  "none",
+                  "percent"
+                ],
+                "type": "string"
+              },
+              "DashboardtypesDistributionVisualization": {
+                "properties": {
+                  "stack": {
+                    "allOf": [
+                      {
+                        "$ref": "#/$defs/DashboardtypesDistributionStackMode"
+                      }
+                    ],
+                    "description": "How groups combine in a bucket: normal (default) stacks them, none draws them side by side, percent stacks them as shares of the bucket."
+                  },
+                  "timePreference": {
+                    "allOf": [
+                      {
+                        "$ref": "#/$defs/DashboardtypesTimePreference"
+                      }
+                    ],
+                    "description": "The time range the panel queries: global_time (default) follows the dashboard range; last_5_min, last_15_min, last_30_min, last_1_hr, last_6_hr, last_1_day, last_3_days, last_1_week or last_1_month pin a fixed window."
+                  }
+                },
+                "required": [
+                  "stack"
+                ],
+                "type": "object"
+              },
+              "DashboardtypesDistributionXAxis": {
+                "properties": {
+                  "max": {
+                    "description": "Buckets wholly above this value are hidden. Null shows them all.",
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "min": {
+                    "description": "Buckets wholly below this value are hidden. Null shows them all.",
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  }
+                },
+                "type": "object"
+              },
+              "DashboardtypesDistributionYAxis": {
+                "properties": {
+                  "scale": {
+                    "allOf": [
+                      {
+                        "$ref": "#/$defs/DashboardtypesDistributionYScale"
+                      }
+                    ],
+                    "description": "How counts are spaced: linear (default) or log."
+                  }
+                },
+                "required": [
+                  "scale"
+                ],
+                "type": "object"
+              },
+              "DashboardtypesDistributionYScale": {
+                "enum": [
+                  "linear",
+                  "log"
+                ],
+                "type": "string"
+              },
               "DashboardtypesDynamicVariableSignal": {
                 "enum": [
                   "traces",
@@ -2276,6 +2461,7 @@
                   "mapping": {
                     "signoz/AreaChartPanel": "#/$defs/DashboardtypesPanelPluginVariantGithubComSigNozSignozPkgTypesDashboardtypesAreaChartPanelSpec",
                     "signoz/BarChartPanel": "#/$defs/DashboardtypesPanelPluginVariantGithubComSigNozSignozPkgTypesDashboardtypesBarChartPanelSpec",
+                    "signoz/DistributionPanel": "#/$defs/DashboardtypesPanelPluginVariantGithubComSigNozSignozPkgTypesDashboardtypesDistributionPanelSpec",
                     "signoz/GeoMapPanel": "#/$defs/DashboardtypesPanelPluginVariantGithubComSigNozSignozPkgTypesDashboardtypesGeoMapPanelSpec",
                     "signoz/HeatmapPanel": "#/$defs/DashboardtypesPanelPluginVariantGithubComSigNozSignozPkgTypesDashboardtypesHeatmapPanelSpec",
                     "signoz/HistogramPanel": "#/$defs/DashboardtypesPanelPluginVariantGithubComSigNozSignozPkgTypesDashboardtypesHistogramPanelSpec",
@@ -2329,6 +2515,9 @@
                   },
                   {
                     "$ref": "#/$defs/DashboardtypesPanelPluginVariantGithubComSigNozSignozPkgTypesDashboardtypesTopListPanelSpec"
+                  },
+                  {
+                    "$ref": "#/$defs/DashboardtypesPanelPluginVariantGithubComSigNozSignozPkgTypesDashboardtypesDistributionPanelSpec"
                   }
                 ],
                 "type": "object"
@@ -2364,6 +2553,27 @@
                     "allOf": [
                       {
                         "$ref": "#/$defs/DashboardtypesBarChartPanelSpec"
+                      }
+                    ],
+                    "description": "The options for this panel kind. {} accepts every default."
+                  }
+                },
+                "required": [
+                  "kind",
+                  "spec"
+                ],
+                "type": "object"
+              },
+              "DashboardtypesPanelPluginVariantGithubComSigNozSignozPkgTypesDashboardtypesDistributionPanelSpec": {
+                "properties": {
+                  "kind": {
+                    "const": "signoz/DistributionPanel",
+                    "type": "string"
+                  },
+                  "spec": {
+                    "allOf": [
+                      {
+                        "$ref": "#/$defs/DashboardtypesDistributionPanelSpec"
                       }
                     ],
                     "description": "The options for this panel kind. {} accepts every default."
@@ -2632,7 +2842,7 @@
                         "$ref": "#/$defs/DashboardtypesPanelPlugin"
                       }
                     ],
-                    "description": "The visualization: kind is one of signoz/TimeSeriesPanel, signoz/BarChartPanel, signoz/AreaChartPanel, signoz/NumberPanel, signoz/PieChartPanel, signoz/TablePanel, signoz/HistogramPanel, signoz/ListPanel, signoz/TextPanel or signoz/HeatmapPanel, and spec holds that kind's options ({} accepts every default)."
+                    "description": "The visualization: kind is one of signoz/TimeSeriesPanel, signoz/BarChartPanel, signoz/AreaChartPanel, signoz/NumberPanel, signoz/PieChartPanel, signoz/TablePanel, signoz/HistogramPanel, signoz/ListPanel, signoz/TextPanel, signoz/HeatmapPanel or signoz/DistributionPanel, and spec holds that kind's options ({} accepts every default)."
                   },
                   "queries": {
                     "description": "The queries the panel runs. Use exactly one entry for a data panel and [] for signoz/TextPanel. To run several named queries or formulas, use one entry whose spec.plugin.kind is signoz/CompositeQuery and put the constituent queries in its plugin spec.",
@@ -2713,7 +2923,7 @@
                         "$ref": "#/$defs/Querybuildertypesv5RequestType"
                       }
                     ],
-                    "description": "The result shape the panel requests: time_series for time series, bar, area and histogram panels, scalar for number, table and pie panels, raw for list panels, heatmap for heatmap panels, trace for trace panels."
+                    "description": "The result shape the panel requests: time_series for time series, bar, area and histogram panels, scalar for number, table and pie panels, raw for list panels, heatmap for heatmap panels, distribution for distribution panels, trace for trace panels."
                   },
                   "spec": {
                     "allOf": [
@@ -2927,7 +3137,7 @@
                         "$ref": "#/$defs/DashboardtypesQueryPlugin"
                       }
                     ],
-                    "description": "The query: kind is one of signoz/BuilderQuery, signoz/AIBuilderQuery (builder query over AI observability traces), signoz/CompositeQuery (several named queries and formulas), signoz/Formula, signoz/PromQLQuery, signoz/ClickHouseSQL or signoz/TraceOperator, and spec holds that kind's query. Pie and table panels reject signoz/PromQLQuery; heatmap panels reject signoz/AIBuilderQuery and signoz/TraceOperator; list panels accept only signoz/BuilderQuery and signoz/AIBuilderQuery."
+                    "description": "The query: kind is one of signoz/BuilderQuery, signoz/AIBuilderQuery (builder query over AI observability traces), signoz/CompositeQuery (several named queries and formulas), signoz/Formula, signoz/PromQLQuery, signoz/ClickHouseSQL or signoz/TraceOperator, and spec holds that kind's query. Pie and table panels reject signoz/PromQLQuery; heatmap and distribution panels reject signoz/AIBuilderQuery and signoz/TraceOperator; list panels accept only signoz/BuilderQuery and signoz/AIBuilderQuery."
                   }
                 },
                 "required": [
@@ -9829,6 +10039,191 @@
                 ],
                 "type": "object"
               },
+              "DashboardtypesDistributionAxes": {
+                "properties": {
+                  "x": {
+                    "allOf": [
+                      {
+                        "$ref": "#/$defs/DashboardtypesDistributionXAxis"
+                      }
+                    ],
+                    "description": "The bucket axis."
+                  },
+                  "y": {
+                    "allOf": [
+                      {
+                        "$ref": "#/$defs/DashboardtypesDistributionYAxis"
+                      }
+                    ],
+                    "description": "The count axis."
+                  }
+                },
+                "type": "object"
+              },
+              "DashboardtypesDistributionChartAppearance": {
+                "properties": {
+                  "percentiles": {
+                    "allOf": [
+                      {
+                        "$ref": "#/$defs/DashboardtypesDistributionPercentiles"
+                      }
+                    ],
+                    "description": "Percentile markers drawn across the bucket axis."
+                  }
+                },
+                "type": "object"
+              },
+              "DashboardtypesDistributionPanelSpec": {
+                "properties": {
+                  "axes": {
+                    "allOf": [
+                      {
+                        "$ref": "#/$defs/DashboardtypesDistributionAxes"
+                      }
+                    ],
+                    "description": "The X (bucket) axis range and Y (count) axis scale."
+                  },
+                  "chartAppearance": {
+                    "allOf": [
+                      {
+                        "$ref": "#/$defs/DashboardtypesDistributionChartAppearance"
+                      }
+                    ],
+                    "description": "Percentile markers."
+                  },
+                  "formatting": {
+                    "allOf": [
+                      {
+                        "$ref": "#/$defs/DashboardtypesPanelFormatting"
+                      }
+                    ],
+                    "description": "Unit and decimal precision of the bucket bounds; counts take no unit."
+                  },
+                  "legend": {
+                    "allOf": [
+                      {
+                        "$ref": "#/$defs/DashboardtypesLegend"
+                      }
+                    ],
+                    "description": "Legend placement and series colors."
+                  },
+                  "visualization": {
+                    "allOf": [
+                      {
+                        "$ref": "#/$defs/DashboardtypesDistributionVisualization"
+                      }
+                    ],
+                    "description": "The time range the bucket counts are summed over, and how groups stack."
+                  }
+                },
+                "type": "object"
+              },
+              "DashboardtypesDistributionPercentileValues": {
+                "items": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "maxItems": 5,
+                "type": "array",
+                "uniqueItems": true
+              },
+              "DashboardtypesDistributionPercentiles": {
+                "properties": {
+                  "enabled": {
+                    "description": "Whether percentile markers are drawn. Null draws them.",
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  },
+                  "values": {
+                    "allOf": [
+                      {
+                        "$ref": "#/$defs/DashboardtypesDistributionPercentileValues"
+                      }
+                    ],
+                    "description": "The percentiles to mark, each greater than 0 and less than 100, at most 5, no repeats. Null or omitted marks 50, 90 and 99; [] marks none."
+                  }
+                },
+                "required": [
+                  "values"
+                ],
+                "type": "object"
+              },
+              "DashboardtypesDistributionStackMode": {
+                "enum": [
+                  "normal",
+                  "none",
+                  "percent"
+                ],
+                "type": "string"
+              },
+              "DashboardtypesDistributionVisualization": {
+                "properties": {
+                  "stack": {
+                    "allOf": [
+                      {
+                        "$ref": "#/$defs/DashboardtypesDistributionStackMode"
+                      }
+                    ],
+                    "description": "How groups combine in a bucket: normal (default) stacks them, none draws them side by side, percent stacks them as shares of the bucket."
+                  },
+                  "timePreference": {
+                    "allOf": [
+                      {
+                        "$ref": "#/$defs/DashboardtypesTimePreference"
+                      }
+                    ],
+                    "description": "The time range the panel queries: global_time (default) follows the dashboard range; last_5_min, last_15_min, last_30_min, last_1_hr, last_6_hr, last_1_day, last_3_days, last_1_week or last_1_month pin a fixed window."
+                  }
+                },
+                "required": [
+                  "stack"
+                ],
+                "type": "object"
+              },
+              "DashboardtypesDistributionXAxis": {
+                "properties": {
+                  "max": {
+                    "description": "Buckets wholly above this value are hidden. Null shows them all.",
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "min": {
+                    "description": "Buckets wholly below this value are hidden. Null shows them all.",
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  }
+                },
+                "type": "object"
+              },
+              "DashboardtypesDistributionYAxis": {
+                "properties": {
+                  "scale": {
+                    "allOf": [
+                      {
+                        "$ref": "#/$defs/DashboardtypesDistributionYScale"
+                      }
+                    ],
+                    "description": "How counts are spaced: linear (default) or log."
+                  }
+                },
+                "required": [
+                  "scale"
+                ],
+                "type": "object"
+              },
+              "DashboardtypesDistributionYScale": {
+                "enum": [
+                  "linear",
+                  "log"
+                ],
+                "type": "string"
+              },
               "DashboardtypesDynamicVariableSignal": {
                 "enum": [
                   "traces",
@@ -10723,6 +11118,7 @@
                   "mapping": {
                     "signoz/AreaChartPanel": "#/$defs/DashboardtypesPanelPluginVariantGithubComSigNozSignozPkgTypesDashboardtypesAreaChartPanelSpec",
                     "signoz/BarChartPanel": "#/$defs/DashboardtypesPanelPluginVariantGithubComSigNozSignozPkgTypesDashboardtypesBarChartPanelSpec",
+                    "signoz/DistributionPanel": "#/$defs/DashboardtypesPanelPluginVariantGithubComSigNozSignozPkgTypesDashboardtypesDistributionPanelSpec",
                     "signoz/GeoMapPanel": "#/$defs/DashboardtypesPanelPluginVariantGithubComSigNozSignozPkgTypesDashboardtypesGeoMapPanelSpec",
                     "signoz/HeatmapPanel": "#/$defs/DashboardtypesPanelPluginVariantGithubComSigNozSignozPkgTypesDashboardtypesHeatmapPanelSpec",
                     "signoz/HistogramPanel": "#/$defs/DashboardtypesPanelPluginVariantGithubComSigNozSignozPkgTypesDashboardtypesHistogramPanelSpec",
@@ -10776,6 +11172,9 @@
                   },
                   {
                     "$ref": "#/$defs/DashboardtypesPanelPluginVariantGithubComSigNozSignozPkgTypesDashboardtypesTopListPanelSpec"
+                  },
+                  {
+                    "$ref": "#/$defs/DashboardtypesPanelPluginVariantGithubComSigNozSignozPkgTypesDashboardtypesDistributionPanelSpec"
                   }
                 ],
                 "type": "object"
@@ -10811,6 +11210,27 @@
                     "allOf": [
                       {
                         "$ref": "#/$defs/DashboardtypesBarChartPanelSpec"
+                      }
+                    ],
+                    "description": "The options for this panel kind. {} accepts every default."
+                  }
+                },
+                "required": [
+                  "kind",
+                  "spec"
+                ],
+                "type": "object"
+              },
+              "DashboardtypesPanelPluginVariantGithubComSigNozSignozPkgTypesDashboardtypesDistributionPanelSpec": {
+                "properties": {
+                  "kind": {
+                    "const": "signoz/DistributionPanel",
+                    "type": "string"
+                  },
+                  "spec": {
+                    "allOf": [
+                      {
+                        "$ref": "#/$defs/DashboardtypesDistributionPanelSpec"
                       }
                     ],
                     "description": "The options for this panel kind. {} accepts every default."
@@ -11079,7 +11499,7 @@
                         "$ref": "#/$defs/DashboardtypesPanelPlugin"
                       }
                     ],
-                    "description": "The visualization: kind is one of signoz/TimeSeriesPanel, signoz/BarChartPanel, signoz/AreaChartPanel, signoz/NumberPanel, signoz/PieChartPanel, signoz/TablePanel, signoz/HistogramPanel, signoz/ListPanel, signoz/TextPanel or signoz/HeatmapPanel, and spec holds that kind's options ({} accepts every default)."
+                    "description": "The visualization: kind is one of signoz/TimeSeriesPanel, signoz/BarChartPanel, signoz/AreaChartPanel, signoz/NumberPanel, signoz/PieChartPanel, signoz/TablePanel, signoz/HistogramPanel, signoz/ListPanel, signoz/TextPanel, signoz/HeatmapPanel or signoz/DistributionPanel, and spec holds that kind's options ({} accepts every default)."
                   },
                   "queries": {
                     "description": "The queries the panel runs. Use exactly one entry for a data panel and [] for signoz/TextPanel. To run several named queries or formulas, use one entry whose spec.plugin.kind is signoz/CompositeQuery and put the constituent queries in its plugin spec.",
@@ -11160,7 +11580,7 @@
                         "$ref": "#/$defs/Querybuildertypesv5RequestType"
                       }
                     ],
-                    "description": "The result shape the panel requests: time_series for time series, bar, area and histogram panels, scalar for number, table and pie panels, raw for list panels, heatmap for heatmap panels, trace for trace panels."
+                    "description": "The result shape the panel requests: time_series for time series, bar, area and histogram panels, scalar for number, table and pie panels, raw for list panels, heatmap for heatmap panels, distribution for distribution panels, trace for trace panels."
                   },
                   "spec": {
                     "allOf": [
@@ -11374,7 +11794,7 @@
                         "$ref": "#/$defs/DashboardtypesQueryPlugin"
                       }
                     ],
-                    "description": "The query: kind is one of signoz/BuilderQuery, signoz/AIBuilderQuery (builder query over AI observability traces), signoz/CompositeQuery (several named queries and formulas), signoz/Formula, signoz/PromQLQuery, signoz/ClickHouseSQL or signoz/TraceOperator, and spec holds that kind's query. Pie and table panels reject signoz/PromQLQuery; heatmap panels reject signoz/AIBuilderQuery and signoz/TraceOperator; list panels accept only signoz/BuilderQuery and signoz/AIBuilderQuery."
+                    "description": "The query: kind is one of signoz/BuilderQuery, signoz/AIBuilderQuery (builder query over AI observability traces), signoz/CompositeQuery (several named queries and formulas), signoz/Formula, signoz/PromQLQuery, signoz/ClickHouseSQL or signoz/TraceOperator, and spec holds that kind's query. Pie and table panels reject signoz/PromQLQuery; heatmap and distribution panels reject signoz/AIBuilderQuery and signoz/TraceOperator; list panels accept only signoz/BuilderQuery and signoz/AIBuilderQuery."
                   }
                 },
                 "required": [

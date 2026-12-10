@@ -457,6 +457,40 @@ func (t *DashboardtypesPanelPlugin) MergeDashboardtypesPanelPluginVariantGithubC
 	return err
 }
 
+// AsDashboardtypesPanelPluginVariantGithubComSigNozSignozPkgTypesDashboardtypesDistributionPanelSpec returns the union data inside the DashboardtypesPanelPlugin as a DashboardtypesPanelPluginVariantGithubComSigNozSignozPkgTypesDashboardtypesDistributionPanelSpec
+func (t DashboardtypesPanelPlugin) AsDashboardtypesPanelPluginVariantGithubComSigNozSignozPkgTypesDashboardtypesDistributionPanelSpec() (DashboardtypesPanelPluginVariantGithubComSigNozSignozPkgTypesDashboardtypesDistributionPanelSpec, error) {
+	var body DashboardtypesPanelPluginVariantGithubComSigNozSignozPkgTypesDashboardtypesDistributionPanelSpec
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromDashboardtypesPanelPluginVariantGithubComSigNozSignozPkgTypesDashboardtypesDistributionPanelSpec overwrites any union data inside the DashboardtypesPanelPlugin as the provided DashboardtypesPanelPluginVariantGithubComSigNozSignozPkgTypesDashboardtypesDistributionPanelSpec
+func (t *DashboardtypesPanelPlugin) FromDashboardtypesPanelPluginVariantGithubComSigNozSignozPkgTypesDashboardtypesDistributionPanelSpec(v DashboardtypesPanelPluginVariantGithubComSigNozSignozPkgTypesDashboardtypesDistributionPanelSpec) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"signoz/DistributionPanel"}`))
+	t.union = b
+	return err
+}
+
+// MergeDashboardtypesPanelPluginVariantGithubComSigNozSignozPkgTypesDashboardtypesDistributionPanelSpec performs a merge with any union data inside the DashboardtypesPanelPlugin, using the provided DashboardtypesPanelPluginVariantGithubComSigNozSignozPkgTypesDashboardtypesDistributionPanelSpec
+func (t *DashboardtypesPanelPlugin) MergeDashboardtypesPanelPluginVariantGithubComSigNozSignozPkgTypesDashboardtypesDistributionPanelSpec(v DashboardtypesPanelPluginVariantGithubComSigNozSignozPkgTypesDashboardtypesDistributionPanelSpec) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"signoz/DistributionPanel"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
 func (t DashboardtypesPanelPlugin) Discriminator() (string, error) {
 	var discriminator struct {
 		Discriminator string `json:"kind"`
@@ -475,6 +509,8 @@ func (t DashboardtypesPanelPlugin) ValueByDiscriminator() (interface{}, error) {
 		return t.AsDashboardtypesPanelPluginVariantGithubComSigNozSignozPkgTypesDashboardtypesAreaChartPanelSpec()
 	case "signoz/BarChartPanel":
 		return t.AsDashboardtypesPanelPluginVariantGithubComSigNozSignozPkgTypesDashboardtypesBarChartPanelSpec()
+	case "signoz/DistributionPanel":
+		return t.AsDashboardtypesPanelPluginVariantGithubComSigNozSignozPkgTypesDashboardtypesDistributionPanelSpec()
 	case "signoz/GeoMapPanel":
 		return t.AsDashboardtypesPanelPluginVariantGithubComSigNozSignozPkgTypesDashboardtypesGeoMapPanelSpec()
 	case "signoz/HeatmapPanel":

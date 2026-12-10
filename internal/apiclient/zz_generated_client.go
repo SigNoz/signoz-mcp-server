@@ -32,16 +32,16 @@ type GetFieldsKeysParams struct {
 	// Signal The signal to look up keys in: traces, logs or metrics. Empty searches every signal.
 	Signal *apitypes.TelemetrytypesSignal `form:"signal,omitempty" json:"signal,omitempty"`
 
-	// Source The data source within the signal. Use meter for Cost Meter metrics; empty means the default source.
+	// Source The data source within the signal. Use audit for audit logs or meter for Cost Meter metrics; empty means the default source.
 	Source *apitypes.TelemetrytypesSource `form:"source,omitempty" json:"source,omitempty"`
 
 	// Limit Maximum number of results per signal. Defaults to 1000 for keys and 50 for values. For keys, intrinsic and materialized fields are added on top, and an empty signal applies the limit to traces, logs and metrics separately, so the response can exceed it.
 	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// StartUnixMilli Start of the lookup window in Unix milliseconds, rounded down to a 6 hour boundary. Ignored for key lookups and meter lookups; trace and log values apply it at calendar-day granularity; metric attribute values and relatedValues apply it. Omit for no lower bound.
+	// StartUnixMilli Start of the lookup window in Unix milliseconds, rounded down to a 6 hour boundary. Ignored for key lookups, audit lookups (fixed 30 day lookback) and meter lookups; trace and log values apply it at calendar-day granularity; metric attribute values and relatedValues apply it. Omit for no lower bound.
 	StartUnixMilli *int64 `form:"startUnixMilli,omitempty" json:"startUnixMilli,omitempty"`
 
-	// EndUnixMilli End of the lookup window in Unix milliseconds. Ignored for key lookups, trace and log value lookups and meter lookups; applied to metric attribute values and relatedValues. Omit for no upper bound.
+	// EndUnixMilli End of the lookup window in Unix milliseconds. Ignored for key lookups, trace and log value lookups, audit lookups (fixed 30 day lookback) and meter lookups; applied to metric attribute values and relatedValues. Omit for no upper bound.
 	EndUnixMilli *int64 `form:"endUnixMilli,omitempty" json:"endUnixMilli,omitempty"`
 
 	// FieldContext Restricts keys to one context: resource, attribute, scope, span, trace, log, body or metric. Applied to trace and log keys; metric attribute keys ignore it. Empty means any context.
@@ -65,16 +65,16 @@ type GetFieldsValuesParams struct {
 	// Signal The signal to look up keys in: traces, logs or metrics. Empty searches every signal.
 	Signal *apitypes.TelemetrytypesSignal `form:"signal,omitempty" json:"signal,omitempty"`
 
-	// Source The data source within the signal. Use meter for Cost Meter metrics; empty means the default source.
+	// Source The data source within the signal. Use audit for audit logs or meter for Cost Meter metrics; empty means the default source.
 	Source *apitypes.TelemetrytypesSource `form:"source,omitempty" json:"source,omitempty"`
 
 	// Limit Maximum number of results per signal. Defaults to 1000 for keys and 50 for values. For keys, intrinsic and materialized fields are added on top, and an empty signal applies the limit to traces, logs and metrics separately, so the response can exceed it.
 	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// StartUnixMilli Start of the lookup window in Unix milliseconds, rounded down to a 6 hour boundary. Ignored for key lookups and meter lookups; trace and log values apply it at calendar-day granularity; metric attribute values and relatedValues apply it. Omit for no lower bound.
+	// StartUnixMilli Start of the lookup window in Unix milliseconds, rounded down to a 6 hour boundary. Ignored for key lookups, audit lookups (fixed 30 day lookback) and meter lookups; trace and log values apply it at calendar-day granularity; metric attribute values and relatedValues apply it. Omit for no lower bound.
 	StartUnixMilli *int64 `form:"startUnixMilli,omitempty" json:"startUnixMilli,omitempty"`
 
-	// EndUnixMilli End of the lookup window in Unix milliseconds. Ignored for key lookups, trace and log value lookups and meter lookups; applied to metric attribute values and relatedValues. Omit for no upper bound.
+	// EndUnixMilli End of the lookup window in Unix milliseconds. Ignored for key lookups, trace and log value lookups, audit lookups (fixed 30 day lookback) and meter lookups; applied to metric attribute values and relatedValues. Omit for no upper bound.
 	EndUnixMilli *int64 `form:"endUnixMilli,omitempty" json:"endUnixMilli,omitempty"`
 
 	// FieldContext Restricts keys to one context: resource, attribute, scope, span, trace, log, body or metric. Applied to trace and log keys; metric attribute keys ignore it. Empty means any context.
