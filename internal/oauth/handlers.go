@@ -245,10 +245,9 @@ func (h *Handler) HandleAuthorizeSubmit(w http.ResponseWriter, r *http.Request) 
 	// allowlist rejection, bad credentials, unreachable or missing instance —
 	// is attributed to the tenant in mcp.oauth.failures.
 	r = r.WithContext(util.SetSigNozURL(r.Context(), normalizedURL))
-	// Users often paste the MCP server's address (the one their client is
-	// configured with) into the instance URL field. Probing it returns the MCP
-	// router's 404, which reads as "couldn't reach", so name the mistake
-	// instead. A deployment that serves SigNoz on the same origin keeps working.
+	// Users paste this MCP server's address here; probing it hits our own 404 and
+	// reads as "couldn't reach", so name the mistake. A SigNoz served on the same
+	// origin (SIGNOZ_URL) is still allowed.
 	if util.SameSigNozOrigin(normalizedURL, h.issuerURL()) && !util.SameSigNozOrigin(normalizedURL, h.config.URL) {
 		h.renderAuthorizePage(w, r, http.StatusBadRequest, authorizeTemplateData{
 			ClientID:            params.ClientID,
