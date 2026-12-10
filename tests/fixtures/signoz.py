@@ -219,13 +219,17 @@ def restore_service_account_key(endpoint: str) -> SigNoz:
     """Authenticate afresh and mint an in-memory key for the reused account."""
     __tracebackhide__ = True
     bearer_token = _login_as_root(endpoint, ROOT_EMAIL, ROOT_PASSWORD)
+    # The list is a page, so filter by name rather than scan the first page.
     response = requests.get(
         f"{endpoint}/api/v1/service_accounts",
+        params={"query": f"name = '{SERVICE_ACCOUNT_NAME}'"},
         headers={"Authorization": f"Bearer {bearer_token}"},
         timeout=10,
     )
     assert response.status_code == 200, "failed to list service accounts while restoring the reusable environment"
-    accounts = response.json().get("data", [])
+    page = response.json().get("data")
+    assert isinstance(page, dict), f"service account list is not a page: {type(page).__name__}"
+    accounts = page.get("serviceAccounts") or []
     service_account_id = next(
         (account.get("id") for account in accounts if account.get("name") == SERVICE_ACCOUNT_NAME),
         "",
