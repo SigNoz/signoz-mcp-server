@@ -97,12 +97,20 @@ def test_ai_span_rows_are_the_gen_ai_spans_of_ai_traces_newest_first(mcp_client:
 
 
 def test_trace_details_show_model_tokens_and_tool_per_span(mcp_client: MCPClient, seeded: Seeded) -> None:
-    """signoz_get_trace_details returns each span's gen_ai.* attributes, so an AI trace shows each call's model and usage."""
+    """A signoz_get_trace_details list returns the gen_ai.* attributes named in selectFields on each span, so an AI
+    trace shows each call's model and usage."""
     result = mcp_client.call_tool(
         "signoz_get_trace_details",
-        {"searchContext": "show this agent trace", "traceId": seeded.looping},
+        {
+            "searchContext": "show this agent trace",
+            "traceId": seeded.looping,
+            "scope": "all",
+            "selectFields": ["gen_ai.request.model", "gen_ai.usage.input_tokens", "gen_ai.tool.name"],
+        },
     )
-    spans = [span.get("attributes", {}) for span in query_range_rows(first_text_block(assert_tool_ok(result)))]
+    items = first_block_json(assert_tool_ok(result))["items"]
+    assert len(items) == LOOPING_SPAN_COUNT + 1, f"expected every span of the trace, the plain child included: {items}"
+    spans = [item["span"].get("attributes") or {} for item in items]
     llm_calls = [span for span in spans if span.get("gen_ai.request.model")]
     assert {span["gen_ai.request.model"] for span in llm_calls} == {"gpt-4o-mini"}, spans
     assert all(float(span["gen_ai.usage.input_tokens"]) == 1000 for span in llm_calls), llm_calls
