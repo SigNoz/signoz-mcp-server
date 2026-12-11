@@ -1,0 +1,99 @@
+{
+  "tool": "signoz_aggregate_logs",
+  "arguments": {
+    "aggregations": [
+      "count()"
+    ],
+    "requestType": "time_series",
+    "timeRange": "15m",
+    "stepInterval": 60,
+    "limit": 3
+  },
+  "isError": false,
+  "payload": {
+    "status": "success",
+    "data": {
+      "type": "time_series",
+      "meta": {
+        "rowsScanned": 57533650,
+        "bytesScanned": 913482672,
+        "durationMs": 705,
+        "stepIntervals": {
+          "A": 60
+        }
+      },
+      "data": {
+        "results": [
+          {
+            "queryName": "A",
+            "aggregations": [
+              {
+                "index": 0,
+                "alias": "__result_0",
+                "meta": {},
+                "series": [
+                  {
+                    "values": [
+                      {
+                        "timestamp": 1796576880000,
+                        "partial": true,
+                        "value": 277695
+                      },
+                      {
+                        "timestamp": 1796576820000,
+                        "value": 2752692
+                      },
+                      {
+                        "timestamp": 1796576760000,
+                        "value": 3694067
+                      },
+                      {
+                        "timestamp": 1796576700000,
+                        "value": 3786448
+                      },
+                      {
+                        "timestamp": 1796576640000,
+                        "value": 3775705
+                      },
+                      {
+                        "timestamp": 1796576580000,
+                        "value": 3736669
+                      },
+                      {
+                        "timestamp": 1796576520000,
+                        "value": 3739809
+                      },
+                      {
+                        "timestamp": 1796576460000,
+                        "value": 3747229
+                      },
+                      {
+                        "timestamp": 1796576400000,
+                        "value": 3900145
+                      },
+                      {
+                        "timestamp": 1796576340000,
+                        "value": 3729432
+                      },
+                      {
+                        "timestamp": 1796576280000,
+                        "value": 3712682
+                      },
+                      {
+                        "timestamp": 1796576220000,
+                        "value": 3744204
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "notes": [
+    "window queried: 2026-12-06T16:53:29.626Z to 2026-12-06T17:08:29.626Z (Unix ms 1796576009626 to 1796576909626)"
+  ]
+}

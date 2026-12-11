@@ -1,0 +1,693 @@
+{
+  "tool": "signoz_execute_builder_query",
+  "arguments": {
+    "query": {
+      "schemaVersion": "v1",
+      "start": 1796575980000,
+      "end": 1796576880000,
+      "requestType": "time_series",
+      "compositeQuery": {
+        "queries": [
+          {
+            "type": "builder_query",
+            "spec": {
+              "name": "A",
+              "signal": "traces",
+              "stepInterval": "60s",
+              "filter": {
+                "expression": "service.name IN ('checkout-svc', 'cart-svc', 'payment-svc')"
+              },
+              "aggregations": [
+                {
+                  "expression": "countIf(has_error = true)"
+                }
+              ],
+              "groupBy": [
+                {
+                  "name": "service.name",
+                  "fieldContext": "resource"
+                }
+              ]
+            }
+          },
+          {
+            "type": "builder_query",
+            "spec": {
+              "name": "B",
+              "signal": "traces",
+              "stepInterval": "60s",
+              "filter": {
+                "expression": "service.name IN ('checkout-svc', 'cart-svc', 'payment-svc')"
+              },
+              "aggregations": [
+                {
+                  "expression": "count()"
+                }
+              ],
+              "groupBy": [
+                {
+                  "name": "service.name",
+                  "fieldContext": "resource"
+                }
+              ]
+            }
+          },
+          {
+            "type": "builder_formula",
+            "spec": {
+              "name": "F1",
+              "expression": "A / B"
+            }
+          }
+        ]
+      }
+    }
+  },
+  "isError": false,
+  "payload": {
+    "status": "success",
+    "data": {
+      "type": "time_series",
+      "meta": {
+        "rowsScanned": 64888358,
+        "bytesScanned": 20810893385,
+        "durationMs": 1124,
+        "stepIntervals": {
+          "A": 60,
+          "B": 60,
+          "F1": 60
+        }
+      },
+      "data": {
+        "results": [
+          {
+            "queryName": "B",
+            "aggregations": [
+              {
+                "index": 0,
+                "alias": "__result_0",
+                "meta": {},
+                "series": [
+                  {
+                    "labels": [
+                      {
+                        "key": {
+                          "name": "service.name",
+                          "signal": "",
+                          "fieldContext": "",
+                          "fieldDataType": ""
+                        },
+                        "value": "checkout-svc"
+                      }
+                    ],
+                    "values": [
+                      {
+                        "timestamp": 1796576400000,
+                        "value": 1348095
+                      },
+                      {
+                        "timestamp": 1796576100000,
+                        "value": 1287656
+                      },
+                      {
+                        "timestamp": 1796576280000,
+                        "value": 1253866
+                      },
+                      {
+                        "timestamp": 1796576040000,
+                        "value": 1256759
+                      },
+                      {
+                        "timestamp": 1796575980000,
+                        "value": 1248887
+                      },
+                      {
+                        "timestamp": 1796576340000,
+                        "value": 1258887
+                      },
+                      {
+                        "timestamp": 1796576160000,
+                        "value": 1277657
+                      },
+                      {
+                        "timestamp": 1796576220000,
+                        "value": 1263191
+                      },
+                      {
+                        "timestamp": 1796576460000,
+                        "value": 1319157
+                      },
+                      {
+                        "timestamp": 1796576580000,
+                        "value": 1283082
+                      },
+                      {
+                        "timestamp": 1796576640000,
+                        "value": 1290924
+                      },
+                      {
+                        "timestamp": 1796576520000,
+                        "value": 1300661
+                      }
+                    ]
+                  },
+                  {
+                    "labels": [
+                      {
+                        "key": {
+                          "name": "service.name",
+                          "signal": "",
+                          "fieldContext": "",
+                          "fieldDataType": ""
+                        },
+                        "value": "cart-svc"
+                      }
+                    ],
+                    "values": [
+                      {
+                        "timestamp": 1796576160000,
+                        "value": 406658
+                      },
+                      {
+                        "timestamp": 1796576640000,
+                        "value": 405388
+                      },
+                      {
+                        "timestamp": 1796576280000,
+                        "value": 394873
+                      },
+                      {
+                        "timestamp": 1796576460000,
+                        "value": 411681
+                      },
+                      {
+                        "timestamp": 1796576340000,
+                        "value": 388995
+                      },
+                      {
+                        "timestamp": 1796575980000,
+                        "value": 390730
+                      },
+                      {
+                        "timestamp": 1796576520000,
+                        "value": 392362
+                      },
+                      {
+                        "timestamp": 1796576040000,
+                        "value": 382689
+                      },
+                      {
+                        "timestamp": 1796576220000,
+                        "value": 420585
+                      },
+                      {
+                        "timestamp": 1796576580000,
+                        "value": 428681
+                      },
+                      {
+                        "timestamp": 1796576100000,
+                        "value": 394708
+                      },
+                      {
+                        "timestamp": 1796576400000,
+                        "value": 403677
+                      }
+                    ]
+                  },
+                  {
+                    "labels": [
+                      {
+                        "key": {
+                          "name": "service.name",
+                          "signal": "",
+                          "fieldContext": "",
+                          "fieldDataType": ""
+                        },
+                        "value": "payment-svc"
+                      }
+                    ],
+                    "values": [
+                      {
+                        "timestamp": 1796576460000,
+                        "value": 15746
+                      },
+                      {
+                        "timestamp": 1796576280000,
+                        "value": 15320
+                      },
+                      {
+                        "timestamp": 1796576640000,
+                        "value": 15154
+                      },
+                      {
+                        "timestamp": 1796576160000,
+                        "value": 16547
+                      },
+                      {
+                        "timestamp": 1796576340000,
+                        "value": 15636
+                      },
+                      {
+                        "timestamp": 1796575980000,
+                        "value": 15626
+                      },
+                      {
+                        "timestamp": 1796576040000,
+                        "value": 14909
+                      },
+                      {
+                        "timestamp": 1796576400000,
+                        "value": 16218
+                      },
+                      {
+                        "timestamp": 1796576100000,
+                        "value": 15692
+                      },
+                      {
+                        "timestamp": 1796576580000,
+                        "value": 16604
+                      },
+                      {
+                        "timestamp": 1796576520000,
+                        "value": 14975
+                      },
+                      {
+                        "timestamp": 1796576220000,
+                        "value": 16280
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "queryName": "F1",
+            "aggregations": [
+              {
+                "index": 0,
+                "alias": "",
+                "meta": {},
+                "series": [
+                  {
+                    "labels": [
+                      {
+                        "key": {
+                          "name": "service.name",
+                          "signal": "",
+                          "fieldContext": "",
+                          "fieldDataType": ""
+                        },
+                        "value": "cart-svc"
+                      }
+                    ],
+                    "values": [
+                      {
+                        "timestamp": 1796575980000,
+                        "value": 0.000683
+                      },
+                      {
+                        "timestamp": 1796576040000,
+                        "value": 0.00057
+                      },
+                      {
+                        "timestamp": 1796576100000,
+                        "value": 0.000509
+                      },
+                      {
+                        "timestamp": 1796576160000,
+                        "value": 0.00062
+                      },
+                      {
+                        "timestamp": 1796576220000,
+                        "value": 0.000968
+                      },
+                      {
+                        "timestamp": 1796576280000,
+                        "value": 0.000742
+                      },
+                      {
+                        "timestamp": 1796576340000,
+                        "value": 0.000478
+                      },
+                      {
+                        "timestamp": 1796576400000,
+                        "value": 0.000555
+                      },
+                      {
+                        "timestamp": 1796576460000,
+                        "value": 0.00053
+                      },
+                      {
+                        "timestamp": 1796576520000,
+                        "value": 0.00102
+                      },
+                      {
+                        "timestamp": 1796576580000,
+                        "value": 0.000662
+                      },
+                      {
+                        "timestamp": 1796576640000,
+                        "value": 0.000486
+                      }
+                    ]
+                  },
+                  {
+                    "labels": [
+                      {
+                        "key": {
+                          "name": "service.name",
+                          "signal": "",
+                          "fieldContext": "",
+                          "fieldDataType": ""
+                        },
+                        "value": "payment-svc"
+                      }
+                    ],
+                    "values": [
+                      {
+                        "timestamp": 1796575980000,
+                        "value": 0
+                      },
+                      {
+                        "timestamp": 1796576040000,
+                        "value": 0
+                      },
+                      {
+                        "timestamp": 1796576100000,
+                        "value": 0
+                      },
+                      {
+                        "timestamp": 1796576160000,
+                        "value": 0
+                      },
+                      {
+                        "timestamp": 1796576220000,
+                        "value": 0
+                      },
+                      {
+                        "timestamp": 1796576280000,
+                        "value": 0
+                      },
+                      {
+                        "timestamp": 1796576340000,
+                        "value": 0
+                      },
+                      {
+                        "timestamp": 1796576400000,
+                        "value": 0
+                      },
+                      {
+                        "timestamp": 1796576460000,
+                        "value": 0
+                      },
+                      {
+                        "timestamp": 1796576520000,
+                        "value": 0
+                      },
+                      {
+                        "timestamp": 1796576580000,
+                        "value": 0
+                      },
+                      {
+                        "timestamp": 1796576640000,
+                        "value": 0
+                      }
+                    ]
+                  },
+                  {
+                    "labels": [
+                      {
+                        "key": {
+                          "name": "service.name",
+                          "signal": "",
+                          "fieldContext": "",
+                          "fieldDataType": ""
+                        },
+                        "value": "checkout-svc"
+                      }
+                    ],
+                    "values": [
+                      {
+                        "timestamp": 1796575980000,
+                        "value": 0
+                      },
+                      {
+                        "timestamp": 1796576040000,
+                        "value": 0
+                      },
+                      {
+                        "timestamp": 1796576100000,
+                        "value": 0
+                      },
+                      {
+                        "timestamp": 1796576160000,
+                        "value": 0
+                      },
+                      {
+                        "timestamp": 1796576220000,
+                        "value": 0
+                      },
+                      {
+                        "timestamp": 1796576280000,
+                        "value": 0
+                      },
+                      {
+                        "timestamp": 1796576340000,
+                        "value": 0
+                      },
+                      {
+                        "timestamp": 1796576400000,
+                        "value": 0
+                      },
+                      {
+                        "timestamp": 1796576460000,
+                        "value": 0
+                      },
+                      {
+                        "timestamp": 1796576520000,
+                        "value": 0
+                      },
+                      {
+                        "timestamp": 1796576580000,
+                        "value": 0
+                      },
+                      {
+                        "timestamp": 1796576640000,
+                        "value": 0
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "queryName": "A",
+            "aggregations": [
+              {
+                "index": 0,
+                "alias": "__result_0",
+                "meta": {},
+                "series": [
+                  {
+                    "labels": [
+                      {
+                        "key": {
+                          "name": "service.name",
+                          "signal": "",
+                          "fieldContext": "",
+                          "fieldDataType": ""
+                        },
+                        "value": "cart-svc"
+                      }
+                    ],
+                    "values": [
+                      {
+                        "timestamp": 1796576220000,
+                        "value": 407
+                      },
+                      {
+                        "timestamp": 1796576520000,
+                        "value": 401
+                      },
+                      {
+                        "timestamp": 1796576340000,
+                        "value": 186
+                      },
+                      {
+                        "timestamp": 1796576640000,
+                        "value": 197
+                      },
+                      {
+                        "timestamp": 1796576580000,
+                        "value": 284
+                      },
+                      {
+                        "timestamp": 1796576160000,
+                        "value": 252
+                      },
+                      {
+                        "timestamp": 1796576400000,
+                        "value": 224
+                      },
+                      {
+                        "timestamp": 1796576280000,
+                        "value": 293
+                      },
+                      {
+                        "timestamp": 1796576100000,
+                        "value": 201
+                      },
+                      {
+                        "timestamp": 1796576460000,
+                        "value": 218
+                      },
+                      {
+                        "timestamp": 1796575980000,
+                        "value": 267
+                      },
+                      {
+                        "timestamp": 1796576040000,
+                        "value": 218
+                      }
+                    ]
+                  },
+                  {
+                    "labels": [
+                      {
+                        "key": {
+                          "name": "service.name",
+                          "signal": "",
+                          "fieldContext": "",
+                          "fieldDataType": ""
+                        },
+                        "value": "checkout-svc"
+                      }
+                    ],
+                    "values": [
+                      {
+                        "timestamp": 1796576340000,
+                        "value": 0
+                      },
+                      {
+                        "timestamp": 1796576520000,
+                        "value": 0
+                      },
+                      {
+                        "timestamp": 1796576400000,
+                        "value": 0
+                      },
+                      {
+                        "timestamp": 1796575980000,
+                        "value": 0
+                      },
+                      {
+                        "timestamp": 1796576280000,
+                        "value": 0
+                      },
+                      {
+                        "timestamp": 1796576640000,
+                        "value": 0
+                      },
+                      {
+                        "timestamp": 1796576160000,
+                        "value": 0
+                      },
+                      {
+                        "timestamp": 1796576460000,
+                        "value": 0
+                      },
+                      {
+                        "timestamp": 1796576220000,
+                        "value": 0
+                      },
+                      {
+                        "timestamp": 1796576040000,
+                        "value": 0
+                      },
+                      {
+                        "timestamp": 1796576100000,
+                        "value": 0
+                      },
+                      {
+                        "timestamp": 1796576580000,
+                        "value": 0
+                      }
+                    ]
+                  },
+                  {
+                    "labels": [
+                      {
+                        "key": {
+                          "name": "service.name",
+                          "signal": "",
+                          "fieldContext": "",
+                          "fieldDataType": ""
+                        },
+                        "value": "payment-svc"
+                      }
+                    ],
+                    "values": [
+                      {
+                        "timestamp": 1796576340000,
+                        "value": 0
+                      },
+                      {
+                        "timestamp": 1796576220000,
+                        "value": 0
+                      },
+                      {
+                        "timestamp": 1796576460000,
+                        "value": 0
+                      },
+                      {
+                        "timestamp": 1796575980000,
+                        "value": 0
+                      },
+                      {
+                        "timestamp": 1796576520000,
+                        "value": 0
+                      },
+                      {
+                        "timestamp": 1796576160000,
+                        "value": 0
+                      },
+                      {
+                        "timestamp": 1796576280000,
+                        "value": 0
+                      },
+                      {
+                        "timestamp": 1796576640000,
+                        "value": 0
+                      },
+                      {
+                        "timestamp": 1796576400000,
+                        "value": 0
+                      },
+                      {
+                        "timestamp": 1796576580000,
+                        "value": 0
+                      },
+                      {
+                        "timestamp": 1796576040000,
+                        "value": 0
+                      },
+                      {
+                        "timestamp": 1796576100000,
+                        "value": 0
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "notes": [
+    "[Decisions applied]\n  query \"F1\": limit=100 (request-type default), order=__result desc (signal-safe default)\n  NOTE: time_series limits select top groups using the ordering across the entire time range; a short-lived spike can fall outside the selected groups."
+  ]
+}

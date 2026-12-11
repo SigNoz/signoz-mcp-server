@@ -194,6 +194,10 @@
       "description": "Run raw Query Builder v5 requests for formulas, PromQL, or ClickHouse SQL beyond the dedicated signal tools"
     },
     {
+      "name": "signoz_render_chart",
+      "description": "Chart a metric, log count, or span statistic over time: runs one time-series query through a query tool and returns its result unchanged; clients that support MCP Apps also draw it as an interactive chart"
+    },
+    {
       "name": "signoz_list_notification_channels",
       "description": "List paginated v2 channel summaries; use displayName for alert routing and get for provider settings"
     },
@@ -368,6 +372,12 @@
       "name": "Query Builder Request Examples",
       "description": "Read this when composing the query argument of signoz_execute_builder_query and a complete request shape is still needed after the signal's guide. It provides one query_range request from the SigNoz OpenAPI spec per query type (builder, formula, PromQL, ClickHouse SQL) and request type (raw, scalar, time_series) across logs, traces, and metrics.",
       "mimeType": "text/markdown"
+    },
+    {
+      "uri": "ui://signoz/chart-v1.html",
+      "name": "SigNoz Chart View",
+      "description": "HTML view that an MCP Apps host draws for a signoz_render_chart result. A host loads it by itself; an agent has no reason to read it.",
+      "mimeType": "text/html;profile=mcp-app"
     }
   ],
   "compatibility": {

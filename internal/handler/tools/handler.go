@@ -35,6 +35,10 @@ type Handler struct {
 	// checked helpers in registration.go.
 	registrationMu sync.RWMutex
 	registrations  map[registrationKey]struct{}
+	// validatedTools holds each registered tool's handler behind its schema
+	// validation, for a tool that runs another tool's query. Guarded by
+	// registrationMu.
+	validatedTools map[registrationKey]mcp.ToolHandlerFunc
 
 	// clientOverride, when non-nil, is returned by GetClient instead of
 	// looking up the cache. This exists solely to support unit testing

@@ -1,0 +1,74 @@
+{
+  "tool": "signoz_aggregate_traces",
+  "arguments": {
+    "aggregations": [
+      "count()"
+    ],
+    "groupBy": [
+      "service.name"
+    ],
+    "timeRange": "15m",
+    "limit": 3
+  },
+  "isError": false,
+  "payload": {
+    "status": "success",
+    "data": {
+      "type": "scalar",
+      "meta": {
+        "rowsScanned": 30925157,
+        "bytesScanned": 1336797136,
+        "durationMs": 336,
+        "stepIntervals": {
+          "A": 5
+        }
+      },
+      "data": {
+        "results": [
+          {
+            "queryName": "A",
+            "columns": [
+              {
+                "name": "service.name",
+                "signal": "",
+                "fieldContext": "",
+                "fieldDataType": "",
+                "queryName": "A",
+                "aggregationIndex": 0,
+                "meta": {},
+                "columnType": "group"
+              },
+              {
+                "name": "__result_0",
+                "signal": "",
+                "fieldContext": "",
+                "fieldDataType": "",
+                "queryName": "A",
+                "aggregationIndex": 0,
+                "meta": {},
+                "columnType": "aggregation"
+              }
+            ],
+            "data": [
+              [
+                "checkout-svc",
+                19090528
+              ],
+              [
+                "cart-svc",
+                5923249
+              ],
+              [
+                "payment-svc",
+                234149
+              ]
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "notes": [
+    "window queried: 2026-12-06T16:53:27.646Z to 2026-12-06T17:08:27.646Z (Unix ms 1796576007646 to 1796576907646)"
+  ]
+}

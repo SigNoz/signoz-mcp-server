@@ -64,6 +64,26 @@ func (h *Handler) hasRegistration(s *mcp.Server, kind registrationKind, key stri
 	return ok
 }
 
+// rememberValidatedTool keeps a tool's handler as it stands behind schema
+// validation and before error coding and panic recovery. A tool that runs
+// another tool's query calls this handler, so the arguments get that tool's
+// validation notices while the outer call still owns the error code, the
+// authorization hint, and the tool name in telemetry.
+func (h *Handler) rememberValidatedTool(s *mcp.Server, name string, handler mcp.ToolHandlerFunc) {
+	h.registrationMu.Lock()
+	defer h.registrationMu.Unlock()
+	if h.validatedTools == nil {
+		h.validatedTools = make(map[registrationKey]mcp.ToolHandlerFunc)
+	}
+	h.validatedTools[registrationKey{server: s, kind: registrationTool, name: name}] = handler
+}
+
+func (h *Handler) validatedTool(s *mcp.Server, name string) mcp.ToolHandlerFunc {
+	h.registrationMu.RLock()
+	defer h.registrationMu.RUnlock()
+	return h.validatedTools[registrationKey{server: s, kind: registrationTool, name: name}]
+}
+
 func (h *Handler) registerTool(s *mcp.Server, tool mcp.Tool, handler mcp.ToolHandlerFunc) {
 	h.claimRegistration(s, registrationTool, tool.Name)
 	s.AddTool(&tool, mcp.AdaptToolHandler(handler))

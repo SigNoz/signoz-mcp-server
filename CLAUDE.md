@@ -10,8 +10,8 @@ contracts.
 
 - `make ci`: run before pushing. Runs everything the PR gate runs except the live e2e suite:
   `check-fmt`, `lint` (golangci-lint pinned to CI's version), `check-deps`, `check-build`,
-  `test-race`, `check-guardrails`, `check-protocol`, `check-conformance`, `check-e2e-style`, and
-  `check-repo-docs`. Each step is also its own target. Needs Node, uv, goimports
+  `test-race`, `check-guardrails`, `check-protocol`, `check-conformance`, `check-apps`,
+  `check-e2e-style`, and `check-repo-docs`. Each step is also its own target. Needs Node, uv, goimports
   (`make install-goimports`), and GNU `timeout` (on macOS, `brew install coreutils`). CI uses
   Go 1.26; run `GOTOOLCHAIN=go1.26.11 make ci` locally to use the minimum patched toolchain.
 - `make test`: all Go tests, verbose. One test: `go test ./internal/handler/tools -run TestName -count=1`.
@@ -27,6 +27,10 @@ contracts.
   `signoz://*/examples` resources (`tools/specgen/specgen.py`). Takes several minutes and needs a
   `gh` login that can read SigNoz/skaff; `make gen-spec` regenerates only the schemas and
   examples and needs neither. `make gen-check` fails when any committed generated file is stale.
+- `make apps`: rebuild the MCP Apps views in `internal/mcpapps/assets/` from `mcp-apps/`. They are
+  embedded in the binary; never hand-edit them. Commit the rebuilt file with the source change, and
+  update its `size`, `serializedLength`, and `sha256` in the wire catalog (`mcp-apps/README.md`).
+  `make check-apps` type-checks and tests the views and fails when the committed build is stale.
 - `make check-repo-docs READY=1`: the plan rules CI applies once a PR leaves draft.
 
 ## Tests
