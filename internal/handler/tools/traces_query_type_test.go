@@ -74,6 +74,10 @@ func TestSearchTraces_QueryTypeRequestTypeAndOrderByReachSigNoz(t *testing.T) {
 		{"AI trace rows leave the order to SigNoz", map[string]any{"requestType": "trace", "queryType": "builder_ai_query"}, "builder_ai_query", "trace", ""},
 		{"AI trace rows with a per-trace orderBy", map[string]any{"requestType": "trace", "queryType": "builder_ai_query", "orderBy": "trace.estimated_total_cost desc"}, "builder_ai_query", "trace",
 			`[{"key":{"name":"trace.estimated_total_cost"},"direction":"desc"}]`},
+		{"AI trace rows ordered by timestamp use the latest activity", map[string]any{"requestType": "trace", "queryType": "builder_ai_query", "orderBy": "timestamp asc"}, "builder_ai_query", "trace",
+			`[{"key":{"name":"trace.last_activity_time"},"direction":"asc"}]`},
+		{"AI span rows keep a timestamp orderBy", map[string]any{"queryType": "builder_ai_query", "orderBy": "timestamp asc"}, "builder_ai_query", "raw",
+			`[{"key":{"name":"timestamp"},"direction":"asc"}]`},
 		{"an unknown requestType runs as span rows", map[string]any{"requestType": "spans"}, "builder_query", "raw", newestFirst},
 		{"an unknown queryType runs as builder_query", map[string]any{"queryType": "builder_llm_query"}, "builder_query", "raw", newestFirst},
 	}
