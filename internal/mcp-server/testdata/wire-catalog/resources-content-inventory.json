@@ -254,8 +254,8 @@
         "kind": "text",
         "uri": "signoz://notification-channel/examples",
         "mimeType": "text/markdown",
-        "serializedLength": 17379,
-        "sha256": "81948c034fa03006367b06e57ace4868ec513506e8726fc3107ce7a318c1bec2"
+        "serializedLength": 17395,
+        "sha256": "72e4e255de932f14acd0322a18b191dd59d93729ca8f732d5f8a72efabd672ea"
       }
     ]
   },
@@ -306,8 +306,8 @@
         "kind": "text",
         "uri": "signoz://view/examples",
         "mimeType": "text/markdown",
-        "serializedLength": 7592,
-        "sha256": "171ce27307b1875b20679f9d56cd92846d5daca5a949bf586a3e39228d14a793"
+        "serializedLength": 9072,
+        "sha256": "806c8409cf7312727a1f698f15582784ce64d918a940faf3be855db1b29ea128"
       }
     ]
   },

@@ -6,6 +6,7 @@ package apitypes
 // Defines values for SavedviewtypesSource.
 const (
 	SavedviewtypesSourceAiObservability SavedviewtypesSource = "ai_observability"
+	SavedviewtypesSourceAudit           SavedviewtypesSource = "audit"
 	SavedviewtypesSourceLogs            SavedviewtypesSource = "logs"
 	SavedviewtypesSourceMeter           SavedviewtypesSource = "meter"
 	SavedviewtypesSourceMetrics         SavedviewtypesSource = "metrics"
@@ -16,6 +17,8 @@ const (
 func (e SavedviewtypesSource) Valid() bool {
 	switch e {
 	case SavedviewtypesSourceAiObservability:
+		return true
+	case SavedviewtypesSourceAudit:
 		return true
 	case SavedviewtypesSourceLogs:
 		return true

@@ -10,12 +10,12 @@ spec:
     kind: sqlite
   signoz:
     spec:
-      # Pinned to the v0.151.0 release artifacts (upstream source commit
-      # 9d5c5871cb56d139a0c4006a30e0d026f706ab07). Foundry defaults both
+      # Pinned to the v0.154.0 release artifacts (upstream source commit
+      # 9a3653e19e7acd6c6ed9a2281560e078f86a2ea7). Foundry defaults both
       # images to latest, so the digests below are required to prevent drift.
       # The collector is versioned separately; see the ingester pin below.
-      image: signoz/signoz@sha256:27cfe2131b3c5f398dcc8b63bb3c76126fd2dc422339b62f3e603b937bdc4140
-      version: v0.151.0
+      image: signoz/signoz@sha256:333974a33999298691a598aec35721a8a231a62030dc97f9cbb5424626c2d6c8
+      version: v0.154.0
       # Provision a root admin user on first boot so the e2e tests can log in
       # without the interactive /api/v1/register flow. These must match
       # ROOT_EMAIL / ROOT_PASSWORD in fixtures/signoz.py.
@@ -33,11 +33,11 @@ spec:
         SIGNOZ_STATSREPORTER_ENABLED: "false"
   ingester:
     spec:
-      # Collector v0.144.16 is the first release whose migrations create the
-      # signoz_audit database that audit queries read; foundry runs the
-      # telemetry-store migrations with this image. SigNoz v0.151.0's dev setup
-      # still runs v0.144.15, but its own e2e CI runs v0.144.16-rc.1. SigNoz
+      # Pinned to v0.144.17, the collector SigNoz v0.154.0's own integration CI
+      # runs (its dev setup still runs v0.144.15). v0.144.16 is the first release
+      # whose migrations create the signoz_audit database that audit queries
+      # read; foundry runs the telemetry-store migrations with this image. SigNoz
       # pushes an OpAMP config with the signozspanmapper and signozllmpricing
       # processors; older collectors reject it and never open the OTLP ports.
-      image: signoz/signoz-otel-collector@sha256:a3326375d0c398a98ffb98af3087a008bc98fb9ca8866c283bcb936db8305060
-      version: v0.144.16
+      image: signoz/signoz-otel-collector@sha256:e5ccade95ecb4c4f503f9899d82a46cb85f7819cb4c52680bd3ced1868af3104
+      version: v0.144.17
