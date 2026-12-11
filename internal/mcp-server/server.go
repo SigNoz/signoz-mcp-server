@@ -1072,6 +1072,7 @@ const (
 	authModeAuthorizationBearer = "authorization-bearer"
 	authModeOAuthAccessToken    = "oauth-access-token"
 	authModeConfigAPIKey        = "config-api-key"
+	authModeImpersonation       = "impersonation"
 
 	authFailureExpiredOAuthToken   = "expired_oauth_token"
 	authFailureInvalidOAuthToken   = "invalid_oauth_token"
@@ -1270,6 +1271,9 @@ func (m *MCPServer) authMiddleware(next http.Handler) http.Handler {
 			ctx = util.SetAPIKey(ctx, apiKey)
 			ctx = util.SetAuthHeader(ctx, "SIGNOZ-API-KEY")
 			m.logger.DebugContext(ctx, "Using API key from environment config")
+		} else if m.config.ImpersonationEnabled {
+			authMode = authModeImpersonation
+			m.logger.DebugContext(ctx, "Sending the request without a credential; impersonation is enabled")
 		} else {
 			m.logAuthFailure(ctx, r, http.StatusUnauthorized, authFailureMissingCredential, authMode, "No API key found in headers or environment")
 			if m.config.OAuthEnabled {
@@ -1307,9 +1311,9 @@ func (m *MCPServer) authMiddleware(next http.Handler) http.Handler {
 			normalized = m.config.ResolveInstanceURL(normalized)
 			// Set the SigNoz URL on ctx first so an allowlist rejection is attributed.
 			ctx = util.SetSigNozURL(ctx, normalized)
-			// The server-held key belongs to SIGNOZ_URL only. A caller who
-			// picks another instance must bring the credential for it.
-			if authMode == authModeConfigAPIKey && normalized != m.config.URL {
+			// The server-held key, and impersonation, belong to SIGNOZ_URL only.
+			// A caller who picks another instance must bring the credential for it.
+			if (authMode == authModeConfigAPIKey || authMode == authModeImpersonation) && normalized != m.config.URL {
 				m.logAuthFailure(ctx, r, http.StatusUnauthorized, authFailureMissingCredential, authMode, "X-SigNoz-URL differs from SIGNOZ_URL and the request carries no credential")
 				if m.config.OAuthEnabled {
 					m.setOAuthChallenge(w, "")
