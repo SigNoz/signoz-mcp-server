@@ -225,8 +225,11 @@ every arm.
 
 2026-12-12, after the review fixes and the rubric restore: `go vet ./...`, `go test ./...`,
 `check-fmt`, `check-guardrails` (18 tests), `check-repo-docs` with and without `READY=1`, lint on the
-four changed packages (0 issues), and `actionlint` on `pr-title.yaml` pass. The full `make ci` below
-was not rerun.
+four changed packages (0 issues), and `actionlint` on `pr-title.yaml` pass.
+
+2026-12-13, `make ci` on a clean checkout of the PR commit: every target passes (lint 0 issues, 18
+guarded tests, protocol and 12 conformance scenarios). `check-deps` failed only on a locally modified
+`gopsutil` in the Go module cache and verifies all modules with a fresh `GOMODCACHE`.
 
 `make ci` on the 2026-12-06 tree: every target passes. Two need a note: `lint` fails in place only on the
 untracked local `cmd/docs-eval-derive/` and reports 0 issues on a clean export of tracked files;
