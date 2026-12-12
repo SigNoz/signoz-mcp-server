@@ -138,8 +138,8 @@ converted: `//nolint` naming (2 uses, both compliant) and test names after ticke
 ### 2026-12-13 — Ship as one PR
 
 - Decision (maintainer): one draft PR, not a split by concern.
-- Rationale: the checks and the deletions depend on each other; each deleted rule is safe to drop
-  only because a check now enforces it, so reviewing them apart would hide that link.
+- Author's note: the checks and the deletions depend on each other; most deleted rules are safe to
+  drop only because a check now enforces them.
 
 ## Reference Links
 
@@ -229,7 +229,10 @@ four changed packages (0 issues), and `actionlint` on `pr-title.yaml` pass.
 
 2026-12-13, `make ci` on a clean checkout of the PR commit: every target passes (lint 0 issues, 18
 guarded tests, protocol and 12 conformance scenarios). `check-deps` failed only on a locally modified
-`gopsutil` in the Go module cache and verifies all modules with a fresh `GOMODCACHE`.
+`gopsutil` in the Go module cache and verifies all modules with a fresh `GOMODCACHE`. After rebasing
+onto `origin/main` at `8ffa4028` (no conflicts; main had edited ERR-1 in the rubric, `README.md`, and
+`RELEASE.md`), `go vet ./...`, `go test ./...`, `check-fmt`, `check-guardrails`, and
+`check-repo-docs` with and without `READY=1` pass again.
 
 `make ci` on the 2026-12-06 tree: every target passes. Two need a note: `lint` fails in place only on the
 untracked local `cmd/docs-eval-derive/` and reports 0 issues on a clean export of tracked files;
@@ -257,8 +260,9 @@ HEAD root rules deleted with arm A's text that neither task exercised (restore o
 it matters): the default issue repo (`SigNoz/nerve-pod`) and the `Context:` line in issues; proving
 both protocol eras on every transport for runtime changes; updating `docs/architecture.md` on
 architecture changes; the PR-babysitting loop; `actionlint` on changed workflows; comment style;
-`//nolint` naming; no SigNoz versions in README tool sections (string literals are linted, README is
-not); and the `make gen-spec`, `gen-check`, `docs-index`, and `check-repo-docs READY=1` details. The
+`//nolint` naming; and the `make gen-spec`, `gen-check`, `docs-index`, and `check-repo-docs READY=1`
+details. No SigNoz versions in README tool sections is now checked by
+`TestGuardrail_ClientVisibleTextStyle` (Key Decisions, 2026-12-12). The
 typed-schema `searchContext` gotcha moved into the failure message of
 `TestIntegration_AllToolsExposeSearchContext`. The PR-title check runs in its own
 `pr-title.yaml` workflow so an edited title reruns it.
