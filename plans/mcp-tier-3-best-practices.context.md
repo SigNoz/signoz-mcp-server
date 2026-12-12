@@ -15,7 +15,7 @@
 - [SigNoz/nerve-pod#34](https://github.com/SigNoz/nerve-pod/issues/34)
 - [Reconciled Tier 3 reviewer plan](https://github.com/SigNoz/nerve-pod/issues/34#issuecomment-5010045025)
 - [Tool descriptions and resources best practices](https://github.com/SigNoz/nerve-pod/issues/34#issuecomment-5014863452)
-- [Tier 1 guardrail policy](../guardrails/README.md)
+- [Tier 1 guardrail policy](https://github.com/SigNoz/signoz-mcp-server/blob/bfa8835e/guardrails/README.md)
 
 ## Key Decisions & Discussion Log
 

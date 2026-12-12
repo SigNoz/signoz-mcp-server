@@ -28,6 +28,57 @@ const (
 	MaxDocsIndexBatchSize             = 128
 )
 
+// ClientVisibleTextPackages hold the hand-written strings MCP clients read:
+// tool, parameter, resource, prompt, and instruction text, result notes, and
+// tool errors. TestGuardrail_ClientVisibleTextStyle lints their string
+// literals; generated files and _test.go files are skipped.
+var ClientVisibleTextPackages = []string{
+	"internal/handler/tools",
+	"internal/mcp-server",
+	"pkg/alert",
+	"pkg/dashboard",
+	"pkg/instructions",
+	"pkg/metricsrules",
+	"pkg/notificationchannel",
+	"pkg/prompts",
+	"pkg/promql",
+	"pkg/querybuilder",
+	"pkg/toolerrors",
+	"pkg/views",
+}
+
+// BannedClientPhrases are the words and empty phrases banned from
+// client-visible text.
+var BannedClientPhrases = []string{
+	"delve", "foster", "leverage", "utilize", "facilitate", "empower", "streamline", "robust",
+	"seamless", "cutting-edge", "paradigm shift", "game changer", "transformative", "elevate",
+	"embark", "supercharge", "harness", "ever-evolving", "meticulous", "intricate", "paramount",
+	"realm", "tapestry", "beacon", "multifaceted",
+	"it's worth noting", "it's important to note", "at the end of the day", "when it comes to",
+	"at its core", "in today's world", "the reality is", "going forward",
+}
+
+// GrandfatheredClientTextEmDashes are em dashes that shipped before the lint.
+// Each entry matches part of one line; remove an entry when its text changes.
+var GrandfatheredClientTextEmDashes = []string{
+	`) — all matching results returned (hasMore=false).`,
+	`rows — all matching results returned (hasMore=false).`,
+	`) — more results likely exist (hasMore=true).`,
+	`rows — more results exist (hasMore=true).`,
+	`) — more results exist (hasMore=true).`,
+	`cap) — all ranked metrics returned for this window (hasMore=false).`,
+	`Dashboard list filter — the "filter" argument of signoz_list_dashboards`,
+	`http.response.status_code number — HTTP status code attribute`,
+}
+
+// HandWrittenUpstreamRoutes are the SigNoz routes called outside the generated
+// client because the pinned spec lacks them. Each needed maintainer approval.
+var HandWrittenUpstreamRoutes = []string{
+	"/api/v1/dependency_graph",
+	"/api/v2/service/top_operations",
+	"/api/v2/services",
+}
+
 // OfficialServerAliases are published in first-party setup examples or sent
 // during initialize. Some clients combine alias + separator + tool name.
 var OfficialServerAliases = []string{"signoz", "signoz-mcp-server", "SigNozMCP"}

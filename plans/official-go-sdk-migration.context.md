@@ -12,7 +12,7 @@
 - [Official MCP conformance framework](https://github.com/modelcontextprotocol/conformance)
 - [mark3labs/mcp-go#928 — 2026-07-28 support](https://github.com/mark3labs/mcp-go/issues/928)
 - [`docs/mcp-best-practices.md`](../docs/mcp-best-practices.md)
-- [`guardrails/README.md`](../guardrails/README.md)
+- [`guardrails/README.md`](https://github.com/SigNoz/signoz-mcp-server/blob/bfa8835e/guardrails/README.md)
 - [`plans/stateless-server.plan.md`](stateless-server.plan.md)
 - [`plans/mcp-go-v0.56-upgrade.plan.md`](mcp-go-v0.56-upgrade.plan.md)
 - [`plans/mcp-tier-2-protocol-client-lanes.plan.md`](mcp-tier-2-protocol-client-lanes.plan.md)

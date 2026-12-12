@@ -109,8 +109,8 @@ func TestGuardrail_WireContractBudgets(t *testing.T) {
 			}
 		}
 
-		// Concept handles anchored by docs/client-visible-writing-style.md; the
-		// rest of each description is pinned by the wire catalog.
+		// Concept handles are reused verbatim across descriptions and instructions,
+		// so a reword lands everywhere at once; the wire catalog pins the rest.
 		conceptHandles := map[string][]string{
 			"signoz_create_alert":     {"same still-current prepared operation"},
 			"signoz_update_alert":     {"full replacement", "same still-current prepared operation"},

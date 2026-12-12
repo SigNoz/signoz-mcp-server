@@ -2,8 +2,7 @@ package tools
 
 // Parameter descriptions for the query tools (logs, traces, and metrics) and
 // the one every tool shares, kept in one file so a teaching change lands in
-// one place and shared wording stays identical across tools. Client-visible
-// text: see docs/client-visible-writing-style.md.
+// one place and shared wording stays identical across tools.
 
 // Shared by every tool.
 const (

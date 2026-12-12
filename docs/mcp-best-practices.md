@@ -1,13 +1,18 @@
 # MCP Best Practices
 
-This guide is the authoring standard for every client-visible MCP surface this
+This guide is the review standard for every client-visible MCP surface this
 server exposes: tool names, input/output schemas, descriptions, annotations,
 results, errors, resources, resource templates, prompts, and server
-instructions. It governs qualitative design judgment — the things a reviewer
-must weigh against a diff. Deterministic, countable enforcement (byte budgets,
-schema-shape inventories, retry/replay rules, URI resolution, telemetry
-measurement) lives in [`guardrails/README.md`](../guardrails/README.md) and CI;
-this guide never duplicates those numbers or commands.
+instructions. It governs the design judgment a reviewer weighs against a diff.
+Agents get the short version in `CLAUDE.md`; this guide is for reviewers and
+for anyone designing a new surface.
+
+Countable rules (byte budgets, schema shapes, retry and replay, URI resolution,
+README and manifest names, writing mechanics) are CI tests: the
+`TestGuardrail_*` tests listed in `guardrails/tests.txt`, with their limits in
+`guardrails/policy.go`, and the integration tests in `internal/mcp-server`.
+Their failures say what to fix, so this guide does not repeat their numbers. A
+rule marked **Checked** has such a test; review only the judgment around it.
 
 **Normative language.** `MUST`/`MUST NOT` are binding: violating one requires a
 justified exception recorded in the planning record or PR description.
@@ -111,7 +116,10 @@ evolution.
   type. Descriptions MAY clarify accepted forms but cannot substitute for the
   schema. Normalizing a form the advertised schema rejects makes the contract
   dishonest; advertising a form the handler rejects makes it broken. Both
-  MUST NOT happen.
+  MUST NOT happen. **Checked** for top-level scalars:
+  `TestIntegration_TopLevelScalarParametersAdvertiseStringForms`,
+  `TestAdvertisedSchemasAdmitEveryArgumentFormHandlersRead`, and
+  `TestHandlersReadScalarArgumentsThroughLooseParsers`.
 - **[SCH-2]** Unparseable, ambiguous, or semantically invalid values MUST be
   rejected with field-specific recovery guidance. A supplied-but-invalid value
   MUST NOT be silently replaced with a default — silent substitution answers a
@@ -127,12 +135,11 @@ evolution.
   `signoz_get_field_values`) or resource.
 - **[SCH-5] `searchContext`.** Every tool's input schema MUST expose a
   top-level `searchContext` string carrying the user's original request
-  verbatim. It MUST NOT appear in the JSON Schema `required` list and MUST NOT
-  be described as optional. Treat it as advisory metadata at runtime. A
-  missing or malformed value MUST NOT block an otherwise valid call. Keep it
-  out of upstream requests, including when it appears directly inside `query`
-  on `signoz_execute_builder_query`. (Mechanics for typed schemas are in
-  `CLAUDE.md`.)
+  verbatim, not required and not described as optional (**Checked**:
+  `TestIntegration_AllToolsExposeSearchContext`). Treat it as advisory
+  metadata at runtime. A missing or malformed value MUST NOT block an
+  otherwise valid call. Keep it out of upstream requests, including when it
+  appears directly inside `query` on `signoz_execute_builder_query`.
 - **[SCH-6]** Inputs SHOULD be shaped for the agent's task (flat, task-named
   parameters like `filter`, `limit`, `start`/`end`), not mirror the backend
   payload structure, except for deliberate body-carrying tools (dashboard/alert
@@ -172,7 +179,20 @@ evolution.
   real SigNoz shapes and stay valid against the current handler.
 - **[DSC-5]** Descriptions MUST NOT contain backend routes, implementation
   history, volatile catalogs (current workspace values, version tables), or
-  guarantees the handler does not enforce.
+  guarantees the handler does not enforce. SigNoz version numbers are
+  **Checked** by `TestGuardrail_ClientVisibleTextStyle`.
+- **[DSC-6] Plain, concrete client text.** Client-visible strings are
+  instructions an agent executes. Name the tool, field, default, or limit
+  ("capped at the top 100", not "use top 100"); use active voice; state rules
+  as rules, without rhetorical contrasts, puffery, recap endings, or trailing
+  "-ing" analysis clauses. Keep concept handles such as "same still-current
+  prepared operation" and "full replacement" verbatim: they are shared across
+  descriptions, instructions, and `TestGuardrail_WireContractBudgets`, so
+  reword one everywhere at once or not at all. Em dashes in prose, banned
+  words, and empty phrases are **Checked** by
+  `TestGuardrail_ClientVisibleTextStyle`. Strings generated from upstream
+  (`internal/handler/tools/schemas/`, dashboard template titles) stay as
+  generated.
 
 ## 6. Resources, resource templates, and server instructions
 
@@ -187,7 +207,8 @@ evolution.
   are selection surfaces, like tool descriptions.
 - **[RES-3]** Advertised URIs MUST stay stable, resolve to non-empty content of
   the declared MIME type, be bounded in size, and require the same
-  authentication as the data they expose.
+  authentication as the data they expose. Resolution of advertised pointers is
+  **Checked** by `TestGuardrail_AdvertisedResourcePointersResolve`.
 - **[RES-4]** Inside a resource, put purpose and warnings before detail. For
   content that mirrors mutable external material, record provenance and
   freshness so staleness is detectable.
@@ -224,21 +245,13 @@ evolution.
 - **[OUT-5]** Passthrough tools that return upstream JSON verbatim MUST NOT
   silently reshape it into a misleading local contract; either pass it through
   honestly or own the envelope completely. Cross-boundary parsing may fail
-  open, but MUST pair with a WARN log or metric (see `CLAUDE.md`, "Testing
-  across external contracts").
+  open, but MUST pair with a WARN log or metric (`CLAUDE.md`, Upstream).
 
 - **[OUT-6] Notes reach structured readers.** Some clients (Claude Code) show
-  the model only `structuredContent` and drop every text block. A note on a
-  successful structured result MUST also appear in its `notes` array of
-  strings, beside the payload fields; text block 0 stays the serialized
-  `structuredContent`, and each note still follows as its own text block for
-  clients that read `content`. Add every note, handler or decorator, through
-  `appendNotes` (directly or via `structuredResultWithNotes` and `listResult`);
-  `TestGuardrail_StructuredResultNotesGoThroughAppendNotes` rejects any other
-  write to a result's content. Every object output schema declares `notes`.
-  A payload that is not a JSON object, or that already owns a top-level
-  `notes` field, keeps the note as text only and logs a WARN. Text-only
-  results keep notes as text blocks.
+  the model only `structuredContent` and drop every text block, so a note on a
+  structured result MUST also appear in its `notes` array. Add every note
+  through `appendNotes`, which does both (**Checked**:
+  `TestGuardrail_StructuredResultNotesGoThroughAppendNotes`).
 
 - **[OUT-7] Measurement notes.** When a successful query has a shape that
   commonly answers a different question than the user asked, and it returns
@@ -262,7 +275,8 @@ evolution.
 
 - **[ERR-1]** Every tool error result MUST carry a stable machine-readable
   category in `StructuredContent` (`code`: `VALIDATION_FAILED`, `UNAUTHORIZED`,
-  `NOT_FOUND`, `UPSTREAM_ERROR`, …) plus concise agent-readable text. Other MCP
+  `NOT_FOUND`, `UPSTREAM_ERROR`, …) plus concise agent-readable text
+  (**Checked**: `TestGuardrail_ProductionToolErrorsUseCodedHelpers`). Other MCP
   surfaces MUST use their protocol-appropriate error channel with equally
   stable semantics. Keep the code set small, add codes deliberately, and treat
   removals/renames as breaking changes (section 10). `StructuredContent` also
@@ -306,8 +320,8 @@ evolution.
   result. No tool may perform an undisclosed destructive side effect.
 - **[SEC-3]** Retry eligibility MUST derive from actual handler idempotency —
   what the call does end-to-end — not from HTTP method or annotation wording
-  alone. (Replay behavior is guardrail-enforced; classifying a new tool
-  correctly is a review judgment.)
+  alone. Replay behavior is **Checked** by the `TestGuardrail_*POST*` tests;
+  classifying a new tool correctly is a review judgment.
 
 ## 10. Contract evolution and synchronized documentation
 
@@ -326,7 +340,10 @@ The surface advertised at initialization is a stable executable promise.
   complexity to be tracked, not accumulated freely.
 - **[CMP-3]** When contracts overlap, production registration, validators,
   `README.md`, `manifest.json`, `docs/`, and tests MUST change in the same
-  server PR (see the `CLAUDE.md` sync checklist). When the tool contract taught
+  server PR. Names are **Checked** by
+  `TestIntegration_ReadmeDocumentsEveryToolAndParameter` and
+  `TestIntegration_ListedToolNamesMatchManifest`; whether descriptions match
+  behavior is review's job. When the tool contract taught
   by the companion `SigNoz/agent-skills` repository changes, create and link
   its companion PR; internal or additive changes need no skills update.
 
@@ -349,10 +366,6 @@ The surface advertised at initialization is a stable executable promise.
   independently because validation can occur before method middleware.
 
 ## 11. Evaluation and PR review checklist
-
-Deterministic facts — counts, byte budgets, schema compilation, URI integrity,
-protocol compatibility — stay in CI (`guardrails/`, Inspector checks). This
-section governs the judgment layer.
 
 - **[EVL-1]** A change to selection- or recovery-critical guidance
   (descriptions, boundary language, error results, server instructions) SHOULD
@@ -440,6 +453,7 @@ For any PR touching a client-visible MCP surface, review the applicable items:
 - [ ] Description leads with intent/result; caveats and discovery pointers present; field detail on params (DSC-2, DSC-3)
 - [ ] Realistic executable example for non-trivial tools and syntax-heavy params; examples still valid (DSC-4)
 - [ ] No routes, history, volatile catalogs, or unenforced guarantees (DSC-5)
+- [ ] Client text is plain and concrete; concept handles kept verbatim (DSC-6)
 
 **Resources & instructions**
 - [ ] Resource metadata says what/when/for-which-workflows; content leads with purpose and warnings and records provenance; URIs stable, typed, bounded, authenticated (RES-2, RES-3, RES-4)

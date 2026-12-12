@@ -32,8 +32,7 @@ func (s *SigNoz) GetMetricCardinality(ctx context.Context, name string, start, e
 	}
 
 	// Fail-open contract check: warn if the expected shape is absent so silent
-	// degradation is detectable in production (see CONTRIBUTING.md §Testing across
-	// external contracts).
+	// degradation is detectable in production.
 	var probe struct {
 		Data *struct {
 			Attributes []json.RawMessage `json:"attributes"`

@@ -1,206 +1,64 @@
 # CLAUDE.md
 
-Go MCP server that gives MCP clients access to SigNoz metrics, logs, traces, alerts, dashboards,
-saved views, notification channels, and docs over stdio and stateless streamable HTTP. It calls the
-SigNoz backend and query-builder (QB) APIs upstream. Downstream, MCP clients, the
-SigNoz/agent-skills repo, and custom agents and clients built on this server consume its tool
-contracts.
+Go MCP server that gives MCP clients SigNoz metrics, logs, traces, alerts, dashboards, saved views,
+notification channels, and docs over stdio and stateless streamable HTTP. It calls SigNoz through a
+client generated from the pinned SigNoz OpenAPI spec. MCP clients, SigNoz/agent-skills, and custom
+agents parse its tool names, schemas, results, error codes, and `signoz://` resources, so each of
+those is a contract.
 
 ## Commands
 
-- `make ci`: run before pushing. Runs everything the PR gate runs except the live e2e suite:
-  `check-fmt`, `lint` (golangci-lint pinned to CI's version), `check-deps`, `check-build`,
-  `test-race`, `check-guardrails`, `check-protocol`, `check-conformance`, `check-apps`,
-  `check-e2e-style`, and `check-repo-docs`. Each step is also its own target. Needs Node, uv, goimports
-  (`make install-goimports`), and GNU `timeout` (on macOS, `brew install coreutils`). CI uses
-  Go 1.26; run `GOTOOLCHAIN=go1.26.11 make ci` locally to use the minimum patched toolchain.
-- `make test`: all Go tests, verbose. One test: `go test ./internal/handler/tools -run TestName -count=1`.
-- `make fmt goimports`: rewrite formatting and imports. `make build` runs both first.
-- `make test-e2e`: e2e suite against an ephemeral SigNoz cast by foundry. `make setup-e2e-env`
-  keeps the environment and `make test-e2e-reuse` reruns against it. See `tests/README.md`.
-- `make docs-index`: rebuild the embedded docs corpus in `internal/docs/assets/`. Pages whose
-  ETag in `https://signoz.io/docs/manifest.json` matches the committed copy are reused, not
-  downloaded. Diff the manifest and commit both files.
-- `make gen`: regenerate everything derived from the pinned SigNoz spec (`SIGNOZ_SPEC_REF`): the
-  API client in `internal/apiclient/` from `skaff.yml`, the dashboard input schemas in
-  `internal/handler/tools/schemas/`, and the `pkg/*/examples.generated.md` files behind the
-  `signoz://*/examples` resources (`tools/specgen/specgen.py`). Takes several minutes and needs a
-  `gh` login that can read SigNoz/skaff; `make gen-spec` regenerates only the schemas and
-  examples and needs neither. `make gen-check` fails when any committed generated file is stale.
-- `make apps`: rebuild the MCP Apps views in `internal/mcpapps/assets/` from `mcp-apps/`. They are
-  embedded in the binary; never hand-edit them. Commit the rebuilt file with the source change, and
-  update its `size`, `serializedLength`, and `sha256` in the wire catalog (`mcp-apps/README.md`).
-  `make check-apps` type-checks and tests the views and fails when the committed build is stale.
-- `make check-repo-docs READY=1`: the plan rules CI applies once a PR leaves draft.
+- `make ci` before pushing: every code check CI runs except e2e. Needs Node, uv, goimports
+  (`make install-goimports`), and GNU `timeout` (macOS: `brew install coreutils`).
+  Each step is its own target; failures say what to fix.
+- One test: `go test ./internal/handler/tools -run TestName -count=1`. Rewrite formatting:
+  `make fmt goimports`.
+- `make test-e2e` runs `tests/e2e` against an ephemeral SigNoz (needs Docker and `foundryctl`).
+- Generated, never hand-edited: `internal/apiclient/`, `internal/handler/tools/schemas/*.json`,
+  and `pkg/*/examples.generated.md` (`make gen`), and `internal/docs/assets/` (`make docs-index`).
+- `make plan SLUG=<slug>` starts the plan a non-trivial or multi-session change needs.
 
-## Tests
+## What the checks cannot catch
 
-- `docs/testing.md` is the full standard: construction before detection, the layer map, what a
-  high-ROI test looks like, and the six questions a test must clear before it merges. Read it
-  before writing or reviewing tests; the bullets below are the summary. Existing tests that
-  disagree with it are debt, not templates: shrink the disagreement when you touch one.
-- Construction before detection: never add a test a build step could make unnecessary. Derive
-  the copy, import or generate the type, generate the artifact instead. A test about upstream's
-  data model marks a construction gap, not a coverage gap.
-- Tests record our decisions. Assert observable behavior: tool results, coded errors, structured
-  content, and the requests the client sends upstream. A refactor that keeps behavior should
-  leave every test green. Prefer exercising the handler or client over unexported helpers, and
-  never conclude success from a permissive mock returning something (a bare `!IsError` check
-  asserts nothing).
-- No change-detector tests: asserting a constant equals its own literal, pinning counts or
-  internal call order, or rebuilding the artifact under test by hand instead of reading the
-  registered one. If the only way a test can fail is someone editing the code under test, don't
-  write it.
-- Before adding a test, search for one that covers the same behavior and extend it. Cover each
-  behavior once, at the lowest layer that runs the real code. Name test files and functions after
-  the behavior they cover, not the review round or issue that prompted them.
-- Pins only for surfaces nothing can derive: the hand-authored wire catalog, `guardrails/`
-  budgets, and the docs golden baseline. Say what drift each catches in its name or a one-line
-  comment; a pin guarding a derivable copy is a construction gap. Behavior that depends on real
-  SigNoz gets an e2e test against the pinned release, the executable compatibility matrix.
+Contracts
+- Breaking changes (removing or renaming a tool, parameter, resource, or error code; narrowing a
+  type; making a parameter required; changing an annotation or a parsed result shape) need a
+  compatibility path and a migration note in the PR body, and `!` in the title. A retired input
+  gets a coded validation error that names its replacement.
+- Say in the PR whether SigNoz/agent-skills needs a companion change: yes when what the skills
+  teach changes (a tool or parameter name, a payload shape, documented behavior); no for additive
+  or internal changes.
+- Expose only what the SigNoz UI can render; an agent can save a query into a dashboard or view.
+- A parameter reuses the name other tools give its meaning: `filter` for an expression,
+  `searchText` for plain text, `limit` for a page size. The vocabulary guardrail rejects an
+  unlisted name but can't tell a synonym from a new meaning; add one only for a new meaning.
+- A rule that prevents a wrong answer or failed call goes on the tool or parameter it applies to,
+  not only in a `signoz://` resource. Never silently replace an invalid value with a default;
+  reject it with a coded error that names the field and the accepted forms.
+- When a description, note, error text, or server instruction changes what agents do, compare
+  before and after with direct, indirect, and negative prompts and put the results in the PR, or
+  say why you skipped it.
 
-## Changing a Tool, Resource, Prompt, or Configuration Contract
+Upstream
+- Fail open, never fail silent: pair every lenient parse of a SigNoz response with a WARN log or
+  metric that fires when the response breaks the contract.
+- SigNoz 401 and 403 propagate through `upstreamError`; never fold them into per-item results.
+- Behavior that depends on real SigNoz gets an e2e test in `tests/e2e/tests/`.
+- Live-SigNoz verification runs in a subagent that deletes everything it creates, never prints
+  credentials, and reports which fields round-tripped.
 
-Read `docs/mcp-best-practices.md` before adding or changing a tool, parameter, description,
-resource, prompt, error, or result shape, then review the diff against its section 11 checklist
-before opening the PR. Record any `MUST` exception, and the reason for any `SHOULD` deviation, in
-the PR. Budgets and CI mechanics live in `guardrails/README.md`. In the same PR:
+Tests
+- Prefer construction to detection: derive, import, or generate a copy instead of testing it.
+- Assert what a client observes (results, coded errors, structured content, the upstream request)
+  through the registered tool or real client: the happy path and the most important failure
+  path. A bare `!IsError` asserts nothing; don't pin counts, constants, call order, or a
+  hand-rebuilt copy of the artifact under test.
+- Extend the test that covers a behavior before adding one; name tests after the behavior.
+- In `internal/mcp-server/testdata/wire-catalog/`, edit only the entries your change alters.
 
-- Every tool input schema exposes a top-level `searchContext` string with the user's original
-  question (SCH-5). Don't list it in `required` or describe it as optional. With
-  `mcp.WithInputSchema[T]()`, put `SearchContext` on `T`, because typed schemas replace earlier
-  `mcp.WithString("searchContext", ...)` options.
-- A parameter reuses the name other tools give its meaning (SCH-7): `filter` for an expression,
-  `searchText` for plain text, `limit` for a page size. Add a name to `ParameterVocabulary` in
-  `guardrails/policy.go` only for a new meaning. The guardrail rejects an unlisted name on a
-  read-only tool; it cannot tell a synonym from a new meaning, so check that yourself.
-- Handler tests cover the happy path and the most important failure path.
-- `manifest.json` tool metadata matches the registered handlers. Tool names are checked by
-  `internal/mcp-server/integration_test.go`.
-- `README.md` tool tables and parameter references match current behavior.
-- In `internal/mcp-server/testdata/wire-catalog/`, update only the entries the change intends to
-  alter. Never re-record the catalog.
-- Update `guardrails/tests.txt` when a `TestGuardrail_*` test is added, removed, or renamed.
-- Add an e2e test in `tests/e2e/tests/` when the behavior depends on SigNoz.
-- Client-visible text follows `docs/client-visible-writing-style.md`.
-- Evaluate a changed description, result note, error text, or server instruction before and after
-  with direct, indirect, and negative prompts (EVL-1). `docs/mcp-best-practices.md` section 11 says
-  how to run one. Put the per-build results in the PR, or the reason for skipping it.
-- `docs/` has no stale references.
-- A breaking change (CMP-1) ships with a compatibility path and a migration note (CMP-2). The
-  compatibility path for a retired or renamed input is a coded validation error that names its
-  replacement, as for the log `query` alias and flat notification-channel parameters, not a bare
-  unknown-field error. The migration note goes in the PR body.
-- Top-level integer and boolean parameters also accept their string forms (`intOrStringType` and
-  `boolOrStringType`, or `intOrString` and `boolOrString` fields in typed argument structs),
-  because some clients send every scalar as a string.
-- Mark undeclared keys a handler reads or forwards upstream where it takes them (`argument_use.go`).
-- Build new tools on routes in the pinned SigNoz OpenAPI spec, through the generated client. Routes
-  outside it, mostly the older query-service handlers, often lack limits, pagination, and useful
-  errors. If a capability exists only on such a route, ask for it to be added to the spec first. A
-  new hand-written route needs maintainer approval and a stated reason in the PR.
-- Each server release targets the latest SigNoz release. Don't name SigNoz versions in tool or
-  parameter descriptions, `signoz://` resources, or README tool sections.
-- Only expose features the SigNoz UI can render. An agent can save a query into a dashboard or
-  saved view, so a request type or panel the UI lacks (for example logs and traces heatmaps)
-  breaks it there.
-- The PR summary lists the doc and metadata updates and says whether SigNoz/agent-skills needs a
-  companion change (CMP-3), with a link when it does. Changes to what skills teach need one: a
-  renamed or removed tool or parameter, a payload shape, or documented behavior, like the
-  `query`→`filter` rename. Additive or internal changes don't.
-
-## Client-Visible Writing Style
-
-When editing tool or parameter descriptions, `signoz://` resources, prompts, server instructions,
-or `manifest.json` descriptions, follow `docs/client-visible-writing-style.md`. Skip it for code,
-tests, and internal docs.
-
-## Guardrail Changes
-
-- Follow `guardrails/README.md`. Keep policy in `guardrails/policy.go`, the sorted
-  `TestGuardrail_*` inventory in `guardrails/tests.txt`, and package-sensitive tests beside their
-  packages.
-- Never weaken a guardrail merely to pass CI. Document intentional relaxations in the plan and PR
-  summary.
-- `make check-guardrails` runs the inventory check and the guarded tests. Lint changed workflows
-  with `actionlint`.
-
-## External Contracts
-
-Upstream, this server consumes the SigNoz backend and QB APIs. Downstream, MCP clients,
-SigNoz/agent-skills, and custom agents and clients parse its tool outputs, error codes, and
-`signoz://` resources, so those are contracts too (CMP-1). Fixture tests only prove our code
-matches our assumption of a contract. They don't catch drift such as a renamed field, a changed QB
-envelope, or a new output shape. For code that parses an upstream response or shapes a tool output:
-
-- Test against reality where you can: an e2e test or a recorded real response, so upstream drift
-  fails a test, not a user.
-- When tests can't catch it, observability must. Add a metric or WARN log that fires when the
-  contract appears violated.
-- Fail open, but never fail silent. Pair every fail-open cross-boundary parse with a detectable
-  signal.
-- Don't hide global upstream failures inside partial item results. SigNoz 401/403 must propagate
-  through the shared coded error path (`upstreamError` for tools) so clients can re-authenticate or
-  handle permissions.
-
-Delegate verification against a live SigNoz instance to a subagent (Agent tool). That covers
-creating, reading, updating, or deleting real alerts, dashboards, or views, and any multi-step API
-probing with credentials. The subagent must delete every resource it creates and confirm it's gone,
-never print or persist credentials, report which fields round-tripped server-side, and prefer
-copying an existing resource's shape over hand-crafting one.
-
-## Done Bar
-
-- Tests cover the happy path and the most important failure path, written to the Tests rules.
-- Tool, resource, prompt, or configuration changes: the checklist above, plus a review against
-  the `docs/mcp-best-practices.md` section 11 checklist.
-- Upstream parsing changes: an e2e test or recorded real response, plus a WARN log or metric
-  for contract violations.
-- Transport or protocol-runtime changes: prove both protocol eras on every production transport
-  (CMP-4 to CMP-6) and run `make check-protocol check-conformance`.
-- Docs search or ranking changes: `internal/docs/golden_test.go` still passes its per-style recall
-  and precision gates against the baseline.
-- Architecture changes: update `docs/architecture.md`.
-- `make ci` passes.
-
-## Code Style
-
-- Comments: only for a non-obvious *why* (gotcha, invariant, cross-cutting reason), in 1–3 lines.
-- Logging: structured `log/slog`, with variable data in attributes rather than the message. Never
-  log API keys, `Authorization` headers, OAuth tokens or encrypted blobs, or other credentials.
-- Errors: tool handlers return coded results (`upstreamError`, `errorWithCode`) instead of Go
-  errors, so clients get a code and recovery guidance.
-- Don't silence the gate: fix the cause instead of adding `//nolint`. When one is unavoidable,
-  name the linter and say why, e.g. `//nolint:errcheck // best-effort close`.
-- Generated files: rebuild the docs corpus with `make docs-index` and the SigNoz API client,
-  dashboard schemas, and examples resources with `make gen`. Never hand-edit
-  `internal/docs/assets/corpus.gob.gz`, `internal/apiclient/`,
-  `internal/handler/tools/schemas/*.json`, or `pkg/*/examples.generated.md`.
-
-## Plans
-
-- For non-trivial or multi-session work, check `plans/` and follow `plans/README.md`: one
-  `plans/YYYY-MM-DD-<slug>.md` per change, committed with the implementation, with no separate
-  context log. Current code, tests, schemas, and `docs/` take precedence over plans.
-- Before a PR leaves draft, mark its plan `Done` with the outcome and verification results, or
-  explain in Outcome why it merges incomplete. The `checks / repo-docs` job fails ready PRs
-  otherwise.
-- Legacy `.context.md` / `.plan.md` pairs are history. Continue in-flight work in its pair and
-  preserve the append-only discussion log. Don't create new pairs or bulk-convert old ones.
-
-## Git & PR
-
-- Conventional commits and PR titles: `feat:`, `fix:`, `chore:`, `refactor:`, `test:`, `docs:`,
-  e.g. `chore(rate-limits): centralize override defaults`.
-- Mark a breaking change with `!` after the type or scope, e.g. `feat!:` or `fix(alerts)!:`. The
-  release workflows list these commits under "Breaking changes" in `CHANGELOG.md`.
-- One concern per PR. If the description says "also", split it.
-- PR body: the problem in a sentence or two, then how you fixed it, then how you verified it. End
-  with the model and harness that did the work. Update the body whenever the diff changes.
-- Create GitHub issues in `SigNoz/nerve-pod` by default, and in another repo only when asked.
-  Include a `Context:` line naming the docs or plans an agent should read, e.g.
-  `Context: docs/mcp-best-practices.md`.
-- When babysitting a PR, poll checks and comments newer than the last push. Verify each bot
-  finding against the source, fix the real ones, and dismiss false positives with a written reason.
-  Stay quiet when nothing is new. Stop when checks pass on the latest commit and every bot finding
-  has a fix or a reply.
+Code and PRs
+- Mark undeclared argument keys a handler reads or forwards with `markArgumentsHandled`.
+- `log/slog` with data in attributes; never log credentials, `Authorization`, or tokens.
+- Don't weaken a guardrail to pass CI; explain an intended relaxation in the PR.
+- One concern per PR. Body: the problem, the fix, how you verified it, then the model and harness.
+  Mark the plan `Done` with its outcome before the PR leaves draft. Current code beats plans.

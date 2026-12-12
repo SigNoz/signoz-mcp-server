@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 const donePlan = `# Plan: Example
@@ -34,7 +35,7 @@ How.
 
 ## Reference Links
 
-- [Plans README](README.md)
+- [Analytics notes](analytics.md)
 
 ## Verification
 
@@ -48,7 +49,7 @@ Shipped.
 func writeRepo(t *testing.T, files map[string]string) string {
 	t.Helper()
 	root := t.TempDir()
-	files["plans/README.md"] = "# Plans\n"
+	files["plans/analytics.md"] = "free-form\n"
 	for rel, body := range files {
 		path := filepath.Join(root, rel)
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -147,7 +148,7 @@ func TestNewLegacyPlanFilesAreRejected(t *testing.T) {
 }
 
 func TestBrokenLinksAndStaleDocPaths(t *testing.T) {
-	plan := strings.Replace(donePlan, "[Plans README](README.md)", "[Gone](../docs/gone.md)", 1)
+	plan := strings.Replace(donePlan, "[Analytics notes](analytics.md)", "[Gone](../docs/gone.md)", 1)
 	root := writeRepo(t, map[string]string{
 		"plans/2026-09-23-example.md": plan,
 		"cmd/server/main.go":          "package main",
@@ -164,4 +165,36 @@ func TestBrokenLinksAndStaleDocPaths(t *testing.T) {
 	if len(errs) != 3 {
 		t.Errorf("want exactly 3 errors, got:\n%s", strings.Join(errs, "\n"))
 	}
+}
+
+// A scaffolded plan is valid while Planning, and the ready rules then ask for its Outcome.
+func TestNewPlanScaffoldPassesUntilReady(t *testing.T) {
+	root := writeRepo(t, map[string]string{})
+	rel, err := writeNewPlan(root, "fix-the-thing", time.Date(2026, 12, 6, 0, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rel != "plans/2026-12-06-fix-the-thing.md" {
+		t.Fatalf("plan path = %q, want plans/2026-12-06-fix-the-thing.md", rel)
+	}
+	assertErrors(t, validateRepository(root, options{}))
+	assertErrors(t, validateRepository(root, options{changed: []string{rel}}),
+		"mark the plan Done before review")
+
+	if _, err := writeNewPlan(root, "fix-the-thing", time.Date(2026, 12, 6, 0, 0, 0, 0, time.UTC)); err == nil {
+		t.Error("writing the same plan twice succeeded; it must not overwrite an existing plan")
+	}
+	for _, slug := range []string{"Bad Slug", "", "x/../../2026-12-06-escaped", "../escaped"} {
+		if _, err := writeNewPlan(root, slug, time.Now()); err == nil {
+			t.Errorf("slug %q was accepted; a slug is lowercase letters, digits, and hyphens", slug)
+		}
+	}
+	if matches, _ := filepath.Glob(filepath.Join(root, "*.md")); len(matches) > 0 {
+		t.Errorf("writeNewPlan wrote outside plans/: %v", matches)
+	}
+}
+
+// A repository without plans/ fails instead of passing with nothing checked.
+func TestMissingPlansDirectoryFails(t *testing.T) {
+	assertErrors(t, validateRepository(t.TempDir(), options{}), "read plans/")
 }
