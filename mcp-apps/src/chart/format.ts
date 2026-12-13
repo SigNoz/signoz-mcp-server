@@ -70,6 +70,11 @@ export function formatValue(value: number | null, unit: Unit, locale?: string): 
 	return unit === "nanoseconds" ? formatDuration(value, locale) : formatNumber(value, locale);
 }
 
+/** Scalar tables need the digits that compact labels leave out. */
+export function formatTableValue(value: number | null, unit: Unit, locale?: string): string {
+	return value !== null && unit === "number" ? formatFull(value, locale) : formatValue(value, unit, locale);
+}
+
 /** Bucket width in words: 60 becomes "1 min", 90 becomes "90 s". */
 export function formatStep(seconds: number): string {
 	if (seconds >= 86_400 && seconds % 86_400 === 0) {

@@ -12,7 +12,7 @@ import { App, applyDocumentTheme, applyHostFonts, applyHostStyleVariables } from
 import type { McpUiHostContext } from "@modelcontextprotocol/ext-apps";
 import uPlot from "uplot";
 
-import { formatFull, formatStep, formatTick, formatTimestamp, formatValue, formatWindow } from "./format.ts";
+import { formatFull, formatStep, formatTableValue, formatTick, formatTimestamp, formatValue, formatWindow } from "./format.ts";
 import type { Locale } from "./format.ts";
 import { MAX_PANELS, buildView, pendingTitle } from "./model.ts";
 import type { Panel, Section, Series, ToolInput, ToolResult, View } from "./model.ts";
@@ -433,7 +433,7 @@ function seriesSummary(series: Series[], panel: Panel): string {
 		.join("; ");
 }
 
-/** Every row of a scalar result, with the numbers written as the bars and headline numbers write them. */
+/** Every row of a scalar result, with plain numbers shown in full. */
 function scalarTable(section: Section, showTitle: boolean): HTMLElement {
 	const scroll = el("div", "table-scroll");
 	const table = el("table", "scalar");
@@ -465,7 +465,7 @@ function scalarTable(section: Section, showTitle: boolean): HTMLElement {
 				}
 				row.append(name);
 			} else {
-				row.append(el("td", undefined, formatValue(cell as number | null, column.unit, where.locale)));
+				row.append(el("td", undefined, formatTableValue(cell as number | null, column.unit, where.locale)));
 			}
 		});
 		tbody.append(row);

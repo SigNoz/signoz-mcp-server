@@ -4,7 +4,7 @@ Sources of the HTML views the SigNoz MCP server ships for [MCP Apps](https://mod
 
 | View | Resource | Drawn for |
 |---|---|---|
-| Chart | `ui://signoz/chart-v2.1.html` | `signoz_render_chart` |
+| Chart | `ui://signoz/chart-v2.2.html` | `signoz_render_chart` |
 
 ## Build
 
@@ -29,7 +29,7 @@ The built file is committed because `go build` embeds it. After `make apps` chan
 
 - A view draws only what the tool result holds. It does not call the server.
 - Text from arguments and results goes into the page with `textContent`, never as markup.
-- A host may cache a view by its URI. Every change to the page ships under the next version (`chart-v3.html` after `chart-v2.1.html`): raise `ChartResourceURI` in `internal/mcpapps/apps.go` in the same change.
+- A host may cache a view by its URI. Every change to the page ships under the next version (`chart-v3.html` after `chart-v2.2.html`): raise `ChartResourceURI` in `internal/mcpapps/apps.go` in the same change.
 - When the view reads a new field of the result, add it to `tests/e2e/tests/test_render_chart.py`. The view cannot report a field SigNoz renamed; that suite is what fails.
 
 ## Preview in a host
