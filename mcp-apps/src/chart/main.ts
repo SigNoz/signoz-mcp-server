@@ -267,7 +267,7 @@ function drawPanel(view: Extract<View, { kind: "chart" }>, panel: Panel, host: H
 					const disp = { fill: color(colors[position]), stroke: color(surface) };
 					return { label: series.label, stroke: surface, width: 1, fill: colors[position], show, paths: uPlot.paths.bars?.({ size: [0.85, 96], align: 0, disp }), points: { show: false } };
 				}
-				const isolated = stacked ? [] : isolatedPoints(series.values);
+				const isolated = isolatedPoints(series.values);
 				return {
 					label: series.label,
 					stroke: colors[position],
