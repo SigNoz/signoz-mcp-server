@@ -257,3 +257,11 @@ Deferred, with no issue filed yet:
   makes no network request, so it needs no stable origin to work.
 - An "Open in SigNoz" link. The query results carry no explorer `webUrl` to link to.
 - A hand-written `ui/*` client if the 730 KB page proves too heavy.
+
+### Review fixes
+
+The revised draft uses `chart-v1.1.html` to invalidate cached previews. Aggregation labels
+follow the query handler's normalization. Metric formulas use the first unused query letter.
+The view ranks sparse series before filling gaps and builds grids only for the panels shown.
+Keyboard selection updates a live region outside the plot. In a sandboxed Chromium frame,
+two right-arrow presses announced different buckets and leaving the chart cleared the readout.

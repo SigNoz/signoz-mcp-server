@@ -28,7 +28,7 @@ const (
 	// the version in the name changes only when an older copy of the page could
 	// no longer draw what signoz_render_chart returns. A change the older page
 	// still renders correctly keeps the URI.
-	ChartResourceURI = "ui://signoz/chart-v1.html"
+	ChartResourceURI = "ui://signoz/chart-v1.1.html"
 
 	// legacyResourceURIKey is the flat tool _meta key from before the stable
 	// specification. The reference SDK's registerAppTool still writes both keys

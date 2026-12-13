@@ -25,6 +25,20 @@ const TABLE_COLUMNS = 12;
 
 const root = document.getElementById("app") as HTMLElement;
 
+// Screen readers treat a chart with role="img" as one object. Announce keyboard
+// selections outside it, without reading every pointer movement aloud.
+const readout = el("div", "sr-only");
+readout.setAttribute("role", "status");
+readout.setAttribute("aria-live", "polite");
+readout.setAttribute("aria-atomic", "true");
+root.before(readout);
+
+function announceTooltip(tooltip: HTMLElement): void {
+	readout.textContent = Array.from(tooltip.children, (line) =>
+		Array.from(line.childNodes, (cell) => cell.textContent).filter(Boolean).join(" "),
+	).join(". ");
+}
+
 let input: ToolInput | undefined;
 let result: ToolResult | undefined;
 let cancelled: string | undefined;
@@ -119,16 +133,16 @@ function partialNote(panel: Panel): string | null {
 	const final = last > 0 && panel.partial[last];
 	const inside = panel.partial.some((flag, index) => flag && index !== 0 && index !== last);
 	if (inside) {
-		return "Shaded: buckets that cover only part of their interval, so their values read low.";
+		return "Shaded buckets cover only part of their interval.";
 	}
 	if (first && final) {
-		return "Shaded: the first and last buckets cover only part of their interval, so their values read low.";
+		return "The first and last buckets are shaded because they cover only part of their interval.";
 	}
 	if (first) {
-		return "Shaded: the first bucket covers only part of its interval, so its value reads low.";
+		return "The first bucket is shaded because it covers only part of its interval.";
 	}
 	if (final) {
-		return "Shaded: the last bucket covers only part of its interval, so its value reads low.";
+		return "The last bucket is shaded because it covers only part of its interval.";
 	}
 	return null;
 }
@@ -200,8 +214,7 @@ function drawPanel(view: Extract<View, { kind: "chart" }>, panel: Panel, host: H
 	const data = [panel.times, ...panel.series.map((series) => series.values)] as uPlot.AlignedData;
 	const chart = new uPlot(options, data, host);
 
-	// A partial bucket reads low, and the line into it looks like a drop. The
-	// stretch of the plot that touches one is shaded so the eye discounts it.
+	// Shade the line segments that touch a partial bucket.
 	function shadePartial(target: uPlot): void {
 		const { left, top, width, height } = target.bbox;
 		const last = panel.times.length - 1;
@@ -265,9 +278,11 @@ function drawPanel(view: Extract<View, { kind: "chart" }>, panel: Panel, host: H
 		const current = chart.cursor.idx ?? (event.key === "ArrowRight" ? -1 : last + 1);
 		const next = Math.min(Math.max(current + (event.key === "ArrowRight" ? 1 : -1), 0), last);
 		chart.setCursor({ left: chart.valToPos(panel.times[next], "x"), top: chart.over.clientHeight / 2 });
+		announceTooltip(tooltip);
 	}
 	function onBlur(): void {
 		chart.setCursor({ left: -10, top: -10 });
+		readout.textContent = "";
 	}
 	host.addEventListener("keydown", onKey);
 	host.addEventListener("blur", onBlur);
@@ -431,7 +446,7 @@ function renderChart(view: Extract<View, { kind: "chart" }>): () => void {
 		host.setAttribute("role", "img");
 		host.setAttribute(
 			"aria-label",
-			`Line chart of ${panel.title}, ${panel.times.length} buckets, ${panel.series.length} series. ${seriesSummary(panel.series, panel)}. Use the left and right arrow keys to read each bucket; the data table below has every value.`,
+			`Line chart of ${panel.title}, ${panel.times.length} buckets, ${panel.series.length} series. ${seriesSummary(panel.series, panel)}. Use the left and right arrow keys to read each bucket. The data table below shows up to ${TABLE_COLUMNS} series.`,
 		);
 		section.append(host);
 		root.append(section);
@@ -473,6 +488,7 @@ function renderChart(view: Extract<View, { kind: "chart" }>): () => void {
 function render(): void {
 	dispose?.();
 	dispose = undefined;
+	readout.textContent = "";
 	root.replaceChildren();
 
 	if (cancelled !== undefined) {

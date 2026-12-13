@@ -135,11 +135,19 @@ function toFiniteNumber(value: unknown): number | null {
 	return null;
 }
 
-function stringList(value: unknown): string[] {
-	if (typeof value === "string") {
-		return value.trim() === "" ? [] : [value];
+// The query handlers also accept arrays encoded as JSON strings.
+function listArgument(value: unknown): unknown[] {
+	if (typeof value !== "string") {
+		return asArray(value);
 	}
-	return asArray(value).filter((item): item is string => typeof item === "string");
+	if (!value.trimStart().startsWith("[")) {
+		return [value];
+	}
+	try {
+		return asArray(JSON.parse(value));
+	} catch {
+		return [];
+	}
 }
 
 /**
@@ -154,17 +162,25 @@ function expressionsByQuery(input: ToolInput): Map<string, string[]> {
 	switch (input.queryTool) {
 		case "signoz_aggregate_traces":
 		case "signoz_aggregate_logs":
-			names.set("A", stringList(args.aggregations));
+			names.set("A", listArgument(args.aggregations).map((item) => asString(item).trim()).filter(Boolean));
 			break;
 		case "signoz_query_metrics": {
 			const metric = asString(args.metricName);
 			const formula = asString(args.formula);
-			if (formula !== "") {
-				// A formula call names its inputs itself; only the formula's own
-				// expression is known here, under whichever name SigNoz gives it.
-				names.set("__formula__", [formula]);
-			} else if (metric !== "") {
+			if (formula === "") {
 				names.set("A", [metric]);
+				break;
+			}
+			names.set("A", [`A · ${metric}`]);
+			for (const query of listArgument(args.formulaQueries)) {
+				if (isObject(query) && typeof query.name === "string") {
+					names.set(query.name, [`${query.name} · ${asString(query.metricName)}`]);
+				}
+			}
+			// metrics_query.go assigns the first unused letter to the formula.
+			const result = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"].find((name) => !names.has(name));
+			if (result) {
+				names.set(result, [formula]);
 			}
 			break;
 		}
@@ -238,10 +254,10 @@ function readSeries(series: unknown): RawSeries | null {
 	return { labels, points };
 }
 
-function mean(values: (number | null)[]): number {
+function mean(points: RawSeries["points"]): number {
 	let sum = 0;
 	let count = 0;
-	for (const value of values) {
+	for (const { value } of points.values()) {
 		if (value !== null) {
 			sum += value;
 			count += 1;
@@ -282,18 +298,14 @@ function bucketGrid(ordered: number[], stepSeconds: number | null): number[] {
 	return Array.from({ length: buckets }, (_, index) => first + index * step);
 }
 
-function buildPanel(id: string, title: string, stepSeconds: number | null, rawSeries: RawSeries[]): Panel | null {
+function buildPanel(id: string, title: string, stepSeconds: number | null, rawSeries: RawSeries[]): Panel {
 	const timestamps = new Set<number>();
 	for (const series of rawSeries) {
 		for (const timestamp of series.points.keys()) {
 			timestamps.add(timestamp);
 		}
 	}
-	if (timestamps.size === 0) {
-		return null;
-	}
 	const ordered = bucketGrid([...timestamps].sort((a, b) => a - b), stepSeconds);
-	const partial = ordered.map((timestamp) => rawSeries.some((series) => series.points.get(timestamp)?.partial === true));
 
 	const groupKeys: string[] = [];
 	for (const series of rawSeries) {
@@ -304,14 +316,16 @@ function buildPanel(id: string, title: string, stepSeconds: number | null, rawSe
 		}
 	}
 
-	const all: Series[] = rawSeries.map((series) => {
-		const values = ordered.map((timestamp) => series.points.get(timestamp)?.value ?? null);
+	// Rank sparse series before allocating a value for each bucket.
+	const all = rawSeries.map((series) => {
 		const label = series.labels.length === 0 ? title : series.labels.map((entry) => entry.value).join(", ");
 		// A label key keeps two groups apart when their values happen to match.
 		const key = series.labels.map((entry) => `${entry.key}=${entry.value}`).join("\u0000");
-		return { key, label, values, mean: mean(values) };
+		return { key, label, points: series.points, mean: mean(series.points) };
 	});
 	all.sort((a, b) => b.mean - a.mean || a.label.localeCompare(b.label));
+	const shown = all.slice(0, MAX_SERIES_PER_PANEL);
+	const partial = ordered.map((timestamp) => shown.some((series) => series.points.get(timestamp)?.partial === true));
 
 	return {
 		id,
@@ -321,7 +335,10 @@ function buildPanel(id: string, title: string, stepSeconds: number | null, rawSe
 		groupKeys,
 		times: ordered.map((timestamp) => timestamp / 1000),
 		partial,
-		series: all.slice(0, MAX_SERIES_PER_PANEL),
+		series: shown.map(({ points, ...series }) => ({
+			...series,
+			values: ordered.map((timestamp) => points.get(timestamp)?.value ?? null),
+		})),
 		totalSeries: all.length,
 	};
 }
@@ -346,7 +363,7 @@ function defaultTitle(input: ToolInput, panels: Panel[]): string {
 		return panels[0].title;
 	}
 	const args = isObject(input.queryArguments) ? input.queryArguments : {};
-	const metric = asString(args.metricName);
+	const metric = asString(args.formula) || asString(args.metricName);
 	if (metric !== "") {
 		return metric;
 	}
@@ -401,13 +418,13 @@ export function buildView(input: ToolInput | undefined, result: ToolResult): Vie
 	const stepIntervals = isObject(meta.stepIntervals) ? meta.stepIntervals : {};
 	const results = asArray(isObject(data.data) ? data.data.results : undefined);
 
-	const panels: Panel[] = [];
+	const panels: { id: string; title: string; step: number | null; series: RawSeries[] }[] = [];
 	for (const entry of results) {
 		if (!isObject(entry)) {
 			continue;
 		}
 		const queryName = asString(entry.queryName);
-		const named = expressions.get(queryName) ?? (queryName.startsWith("F") ? expressions.get("__formula__") : undefined) ?? [];
+		const named = expressions.get(queryName) ?? [];
 		const aggregations = asArray(entry.aggregations);
 		for (const aggregation of aggregations) {
 			if (!isObject(aggregation)) {
@@ -419,9 +436,8 @@ export function buildView(input: ToolInput | undefined, result: ToolResult): Vie
 				.filter((series): series is RawSeries => series !== null);
 			const expression = named[index] ?? "";
 			const title = expression !== "" ? expression : aggregations.length > 1 ? `${queryName} #${index + 1}` : queryName || DEFAULT_TITLE;
-			const panel = buildPanel(`${queryName}:${index}`, title, toFiniteNumber(stepIntervals[queryName]), rawSeries);
-			if (panel) {
-				panels.push(panel);
+			if (rawSeries.some((series) => series.points.size > 0)) {
+				panels.push({ id: `${queryName}:${index}`, title, step: toFiniteNumber(stepIntervals[queryName]), series: rawSeries });
 			}
 		}
 	}
@@ -429,10 +445,10 @@ export function buildView(input: ToolInput | undefined, result: ToolResult): Vie
 	panels.sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
 
 	if (panels.length === 0) {
-		return { kind: "empty", title: requestedTitle || defaultTitle(call, panels), warnings, notes };
+		return { kind: "empty", title: requestedTitle || defaultTitle(call, []), warnings, notes };
 	}
 
-	const shown = panels.slice(0, MAX_PANELS);
+	const shown = panels.slice(0, MAX_PANELS).map(({ id, title, step, series }) => buildPanel(id, title, step, series));
 	const colorOrder: string[] = [];
 	for (const panel of shown) {
 		for (const series of panel.series) {
