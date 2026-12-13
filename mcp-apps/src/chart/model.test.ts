@@ -80,6 +80,11 @@ test("two aggregations become two panels that share series colors and durations 
 		view.panels.map((panel) => panel.unit),
 		["number", "nanoseconds"],
 	);
+	const expressions = ["", " count() ", "p99(duration_nano)"];
+	for (const aggregations of [expressions, JSON.stringify(expressions)]) {
+		const normalized = chart(buildView({ ...input, queryArguments: { aggregations } }, result));
+		assert.deepEqual(normalized.panels, view.panels);
+	}
 	// Each service is one entity: it keeps one color slot in both panels.
 	assert.equal(view.colorOrder.length, 3);
 	for (const panel of view.panels) {
@@ -115,6 +120,22 @@ test("a formula call draws its inputs and the formula, each named from the reque
 	);
 	for (const panel of view.panels) {
 		assert.ok(ascending(panel.times));
+	}
+});
+
+test("a metric named F is an input when the server assigns the formula to B", () => {
+	const results = [["A", 1], ["F", 4], ["B", 0.25]].map(([queryName, value]) => ({
+		queryName,
+		aggregations: [{ index: 0, series: [{ values: [{ timestamp: 1000, value }] }] }],
+	}));
+	const result = { structuredContent: { data: { type: "time_series", data: { results } } } };
+	const inputs = [{ name: "F", metricName: "requests" }];
+	for (const formulaQueries of [inputs, JSON.stringify(inputs)]) {
+		const queryArguments = { metricName: "errors", formula: "A / F", formulaQueries };
+		const { panels } = chart(buildView({ queryTool: "signoz_query_metrics", queryArguments }, result));
+		assert.deepEqual(panels.map((panel) => [panel.title, panel.series[0].values[0]]), [
+			["A · errors", 1], ["A / F", 0.25], ["F · requests", 4],
+		]);
 	}
 });
 
@@ -244,18 +265,21 @@ test("timestamps that are off the reported grid are drawn as returned", () => {
 test("a panel keeps its highest series and reports how many the query returned", () => {
 	const series = Array.from({ length: MAX_SERIES_PER_PANEL + 25 }, (_, index) => ({
 		labels: [{ key: { name: "pod" }, value: `pod-${index}` }],
-		values: [{ timestamp: 1000, value: index }],
+		values: [{ timestamp: 1000, value: index, partial: index === 0 }],
 	}));
 	const results = Array.from({ length: MAX_PANELS + 2 }, (_, index) => ({
 		queryName: `Q${index}`,
 		aggregations: [{ index: 0, series }],
 	}));
+	results.reverse();
 	const text = JSON.stringify({ data: { type: "time_series", data: { results } } });
 	const view = chart(buildView({}, { content: [{ type: "text", text }] }));
 
 	assert.equal(view.panels.length, MAX_PANELS);
 	assert.equal(view.omittedPanels, 2);
 	const [panel] = view.panels;
+	assert.equal(panel.title, "Q0");
+	assert.deepEqual(panel.partial, [false]);
 	assert.equal(panel.series.length, MAX_SERIES_PER_PANEL);
 	assert.equal(panel.totalSeries, MAX_SERIES_PER_PANEL + 25);
 	assert.equal(panel.series[0].label, `pod-${MAX_SERIES_PER_PANEL + 24}`);

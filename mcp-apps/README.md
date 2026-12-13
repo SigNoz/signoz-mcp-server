@@ -4,7 +4,7 @@ Sources of the HTML views the SigNoz MCP server ships for [MCP Apps](https://mod
 
 | View | Resource | Drawn for |
 |---|---|---|
-| Chart | `ui://signoz/chart-v1.html` | `signoz_render_chart` |
+| Chart | `ui://signoz/chart-v1.1.html` | `signoz_render_chart` |
 
 ## Build
 

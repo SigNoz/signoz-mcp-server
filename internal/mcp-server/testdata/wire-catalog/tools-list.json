@@ -8570,9 +8570,9 @@
         {
           "_meta": {
             "ui": {
-              "resourceUri": "ui://signoz/chart-v1.html"
+              "resourceUri": "ui://signoz/chart-v1.1.html"
             },
-            "ui/resourceUri": "ui://signoz/chart-v1.html"
+            "ui/resourceUri": "ui://signoz/chart-v1.1.html"
           },
           "annotations": {
             "destructiveHint": false,
