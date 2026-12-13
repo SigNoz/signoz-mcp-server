@@ -484,6 +484,11 @@ test("the queries of a saved panel share one chart, each series named by its leg
 	);
 	assert.equal(panel.unit, "ns");
 	assert.equal(new Set(view.colorOrder).size, 3);
+
+	const plain = withPanel("14-panel-time-series-three-queries", (payload) => (payload.panel.options.formatting = { unit: "" }));
+	assert.equal(chart(plain).panels[0].unit, "");
+	const inferred = withPanel("14-panel-time-series-three-queries", (payload) => (payload.panel.options.formatting = {}));
+	assert.equal(chart(inferred).panels[0].unit, "ns");
 });
 
 test("a stacked bar chart panel is bars that stack", () => {
@@ -502,6 +507,11 @@ test("an area chart panel keeps its saved stacking", () => {
 
 	assert.equal(panel.mark, "area");
 	assert.equal(panel.stack, "percent");
+
+	const filtered = withPanel("16-panel-area-chart-percent", (payload) => {
+		payload.result.data.data.results[0].aggregations[0].series.length = 1;
+	});
+	assert.equal(chart(filtered).panels[0].stack, "percent");
 });
 
 // A panel result with its options changed, for the saved settings the fixtures do not cover.
@@ -545,6 +555,12 @@ test("a saved number panel is a headline number with the panel's decimal places"
 	const [section] = view.sections;
 	assert.equal(section.form, "stat");
 	assert.deepEqual(section.columns, [{ label: "count()", role: "value", unit: "", decimals: 0 }]);
+
+	const payload = JSON.parse((result.content as { text: string }[])[0].text);
+	payload.query.compositeQuery.queries[0].spec.aggregations[0].expression = "p99(duration_nano)";
+	assert.equal(scalar(buildView(input, { structuredContent: payload })).sections[0].columns[0].unit, "");
+	delete payload.panel.options.formatting.unit;
+	assert.equal(scalar(buildView(input, { structuredContent: payload })).sections[0].columns[0].unit, "ns");
 });
 
 test("a saved top list panel is a bar per row in the order the query ranked them", () => {

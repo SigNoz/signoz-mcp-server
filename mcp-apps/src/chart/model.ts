@@ -577,7 +577,7 @@ function buildSection(entry: Json, expressions: Map<string, string[]>, saved?: S
 			label = spec?.sql ? name : alias || (multi && expr) || label;
 			unit = tableColumnUnit(saved.columnUnits, key) ?? unitForExpression(expr);
 		} else if (saved) {
-			unit = saved.unit || unit;
+			unit = saved.unit ?? unit;
 		}
 		return { label, role: "value", unit, decimals: saved?.decimals ?? null };
 	});
@@ -668,7 +668,8 @@ interface Saved {
 	dashboardTitle: string;
 	title: string;
 	kind: string;
-	unit: Unit;
+	/** An empty string explicitly requests plain numbers. */
+	unit?: Unit;
 	decimals: Decimals;
 	columnUnits: Json;
 	/** How an area chart panel stacks. */
@@ -707,7 +708,7 @@ function readSaved(first: Json | null): { saved: Saved; envelope: Json } | null 
 			dashboardTitle: isObject(first.dashboard) ? asString(first.dashboard.title) : "",
 			title: asString(panel.title).trim(),
 			kind: asString(panel.kind),
-			unit: asString(formatting.unit),
+			unit: typeof formatting.unit === "string" ? formatting.unit : undefined,
 			decimals: formatting.decimalPrecision === "full" ? "full" : digits !== null && Number.isInteger(digits) && digits >= 0 && digits <= 15 ? digits : null,
 			columnUnits: isObject(formatting.columnUnits) ? formatting.columnUnits : {},
 			stack: visualization.stack === "normal" || visualization.stack === "percent" ? visualization.stack : "none",
@@ -798,7 +799,7 @@ function buildSavedChart(saved: Saved, data: Json, warnings: string[], notes: st
 	let stack: Stack = "none";
 	if (saved.kind === "signoz/AreaChartPanel") {
 		mark = "area";
-		stack = all.length > 1 ? saved.stack : "none";
+		stack = all.length > 1 || saved.stack === "percent" ? saved.stack : "none";
 	} else if (saved.kind === "signoz/BarChartPanel") {
 		if (saved.stackedBars || all.length <= 1) {
 			mark = "bars";
@@ -814,10 +815,10 @@ function buildSavedChart(saved: Saved, data: Json, warnings: string[], notes: st
 		remarks.push("Some values are below zero, so the series are drawn as they are, not stacked.");
 	}
 
-	const unit = saved.unit !== "" ? saved.unit : streams.length > 0 && streams.every((stream) => unitForExpression(stream.name) === "ns") ? "ns" : "";
 	if (all.length === 0) {
 		return { kind: "empty", title, context, details, warnings, notes };
 	}
+	const unit = saved.unit ?? (streams.every((stream) => unitForExpression(stream.name) === "ns") ? "ns" : "");
 	const panel = buildPanel("panel", title, step, all, { unit, decimals: saved.decimals, mark, stack, remarks });
 	return { kind: "chart", title, panels: [panel], colorOrder: panel.series.map((series) => series.key), omittedPanels: 0, context, details, warnings, notes };
 }
