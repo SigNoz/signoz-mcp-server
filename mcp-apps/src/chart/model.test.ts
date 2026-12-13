@@ -514,6 +514,26 @@ test("an area chart panel keeps its saved stacking", () => {
 	assert.equal(chart(filtered).panels[0].stack, "percent");
 });
 
+test("a capped percent chart keeps every series in the bucket total", () => {
+	const { input, result } = load("16-panel-area-chart-percent");
+	const payload = JSON.parse((result.content as { text: string }[])[0].text);
+	const count = MAX_SERIES_PER_PANEL * 2;
+	const aggregation = payload.result.data.data.results[0].aggregations[0];
+	aggregation.series = Array.from({ length: count }, (_, index) => ({
+		labels: [{ key: { name: "service.name" }, value: `service-${index}` }],
+		values: [{ timestamp: 0, value: 1 }],
+	}));
+	// Only the lowest-ranked series has a reading after the gap.
+	aggregation.series.at(-1).values.push({ timestamp: 120_000, value: 0, partial: true });
+
+	const [panel] = chart(buildView(input, { structuredContent: payload })).panels;
+	const total = panel.series.reduce((sum, series) => sum + (series.values[0] ?? 0), 0);
+	assert.equal(total, count);
+	assert.equal(panel.series.length, MAX_SERIES_PER_PANEL);
+	assert.deepEqual(panel.series.at(-1)?.values, [count - MAX_SERIES_PER_PANEL + 1, null, 0]);
+	assert.deepEqual(panel.partial, [false, false, true]);
+});
+
 // A panel result with its options changed, for the saved settings the fixtures do not cover.
 function withPanel(name: string, change: (payload: { panel: { kind: string; title: string; options: Record<string, unknown> }; result: { data: { data: { results: { aggregations: { series: { values: { value: number }[] }[] }[] }[] } } } }) => void): View {
 	const { input, result } = load(name);

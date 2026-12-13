@@ -750,9 +750,15 @@ function renderChart(view: Extract<View, { kind: "chart" }>): () => void {
 		const footnotes = [
 			...panel.remarks,
 			panel.stack === "percent" ? "Each bucket is drawn as shares of its total. The tooltip and the data table have the values." : null,
-			panel.totalSeries > panel.series.length ? `Showing the ${panel.series.length} series with the highest average, of ${panel.totalSeries} returned.` : null,
 			partialNote(panel),
 		].filter((note): note is string => note !== null);
+		if (panel.totalSeries > panel.series.length) {
+			footnotes.push(
+				panel.stack === "percent"
+					? `Of ${panel.totalSeries} series, the ${panel.series.length - 1} with the highest averages are shown separately. “Other” combines the rest.`
+					: `Showing the ${panel.series.length} series with the highest average, of ${panel.totalSeries} returned.`,
+			);
+		}
 		for (const note of footnotes) {
 			section.append(el("p", "panel-note", note));
 		}

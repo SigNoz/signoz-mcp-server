@@ -410,7 +410,7 @@ legacy implementation-specific wording or error codes.
 
 ### MCP Apps
 
-The server supports [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview) (extension `io.modelcontextprotocol/ui`). `signoz_render_chart` and `signoz_render_panel` link a view, `ui://signoz/chart-v3.2.html`, that a supporting host draws in the conversation: Claude, Claude Desktop, ChatGPT, VS Code GitHub Copilot, Cursor, Goose, and the others in the [extension support matrix](https://modelcontextprotocol.io/extensions/client-matrix).
+The server supports [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview) (extension `io.modelcontextprotocol/ui`). `signoz_render_chart` and `signoz_render_panel` link a view, `ui://signoz/chart-v3.3.html`, that a supporting host draws in the conversation: Claude, Claude Desktop, ChatGPT, VS Code GitHub Copilot, Cursor, Goose, and the others in the [extension support matrix](https://modelcontextprotocol.io/extensions/client-matrix).
 
 - The view is one HTML page embedded in the server binary. It loads nothing from the network and declares no origins, so a host can apply its strictest content security policy.
 - The view draws the arguments and the result of the one tool call the host hands it. It does not call this server or SigNoz, so it shows the same numbers the model received.
@@ -552,7 +552,7 @@ Docs tools use the same authentication path as other MCP tools.
 | `signoz://view/examples` | Saved-view payloads from the SigNoz OpenAPI spec for logs, traces, metrics, and Cost Meter, plus a replacement body |
 | `signoz://docs/sitemap` | Indexed official-doc catalog and page URLs |
 
-`ui://signoz/chart-v3.2.html` is also listed. It is the page an [MCP Apps](#mcp-apps) host draws for `signoz_render_chart` and `signoz_render_panel`, not a guide for agents.
+`ui://signoz/chart-v3.3.html` is also listed. It is the page an [MCP Apps](#mcp-apps) host draws for `signoz_render_chart` and `signoz_render_panel`, not a guide for agents.
 
 ### Resource Template Migration
 
@@ -1044,7 +1044,7 @@ Runs one panel of a saved dashboard and returns its result, so a user can see a 
 - **Every value**: for a dynamic variable SigNoz drops the filter condition that names it, but only when the filter compares with `IN`. A filter written `key = $name` matches nothing when the variable is on every value, as in the SigNoz UI
 - **Variables the dashboard cannot resolve**: when a panel's query uses a variable that has no saved default and does not allow every value, the SigNoz UI picks the first value it finds. This tool rejects the call and names the variable, so pass a value. The same holds for a variable whose values come from a saved SQL query and whose selection is every value, because this tool does not run that query
 - **Result**: one JSON object with `dashboard` (`id`, `title`, `webUrl`), `panel` (`id`, `title`, `description`, `kind`, and `options`, the panel's saved display options), `query` (the `query_range` request that ran, which `signoz_execute_builder_query` accepts as its `query`), `result` (SigNoz's response, unchanged), and `notes`. The notes give the window queried, a panel's own range when it was used or replaced, and any filter variable missing from the request
-- **The drawing**: every query of a time series panel shares one chart, each series named by its saved legend. A bar chart panel is bars, stacked when the panel is; an unstacked one with several series is drawn as lines and says so. An area chart panel keeps its `none`, `normal`, or `percent` stacking. A number panel is a headline number, top list and pie chart panels are one bar per row, and a table panel is a table. The panel's unit and decimal places are applied for time, data size and rate in bytes, percent, and rate units, in SigNoz's ids (`By`, `us`, `{req}/s`) and Grafana's (`decbytes`, `µs`, `reqps`); any other unit is written after the number as saved. Thresholds, custom colors, axis bounds, and log scales are not drawn
+- **The drawing**: every query of a time series panel shares one chart, each series named by its saved legend. A bar chart panel is bars, stacked when the panel is; an unstacked one with several series is drawn as lines and says so. An area chart panel keeps its `none`, `normal`, or `percent` stacking. When a percent chart has more than 50 series, it shows the top 49 by average and combines the rest into an Other band so each share uses the full bucket total. A number panel is a headline number, top list and pie chart panels are one bar per row, and a table panel is a table. The panel's unit and decimal places are applied for time, data size and rate in bytes, percent, and rate units, in SigNoz's ids (`By`, `us`, `{req}/s`) and Grafana's (`decbytes`, `µs`, `reqps`); any other unit is written after the number as saved. Thresholds, custom colors, axis bounds, and log scales are not drawn
 
 #### `signoz_get_trace_details`
 
