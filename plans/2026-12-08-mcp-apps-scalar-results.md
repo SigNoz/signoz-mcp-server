@@ -185,3 +185,12 @@ Deferred, with no issue filed yet:
 
 - A picker in the view to switch between bars and the table.
 - Sorting a table by a column.
+
+### Review fixes
+
+The revised draft uses `chart-v2.1.html`. Scalar labels use the same query names and
+normalized expressions as time series. The full readout preserves small nonzero values.
+In Chromium, moving down the service ranking updated the live region with the service
+name and full count. The chart parameter now specifies the required metric reducer.
+The original prompt evaluation covered traces. I used the captured missing-reducer
+failure and the metric tool contract for this correction and skipped a fresh model run.
