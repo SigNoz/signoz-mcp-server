@@ -8403,7 +8403,7 @@
               },
               "variables": {
                 "additionalProperties": {},
-                "description": "Values for the dashboard's variables, keyed by the name the dashboard gives each variable (spec.variables[].spec.name, the $name its queries use), which is often not the attribute it filters. Each value is a string, number, or boolean, or an array of them to select several. A variable left out keeps the selection the dashboard opens with. Example: {\"service\": \"checkout\"} for a filter service.name IN $service.",
+                "description": "Values for the dashboard's variables, keyed by the name the dashboard gives each variable (spec.variables[].spec.name, the $name its queries use), which is often not the attribute it filters. Pass a string, number, or boolean, or an array to select several values. In builder filters, multiple values require IN or NOT IN. Omit a variable to use its saved selection. For service.name IN $service, pass {\"service\": \"checkout\"}.",
                 "type": "object"
               }
             },

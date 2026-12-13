@@ -287,3 +287,13 @@ Deferred, with no issue filed yet:
 - A range picker and an "Open in SigNoz" link in the view. The result already carries the
   dashboard's `webUrl`.
 - Whole dashboards, which SigNoz/nerve-pod#17 also names.
+
+### Review fixes
+
+The revised draft uses `chart-v3.1.html`. A saved table checks the exact column unit
+before the query default. In a 320 px Chromium frame, 300 stacked buckets remained
+visible. The handler reads filter variables separately from legend placeholders and
+rejects multiple values for comparisons where SigNoz would use only the first.
+The handler tests exercise both rejection and list selection. I skipped another
+model evaluation for the variable wording because the failure depends on the saved
+filter operator, which is absent from the initial tool description and prompt.
