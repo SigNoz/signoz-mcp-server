@@ -211,6 +211,12 @@ def test_saved_panels_run_with_the_dashboards_variables(mcp_client: MCPClient, t
             f"the caller's variable did not select the large service: {overridden}"
         )
 
+        # Equality would silently select just the first service. The same pair works with IN below.
+        multiple = _render(mcp_client, dashboard_id, "pinned-count", variables={"pinned": [small, large]})
+        assert multiple.get("isError", False), "the equality filter silently discarded a service"
+        assert result_code(multiple) == "VALIDATION_FAILED"
+        assert "variables.pinned" in first_text_block(multiple)
+
         # The panel can be named by its title, and the result says which panel that was.
         by_title = first_block_json(assert_tool_ok(_render(mcp_client, dashboard_id, "spans of the pinned service")))
         assert by_title["panel"]["id"] == "pinned-count"

@@ -33,7 +33,11 @@ func panelCatalog(t *testing.T) (*Handler, *mcp.Server, *[]map[string]any) {
 	t.Helper()
 	dashboard, err := os.ReadFile("testdata/render_panel_dashboard.json")
 	require.NoError(t, err)
+	return panelCatalogWithDashboard(t, dashboard)
+}
 
+func panelCatalogWithDashboard(t *testing.T, dashboard []byte) (*Handler, *mcp.Server, *[]map[string]any) {
+	t.Helper()
 	var bodies []map[string]any
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -300,6 +304,8 @@ func TestRenderPanel_RejectsWhatItCannotDraw(t *testing.T) {
 		{"a variable the dashboard does not have", panelArguments("request-rate", `"variables":{"svc":"payment-svc"}`),
 			`"variables.svc" is not a variable of this dashboard. Its variables: service, environment, region, host`},
 		{"a variable with no values", panelArguments("request-rate", `"variables":{"service":[]}`), `"variables.service" must name at least one value`},
+		{"several values for an equality filter", panelArguments("regional-requests", `"variables":{"host":["web-1","web-2"]}`),
+			`"variables.host" must have one value for this panel`},
 		{"a variable that is an object", panelArguments("request-rate", `"variables":{"service":{"name":"payment-svc"}}`),
 			`"variables.service" must be a string, number, or boolean, or an array of them`},
 		// The UI would pick the first host it finds; the tool asks instead of guessing one.
@@ -361,29 +367,86 @@ func TestRenderPanel_KeepsSigNozsErrors(t *testing.T) {
 	})
 }
 
-// SigNoz returns no rows, and no error, for a filter that names a variable the
-// request does not carry. The result says so, and the server logs it, because
-// "no data" would otherwise look like an answer.
+// A legend uses group labels. Only an actual query reference should require
+// a value for a variable with no saved selection.
+func TestRenderPanel_UsesOnlyVariablesReferencedByTheQuery(t *testing.T) {
+	dashboard, err := os.ReadFile("testdata/render_panel_dashboard.json")
+	require.NoError(t, err)
+	saved, err := decodeSavedDashboard(dashboard)
+	require.NoError(t, err)
+	plugin := &saved.Spec.Panels["request-rate"].Spec.Queries[0].Spec.Plugin
+	plugin.Spec = bytes.Replace(plugin.Spec, []byte(`"disabled": false`), []byte(`"legend": "{{host.name}}", "disabled": false`), 1)
+	plugin.Spec = bytes.Replace(plugin.Spec, []byte(`"service.name"`), []byte(`"host.name"`), 1)
+	plugin.Spec = bytes.Replace(plugin.Spec, []byte(`"service.name IN $service"`), []byte(`"service.name NOT IN ($service)"`), 1)
+	withLegend, err := json.Marshal(saved)
+	require.NoError(t, err)
+	_, server, bodies := panelCatalogWithDashboard(t, withLegend)
+	result := renderPanel(t, server, panelArguments("request-rate", `"variables":{"service":["cart","checkout"]}`))
+	require.False(t, result.IsError, allTextBlocks(result))
+	_, query := sentEnvelope(t, (*bodies)[0])
+	spec := query["spec"].(map[string]any)
+	require.Equal(t, "{{host.name}}", spec["legend"])
+	requireJSONEqual(t, `{"expression":"service.name NOT IN ($service)"}`, spec["filter"])
+	variables := (*bodies)[0]["variables"].(map[string]any)
+	require.NotContains(t, variables, "host")
+	requireJSONEqual(t, `{"type":"dynamic","value":["cart","checkout"]}`, variables["service"])
+
+	t.Run("a saved selection must fit every comparison", func(t *testing.T) {
+		saved.Spec.Variables[0].Spec.DefaultValue = []any{"cart", "checkout"}
+		plugin.Spec = bytes.Replace(plugin.Spec, []byte(`service.name NOT IN ($service)`),
+			[]byte(`peer.service = $service AND service.name NOT IN ($service)`), 1)
+		encoded, err := json.Marshal(saved)
+		require.NoError(t, err)
+		_, server, bodies := panelCatalogWithDashboard(t, encoded)
+		result := renderPanel(t, server, panelArguments("request-rate", ""))
+		require.Equal(t, CodeValidationFailed, resultCode(t, result))
+		require.Contains(t, textContent(t, result), "variables.service")
+		require.Empty(t, *bodies)
+	})
+
+	for kind, spec := range map[string]string{
+		"signoz/PromQLQuery":   `{"name":"A","query":"up{instance=\"{{host}}\"}"}`,
+		"signoz/ClickHouseSQL": `{"name":"A","query":"SELECT {{.host}} AS host"}`,
+	} {
+		t.Run(kind, func(t *testing.T) {
+			plugin.Kind = kind
+			plugin.Spec = json.RawMessage(spec)
+			encoded, err := json.Marshal(saved)
+			require.NoError(t, err)
+			_, server, bodies := panelCatalogWithDashboard(t, encoded)
+			result := renderPanel(t, server, panelArguments("request-rate", ""))
+			require.True(t, result.IsError, allTextBlocks(result))
+			require.Equal(t, CodeValidationFailed, resultCode(t, result))
+			require.Contains(t, textContent(t, result), "variables.host")
+			require.Empty(t, *bodies)
+		})
+	}
+}
+
+func TestRenderPanel_WarnsWhenSavedOptionsCannotBeRead(t *testing.T) {
+	dashboard, err := os.ReadFile("testdata/render_panel_dashboard.json")
+	require.NoError(t, err)
+	unreadable := bytes.Replace(dashboard, []byte(`"fillSpans": false`), []byte(`"fillSpans": "invalid"`), 1)
+	h, server, bodies := panelCatalogWithDashboard(t, unreadable)
+	var logs bytes.Buffer
+	h.logger = slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelWarn}))
+
+	result := renderPanel(t, server, panelArguments("request-rate", ""))
+
+	require.False(t, result.IsError, allTextBlocks(result))
+	require.Equal(t, false, (*bodies)[0]["formatOptions"].(map[string]any)["fillGaps"])
+	require.Contains(t, logs.String(), "level=WARN")
+	require.Contains(t, logs.String(), "fillSpans")
+}
+
+// An unset variable still needs a warning when a shorter name is defined.
 func TestRenderPanel_SaysWhenAFilterNamesAVariableNobodySet(t *testing.T) {
 	dashboard, err := os.ReadFile("testdata/render_panel_dashboard.json")
 	require.NoError(t, err)
-	// The dashboard as it would be had someone deleted the variable its panels still use.
-	orphaned := bytes.Replace(dashboard, []byte(`"name": "service",`), []byte(`"name": "service_old",`), 1)
-	require.NotEqual(t, string(dashboard), string(orphaned))
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		if r.Method == http.MethodGet {
-			_, _ = w.Write(orphaned)
-			return
-		}
-		_, _ = w.Write([]byte(chartSeriesResponse))
-	}))
-	t.Cleanup(upstream.Close)
-	h := newTestHandler(signozclient.NewClient(logpkg.New("error"), upstream.URL, "test-api-key", "SIGNOZ-API-KEY", nil))
+	orphaned := bytes.Replace(dashboard, []byte(`"name": "service",`), []byte(`"name": "serv",`), 1)
+	h, server, _ := panelCatalogWithDashboard(t, orphaned)
 	var logs bytes.Buffer
 	h.logger = slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelWarn}))
-	server := newMCPTestServer()
-	h.RegisterAllToolHandlers(server)
 
 	result := renderPanel(t, server, panelArguments("request-rate", ""))
 
@@ -393,8 +456,12 @@ func TestRenderPanel_SaysWhenAFilterNamesAVariableNobodySet(t *testing.T) {
 
 	// A dashboard whose variables are all declared gets neither.
 	logs.Reset()
-	_, declared, _ := panelCatalog(t)
-	require.NotContains(t, allTextBlocks(renderPanel(t, declared, panelArguments("request-rate", ""))), "refers to $")
+	h, declared, _ := panelCatalog(t)
+	h.logger = slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelWarn}))
+	valid := renderPanel(t, declared, panelArguments("request-rate", ""))
+	require.False(t, valid.IsError, allTextBlocks(valid))
+	require.NotContains(t, allTextBlocks(valid), "refers to $")
+	require.NotContains(t, logs.String(), panelUnknownReferenceMarker)
 }
 
 // A client that declared its capabilities without MCP Apps draws nothing, so

@@ -261,8 +261,11 @@ function drawPanel(view: Extract<View, { kind: "chart" }>, panel: Panel, host: H
 				const series = panel.series[index];
 				const show = !hidden.has(series.key);
 				if (bars) {
-					// The surface-colored outline is the gap between neighboring bars and bands.
-					return { label: series.label, stroke: surface, width: 1, fill: colors[position], show, paths: uPlot.paths.bars?.({ size: [0.85, 96], align: 0 }), points: { show: false } };
+					// uPlot normally fills narrow bars with the outline color, which is the background.
+					// Per-bar colors keep the fill visible and preserve separators where they fit.
+					const color = (value: string): uPlot.Series.BarsPathBuilderFacet => ({ unit: 3, values: () => new Array<string>(panel.times.length).fill(value) });
+					const disp = { fill: color(colors[position]), stroke: color(surface) };
+					return { label: series.label, stroke: surface, width: 1, fill: colors[position], show, paths: uPlot.paths.bars?.({ size: [0.85, 96], align: 0, disp }), points: { show: false } };
 				}
 				const isolated = stacked ? [] : isolatedPoints(series.values);
 				return {
