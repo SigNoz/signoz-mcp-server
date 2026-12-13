@@ -523,6 +523,12 @@ function windowOf(input: ToolInput, notes: string[]): Window | null {
 
 const RESULT_COLUMN = /^__result(_\d+)?$/;
 
+/** SigNoz checks the exact column key before the legacy query name. An empty entry explicitly removes the unit. */
+function tableColumnUnit(units: Json, key: string): Unit | undefined {
+	const resolved = Object.hasOwn(units, key) ? key : key.split(".", 1)[0];
+	return Object.hasOwn(units, resolved) ? asString(units[resolved]) : undefined;
+}
+
 /**
  * Reads one entry of a scalar result. A value column is named after its
  * aggregation or formula where the arguments give one, then after a SQL alias,
@@ -551,7 +557,8 @@ function buildSection(entry: Json, expressions: Map<string, string[]>, saved?: S
 		const named = expressions.get(query) ?? [];
 		const expression = named[index] ?? "";
 		// A saved legend without placeholders is the name its author gave the value.
-		const legend = saved?.legends.get(query) ?? "";
+		const spec = saved?.queries.get(query);
+		const legend = spec?.legend ?? "";
 		let label = legend !== "" && !legend.includes("{{") && (valuesPerQuery.get(query) ?? 0) === 1 ? legend : expression;
 		if (label === "" && name !== "" && !RESULT_COLUMN.test(name)) {
 			label = name;
@@ -560,11 +567,17 @@ function buildSection(entry: Json, expressions: Map<string, string[]>, saved?: S
 			label = (valuesPerQuery.get(query) ?? 0) > 1 ? `${query} #${index + 1}` : query || "Value";
 		}
 		let unit = unitForExpression(expression || label);
-		if (saved) {
-			// A table saves a unit per column, under the query's name, the query and
-			// expression, or a SQL alias. Every other kind saves one unit.
-			const perColumn = asString(saved.columnUnits[query]) || asString(saved.columnUnits[`${query}.${expression}`]) || asString(saved.columnUnits[name]);
-			unit = (saved.kind === TABLE_PANEL ? perColumn : saved.unit) || unit;
+		if (saved?.kind === TABLE_PANEL) {
+			// A SQL alias is the column key. A builder alias changes only the header.
+			const aggregation = spec?.aggregations[index];
+			const expr = isObject(aggregation) ? asString(aggregation.expression) : "";
+			const alias = isObject(aggregation) ? asString(aggregation.alias) : "";
+			const multi = (spec?.aggregations.length ?? 0) > 1;
+			const key = spec?.sql ? name : multi && expr ? `${query}.${expr}` : query;
+			label = spec?.sql ? name : alias || (multi && expr) || label;
+			unit = tableColumnUnit(saved.columnUnits, key) ?? unitForExpression(expr);
+		} else if (saved) {
+			unit = saved.unit || unit;
 		}
 		return { label, role: "value", unit, decimals: saved?.decimals ?? null };
 	});
@@ -661,8 +674,8 @@ interface Saved {
 	/** How an area chart panel stacks. */
 	stack: Stack;
 	stackedBars: boolean;
-	/** Saved legends by query name. */
-	legends: Map<string, string>;
+	/** Query metadata used to name series and resolve table columns. */
+	queries: Map<string, { legend: string; sql: boolean; aggregations: unknown[] }>;
 	/** The request that ran. */
 	query: Json;
 	/** That request as a signoz_execute_builder_query call, which names its series the same way. */
@@ -680,13 +693,12 @@ function readSaved(first: Json | null): { saved: Saved; envelope: Json } | null 
 	const visualization = isObject(options.visualization) ? options.visualization : {};
 	const query = isObject(first.query) ? first.query : {};
 
-	const legends = new Map<string, string>();
+	const queries: Saved["queries"] = new Map();
 	const composite = isObject(query.compositeQuery) ? query.compositeQuery : {};
 	for (const entry of asArray(composite.queries)) {
-		const spec = isObject(entry) && isObject(entry.spec) ? entry.spec : null;
-		const legend = spec ? asString(spec.legend).trim() : "";
-		if (spec && asString(spec.name) !== "" && legend !== "") {
-			legends.set(asString(spec.name), legend);
+		if (isObject(entry) && isObject(entry.spec) && asString(entry.spec.name) !== "") {
+			const spec = entry.spec;
+			queries.set(asString(spec.name), { legend: asString(spec.legend).trim(), sql: entry.type === "clickhouse_sql", aggregations: asArray(spec.aggregations) });
 		}
 	}
 	const digits = toFiniteNumber(formatting.decimalPrecision);
@@ -700,7 +712,7 @@ function readSaved(first: Json | null): { saved: Saved; envelope: Json } | null 
 			columnUnits: isObject(formatting.columnUnits) ? formatting.columnUnits : {},
 			stack: visualization.stack === "normal" || visualization.stack === "percent" ? visualization.stack : "none",
 			stackedBars: visualization.stackedBarChart === true,
-			legends,
+			queries,
 			query,
 			call: { queryTool: "signoz_execute_builder_query", queryArguments: { query } },
 		},
@@ -754,7 +766,7 @@ function buildSavedChart(saved: Saved, data: Json, warnings: string[], notes: st
 			streams.push({
 				id: `${queryName}:${index}`,
 				name: expression !== "" ? expression : aggregations.length > 1 ? `${queryName} #${index + 1}` : queryName || DEFAULT_TITLE,
-				legend: saved.legends.get(queryName) ?? "",
+				legend: saved.queries.get(queryName)?.legend ?? "",
 				step: toFiniteNumber(stepIntervals[queryName]),
 				series,
 			});

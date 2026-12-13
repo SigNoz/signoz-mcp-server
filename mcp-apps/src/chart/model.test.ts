@@ -568,9 +568,43 @@ test("a saved table panel stays a table, with each column's legend and unit", ()
 		["service.name [] null", "Requests [] 2", "p99 [ns] 2"],
 	);
 
+	// A single aggregation uses the query name even if an old expression key remains.
+	const plain = scalar(withPanel("19-panel-table-merged", (payload) => {
+		payload.panel.options.formatting = { columnUnits: { B: "", "B.p99(duration_nano)": "ms" } };
+	}));
+	assert.equal(plain.sections[0].columns[2].unit, "");
+
 	// One group column and one value column would be bars anywhere else.
 	const narrow = scalar(withPanel("18-panel-top-list", (payload) => (payload.panel.kind = "signoz/TablePanel")));
 	assert.equal(narrow.sections[0].form, "table");
+});
+
+test("a table's expression unit overrides its query default, including an explicit no unit", () => {
+	const { input, result } = load("19-panel-table-merged");
+	const payload = JSON.parse((result.content as { text: string }[])[0].text);
+	const spec = payload.query.compositeQuery.queries[0].spec;
+	spec.aggregations = [{ expression: "p50(duration_nano)" }, { expression: "p99(duration_nano)", alias: "Latency" }];
+	payload.query.compositeQuery.queries.length = 1;
+	Object.assign(payload.result.data.data.results[0].columns[2], { queryName: "A", aggregationIndex: 1, name: "__result_1" });
+	for (const unit of ["ms", "", "none"]) {
+		payload.panel.options.formatting.columnUnits = { A: "s", "A.p99(duration_nano)": unit };
+		const [section] = scalar(buildView(input, { structuredContent: payload })).sections;
+		assert.equal(section.columns[1].unit, "s");
+		assert.equal(section.columns[2].unit, unit);
+		assert.equal(section.columns[2].label, "Latency");
+	}
+});
+
+test("a saved SQL table uses each result alias, even when its query has a legend and a unit", () => {
+	const { input, result } = load("19-panel-table-merged");
+	const payload = JSON.parse((result.content as { text: string }[])[0].text);
+	payload.query.compositeQuery.queries = [{ type: "clickhouse_sql", spec: { name: "A", legend: "Summary" } }];
+	const { columns } = payload.result.data.data.results[0];
+	columns[1].name = "requests";
+	Object.assign(columns[2], { name: "latency", queryName: "A" });
+	payload.panel.options.formatting.columnUnits = { A: "s", latency: "ns" };
+	const [section] = scalar(buildView(input, { structuredContent: payload })).sections;
+	assert.deepEqual(section.columns.slice(1).map(({ label, unit }) => [label, unit]), [["requests", ""], ["latency", "ns"]]);
 });
 
 test("a host that hands over only structured content still gets the panel and its notes", () => {

@@ -30,14 +30,11 @@ const (
 
 	renderPanelPanelParamDescription = "The panel to draw: its id (its key under spec.panels in signoz_get_dashboard) or its exact title. Time series, area chart, bar chart, number, table, top list, and pie chart panels are drawn. When nothing matches, the error lists the dashboard's panels."
 
-	renderPanelVariablesParamDescription = "Values for the dashboard's variables, keyed by the name the dashboard gives each variable (spec.variables[].spec.name, the $name its queries use), which is often not the attribute it filters. Each value is a string, number, or boolean, or an array of them to select several. A variable left out keeps the selection the dashboard opens with. Example: {\"service\": \"checkout\"} for a filter service.name IN $service."
+	renderPanelVariablesParamDescription = "Values for the dashboard's variables, keyed by the name the dashboard gives each variable (spec.variables[].spec.name, the $name its queries use), which is often not the attribute it filters. Pass a string, number, or boolean, or an array to select several values. In builder filters, multiple values require IN or NOT IN. Omit a variable to use its saved selection. For service.name IN $service, pass {\"service\": \"checkout\"}."
 
 	renderPanelTimeRangeDefault = "Defaults to the panel's own saved range when it has one, then the dashboard's, then 1h."
 
-	// panelUnknownReferenceMarker is the static log marker for a panel filter
-	// that names a variable the dashboard does not declare; grep it in
-	// production logs.
-	panelUnknownReferenceMarker = "panel query refers to a variable the dashboard does not declare; SigNoz matches nothing for it"
+	panelUnknownReferenceMarker = "panel filter refers to a variable with no value in the request"
 
 	// panelListLimit caps the panels and values an error text lists.
 	panelListLimit = 40
@@ -255,8 +252,10 @@ func (h *Handler) handleRenderPanel(ctx context.Context, req mcp.CallToolRequest
 	}
 	var options panelOptions
 	if len(panel.Spec.Plugin.Spec) > 0 {
-		// Options this tool cannot read leave the request on its defaults.
-		_ = json.Unmarshal(panel.Spec.Plugin.Spec, &options)
+		if err := json.Unmarshal(panel.Spec.Plugin.Spec, &options); err != nil {
+			h.logger.WarnContext(ctx, "Could not read all saved panel options, using defaults for unreadable fields",
+				slog.String("dashboardId", dashboardID), slog.String("panel", panelID), slog.Any("error", err))
+		}
 	}
 
 	window, timeNotes, errResult := h.panelWindow(ctx, args, dashboard, options)
@@ -272,11 +271,8 @@ func (h *Handler) handleRenderPanel(ctx context.Context, req mcp.CallToolRequest
 		applyDefaultRowLimit(envelopes, drawing.defaultLimit)
 	}
 
-	queryText, err := json.Marshal(envelopes)
-	if err != nil {
-		return InternalErrorResult("failed to encode the panel's query: " + err.Error()), nil
-	}
-	variables, errResult := resolvePanelVariables(dashboard.Spec.Variables, callerVariables, string(queryText))
+	refs := panelReferences(envelopes)
+	variables, errResult := resolvePanelVariables(dashboard.Spec.Variables, callerVariables, refs)
 	if errResult != nil {
 		return errResult, nil
 	}
@@ -338,7 +334,7 @@ func (h *Handler) handleRenderPanel(ctx context.Context, req mcp.CallToolRequest
 	}
 
 	notes := append([]string{windowNote(startMs, endMs)}, timeNotes...)
-	notes = append(notes, h.undeclaredReferenceNotes(ctx, envelopes, variables)...)
+	notes = append(notes, h.undeclaredReferenceNotes(ctx, refs.filters, variables)...)
 	notes = append(notes, innerNotes...)
 	if mcpapps.SupportOf(ctx) == mcpapps.SupportAbsent {
 		notes = append(notes, chartNotShownNote)
@@ -565,7 +561,7 @@ func panelVariableArguments(raw any) (map[string]any, *mcp.CallToolResult) {
 	}
 	values, ok := raw.(map[string]any)
 	if !ok {
-		return nil, validationError("variables", `must be a JSON object keyed by variable name, such as {"service.name": "checkout"}`)
+		return nil, validationError("variables", `must be a JSON object keyed by variable name, such as {"service": "checkout"}`)
 	}
 	for name, value := range values {
 		field := "variables." + name
@@ -596,13 +592,9 @@ const allVariableValues = "__ALL__"
 // variable: it drops the filter condition that names the variable.
 const dynamicAllValues = "__all__"
 
-// resolvePanelVariables returns the request's variables: the caller's value
-// for a variable, or else the selection the UI starts from, which is the saved
-// default and then every value when the variable allows that. queryText is the
-// panel's query as JSON, read to tell which variables the panel uses: one the
-// panel uses and nothing resolves is an error, because SigNoz matches nothing
-// for an unresolved reference instead of failing.
-func resolvePanelVariables(saved []savedVariable, caller map[string]any, queryText string) (map[string]any, *mcp.CallToolResult) {
+// SigNoz can return no data for an unresolved reference, so ask for a value
+// only when this panel actually needs the variable.
+func resolvePanelVariables(saved []savedVariable, caller map[string]any, refs panelVariableRefs) (map[string]any, *mcp.CallToolResult) {
 	declared := make([]string, 0, len(saved))
 	byName := make(map[string]savedVariable, len(saved))
 	for _, variable := range saved {
@@ -626,24 +618,24 @@ func resolvePanelVariables(saved []savedVariable, caller map[string]any, queryTe
 		}
 	}
 
-	used := referencedVariables(queryText, declared)
+	templated := referencedVariables(strings.Join(refs.templates, "\n"), declared)
 	resolved := make(map[string]any, len(declared))
 	for _, name := range declared {
 		variable := byName[name]
-		variableType := panelVariableType(variable)
-		if value, given := caller[name]; given {
-			resolved[name] = map[string]any{"type": variableType, "value": value}
-			continue
-		}
-		value, missing := savedVariableSelection(variable)
-		if missing == "" {
-			if value != nil {
-				resolved[name] = map[string]any{"type": variableType, "value": value}
+		single, filtered := refs.filters[name]
+		value, given := caller[name]
+		if !given {
+			var missing string
+			value, missing = savedVariableSelection(variable)
+			if missing != "" && (filtered || templated[name]) {
+				return nil, validationErrorf("variables."+name, "is required for this panel: %s", missing)
 			}
-			continue
 		}
-		if used[name] {
-			return nil, validationErrorf("variables."+name, "is required for this panel: %s", missing)
+		if values, ok := value.([]any); ok && len(values) > 1 && single {
+			return nil, validationErrorf("variables."+name, "must have one value for this panel. SigNoz uses only the first value in a scalar comparison. Pass one value or use a panel that compares $%s with IN or NOT IN", name)
+		}
+		if value != nil {
+			resolved[name] = map[string]any{"type": panelVariableType(variable), "value": value}
 		}
 	}
 	return resolved, nil
@@ -732,10 +724,64 @@ func customVariableValues(list string) []string {
 	return values
 }
 
-// referencedVariables reports which declared variables the query text names,
-// in any form SigNoz substitutes: $name, {{name}}, {{.name}}, or [[name]]. A
-// longer name is matched before a shorter one that it starts with.
+type panelVariableRefs struct {
+	// True if any comparison with this variable takes a single value.
+	filters   map[string]bool
+	templates []string
+}
+
+// Only the SQL and PromQL query text uses template syntax. In a legend,
+// {{host.name}} names a series label, even on a dashboard with a host variable.
+func panelReferences(envelopes []map[string]any) panelVariableRefs {
+	refs := panelVariableRefs{filters: make(map[string]bool)}
+	for _, envelope := range envelopes {
+		spec, _ := envelope["spec"].(map[string]any)
+		switch envelope["type"] {
+		case "promql", "clickhouse_sql":
+			query, _ := spec["query"].(string)
+			refs.templates = append(refs.templates, query)
+		case "builder_query", "builder_ai_query":
+			filter, _ := spec["filter"].(map[string]any)
+			expression, _ := filter["expression"].(string)
+			refs.addFilter(expression)
+		}
+	}
+	return refs
+}
+
+var builderVariableReference = regexp.MustCompile(`^\$[a-zA-Z0-9_.-]+$`)
+
+func (refs panelVariableRefs) addFilter(expression string) {
+	for _, key := range filterKeys(tokenizeFilter(expression)) {
+		rest := key.rest
+		if rest[0].is("NOT") {
+			rest = rest[1:]
+		}
+		if len(rest) < 2 || rest[0].is("EXISTS", "EXIST", "BETWEEN") {
+			continue
+		}
+		value := rest[1].text
+		list := rest[0].is("IN")
+		if list {
+			// SigNoz expands a list only when the variable is the sole operand.
+			values, _, ok := comparedValues(rest)
+			if !ok || len(values) != 1 {
+				continue
+			}
+			value = values[0]
+		}
+		if builderVariableReference.MatchString(value) {
+			name := value[1:]
+			refs.filters[name] = refs.filters[name] || !list
+		}
+	}
+}
+
+// Match longer template variable names before their prefixes.
 func referencedVariables(queryText string, declared []string) map[string]bool {
+	if queryText == "" {
+		return nil
+	}
 	names := slices.Clone(declared)
 	sort.Slice(names, func(i, j int) bool { return len(names[i]) > len(names[j]) })
 	used := make(map[string]bool, len(names))
@@ -751,41 +797,20 @@ func referencedVariables(queryText string, declared []string) map[string]bool {
 	return used
 }
 
-// builderVariableReference is a variable reference in a builder filter.
-var builderVariableReference = regexp.MustCompile(`\$([A-Za-z_][A-Za-z0-9_.\-]*)`)
-
-// undeclaredReferenceNotes reports builder filters that name a variable the
-// request does not carry. SigNoz returns no rows for such a filter without an
-// error, so a result that reads as "no data" needs the reason beside it.
-func (h *Handler) undeclaredReferenceNotes(ctx context.Context, envelopes []map[string]any, variables map[string]any) []string {
+// SigNoz can return no data for an undeclared variable without reporting an error.
+func (h *Handler) undeclaredReferenceNotes(ctx context.Context, filters map[string]bool, variables map[string]any) []string {
 	var unknown []string
-	for _, envelope := range envelopes {
-		spec, _ := envelope["spec"].(map[string]any)
-		filter, _ := spec["filter"].(map[string]any)
-		expression, _ := filter["expression"].(string)
-		for _, match := range builderVariableReference.FindAllStringSubmatch(expression, -1) {
-			name := strings.TrimRight(match[1], ".-")
-			if _, sent := variables[name]; !sent && !slices.Contains(unknown, name) && !sentAsLongerName(name, variables) {
-				unknown = append(unknown, name)
-			}
+	for name := range filters {
+		if _, sent := variables[name]; !sent {
+			unknown = append(unknown, name)
 		}
 	}
 	if len(unknown) == 0 {
 		return nil
 	}
+	sort.Strings(unknown)
 	h.logger.WarnContext(ctx, panelUnknownReferenceMarker, slog.Any("variables", unknown))
-	return []string{fmt.Sprintf("note: the panel's filter refers to $%s, which this request gave no value for, so SigNoz matches nothing for that condition. Pass it in variables if the dashboard should have it.", strings.Join(unknown, ", $"))}
-}
-
-// sentAsLongerName reports a reference that only looks unknown because the
-// characters after a sent variable's name also fit a name, as in "$env-prod".
-func sentAsLongerName(reference string, variables map[string]any) bool {
-	for name := range variables {
-		if strings.HasPrefix(reference, name) {
-			return true
-		}
-	}
-	return false
+	return []string{fmt.Sprintf("note: the panel's filter refers to $%s, which this request gave no value for, so the filter may give unexpected results. Check the saved filter and variable names with signoz_get_dashboard.", strings.Join(unknown, ", $"))}
 }
 
 // plainJSONObject returns value as the generic JSON object a client request
