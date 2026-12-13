@@ -8570,9 +8570,9 @@
         {
           "_meta": {
             "ui": {
-              "resourceUri": "ui://signoz/chart-v3.2.html"
+              "resourceUri": "ui://signoz/chart-v3.3.html"
             },
-            "ui/resourceUri": "ui://signoz/chart-v3.2.html"
+            "ui/resourceUri": "ui://signoz/chart-v3.3.html"
           },
           "annotations": {
             "destructiveHint": false,
@@ -8618,9 +8618,9 @@
         {
           "_meta": {
             "ui": {
-              "resourceUri": "ui://signoz/chart-v3.2.html"
+              "resourceUri": "ui://signoz/chart-v3.3.html"
             },
-            "ui/resourceUri": "ui://signoz/chart-v3.2.html"
+            "ui/resourceUri": "ui://signoz/chart-v3.3.html"
           },
           "annotations": {
             "destructiveHint": false,

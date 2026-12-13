@@ -90,7 +90,7 @@ export interface Panel {
 	times: number[];
 	/** Buckets SigNoz marked as covering only part of their interval. */
 	partial: boolean[];
-	/** Ranked by mean, highest first, cut to MAX_SERIES_PER_PANEL. */
+	/** Ranked by mean, highest first. Capped percent charts combine the rest in the last band. */
 	series: Series[];
 	/** Series the query returned for this panel before the cut. */
 	totalSeries: number;
@@ -431,6 +431,22 @@ function buildPanel(id: string, title: string, stepSeconds: number | null, rawSe
 	});
 	all.sort((a, b) => b.mean - a.mean || a.label.localeCompare(b.label));
 	const shown = all.slice(0, MAX_SERIES_PER_PANEL);
+	if (drawing.stack === "percent" && all.length > shown.length) {
+		// Keep the denominator intact without building a grid for every omitted series.
+		const rest = all.slice(shown.length - 1);
+		const points: RawSeries["points"] = new Map();
+		for (const series of rest) {
+			for (const [timestamp, point] of series.points) {
+				const sum = points.get(timestamp) ?? { value: null, partial: false };
+				if (point.value !== null) {
+					sum.value = (sum.value ?? 0) + point.value;
+				}
+				sum.partial ||= point.partial;
+				points.set(timestamp, sum);
+			}
+		}
+		shown[shown.length - 1] = { key: "other", label: `Other (${rest.length} series)`, points, mean: mean(points) };
+	}
 	const partial = ordered.map((timestamp) => shown.some((series) => series.points.get(timestamp)?.partial === true));
 
 	return {
