@@ -25,7 +25,7 @@ for people and stay under the pre-registered exception, with no `CLAUDE.md` poin
 
 | File | HEAD | Pruned / final | Restates code (deleted) | Enforceable (now a check) | Judgment (kept) |
 |---|---:|---:|---|---|---|
-| `CLAUDE.md` | 13,437 | 4,463 / 3,925 | `make ci` step list, docs-index ETag mechanics, `make gen` internals, tool names checked by `integration_test.go`, guardrail inventory upkeep, plan template, coded tool errors (`TestGuardrail_ProductionToolErrorsUseCodedHelpers`), "docs have no stale refs" (`check-repo-docs`) | `searchContext` never described as optional; int/bool params take string forms; README documents every tool and parameter; no SigNoz versions in client text; new tools use spec routes; conventional PR titles; lint toolchain; plan template (`make plan`) | breaking-change path and migration note, companion agent-skills change, UI-renderable only, rule placement, reject invalid values, before/after prompt eval, fail open with WARN, 401/403 propagation, e2e for SigNoz behavior, live checks via subagent, test standard summary, wire-catalog edit-only, `markArgumentsHandled`, no credential logging, no guardrail weakening, one concern per PR, PR body |
+| `CLAUDE.md` | 13,437 | 4,463 / 4,198 | `make ci` step list, docs-index ETag mechanics, `make gen` internals, tool names checked by `integration_test.go`, guardrail inventory upkeep, plan template, coded tool errors (`TestGuardrail_ProductionToolErrorsUseCodedHelpers`), "docs have no stale refs" (`check-repo-docs`) | `searchContext` never described as optional; int/bool params take string forms; README documents every tool and parameter; no SigNoz versions in client text; new tools use spec routes; conventional PR titles; lint toolchain; plan template (`make plan`) | breaking-change path and migration note, companion agent-skills change, UI-renderable only, rule placement, reject invalid values, before/after prompt eval, fail open with WARN, 401/403 propagation, e2e for SigNoz behavior, live checks via subagent, test standard summary, wire-catalog edit-only, `markArgumentsHandled`, no credential logging, no guardrail weakening, one concern per PR, PR body |
 | `docs/mcp-best-practices.md` | 28,160 | 23,636 / restored, reviewer reference (29,200) | section 11 PR checklist (a restatement of the rule IDs), SCH-5 schema mechanics, OUT-6 mechanics, CMP-6 tested transport facts | SCH-5 shape (tests), OUT-6 path (`TestGuardrail_StructuredResultNotesGoThroughAppendNotes`), CMP-3 README/manifest sync (tests) | SUR, SCH, DSC, RES, OUT, ERR, SEC, CMP, EVL rubric |
 | `docs/testing.md` | 20,620 | 8,950 / deleted | long narrative on test readers, duplicated layer prose | none new (judgment doc) | three questions, construction before detection, layer table, bad-test catalogue, drift pins, six questions |
 | `docs/client-visible-writing-style.md` | 3,613 | 1,817 / deleted | the `grep -n '—'` tip | em dashes, banned words, empty phrases, SigNoz versions (`TestGuardrail_ClientVisibleTextStyle`) | rhetoric, concreteness, voice, formatting, concept handles |
@@ -141,6 +141,14 @@ converted: `//nolint` naming (2 uses, both compliant) and test names after ticke
 - Author's note: the checks and the deletions depend on each other; most deleted rules are safe to
   drop only because a check now enforces them.
 
+### 2026-12-14 — Carry SCH-7 into the root on rebase
+
+- Decision: main added SCH-7 (one name per meaning, `TestGuardrail_ReadToolParametersUseTheVocabulary`)
+  with a line in the old `CLAUDE.md` and in `guardrails/README.md`. The root keeps it as one line
+  under Contracts, because the test cannot tell a synonym from a new meaning. The
+  `guardrails/README.md` line restated the test and goes with that file. SCH-7 and main's OUT-3
+  and ERR-1 additions stay in the rubric as merged.
+
 ## Reference Links
 
 - Pre-registration, harness, probes, prompts, transcripts, grades, judge diffs and verdicts, and the
@@ -234,6 +242,12 @@ onto `origin/main` at `8ffa4028` (no conflicts; main had edited ERR-1 in the rub
 `RELEASE.md`), `go vet ./...`, `go test ./...`, `check-fmt`, `check-guardrails`, and
 `check-repo-docs` with and without `READY=1` pass again.
 
+2026-12-14, after rebasing onto `origin/main` at `93043a9d` (conflicts in `CLAUDE.md` and
+`guardrails/README.md`, resolved as in Key Decisions): `go build ./...`, `go vet ./...`,
+`go test ./...`, `check-fmt`, `check-guardrails` (19 tests), `check-repo-docs` with and without
+`READY=1`, and lint on the changed packages (0 issues) pass. Every new check passes on main's
+rewritten trace-details tool.
+
 `make ci` on the 2026-12-06 tree: every target passes. Two need a note: `lint` fails in place only on the
 untracked local `cmd/docs-eval-derive/` and reports 0 issues on a clean export of tracked files;
 `check-deps` fails only on a locally modified Go module cache and verifies all modules with a fresh
@@ -251,8 +265,8 @@ Applied the pre-registered rule: deleted `docs/testing.md`,
 under the rule, then restored as a reviewer reference by maintainer decision (Key Decisions,
 2026-12-12). `CONTRIBUTING.md`, `tests/README.md`,
 and `docs/architecture.md` stay for human readers under the pre-registered exception, pruned and
-unlinked from `CLAUDE.md`. Agent-instruction text went from 104,670 bytes to a 3,925-byte root
-(3,920 as tested; the later edit is one word);
+unlinked from `CLAUDE.md`. Agent-instruction text went from 104,670 bytes to a 4,198-byte root
+(3,920 as tested; later edits: one word, and the SCH-7 line main added after the eval);
 22,395 bytes of human-facing docs, plus the 29,200-byte reviewer rubric, remain that the root does
 not point to.
 
