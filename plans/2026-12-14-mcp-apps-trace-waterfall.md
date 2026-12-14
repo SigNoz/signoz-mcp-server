@@ -19,34 +19,35 @@ the true totals. The tool was changed to read that endpoint (decision below).
 
 ## Approach
 
-- Server: a new read-only tool, `signoz_render_trace`, takes `traceId` and reads the trace through
-  SigNoz's waterfall endpoint with the generated client, as the SigNoz trace page does, and returns
-  that response with the trace's `webUrl` and notes. A SigNoz without the endpoint gets the
-  `signoz_get_trace_details` handler, called once through its validated wrapper (as
-  `signoz_render_chart` calls a query tool), and a note that the trace may be cut. The first
-  version called only the details handler; see the waterfall decision. It links a new view,
-  `ui://signoz/trace-v1.html`, embedded like the chart view. A client that declared capabilities
-  without MCP Apps gets a note that no waterfall is shown; the description tells the model to
-  treat the waterfall as shown. A successful result that is not the raw rows envelope is logged
-  (WARN), because the view cannot report it.
+Current (since the rebase onto main's trace detail routes; see that decision below):
+
+- Server: a read-only tool, `signoz_render_trace`, takes `traceId` and an optional `spanId`, and
+  reads the trace detail routes through main's client and helpers, within the 40,000-character
+  budget of `signoz_get_trace_details`: the summary, then the span list from the root in tree
+  order, or with `spanId` the span, its ancestors, and its descendants. The result says how many
+  spans it holds of how many and names the details call, cursor included, that reads the rest. It
+  links `ui://signoz/trace-v1.html`. A client that declared capabilities without MCP Apps gets a
+  note that no waterfall is shown; the description tells the model to treat the waterfall as
+  shown. A result missing a field the view reads is logged (WARN).
 - View: `mcp-apps/src/trace/`, built by the same `build.mjs` into one self-contained page. It
-  shares `src/shared/theme.css` (moved out of the chart's styles) and the chart's `format.ts`.
-  `model.ts` reads both result shapes and decides everything the rows say; `main.ts` draws HTML.
+  shares `src/shared/theme.css` and the chart's `format.ts`. `model.ts` reads the result and
+  decides everything the rows say; `main.ts` draws HTML.
+
+The first two versions read the rows of `signoz_get_trace_details`, then SigNoz's waterfall route
+with a fallback to those rows; the decisions below record both.
 
 ## Files to Modify
 
-- `internal/handler/tools/trace_render.go`, `trace_render_test.go`, `register.go`
-- `skaff.yml` and the generated `internal/apiclient/` (the `GetWaterfallV4` operation and its
-  types, from `make gen-client`); `internal/client/client.go` and `interface.go` (`GetTraceWaterfall`)
+- `internal/handler/tools/trace_render.go`, `trace_render_test.go`, `register.go`;
+  `trace_details.go` (main's `traceSpanList` loop and cursor plan moved into `fitTraceItems` and
+  `traceListPlan`, unchanged in behavior)
 - `internal/mcpapps/apps.go`, `internal/mcpapps/assets/trace.html`
 - `mcp-apps/src/trace/{model.ts,model.test.ts,main.ts,styles.css}`, `mcp-apps/src/shared/theme.css`,
   `mcp-apps/src/chart/styles.css`, `mcp-apps/build.mjs`
-- `manifest.json`, `README.md`, `docs/architecture.md`, `mcp-apps/README.md`
-- `internal/mcp-server/testdata/wire-catalog/`: the new tool in `tools-list.json`, the new view in
-  `resources-list.json` and `resources-content-inventory.json`, and the chart page's new hash
-- `tests/e2e/tests/test_render_trace.py`, `tests/README.md`
-- The waterfall change also touches `README.md`, `docs/architecture.md`, `mcp-apps/README.md`,
-  `manifest.json`, and, in the wire catalog, the tool's description and the trace page's size and hash
+- `manifest.json`, `README.md`, `docs/architecture.md`, `mcp-apps/README.md`, `tests/README.md`
+- `internal/mcp-server/testdata/wire-catalog/`: the tool in `tools-list.json`, the view in
+  `resources-list.json` and `resources-content-inventory.json`
+- `tests/e2e/tests/test_render_trace.py`
 
 ## Key Decisions
 
