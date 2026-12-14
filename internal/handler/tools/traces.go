@@ -87,8 +87,6 @@ func (h *Handler) RegisterTracesHandlers(s *mcp.Server) {
 		mcp.WithArray("selectFields", stringOrStringArrayType(), mcp.Description(traceSelectFieldsParamDescription)),
 		mcp.WithString("pageSize", intOrStringType(), mcp.Description(tracePageSizeParamDescription)),
 		mcp.WithString("cursor", mcp.Description(traceCursorParamDescription)),
-		mcp.WithString("offset", intOrStringType(), mcp.Description("Zero-based character position for a window of the span JSON, one selected attribute, the overview JSON or the first formatted span on a thread page. Start at 0 or use window.nextOffset with the same inputs. Keep cursor unchanged while reading a thread span.")),
-		mcp.WithString("limit", intOrStringType(), mcp.Description("Maximum characters in a window, starting at offset (default 0). A window can be shorter to fit the result. For a span list use pageSize and cursor.")),
 	)
 
 	h.addTool(s, getTraceDetailsTool, h.handleGetTraceDetails)

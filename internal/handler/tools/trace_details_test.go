@@ -382,10 +382,6 @@ func TestGetTraceDetails_RejectsInputsThatDoNotCombine(t *testing.T) {
 		{"page size that is not a number", map[string]any{"scope": "all", "pageSize": "many"}, "must be a positive integer"},
 		{"page size below one", map[string]any{"scope": "all", "pageSize": -5}, "must be a positive integer"},
 		{"unreadable cursor", map[string]any{"scope": "all", "cursor": "not-a-cursor"}, "is not valid"},
-		{"negative offset", map[string]any{"spanId": testSpanID, "offset": "-1"}, "non-negative"},
-		{"fractional limit", map[string]any{"limit": 1.5}, "positive"},
-		{"list offset", map[string]any{"offset": 0, "scope": "all"}, "pageSize"},
-		{"ambiguous window", map[string]any{"offset": 0, "spanId": testSpanID, "selectFields": "x,y"}, "one attribute"},
 		{"retired includeSpans", map[string]any{"includeSpans": false}, `scope "all" lists its spans`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -430,32 +426,52 @@ func TestGetTraceDetails_SigNozErrorsReachTheAgent(t *testing.T) {
 	}
 }
 
-func TestGetTraceDetails_AttributeWindowsPreserveUnicodeAndEscapes(t *testing.T) {
-	value := strings.Repeat("🌏漢\n\t\"\\<&>e\u0301", 3000) + "END"
-	h, _ := traceUpstream(t, map[string]traceRoute{
-		testTraceBase + "/spans/" + testSpanID: traceJSON(map[string]any{"attributes": map[string]any{"gen_ai.input.messages": value}}),
-	})
-	args := map[string]any{"traceId": testTraceID, "spanId": testSpanID, "selectFields": []any{"gen_ai.input.messages"}, "offset": "0"}
+func readTraceWindows(t *testing.T, h *Handler, args map[string]any) (map[string]any, traceToolResult) {
+	t.Helper()
 	var joined strings.Builder
 	for {
 		res, out := callTraceDetails(t, h, args)
+		require.False(t, res.IsError, out.text)
 		require.LessOrEqual(t, traceResultSize(res), traceResultLimit)
-		win := out.payload["window"].(map[string]any)
+		win, ok := out.payload["window"].(map[string]any)
+		require.True(t, ok)
 		part := win["text"].(string)
 		require.NotEmpty(t, part)
 		joined.WriteString(part)
+		length := len([]rune(joined.String()))
 		if win["hasMore"] == false {
-			break
+			require.EqualValues(t, length, win["totalLength"])
+			var recovered map[string]any
+			require.NoError(t, json.Unmarshal([]byte(joined.String()), &recovered))
+			return recovered, out
 		}
-		require.EqualValues(t, len([]rune(joined.String())), win["nextOffset"])
-		args["offset"] = win["nextOffset"]
+		require.Greater(t, win["totalLength"].(float64), float64(length))
+		cursor := traceCursorIn(t, out)
+		require.NotEqual(t, args["cursor"], cursor)
+		args["cursor"] = cursor
 	}
-	require.Equal(t, value, joined.String())
-	args["offset"], args["limit"] = len([]rune(value))-3, "3"
-	_, tail := callTraceDetails(t, h, args)
-	assert.Equal(t, "END", tail.payload["window"].(map[string]any)["text"])
-	args["offset"] = len([]rune(value)) + 1
-	res, _ := callTraceDetails(t, h, args)
+}
+
+func TestGetTraceDetails_SpanCursorPreservesSelectionUnicodeAndEscapes(t *testing.T) {
+	value := strings.Repeat("🌏漢\n\t\"\\<&>e\u0301", 3000) + strings.Repeat("z", 267000) + "END"
+	path := testTraceBase + "/spans/" + testSpanID
+	h, _ := traceUpstream(t, map[string]traceRoute{
+		path: traceJSON(map[string]any{"attributes": map[string]any{"gen_ai.input.messages": value, "other": "excluded"}}),
+	})
+	args := map[string]any{"traceId": testTraceID, "spanId": testSpanID, "selectFields": []any{"gen_ai.input.messages"}}
+	_, preview := callTraceDetails(t, h, args)
+	args["cursor"] = traceCursorIn(t, preview)
+	recovered, last := readTraceWindows(t, h, args)
+	assert.Equal(t, map[string]any{"gen_ai.input.messages": value}, recovered["attributes"])
+	assert.Equal(t, map[string]any{"hasMore": false}, last.payload["pagination"])
+
+	changed, _ := traceUpstream(t, map[string]traceRoute{
+		path: traceJSON(map[string]any{"attributes": map[string]any{"gen_ai.input.messages": value + "changed"}}),
+	})
+	res, _ := callTraceDetails(t, changed, args)
+	assert.Equal(t, CodeValidationFailed, traceErrorCode(t, res))
+	delete(args, "selectFields")
+	res, _ = callTraceDetails(t, h, args)
 	assert.Equal(t, CodeValidationFailed, traceErrorCode(t, res))
 }
 
@@ -466,21 +482,8 @@ func TestGetTraceDetails_WholeSpanWindowRecoversEventsLinksAndResource(t *testin
 	args := map[string]any{"traceId": testTraceID, "spanId": testSpanID}
 	res, preview := callTraceDetails(t, h, args)
 	require.LessOrEqual(t, traceResultSize(res), traceResultLimit)
-	args["offset"] = preview.payload["recovery"].(map[string]any)["offset"]
-	var parts strings.Builder
-	for {
-		res, out := callTraceDetails(t, h, args)
-		require.LessOrEqual(t, traceResultSize(res), traceResultLimit)
-		w := out.payload["window"].(map[string]any)
-		parts.WriteString(w["text"].(string))
-		if w["hasMore"] == false {
-			break
-		}
-		require.Greater(t, w["nextOffset"].(float64), args["offset"].(float64))
-		args["offset"] = w["nextOffset"]
-	}
-	var recovered map[string]any
-	require.NoError(t, json.Unmarshal([]byte(parts.String()), &recovered))
+	args["cursor"] = traceCursorIn(t, preview)
+	recovered, _ := readTraceWindows(t, h, args)
 	assert.Equal(t, span, recovered)
 }
 
@@ -496,12 +499,7 @@ func TestGetTraceDetails_OverviewGivesWayToSpan(t *testing.T) {
 	assert.NotContains(t, out.payload, "traceOverview")
 	assert.Contains(t, out.notes, "traceId alone")
 	assert.Contains(t, out.text, value)
-	res, overview := callTraceDetails(t, h, map[string]any{"traceId": testTraceID})
-	require.LessOrEqual(t, traceResultSize(res), traceResultLimit)
-	win := overview.payload["window"].(map[string]any)
-	_, end := callTraceDetails(t, h, map[string]any{"traceId": testTraceID, "offset": win["nextOffset"]})
-	var full map[string]any
-	require.NoError(t, json.Unmarshal([]byte(win["text"].(string)+end.payload["window"].(map[string]any)["text"].(string)), &full))
+	full, _ := readTraceWindows(t, h, map[string]any{"traceId": testTraceID})
 	assert.Equal(t, strings.Repeat("s", 45000), full["services"].([]any)[0].(map[string]any)["name"])
 }
 
@@ -526,31 +524,23 @@ func TestGetTraceDetails_ThreadWindowStaysOnCurrentSpan(t *testing.T) {
 	long := map[string]any{"span_id": "long", "formattedInput": []any{strings.Repeat("hi", 1100)}, "formattedOutput": []any{strings.Repeat("世界", 13000) + "END"}}
 	page := traceJSON(map[string]any{"spans": []any{long}, "nextCursor": "after-long"})
 	h, requests := traceUpstream(t, map[string]traceRoute{
-		thread + "?":                          traceJSON(map[string]any{"spans": []any{map[string]any{"span_id": "first"}}, "nextCursor": "after-first"}),
+		thread + "?":                          traceJSON(map[string]any{"spans": []any{map[string]any{"span_id": "first"}, long}, "nextCursor": "after-long"}),
+		thread + "?limit=1":                   traceJSON(map[string]any{"spans": []any{map[string]any{"span_id": "first"}}, "nextCursor": "after-first"}),
 		thread + "?after=after-first":         page,
 		thread + "?after=after-first&limit=1": page,
+		thread + "?after=after-long":          traceJSON(map[string]any{"spans": []any{map[string]any{"span_id": "last"}}}),
 	})
 	args := map[string]any{"traceId": testTraceID, "view": "thread", "includeOverview": true}
 	_, first := callTraceDetails(t, h, args)
+	require.Equal(t, []any{map[string]any{"span_id": "first"}}, first.payload["spans"])
 	assert.Contains(t, first.notes, "includeOverview")
 	delete(args, "includeOverview")
 	args["cursor"] = traceCursorIn(t, first)
-	var joined strings.Builder
-	for {
-		res, out := callTraceDetails(t, h, args)
-		require.LessOrEqual(t, traceResultSize(res), traceResultLimit)
-		win := out.payload["window"].(map[string]any)
-		joined.WriteString(win["text"].(string))
-		if win["hasMore"] == false {
-			_, _ = callTraceDetails(t, h, map[string]any{"traceId": testTraceID, "view": "thread", "cursor": traceCursorIn(t, out)})
-			break
-		}
-		require.NotEqual(t, args["offset"], win["nextOffset"])
-		args["offset"] = win["nextOffset"]
-	}
-	var got map[string]any
-	require.NoError(t, json.Unmarshal([]byte(joined.String()), &got))
+	got, end := readTraceWindows(t, h, args)
 	assert.Equal(t, long, got)
+	args["cursor"] = traceCursorIn(t, end)
+	_, last := callTraceDetails(t, h, args)
+	assert.Equal(t, []any{map[string]any{"span_id": "last"}}, last.payload["spans"])
 	assert.Contains(t, *requests, thread+"?after=after-long")
 }
 

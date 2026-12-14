@@ -255,10 +255,8 @@ def test_trace_details_finds_a_trace_by_id_alone(mcp_client: MCPClient, test_id:
     assert span.get("attributes", {}).get("e2e.marker") == service, f"span attributes missing: {span}"
     assert span.get("resource", {}).get("service.name") == service, f"span resource missing: {span}"
 
-    part = first_block_json(
-        assert_tool_ok(call({"spanId": span["span_id"], "selectFields": ["e2e.marker"], "offset": 4, "limit": 3}))
-    )
-    assert part["window"]["text"] == service[4:7] and part["window"]["totalLength"] == len(service), part
+    selected = first_block_json(assert_tool_ok(call({"spanId": span["span_id"], "selectFields": ["e2e.marker"]})))
+    assert selected["span"]["attributes"] == {"e2e.marker": service}, selected
 
     unknown = mcp_client.call_tool(
         "signoz_get_trace_details", {"searchContext": "trace that never existed", "traceId": "0" * 32}

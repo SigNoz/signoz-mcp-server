@@ -1009,7 +1009,7 @@ For a known trace ID, return the trace in bounded pieces: an overview, one span,
 | You send | You get |
 |---|---|
 | `traceId` | Overview: the trace's totals, its services, and the first spans of each view |
-| `traceId` + `spanId` | That span, with a preview and recovery instructions if oversized. Add `includeOverview` for context when it fits |
+| `traceId` + `spanId` | That span, with a preview and a cursor if oversized. Add `includeOverview` for context when it fits |
 | `traceId` + `scope: all` | Every span of the trace, in tree order |
 | `traceId` + `spanId` + `scope` | `descendants`: the spans below that span. `children`: its direct children. `ancestors`: its parents up to the root |
 | `traceId` + `view: thread` | The conversation of an AI agent trace |
@@ -1017,20 +1017,18 @@ For a known trace ID, return the trace in bounded pieces: an overview, one span,
 - **Parameters**:
   - `traceId` (required) - 32 hex characters, a dashed UUID, or a whole `traceparent` header
   - `spanId` (optional) - A span ID of the trace. Alone it returns that span; with `scope`, `view`, or `search` it narrows the list to the spans around it
-  - `includeOverview` (optional) - With `spanId`, include the overview when it fits, with up to 5 spans per view. Omit for character windows. Boolean (or the strings `"true"`/`"false"`)
+  - `includeOverview` (optional) - With `spanId`, include the overview when it fits, with up to 5 spans per view. The overview appears only on the first response. Boolean (or the strings `"true"`/`"false"`)
   - `scope` (optional) - `all` (the whole trace), or with a `spanId`: `descendants`, `children`, or `ancestors`. Left out, it is `all`, or `descendants` when `spanId` is sent with a `view` or `search`
   - `view` (optional) - One or more of `error_origins`, `unmarked_failures`, `time_spent`, `ai_usage`, `links`, or `thread` alone. With `traceId` alone the views narrow the overview; a list takes exactly one. Array, or a single string
   - `search` (optional) - A filter expression over span keys, where `search('text')` finds text, ignoring case, in the span name, status message, attributes, resource attributes, and events, for example `search('worldpay') AND has_error = true`. Returns only the spans that match, as a list
   - `selectFields` (optional) - Attribute names to keep on a single span or on each span of a list. Send an array or a comma-separated string. Discover names with `signoz_get_field_keys` (`signal="traces"`). Empty list attributes and events may be unselected
   - `pageSize` (optional) - Spans in each view of the overview (default: 10), in a page of a list (default: 50, max: 1000), or in a page of the thread (default: 20, max: 100)
-  - `cursor` (optional) - Use `pagination.nextCursor` for the next page of spans or thread messages. Keep the same filters
-  - `offset` (optional) - Zero-based Unicode character position in a span, a single selected attribute, an overview, or the first formatted span on the current thread page. Use `window.nextOffset` to continue. Keep the current thread cursor while reading the same span
-  - `limit` (optional) - Positive maximum character count for a window, starting at `offset` (default 0). Both parameters accept integers or decimal strings. Use `pageSize` and `cursor` for lists
+  - `cursor` (optional) - Pass `pagination.nextCursor` unchanged with the same inputs for the next page or the next part of a large result
 - **Response**: SigNoz's own objects, under SigNoz's keys. Overview: `summary`, `services`, and one object per view (`errorOrigins`, `unmarkedFailures`, `timeSpent`, `aiUsage`, `links`), each with `total` and `items`. Span: `span`, and `traceOverview` with `includeOverview`. List: `total`, `items` (each a `span` with its `treeStats`), and `pagination` (`hasMore`, `nextCursor`). Thread: `spans`, each with its `formattedInput` and `formattedOutput` messages and without attributes, and `pagination`. The tool adds `webUrl` when available and `notes` for recovery and warnings
 - **Validation**: this tool checks only which inputs combine. SigNoz validates view names and page sizes, and its error message comes back as it is
-- **Size**: the tool targets 40,000 characters including JSON escaping and notes. Overview views shorten as needed, keeping error origins longest. Lists and overview items preview strings over 500 characters. Open a span with `spanId` for more. A large single span includes `recovery` and can list up to eight shortened fields in `truncatedFields`. An omitted overview is available with `traceId` alone.
-- **Character windows**: send `traceId`, `spanId` and `offset: 0` to read the entire span JSON, including events, resource attributes and links. Add `selectFields: ["gen_ai.input.messages"]` to read that value alone. For example, use `offset: 298000` and `limit: 2000` to read the end of a 300,000-character value. `window.text` contains raw string content or a segment of JSON as identified by `window.format`. Concatenate the segments before parsing JSON. `window.totalLength` counts Unicode code points. When `window.hasMore` is true, continue with `window.nextOffset` even if the window was shorter than requested.
-- **Thread pages**: whole formatted spans stay together. If one span alone is too large, or an overview cannot fit even without view items, the tool returns the first JSON window automatically. Finish the window before advancing to `pagination.nextCursor` without `offset` or `limit`.
+- **Size**: the tool targets 40,000 characters including JSON escaping and notes. Overview views shorten as needed, keeping error origins longest. Lists and overview items preview strings over 500 characters. Open a span with `spanId` for more. A large single span includes a preview, a cursor and up to eight shortened fields in `truncatedFields`. An omitted overview is available with `traceId` alone.
+- **Large spans** — Repeat the call with `cursor` set to `pagination.nextCursor`. The first continuation starts at the beginning of the requested span JSON, including events, resource attributes and links. Join only the `window.text` parts in order before parsing the JSON. To narrow the attributes, start a fresh call with `selectFields`, for example `["gen_ai.input.messages"]`.
+- **Threads and overviews** — An oversized formatted thread span or an overview that cannot fit even without view items starts directly with a JSON part. Follow `pagination.nextCursor` while present. When `window.hasMore` is false the current JSON is complete, and any remaining cursor advances to the next thread span. Each part preserves Unicode code points. If the underlying result changes during a read, restart without a cursor.
 - **Retired**: `includeSpans` returns a validation error that names its replacement
 
 #### `signoz_get_ai_pricing`

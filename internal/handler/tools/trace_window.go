@@ -18,47 +18,40 @@ func traceByteOffset(text string, characters int) int {
 	return end
 }
 
-// A page cursor advances by span. Offsets stay inside one value on the current
-// page, including formatted messages the raw span endpoint cannot return.
-func (h *Handler) traceWindow(ctx context.Context, call *traceDetailsCall, value any, webURL string, pagination map[string]any, notes []string) *mcp.CallToolResult {
-	text, isText := value.(string)
-	if !isText {
-		text = string(encodeJSON(value))
+// The cursor stays on the current upstream span until its JSON is complete.
+// Re-fetching is stateless, so guard against joining pieces from different versions.
+func (h *Handler) traceWindow(ctx context.Context, position traceCursor, data []byte, webURL, nextThread string, notes []string) *mcp.CallToolResult {
+	digest := traceDigest(data)
+	if (position.Digest != "" && position.Digest != digest) || position.Offset >= len(data) || !utf8.RuneStart(data[position.Offset]) {
+		return validationError("cursor", "the result changed or the position is invalid. Restart without cursor")
 	}
-	length := utf8.RuneCountInString(text)
-	if call.offset > length {
-		return validationErrorf("offset", "must be between 0 and %d for this value", length)
-	}
-	text = text[traceByteOffset(text, call.offset):]
-	n := min(length-call.offset, traceResultLimit)
-	if call.limit > 0 {
-		n = min(n, call.limit)
-	}
-	// Only materialize the requested prefix, even for a multi-megabyte value.
-	remaining := []rune(text[:traceByteOffset(text, n)])
-	// Both the result and the text block containing it escape JSON. Budget
-	// after escaping, but expose offsets in Unicode code points.
+	// Bound the working set even for multi-megabyte values. The last rune of
+	// this prefix can be partial only beyond the maximum candidate length.
+	remaining := data[position.Offset:]
+	prefix := []rune(string(remaining[:min(len(remaining), traceResultLimit*utf8.UTFMax)]))
+	n := min(len(prefix), traceResultLimit)
 	fits := func(end int) bool {
-		return clientLen(encodeJSON(string(remaining[:end]))) <= traceResultLimit-traceNoteRoom
+		return clientLen(encodeJSON(string(prefix[:end]))) <= traceResultLimit-traceNoteRoom
 	}
 	if !fits(n) {
 		n = sort.Search(n, func(i int) bool { return !fits(i + 1) })
 	}
-	end := call.offset + n
-	window := map[string]any{"offset": call.offset, "totalLength": length, "text": string(remaining[:n]), "hasMore": end < length, "format": "json"}
-	if isText {
-		window["format"] = "text"
-	}
-	payload := map[string]any{"window": window}
-	if pagination != nil {
-		payload["pagination"] = pagination
-		notes = append(notes, "This window reads the first formatted span on this page. Finish it before using pagination.nextCursor to advance to the next span.")
-	}
-	if end < length {
-		window["nextOffset"] = end
-		notes = append(notes, fmt.Sprintf("Read %d of %d characters starting at offset %d. Repeat the same call with offset %d to continue. Keep the current cursor, if any.", n, length, call.offset, end))
+	part := string(prefix[:n])
+	position.Offset += len(part)
+	more := position.Offset < len(data)
+	window := map[string]any{"text": part, "totalLength": utf8.RuneCount(data), "hasMore": more}
+	pagination := map[string]any{"hasMore": more || nextThread != ""}
+	if more {
+		position.Digest = digest
+		cursor := encodeTraceCursor(position)
+		pagination["nextCursor"] = cursor
+		notes = append(notes, fmt.Sprintf("Append window.text in order before parsing the JSON. Repeat the same call with cursor %q for the next part.", cursor))
+	} else if nextThread != "" {
+		cursor := encodeTraceCursor(traceCursor{Kind: position.Kind, Thread: nextThread})
+		pagination["nextCursor"] = cursor
+		notes = append(notes, fmt.Sprintf("This completes the current span JSON. Repeat the call with cursor %q for the next spans.", cursor))
 	} else {
-		notes = append(notes, "This window reaches the end of the value.")
+		notes = append(notes, "This completes the JSON. Join the window.text parts in order before parsing it.")
 	}
-	return h.traceResult(ctx, payload, webURL, notes)
+	return h.traceResult(ctx, map[string]any{"window": window, "pagination": pagination}, webURL, notes)
 }

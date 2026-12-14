@@ -57,18 +57,24 @@ Constraints:
 
 ## Key Decisions
 
-### 2026-12-14 — Recover long values by character offset
+### 2026-12-14 — Use the existing cursor for large results
 
 Claude Code 2.1.346 retrieved a random marker at the end of a synthetic 100,000-character
 attribute but missed it at 300,000. Each probe used a fresh session with a mock stdio tool
 returning both structured content and text, with Read available. A single run per size cannot
 establish a universal client cutoff. Cursor and the SigNoz AI assistant were unavailable.
-Keep the normal response small. Allow offset and limit on one selected attribute or the JSON
-of the original span, including events, links and resource attributes. Thread windows read
-the formatted span from the same page. Page cursors and character offsets are independent.
-This supersedes the list-only selection decision below. Each window re-fetches the upstream
-data. It assumes stable results across calls. Offsets count Unicode code points. JSON escaping
-and notes count against the response budget. Preview markers count toward their field limit.
+
+A single span that exceeds the budget starts with a structured preview. The existing
+`pagination.nextCursor` lets the caller read the requested span JSON from the beginning.
+`selectFields` can narrow the attributes of a single span, superseding the list-only decision
+below. A thread cursor finishes the formatted span before advancing to the next span.
+`pageSize` still counts spans. Using one cursor keeps the input schema unchanged and requires
+sequential reads to reach the end of a large value.
+
+Each continuation fetches the original data again. The cursor records a content digest
+and a position at a UTF-8 boundary. A changed value requires a restart so the client cannot
+silently join different versions. Lengths count Unicode code points. JSON escaping and notes
+count against the response budget. Preview markers count toward their field limit.
 Lists keep the empty fields from SigNoz and explain selection in a note, since agents read
 them as absent in about 27 earlier answers.
 
@@ -76,7 +82,7 @@ The spec bump replaces the alert sort option severity with thresholds (severity 
 in filters). Audit saved views use logs queries with builder source audit. Both changes are
 reflected in the registered descriptions, resources, README and wire catalog. The existing
 companion [skills change](https://github.com/SigNoz/agent-skills/pull/131) covers the span ID.
-The added character reads require no changes to existing calls.
+Following the cursor requires no new inputs.
 
 ### 2026-11-26 — One tool, with inputs that choose the result
 
@@ -146,13 +152,43 @@ The added character reads require no changes to existing calls.
 
 - `GOTOOLCHAIN=go1.26.11 make ci` and `make check-repo-docs READY=1` passed. Handler tests
   cover full recovery across UTF-8 and JSON escape boundaries, the 500-character preview
-  boundary, the 100-character floor, the size of notes and malformed pagination.
+  boundary, the 100-character floor, the size of notes and malformed pagination. They also
+  reject a cursor after a change to the selected fields or to the underlying span.
+- A stdio client against a local stub reconstructed six values exactly, including 130,000
+  code points of emoji, 70,000 code points with combining marks, control characters and
+  JSON escapes, and 300,000 ASCII characters. The largest response used 36,637 escaped
+  bytes across the text blocks. The 300,000-character case took ten calls with the preview.
+  The tool input names, types and required fields match `148af78`.
 - Three live trace tests passed on a fresh SigNoz v0.154.0 and collector v0.144.17 cast.
   The tests exercised search with and without matches, children, error origins, the attached
-  overview, a selected attribute window, two thread pages and a non-AI trace. The last returned
+  overview, single-span attribute selection, two thread pages and a non-AI trace. The last returned
   an empty array. Teardown removed the ephemeral resources.
+
+#### Cursor evaluation
+
+The EVL-1 comparison alternated fresh Claude Code 2.1.346 sessions with Sonnet 5.5 between
+`148af78` and the local cursor implementation. The client loaded tools up front with Read
+available. The same stdio setup and local stub served each pair. The stub put a random code
+at the end of a 300,000-character input. A pass required a request to the stub and the correct
+answer. Timeouts at 155 seconds count as misses. The direct prompt timed out once on the
+cursor build, then the evaluation resumed with a fresh random code. The last indirect prompt
+on the earlier build timed out before reaching the stub. Only one client and model were tested.
+The later thread page adjustment did not affect the single span or root service calls.
+
+| Prompt (IDs abbreviated) | 148af78 | Cursor | Turns before / after |
+|---|---|---|---|
+| What is the root service of trace T? | 3/3 | 3/3 | 2 / 2 |
+| For trace T, span S, read gen_ai.input.messages to the end, following pagination if needed. Reply with the final code only. | 0/3 | 2/3 | 3 / 11, timeout, 11 |
+| In trace T, span S, what final code appears at the very end of the input prompt? | 0/3 | 3/3 | 3, 3, timeout / 13, 12, 5 |
+
+The last indirect pass made four span requests. The stub recorded paths only, so this is
+evidence for the answer, not proof that the client followed every cursor. The independent
+stdio check above followed each returned cursor and compared the full reconstructed input.
+
+#### Earlier offset prototype
+
 - EVL-1 used Claude Code 2.1.346 with Sonnet 5.5 and the tools loaded up front. Fresh stdio
-  sessions alternated between `148af78` and the working tree with character reads. A local
+  sessions alternated between `148af78` and the earlier offset prototype (superseded). A local
   stub returned the same 300,000-character gen_ai.input.messages value with a random final
   code and a separate root service. Each pass required the requested answer from the tool.
   A setup attempt with all built-in tools disabled did not reach the stub and was excluded.
@@ -160,7 +196,7 @@ The added character reads require no changes to existing calls.
   and metadata sizing came after this evaluation. The audit and alert wording was checked
   against the pinned examples and validation code without a separate prompt evaluation.
 
-| Prompt (trace and span IDs abbreviated) | Before | With windows | Turns before / after |
+| Prompt (trace and span IDs abbreviated) | Before | Offset prototype | Turns before / after |
 |---|---|---|---|
 | What is the root service of trace T? | 3/3 | 3/3 | 2 / 2 |
 | For trace T, span S, read gen_ai.input.messages at character offset 299976 with limit 24. Reply with the final code only. | 0/3 | 3/3 | 2 / 2 |
@@ -197,14 +233,15 @@ The tool targets 40,000 characters. A shortened result explains how to continue.
 | What exceeds the budget | What the tool returns | How to continue |
 |---|---|---|
 | Overview view | Fewer items and the total | Use scope all with that view |
-| Summary and services alone | First JSON window | Repeat with window.nextOffset |
+| Summary and services alone | First JSON window | Pass pagination.nextCursor as cursor |
 | Overview beside a span | Span and overviewOmitted | Use traceId alone |
 | List or thread page | Fewer whole items and a cursor | Use pagination.nextCursor |
 | Long list or overview value | Preview and original length | Open spanId |
-| Single span | Preview with recovery metadata | Use offset 0 for span JSON or selectFields with one name and offset 0 for its value |
+| Single span | Preview with a cursor | Follow pagination.nextCursor for the requested span JSON, or restart with selectFields to narrow attributes |
 | Formatted thread messages | Complete messages until the page fills | Use the next page cursor |
-| Single oversized thread span | First formatted JSON window, including the oldest messages | Keep the current cursor, read window.nextOffset, then advance the cursor |
+| Single oversized thread span | First formatted JSON window, including the oldest messages | Follow pagination.nextCursor through the current span and on to the next |
 
 A span JSON window includes events, links and resource attributes. The client can concatenate
-the window text before parsing it. A malformed page produces a warning and coded error,
-or an explicit incomplete page when the upstream count contradicts an empty list.
+the window.text parts before parsing them. The preview is separate from those parts.
+A malformed page produces a warning and coded error, or an explicit incomplete page when
+the upstream count contradicts an empty list.
