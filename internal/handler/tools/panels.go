@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/SigNoz/signoz-mcp-server/internal/apiclient/apitypes"
 	"github.com/SigNoz/signoz-mcp-server/internal/mcpapps"
 	mcp "github.com/SigNoz/signoz-mcp-server/internal/mcpcontract"
 	"github.com/SigNoz/signoz-mcp-server/pkg/timeutil"
@@ -93,59 +94,54 @@ var panelQueryEnvelopes = map[string]string{
 	"signoz/ClickHouseSQL":  "clickhouse_sql",
 }
 
-// The parts of a saved dashboard this tool reads. Everything else in the
-// dashboard is ignored, and the saved query and panel options are kept as
-// stored.
+// The parts of a saved dashboard this tool reads, filled from SigNoz's
+// generated dashboard types by decodeSavedDashboard. The saved query and panel
+// options are kept as stored.
 type savedDashboard struct {
-	ID   string `json:"id"`
+	ID   string
 	Spec struct {
-		Display struct {
-			Name string `json:"name"`
-		} `json:"display"`
-		Duration  string                `json:"duration"`
-		Panels    map[string]savedPanel `json:"panels"`
-		Variables []savedVariable       `json:"variables"`
-	} `json:"spec"`
+		Display   struct{ Name string }
+		Duration  string
+		Panels    map[string]savedPanel
+		Variables []savedVariable
+	}
+}
+
+type savedPlugin struct {
+	Kind string
+	Spec json.RawMessage
 }
 
 type savedPanel struct {
 	Spec struct {
 		Display struct {
-			Name        string `json:"name"`
-			Description string `json:"description"`
-		} `json:"display"`
-		Plugin struct {
-			Kind string          `json:"kind"`
-			Spec json.RawMessage `json:"spec"`
-		} `json:"plugin"`
+			Name        string
+			Description string
+		}
+		Plugin  savedPlugin
 		Queries []struct {
-			Spec struct {
-				Plugin struct {
-					Kind string          `json:"kind"`
-					Spec json.RawMessage `json:"spec"`
-				} `json:"plugin"`
-			} `json:"spec"`
-		} `json:"queries"`
-	} `json:"spec"`
+			Spec struct{ Plugin savedPlugin }
+		}
+	}
 }
 
 type savedVariable struct {
-	Kind string `json:"kind"`
+	Kind string
 	Spec struct {
-		Name          string `json:"name"`
-		Value         string `json:"value"`
-		DefaultValue  any    `json:"defaultValue"`
-		AllowMultiple bool   `json:"allowMultiple"`
-		AllowAllValue bool   `json:"allowAllValue"`
+		Name          string
+		Value         string
+		DefaultValue  any
+		AllowMultiple bool
+		AllowAllValue bool
 		Plugin        struct {
-			Kind string `json:"kind"`
+			Kind string
 			Spec struct {
-				Name        string `json:"name"`
-				Signal      string `json:"signal"`
-				CustomValue string `json:"customValue"`
-			} `json:"spec"`
-		} `json:"plugin"`
-	} `json:"spec"`
+				Name        string
+				Signal      string
+				CustomValue string
+			}
+		}
+	}
 }
 
 // panelOptions are the saved display options that change the request.
@@ -343,7 +339,7 @@ func (h *Handler) handleRenderPanel(ctx context.Context, req mcp.CallToolRequest
 }
 
 // decodeSavedDashboard reads the dashboard out of SigNoz's response, with or
-// without the data wrapper.
+// without the data wrapper, through the generated dashboard types.
 func decodeSavedDashboard(data []byte) (savedDashboard, error) {
 	var wrapped struct {
 		Data json.RawMessage `json:"data"`
@@ -352,9 +348,120 @@ func decodeSavedDashboard(data []byte) (savedDashboard, error) {
 	if err := json.Unmarshal(data, &wrapped); err == nil && len(wrapped.Data) > 0 && wrapped.Data[0] == '{' {
 		body = wrapped.Data
 	}
+	var wire apitypes.DashboardtypesGettableDashboardV2
+	if err := json.Unmarshal(body, &wire); err != nil {
+		return savedDashboard{}, err
+	}
+
 	var dashboard savedDashboard
-	err := json.Unmarshal(body, &dashboard)
-	return dashboard, err
+	dashboard.ID = wire.Id
+	dashboard.Spec.Display.Name = wire.Spec.Display.Name
+	dashboard.Spec.Duration = deref(wire.Spec.Duration)
+	dashboard.Spec.Panels = make(map[string]savedPanel, len(wire.Spec.Panels))
+	for id, source := range wire.Spec.Panels {
+		var panel savedPanel
+		panel.Spec.Display.Name = source.Spec.Display.Name
+		panel.Spec.Display.Description = deref(source.Spec.Display.Description)
+		plugin, err := readSavedPlugin(source.Spec.Plugin)
+		if err != nil {
+			return savedDashboard{}, fmt.Errorf("panel %q: %w", id, err)
+		}
+		panel.Spec.Plugin = plugin
+		for _, query := range source.Spec.Queries {
+			plugin, err := readSavedPlugin(query.Spec.Plugin)
+			if err != nil {
+				return savedDashboard{}, fmt.Errorf("panel %q: %w", id, err)
+			}
+			panel.Spec.Queries = append(panel.Spec.Queries, struct {
+				Spec struct{ Plugin savedPlugin }
+			}{Spec: struct{ Plugin savedPlugin }{Plugin: plugin}})
+		}
+		dashboard.Spec.Panels[id] = panel
+	}
+	for _, source := range wire.Spec.Variables {
+		variable, err := readSavedVariable(source)
+		if err != nil {
+			return savedDashboard{}, err
+		}
+		dashboard.Spec.Variables = append(dashboard.Spec.Variables, variable)
+	}
+	return dashboard, nil
+}
+
+// readSavedPlugin splits a plugin into its kind and its spec as stored. The
+// generated plugin types are unions that hold the stored JSON.
+func readSavedPlugin(plugin json.Marshaler) (savedPlugin, error) {
+	stored, err := plugin.MarshalJSON()
+	if err != nil {
+		return savedPlugin{}, err
+	}
+	var parts struct {
+		Kind string          `json:"kind"`
+		Spec json.RawMessage `json:"spec"`
+	}
+	if len(stored) == 0 || string(stored) == "null" {
+		return savedPlugin{}, nil
+	}
+	if err := json.Unmarshal(stored, &parts); err != nil {
+		return savedPlugin{}, err
+	}
+	return savedPlugin{Kind: parts.Kind, Spec: parts.Spec}, nil
+}
+
+func readSavedVariable(source apitypes.DashboardtypesVariable) (savedVariable, error) {
+	var variable savedVariable
+	kind, err := source.Discriminator()
+	if err != nil {
+		return variable, err
+	}
+	variable.Kind = kind
+	if kind == "TextVariable" {
+		text, err := source.AsDashboardtypesVariableEnvelopeGithubComSigNozSignozPkgTypesDashboardtypesTextVariableSpec()
+		if err != nil {
+			return variable, err
+		}
+		variable.Spec.Name = text.Spec.Name
+		variable.Spec.Value = text.Spec.Value
+		return variable, nil
+	}
+	list, err := source.AsDashboardtypesVariableEnvelopeGithubComSigNozSignozPkgTypesDashboardtypesListVariableSpec()
+	if err != nil {
+		return variable, err
+	}
+	variable.Spec.Name = list.Spec.Name
+	variable.Spec.AllowMultiple = deref(list.Spec.AllowMultiple)
+	variable.Spec.AllowAllValue = deref(list.Spec.AllowAllValue)
+	if list.Spec.DefaultValue != nil {
+		stored, err := list.Spec.DefaultValue.MarshalJSON()
+		if err != nil {
+			return variable, err
+		}
+		if err := json.Unmarshal(stored, &variable.Spec.DefaultValue); err != nil {
+			return variable, err
+		}
+	}
+	if list.Spec.Plugin == nil {
+		return variable, nil
+	}
+	if variable.Spec.Plugin.Kind, err = list.Spec.Plugin.Discriminator(); err != nil {
+		return variable, err
+	}
+	switch variable.Spec.Plugin.Kind {
+	case "signoz/CustomVariable":
+		custom, err := list.Spec.Plugin.AsDashboardtypesVariablePluginVariantGithubComSigNozSignozPkgTypesDashboardtypesCustomVariableSpec()
+		if err != nil {
+			return variable, err
+		}
+		variable.Spec.Plugin.Spec.CustomValue = custom.Spec.CustomValue
+	case "signoz/DynamicVariable":
+		dynamic, err := list.Spec.Plugin.AsDashboardtypesVariablePluginVariantGithubComSigNozSignozPkgTypesDashboardtypesDynamicVariableSpec()
+		if err != nil {
+			return variable, err
+		}
+		variable.Spec.Plugin.Spec.Name = dynamic.Spec.Name
+		variable.Spec.Plugin.Spec.Signal = string(dynamic.Spec.Signal)
+	}
+	return variable, nil
 }
 
 // findPanel resolves the caller's panel to one panel of the dashboard: by id

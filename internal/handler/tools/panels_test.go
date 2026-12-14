@@ -180,8 +180,8 @@ func TestRenderPanel_ReturnsThePanelTheRequestAndSigNozsResult(t *testing.T) {
 	var payload struct {
 		Dashboard struct{ ID, Title, WebURL string }
 		Panel     struct {
-			ID, Title, Kind string
-			Options         map[string]any
+			ID, Title, Description, Kind string
+			Options                      map[string]any
 		}
 		Query  map[string]any
 		Result json.RawMessage
@@ -208,6 +208,12 @@ func TestRenderPanel_ReturnsThePanelTheRequestAndSigNozsResult(t *testing.T) {
 	structured, err := json.Marshal(result.StructuredContent)
 	require.NoError(t, err)
 	require.JSONEq(t, textContent(t, result), string(structured))
+
+	// A panel's saved description comes with it.
+	described := renderPanel(t, server, panelArguments("request-rate", ""))
+	require.False(t, described.IsError, allTextBlocks(described))
+	require.NoError(t, json.Unmarshal([]byte(textContent(t, described)), &payload))
+	require.Equal(t, "Requests per second for each service.", payload.Panel.Description)
 }
 
 // A variable takes the caller's value, or else the selection the dashboard
@@ -286,6 +292,26 @@ func TestRenderPanel_ResolvesTheWindow(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The dashboard's own default range applies when neither the call nor the
+// panel names one, and a custom variable with no default lists its values.
+func TestRenderPanel_ReadsTheDashboardsDefaultRangeAndCustomValues(t *testing.T) {
+	saved, err := os.ReadFile("testdata/render_panel_dashboard.json")
+	require.NoError(t, err)
+	changed := strings.Replace(string(saved), `"duration": ""`, `"duration": "6h"`, 1)
+	changed = strings.Replace(changed, `"defaultValue": "us",`, ``, 1)
+	require.NotEqual(t, string(saved), changed)
+	_, server, bodies := panelCatalogWithDashboard(t, []byte(changed))
+
+	result := renderPanel(t, server, panelArguments("request-rate", ""))
+	require.False(t, result.IsError, allTextBlocks(result))
+	body := (*bodies)[0]
+	require.EqualValues(t, 6*60*60*1000, body["end"].(float64)-body["start"].(float64))
+
+	result = renderPanel(t, server, panelArguments("regional-requests", `"variables":{"host":"web-1"}`))
+	require.True(t, result.IsError)
+	require.Contains(t, allTextBlocks(result), `"variables.region" is required for this panel: the dashboard saves no default for it. Its values: us, eu, in`)
 }
 
 // A request that cannot be drawn is rejected before any query runs, with the
