@@ -448,7 +448,7 @@ The branch was rebased onto `main` at `93043a9d` with no conflict. Four things c
   `background` shorthand, so a URL in either made the page fetch it. It no longer applies host
   font CSS, and paints variables with `background-color`. Rendered before and after with URLs in
   both: the page before fetched six, the page after none, across 262 renders.
-- A review loop of two rounds with GPT-6.3 Astra found three defects, all fixed and rendered
+- A review loop of three rounds with GPT-6.3 Astra found three defects, all fixed and rendered
   before and after: a chart with one time bucket got an axis years wide; areas that are not
   stacked were filled solid and hid other series; a number panel or top list whose query has a
   second aggregation drew and colored both values. The second round approved. Two nits on
@@ -472,7 +472,20 @@ Proof gathered on the rebased branch:
   each, because the old text made the agent tell the user no line would be drawn; three negative
   prompts stayed at 3 of 3.
 
-Left as follow-ups: a threshold label can have a data line through it; a table count is shortened
+After the PR left draft, a bot review raised two points:
+
+- `signoz_render_panel` decoded a dashboard into its own structs, against the rule in
+  `docs/testing.md` that a tool needing an upstream type uses the generated one. It now decodes
+  through the generated dashboard types. A third review round compared both decoders and found
+  supported dashboards read the same.
+- When a panel's queries report different bucket widths, the chart uses the narrowest and the
+  wider query is drawn as scattered dots. A fix that joined such a series was written and then
+  taken out: the third review round showed it filled a stacked band across buckets the series has
+  no reading in, and joined across a reading SigNoz returned as NaN. It is a follow-up, to be done
+  for unstacked panels only and only when every reading has a value.
+
+Left as follow-ups: a panel whose queries have different bucket widths draws the wider one as
+dots; a threshold label can have a data line through it; a table count is shortened
 when its column has a written-out unit; a long legend is cut at three rows with no visible
 scrollbar; each load raises one content-security-policy report from a library's capability probe,
 with nothing fetched.
