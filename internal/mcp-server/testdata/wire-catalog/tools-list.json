@@ -209,7 +209,7 @@
                 ]
               },
               "filter": {
-                "description": "Filter expression text in SigNoz search syntax, not {\"expression\": ...} (see signoz://traces/query-builder-guide). search() is logs-only; traces use field predicates. Combine conditions with AND, OR, and parentheses for precedence. An unknown key may not fail: SigNoz can match a guessed attribute and return a `key ... not found in metadata` warning with no rows, so read that warning as an absent key. Keys present in multiple contexts default to resource context; disambiguate with attribute.\u003ckey\u003e, resource.\u003ckey\u003e, or span.\u003ckey\u003e. Every condition needs a key and an operator: there is no full-text search, key:value, STARTS WITH, or IS NULL; use LIKE 'prefix%' and EXISTS or NOT EXISTS. Discover valid keys with signoz_get_field_keys, then confirm values with signoz_get_field_values, before filtering. Examples: \"service.name = 'payment-svc' AND has_error = true\", \"http_method = 'POST' AND (has_error = true OR duration_nano \u003e 1000000000)\". Combined with service/operation/error/duration params using AND.",
+                "description": "Filter expression text in SigNoz search syntax, not {\"expression\": ...} (see signoz://traces/query-builder-guide). Use search('text') to find text across span fields. Combine conditions with AND, OR, and parentheses for precedence. An unknown key may not fail: SigNoz can match a guessed attribute and return a `key ... not found in metadata` warning with no rows, so read that warning as an absent key. Keys present in multiple contexts default to resource context; disambiguate with attribute.\u003ckey\u003e, resource.\u003ckey\u003e, or span.\u003ckey\u003e. Bare words and key:value are invalid. Use LIKE 'prefix%' and EXISTS or NOT EXISTS. Discover valid keys with signoz_get_field_keys, then confirm values with signoz_get_field_values, before filtering. Examples: \"service.name = 'payment-svc' AND has_error = true\", \"http_method = 'POST' AND (has_error = true OR duration_nano \u003e 1000000000)\". Combined with service/operation/error/duration params using AND.",
                 "type": "string"
               },
               "functions": {
@@ -7492,11 +7492,15 @@
             "openWorldHint": true,
             "readOnlyHint": true
           },
-          "description": "Use this when the user has a trace ID and asks what happened in it, where it failed, where the time went, or about one span. traceId alone returns the overview: totals, services, and the first spans of each view. Add spanId for one span and includeOverview for its context. scope or search return a paged list of spans, each with its place in the tree; view alone narrows the overview. Pick by question. Where it failed: view error_origins. Failed with no error span: view unmarked_failures, then the trace's logs. Where the time went: view time_spent. A word or an ID inside the trace: search with search('\u003ctext\u003e'). Which call under a span failed: spanId with view error_origins. Who called a span: spanId with scope ancestors. An AI agent's conversation: view thread. For large results, repeat the call with pagination.nextCursor as cursor. If the trace ID is unknown, find it with signoz_search_traces first. Do not use this to filter spans across traces or for aggregates.",
+          "description": "Use this when the user has a trace ID and asks what happened in it, where it failed, where the time went, or about one span. traceId alone returns the overview: totals, services, and the first spans of each view. Add spanId for one span and includeOverview for its context. Use scope all for every span in tree order or filter for a list of matching spans. A view alone narrows the overview. Pick by question. Where it failed: view error_origins. Failed with no error span: view unmarked_failures, then the trace's logs. Where the time went: view time_spent. A word or an ID inside the trace: filter with search('\u003ctext\u003e'). Which call under a span failed: spanId with view error_origins. Who called a span: spanId with scope ancestors. An AI agent's conversation: view thread. For large results, repeat the call with pagination.nextCursor as cursor. If the trace ID is unknown, find it with signoz_search_traces first. Do not use this to filter spans across traces or for aggregates.",
           "inputSchema": {
             "properties": {
               "cursor": {
                 "description": "Pass pagination.nextCursor unchanged with the same inputs for the next page or the next part of a large result. Join window.text parts in order before parsing the JSON.",
+                "type": "string"
+              },
+              "filter": {
+                "description": "Return a list of spans matching a filter expression such as search('worldpay') AND has_error = true. search('text') ignores case and searches the span name, status message, attributes, resource attributes and events. A second argument (span, attribute, resource or event) narrows the search.",
                 "type": "string"
               },
               "includeOverview": {
@@ -7507,14 +7511,14 @@
                 ]
               },
               "limit": {
-                "description": "Maximum spans per overview view (default 10), list page (default 50, maximum 1000) or thread page (default 20, maximum 100). A page can hold fewer spans to fit the result. A single span ignores limit.",
+                "description": "Maximum spans per overview view (default 10, maximum 1000), list page (default 50, maximum 1000) or thread page (default 20, maximum 100). A page can hold fewer spans to fit the result. A single span ignores limit.",
                 "type": [
                   "integer",
                   "string"
                 ]
               },
               "scope": {
-                "description": "Returns a paged list of spans. all: every span of the trace in tree order. descendants: every span below spanId. children: the direct children of spanId. ancestors: the parents of spanId up to the root, without the span itself. Left out, it is all, or descendants when spanId is sent with a view or search.",
+                "description": "Use all to list every span in tree order. With spanId, use descendants for every span below it, children for its direct children, or ancestors for its parents up to the root. With spanId and a view or filter, the default is descendants.",
                 "enum": [
                   "all",
                   "descendants",
@@ -7523,16 +7527,12 @@
                 ],
                 "type": "string"
               },
-              "search": {
-                "description": "Returns only the spans that match, as a list. A filter expression over span keys, where search('text') finds text, ignoring case, in the span name, status message, attributes, resource attributes, and events; a second argument (span, attribute, resource, or event) narrows where. Example: search('worldpay') AND has_error = true.",
-                "type": "string"
-              },
               "searchContext": {
                 "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
                 "type": "string"
               },
               "selectFields": {
-                "description": "Attribute names to keep, for example http.route or db.statement. With spanId alone, this filters span attributes only. Resource attributes stay in resource. Discover names with signoz_get_field_keys (signal=\"traces\"). Without selection, list spans show service.name. Empty attributes and events may be unselected. To narrow a large span, send spanId with just the names you need.",
+                "description": "Attribute names to keep. With spanId alone, use bare names such as http.route or db.statement. Omit the \"attribute.\" prefix. Resource attributes stay in resource. Discover names with signoz_get_field_keys (signal=\"traces\"). Without selection, list spans show service.name. Empty attributes and events may be unselected. To narrow a large span, send spanId with just the names you need.",
                 "items": {
                   "type": "string"
                 },
@@ -7542,7 +7542,7 @@
                 ]
               },
               "spanId": {
-                "description": "A span ID of the trace, such as the span_id on a log line or a span row. Alone it opens that span, including attributes, events and links. With scope, view, or search it narrows the list to the spans around that span.",
+                "description": "A span ID of the trace, such as the span_id on a log line or a span row. Alone it opens that span, including attributes, events and links. With scope, view, or filter it narrows the list to the spans around that span.",
                 "type": "string"
               },
               "traceId": {
@@ -7550,7 +7550,7 @@
                 "type": "string"
               },
               "view": {
-                "description": "Spans of one kind. error_origins: where an error started (an error span with no failing child). unmarked_failures: not marked as errors, but a 4xx or 5xx response, a gRPC status other than OK, or an exception event. time_spent: where the time went, with same-name siblings as one entry. ai_usage: spans with token or cost usage. links: spans that link to other spans. thread: the AI conversation; send it alone with traceId. With traceId alone, any number of views narrow the overview. In a list, send exactly one.",
+                "description": "Spans of one kind. error_origins: where an error started (an error span with no failing child). unmarked_failures: not marked as errors, but a 4xx or 5xx response, a gRPC status other than OK, or an exception event. time_spent: where the time went, with same-name siblings as one entry. ai_usage: spans with token or cost usage. links: spans that link to other spans. thread: the AI conversation; send it alone with traceId. With traceId alone, any number of views narrow the overview. A list accepts at most one view.",
                 "items": {
                   "type": "string"
                 },
@@ -8793,7 +8793,7 @@
                 ]
               },
               "filter": {
-                "description": "Filter expression text in SigNoz search syntax, not {\"expression\": ...} (see signoz://traces/query-builder-guide). search() is logs-only; traces use field predicates. Combine conditions with AND, OR, and parentheses for precedence. An unknown key may not fail: SigNoz can match a guessed attribute and return a `key ... not found in metadata` warning with no rows, so read that warning as an absent key. Keys present in multiple contexts default to resource context; disambiguate with attribute.\u003ckey\u003e, resource.\u003ckey\u003e, or span.\u003ckey\u003e. Every condition needs a key and an operator: there is no full-text search, key:value, STARTS WITH, or IS NULL; use LIKE 'prefix%' and EXISTS or NOT EXISTS. Discover valid keys with signoz_get_field_keys, then confirm values with signoz_get_field_values, before filtering. Examples: \"service.name = 'payment-svc' AND has_error = true\", \"http_method = 'POST' AND (has_error = true OR duration_nano \u003e 1000000000)\". Combined with shortcut params using AND.",
+                "description": "Filter expression text in SigNoz search syntax, not {\"expression\": ...} (see signoz://traces/query-builder-guide). Use search('text') to find text across span fields. Combine conditions with AND, OR, and parentheses for precedence. An unknown key may not fail: SigNoz can match a guessed attribute and return a `key ... not found in metadata` warning with no rows, so read that warning as an absent key. Keys present in multiple contexts default to resource context; disambiguate with attribute.\u003ckey\u003e, resource.\u003ckey\u003e, or span.\u003ckey\u003e. Bare words and key:value are invalid. Use LIKE 'prefix%' and EXISTS or NOT EXISTS. Discover valid keys with signoz_get_field_keys, then confirm values with signoz_get_field_values, before filtering. Examples: \"service.name = 'payment-svc' AND has_error = true\", \"http_method = 'POST' AND (has_error = true OR duration_nano \u003e 1000000000)\". Combined with shortcut params using AND.",
                 "type": "string"
               },
               "limit": {

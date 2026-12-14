@@ -48,7 +48,7 @@ type traceDetailsCall struct {
 	spanID          string
 	scope           string
 	views           []string
-	search          string
+	filter          string
 	selectFields    []string
 	limit           int
 	cursor          string
@@ -75,9 +75,9 @@ func (h *Handler) handleGetTraceDetails(ctx context.Context, req mcp.CallToolReq
 	switch {
 	case slices.Contains(call.views, traceThreadView):
 		return h.traceThread(ctx, client, call, webURL), nil
-	case call.spanID != "" && call.scope == "" && len(call.views) == 0 && call.search == "":
+	case call.spanID != "" && call.scope == "" && len(call.views) == 0 && call.filter == "":
 		return h.traceSingleSpan(ctx, client, call, webURL), nil
-	case call.scope != "" || call.search != "" || call.spanID != "":
+	case call.scope != "" || call.filter != "" || call.spanID != "":
 		return h.traceSpanList(ctx, client, call, webURL), nil
 	default:
 		return h.traceOverview(ctx, client, call, webURL), nil
@@ -99,7 +99,7 @@ func parseTraceDetailsCall(args map[string]any) (*traceDetailsCall, *mcp.CallToo
 		return nil, validationError("traceId", "cannot be empty after removing spaces and dashes")
 	}
 
-	for key, target := range map[string]*string{"spanId": &call.spanID, "scope": &call.scope, "search": &call.search, "cursor": &call.cursor} {
+	for key, target := range map[string]*string{"spanId": &call.spanID, "scope": &call.scope, "cursor": &call.cursor} {
 		value, errResult := optionalStringArg(args, key)
 		if errResult != nil {
 			return nil, errResult
@@ -117,6 +117,9 @@ func parseTraceDetailsCall(args map[string]any) (*traceDetailsCall, *mcp.CallToo
 	}
 
 	var err error
+	if call.filter, err = readTraceFilterExpr(args); err != nil {
+		return nil, errorWithCode(CodeValidationFailed, err.Error())
+	}
 	if call.views, err = parseStringList("view", args["view"], "view", "error_origins", "time_spent"); err != nil {
 		return nil, errorWithCode(CodeValidationFailed, validationErrorPrefix+" "+err.Error())
 	}
@@ -133,12 +136,12 @@ func parseTraceDetailsCall(args map[string]any) (*traceDetailsCall, *mcp.CallToo
 	call.limit = int(limit)
 
 	thread := slices.Contains(call.views, traceThreadView)
-	if thread && (len(call.views) > 1 || call.spanID != "" || call.scope != "" || call.search != "" || len(call.selectFields) > 0) {
+	if thread && (len(call.views) > 1 || call.spanID != "" || call.scope != "" || call.filter != "" || len(call.selectFields) > 0) {
 		return nil, validationError("view", `"thread" takes only traceId, limit and cursor`)
 	}
-	listed := !thread && (call.scope != "" || call.search != "" || call.spanID != "")
+	listed := !thread && (call.scope != "" || call.filter != "" || call.spanID != "")
 	if listed && len(call.views) > 1 {
-		return nil, validationErrorf("view", "takes exactly one view in a list, got %d; call once for each view, or send traceId with the views alone for the overview", len(call.views))
+		return nil, validationErrorf("view", "takes at most one view in a list, got %d. Call once per view or send traceId with the views alone for the overview", len(call.views))
 	}
 	return call, nil
 }
@@ -165,15 +168,16 @@ func (h *Handler) traceOverview(ctx context.Context, client signozclient.Client,
 		notes = append(notes, `This trace has AI spans: view "thread" returns the conversation.`)
 	}
 	original := encodeJSON(overview)
-	if call.cursor != "" {
-		return h.traceWindow(ctx, position, original, webURL, "", notes)
+	if call.cursor == "" {
+		shortened := shortenTraceOverview(overview, overview)
+		if clientLen(encodeJSON(overview)) <= traceResultLimit-traceNoteRoom {
+			return h.traceResult(ctx, overview, webURL, append(shortened, notes...))
+		}
+		// The window includes the original items, including any removed by shortening.
+		overview = decodeTraceObject(original)
 	}
-	shortened := shortenTraceOverview(overview, overview)
-	if clientLen(encodeJSON(overview)) > traceResultLimit-traceNoteRoom {
-		return h.traceWindow(ctx, position, original, webURL, "", notes)
-	}
-	notes = append(shortened, notes...)
-	return h.traceResult(ctx, overview, webURL, notes)
+	notes = append(notes, traceOverviewMoreNotes(overview, traceOverviewViews(overview))...)
+	return h.traceWindow(ctx, position, original, webURL, "", notes)
 }
 
 func (h *Handler) fetchTraceOverview(ctx context.Context, client signozclient.Client, traceID string, views []string, limit int) (map[string]any, *mcp.CallToolResult) {
@@ -193,7 +197,7 @@ func (h *Handler) fetchTraceOverview(ctx context.Context, client signozclient.Cl
 	return overview, nil
 }
 
-func shortenTraceOverview(overview, whole map[string]any) []string {
+func traceOverviewViews(overview map[string]any) []string {
 	var views []string
 	for key, value := range overview {
 		if list, ok := value.(map[string]any); ok {
@@ -208,7 +212,24 @@ func shortenTraceOverview(overview, whole map[string]any) []string {
 		}
 		return strings.Compare(a, b)
 	})
+	return views
+}
 
+func traceOverviewMoreNotes(overview map[string]any, views []string) []string {
+	var notes []string
+	for _, key := range views {
+		list := overview[key].(map[string]any)
+		total, _, _ := looseInt(list["total"])
+		if total > int64(len(list["items"].([]any))) {
+			view := strings.ToLower(camelBoundary.ReplaceAllString(key, "${1}_${2}"))
+			notes = append(notes, fmt.Sprintf(`More of %s: scope "all" with view %q.`, key, view))
+		}
+	}
+	return notes
+}
+
+func shortenTraceOverview(overview, whole map[string]any) []string {
+	views := traceOverviewViews(overview)
 	var notes []string
 	itemCuts := make(map[string][]traceCuts)
 	for _, key := range views {
@@ -230,19 +251,16 @@ func shortenTraceOverview(overview, whole map[string]any) []string {
 			items = items[:len(items)-1]
 			list["items"] = items
 		}
-		view := strings.ToLower(camelBoundary.ReplaceAllString(key, "${1}_${2}"))
-		total, _, _ := looseInt(list["total"])
 		for _, kept := range itemCuts[key][:len(items)] {
 			cuts = append(cuts, kept...)
 		}
 		if len(items) < sent {
 			list["shortened"] = true
+			total, _, _ := looseInt(list["total"])
 			notes = append(notes, fmt.Sprintf("%s shows %d of %d to fit the size limit.", key, len(items), total))
 		}
-		if total > int64(len(items)) {
-			notes = append(notes, fmt.Sprintf(`More of %s: scope "all" with view %q.`, key, view))
-		}
 	}
+	notes = append(notes, traceOverviewMoreNotes(overview, views)...)
 	cuts.record(overview)
 	return append(notes, cuts.note())
 }
@@ -356,6 +374,21 @@ func fitTraceSpan(span map[string]any, path string, original []byte, limit, valu
 		span["span_id"] = id
 		notes = []string{"Only the span ID fits here."}
 		cut = nil
+	} else if len(cut) > 0 {
+		// Recompute cuts on the retained original values. Dots and brackets in
+		// attribute names make it ambiguous to filter by the displayed paths.
+		retained := decodeTraceObject(original)
+		if events, ok := span["events"].([]any); ok {
+			retained["events"] = retained["events"].([]any)[:len(events)]
+		}
+		if attrs, ok := span["attributes"].(map[string]any); ok {
+			maps.DeleteFunc(retained["attributes"].(map[string]any), func(key string, _ any) bool {
+				_, kept := attrs[key]
+				return !kept
+			})
+		}
+		cut = nil
+		cutLongValues(retained, path, valueLimit, &cut)
 	}
 	return cut, notes
 }
@@ -398,13 +431,13 @@ func (h *Handler) traceSpanList(ctx context.Context, client signozclient.Client,
 	if len(call.views) > 0 {
 		view = call.views[0]
 	}
-	kind := traceCallKind(call.traceID, call.spanID, scope, view, call.search, call.selectFields)
+	kind := traceCallKind(call.traceID, call.spanID, scope, view, call.filter, call.selectFields)
 	position, errResult := decodeTraceCursor(call.cursor, kind)
 	if errResult != nil {
 		return errResult
 	}
 	data, errResult := h.fetchTrace(ctx, call.traceID, "spans", map[string]string{"items": "array", "total": "number"}, func() (json.RawMessage, error) {
-		return client.ListTraceSpans(ctx, call.traceID, call.spanID, traceScopeRoutes[scope], view, call.search, call.selectFields, position.Offset, call.limit)
+		return client.ListTraceSpans(ctx, call.traceID, call.spanID, traceScopeRoutes[scope], view, call.filter, call.selectFields, position.Offset, call.limit)
 	})
 	if errResult != nil {
 		return errResult
@@ -466,7 +499,7 @@ func (h *Handler) traceSpanList(ctx context.Context, client signozclient.Client,
 		if len(shown) < len(items) {
 			ended = " The page ended early at the size limit."
 		}
-		notes = append(notes, fmt.Sprintf("Items %d to %d of %d.%s More exist: call again with cursor %q and the same traceId, spanId, scope, view, search, and selectFields.",
+		notes = append(notes, fmt.Sprintf("Items %d to %d of %d.%s More exist: call again with cursor %q and the same traceId, spanId, scope, view, filter, and selectFields.",
 			position.Offset+1, last, total, ended, next))
 	default:
 		notes = append(notes, fmt.Sprintf("Items %d to %d of %d. This is the last page.", position.Offset+1, last, total))
@@ -544,13 +577,21 @@ func (h *Handler) traceThread(ctx context.Context, client signozclient.Client, c
 		if errResult != nil {
 			return errResult
 		}
+		// A late span can change the page between requests. Only advance
+		// with a cursor for the same ordered prefix the client will see.
+		refetched, _ := shorter["spans"].([]any)
+		if !slices.EqualFunc(fit, refetched, sameThreadSpan) {
+			return validationError("cursor", "the thread changed while reading this page. Restart without cursor")
+		}
 		next, _ = shorter["nextCursor"].(string)
 		if next == "" {
 			return h.traceShapeError(ctx, call.traceID, "thread", "shortened page has no nextCursor")
 		}
 		notes = append(notes, "The page ended early at the size limit.")
 	}
+	const spanNote = "Open a span with spanId for attributes, resource attributes, links and events."
 	if window != nil {
+		notes = append(notes, spanNote)
 		return h.traceWindow(ctx, position, window, webURL, next, notes)
 	}
 	pagination := map[string]any{"hasMore": next != ""}
@@ -561,8 +602,15 @@ func (h *Handler) traceThread(ctx context.Context, client signozclient.Client, c
 	} else {
 		notes = append(notes, "No more spans follow this thread page.")
 	}
-	notes = append(notes, fmt.Sprintf("%d spans of the conversation in time order, with their messages. Open a span with spanId for attributes, resource attributes, links and events.", len(fit)))
+	notes = append(notes, fmt.Sprintf("%d spans of the conversation in time order, with their messages. %s", len(fit), spanNote))
 	return h.traceResult(ctx, map[string]any{"spans": fit, "pagination": pagination}, webURL, notes)
+}
+
+func sameThreadSpan(a, b any) bool {
+	left, _ := a.(map[string]any)
+	right, _ := b.(map[string]any)
+	id, _ := left["span_id"].(string)
+	return id != "" && id == right["span_id"]
 }
 
 // Fields SigNoz adds to a thread span later pass through.
@@ -786,7 +834,7 @@ func decodeTraceCursor(encoded, kind string) (traceCursor, *mcp.CallToolResult) 
 		return traceCursor{}, validationError("cursor", "is not valid: pass the cursor of the previous result unchanged")
 	}
 	if cursor.Kind != kind || cursor.Offset < 0 {
-		return traceCursor{}, validationError("cursor", "belongs to a different call: send it with the same traceId, spanId, scope, view, search, and selectFields as the call that returned it")
+		return traceCursor{}, validationError("cursor", "belongs to a different call: send it with the same traceId, spanId, scope, view, filter, and selectFields as the call that returned it")
 	}
 	return cursor, nil
 }

@@ -257,7 +257,7 @@ func TestGetTraceDetails_ListsPickTheRouteByScope(t *testing.T) {
 		want string
 	}{
 		{map[string]any{"scope": "all"}, spans + "?"},
-		{map[string]any{"search": "search('worldpay') AND has_error = true"}, spans + "?query=search%28%27worldpay%27%29+AND+has_error+%3D+true"},
+		{map[string]any{"filter": "search('worldpay') AND has_error = true"}, spans + "?query=search%28%27worldpay%27%29+AND+has_error+%3D+true"},
 		{map[string]any{"spanId": testSpanID, "view": "error_origins"}, spans + "/" + testSpanID + "/descendants?view=error_origins"},
 		{map[string]any{"spanId": testSpanID, "scope": "descendants"}, spans + "/" + testSpanID + "/descendants?"},
 		{map[string]any{"spanId": testSpanID, "scope": "children", "selectFields": []any{"http.route"}}, spans + "/" + testSpanID + "/children?selectFields=http.route"},
@@ -274,16 +274,16 @@ func TestGetTraceDetails_ListsPickTheRouteByScope(t *testing.T) {
 func TestGetTraceDetails_CursorContinuesTheSameCall(t *testing.T) {
 	h, requests := traceUpstream(t, map[string]traceRoute{testTraceBase + "/spans": traceFixture(t, "spans.json")})
 
-	_, first := callTraceDetails(t, h, map[string]any{"traceId": testTraceID, "scope": "all"})
+	_, first := callTraceDetails(t, h, map[string]any{"traceId": testTraceID, "filter": "has_error = true"})
 	assert.Contains(t, first.notes, "Items 1 to 3 of 10.")
 	assert.Equal(t, true, first.payload["pagination"].(map[string]any)["hasMore"])
 	cursor := traceCursorIn(t, first)
 
 	*requests = nil
-	_, _ = callTraceDetails(t, h, map[string]any{"traceId": testTraceID, "scope": "all", "cursor": cursor})
-	assert.Equal(t, []string{testTraceBase + "/spans?offset=3"}, *requests)
+	_, _ = callTraceDetails(t, h, map[string]any{"traceId": testTraceID, "filter": "has_error = true", "cursor": cursor})
+	assert.Equal(t, []string{testTraceBase + "/spans?offset=3&query=has_error+%3D+true"}, *requests)
 
-	res, _ := callTraceDetails(t, h, map[string]any{"traceId": testTraceID, "scope": "all", "view": "links", "cursor": cursor})
+	res, _ := callTraceDetails(t, h, map[string]any{"traceId": testTraceID, "filter": "has_error = false", "cursor": cursor})
 	assert.Equal(t, CodeValidationFailed, traceErrorCode(t, res), "a cursor of another call is rejected, not read as an offset")
 }
 
@@ -378,7 +378,7 @@ func TestGetTraceDetails_RejectsInputsThatDoNotCombine(t *testing.T) {
 		args map[string]any
 		want string
 	}{
-		{"two views in a list", map[string]any{"scope": "all", "view": []any{"error_origins", "links"}}, "exactly one view"},
+		{"two views in a list", map[string]any{"scope": "all", "view": []any{"error_origins", "links"}}, "at most one view"},
 		{"thread with a span", map[string]any{"view": "thread", "spanId": testSpanID}, `"thread" takes only`},
 		{"scope without a span", map[string]any{"scope": "children"}, "needs a spanId"},
 		{"unknown scope", map[string]any{"scope": "subtree"}, "must be one of all, descendants, children, or ancestors"},
@@ -386,6 +386,7 @@ func TestGetTraceDetails_RejectsInputsThatDoNotCombine(t *testing.T) {
 		{"descendants without a span", map[string]any{"scope": "descendants"}, "needs a spanId"},
 		{"page size that is not a number", map[string]any{"scope": "all", "limit": "many"}, "must be a positive integer"},
 		{"page size below one", map[string]any{"scope": "all", "limit": -5}, "must be a positive integer"},
+		{"wrapped filter", map[string]any{"filter": `{"expression":"has_error = true"}`}, "expression text"},
 		{"unreadable cursor", map[string]any{"scope": "all", "cursor": "not-a-cursor"}, "is not valid"},
 		{"retired includeSpans", map[string]any{"includeSpans": false}, `scope "all" lists its spans`},
 	} {
@@ -504,7 +505,11 @@ func TestGetTraceDetails_OverviewGivesWayToSpan(t *testing.T) {
 	h, _ := traceUpstream(t, map[string]traceRoute{
 		testTraceBase + "/spans/" + testSpanID: traceJSON(map[string]any{"attributes": map[string]any{"big": value}}),
 		testTraceBase + "/summary":             traceJSON(map[string]any{"ai": map[string]any{"llmCallCount": 1}}),
-		testTraceBase + "/highlights":          traceJSON(map[string]any{"services": []any{map[string]any{"name": strings.Repeat("s", 45000)}}}),
+		testTraceBase + "/highlights": traceJSON(map[string]any{
+			"services":  []any{map[string]any{"name": strings.Repeat("s", 45000)}},
+			"timeSpent": map[string]any{"total": 10, "items": []any{map[string]any{"name": strings.Repeat("x", 600)}}},
+			"links":     map[string]any{"total": 1, "items": []any{map[string]any{"name": "link"}}},
+		}),
 	})
 	res, out := callTraceDetails(t, h, map[string]any{"traceId": testTraceID, "spanId": testSpanID, "includeOverview": true})
 	assert.LessOrEqual(t, traceResultSize(res), traceResultLimit)
@@ -513,6 +518,10 @@ func TestGetTraceDetails_OverviewGivesWayToSpan(t *testing.T) {
 	assert.Contains(t, out.text, value)
 	full, last := readTraceWindows(t, h, map[string]any{"traceId": testTraceID})
 	assert.Contains(t, last.notes, `view "thread"`)
+	assert.Contains(t, last.notes, `scope "all" with view "time_spent"`)
+	assert.NotContains(t, last.notes, "More of links")
+	assert.NotContains(t, last.notes, "shows")
+	assert.NotContains(t, last.notes, "Shortened values")
 	assert.Equal(t, strings.Repeat("s", 45000), full["services"].([]any)[0].(map[string]any)["name"])
 }
 
@@ -544,6 +553,29 @@ func TestGetTraceDetails_PaginationCannotSilentlyLoseSpans(t *testing.T) {
 	}
 }
 
+func TestGetTraceDetails_ThreadRejectsACursorForDifferentSpans(t *testing.T) {
+	thread := testTraceBase + "/thread"
+	first := map[string]any{"span_id": "first"}
+	second := map[string]any{"span_id": "second"}
+	late := map[string]any{"span_id": "late"}
+	large := map[string]any{"span_id": "large", "formattedOutput": strings.Repeat("x", 40000)}
+	for name, shorter := range map[string][]any{
+		"late parent":  {late, first},
+		"reordered":    {second, first},
+		"missing span": {first},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, _ := traceUpstream(t, map[string]traceRoute{
+				thread + "?":        traceJSON(map[string]any{"spans": []any{first, second, large}}),
+				thread + "?limit=2": traceJSON(map[string]any{"spans": shorter, "nextCursor": "stale"}),
+			})
+			res, out := callTraceDetails(t, h, map[string]any{"traceId": testTraceID, "view": "thread"})
+			assert.Equal(t, CodeValidationFailed, traceErrorCode(t, res))
+			assert.Contains(t, out.text, "Restart without cursor")
+		})
+	}
+}
+
 func TestGetTraceDetails_ThreadWindowStaysOnCurrentSpan(t *testing.T) {
 	thread := testTraceBase + "/thread"
 	long := map[string]any{"span_id": "long", "formattedInput": []any{strings.Repeat("hi", 1100)}, "formattedOutput": []any{strings.Repeat("世界", 13000) + "END"}}
@@ -563,6 +595,7 @@ func TestGetTraceDetails_ThreadWindowStaysOnCurrentSpan(t *testing.T) {
 	args["cursor"] = traceCursorIn(t, first)
 	got, end := readTraceWindows(t, h, args)
 	assert.Equal(t, long, got)
+	assert.Contains(t, end.notes, "spanId")
 	args["cursor"] = traceCursorIn(t, end)
 	_, last := callTraceDetails(t, h, args)
 	assert.Equal(t, []any{map[string]any{"span_id": "last"}}, last.payload["spans"])
@@ -596,6 +629,38 @@ func TestGetTraceDetails_ListNotesDescribeOnlyTheReturnedPreviews(t *testing.T) 
 	assert.NotContains(t, out.notes, "items[1]")
 	assert.Equal(t, 1, strings.Count(out.notes, "attributes.b (501 characters)"))
 	assert.Equal(t, "items[0].span.attributes.a", out.payload["truncatedFields"].([]any)[0].(map[string]any)["path"])
+}
+
+func TestGetTraceDetails_PreviewReportsOnlyRetainedFields(t *testing.T) {
+	long := strings.Repeat("x", 2000)
+	events := make([]any, 500)
+	attrs := map[string]any{"a.kept": long, "z.dropped": long}
+	for i := range events {
+		events[i] = map[string]any{"name": strings.Repeat("e", 90)}
+		attrs[fmt.Sprintf("m%03d", i)] = strings.Repeat("v", 90)
+	}
+	events[0] = map[string]any{"stacktrace": long}
+	events[len(events)-1] = map[string]any{"stacktrace": long}
+	for _, tc := range []struct {
+		key     string
+		value   any
+		kept    string
+		dropped string
+	}{
+		{"events", events, "events[0].stacktrace", "events[499].stacktrace"},
+		{"attributes", attrs, "attributes.a.kept", "attributes.z.dropped"},
+	} {
+		t.Run(tc.key, func(t *testing.T) {
+			h, _ := traceUpstream(t, map[string]traceRoute{
+				testTraceBase + "/spans/" + testSpanID: traceJSON(map[string]any{"span_id": testSpanID, tc.key: tc.value}),
+			})
+			_, out := callTraceDetails(t, h, map[string]any{"traceId": testTraceID, "spanId": testSpanID})
+			assert.Equal(t, []any{map[string]any{"path": tc.kept, "totalLength": float64(len(long))}}, out.payload["truncatedFields"])
+			assert.EqualValues(t, 1, out.payload["truncatedFieldCount"])
+			assert.Contains(t, out.notes, tc.kept)
+			assert.NotContains(t, out.notes, tc.dropped)
+		})
+	}
 }
 
 func TestGetTraceDetails_PreviewMarkerStaysWithinTheCharacterBudget(t *testing.T) {

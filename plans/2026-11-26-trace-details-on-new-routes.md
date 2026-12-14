@@ -24,7 +24,7 @@ Open questions:
 ## Approach
 
 One tool, the same name. The inputs choose the result: `traceId` alone for the overview, `spanId`
-for one span, and `scope` or `search` for a paged list. A non-thread view alone narrows the overview. `view: thread` returns the AI
+for one span, `scope: "all"` for the span list and `filter` to narrow it. A non-thread view alone narrows the overview. `view: thread` returns the AI
 conversation. The MCP server owns the envelope and three things the routes leave to it: one opaque
 `cursor` for every paged result, the 40,000-character target, and character windows for large results.
 
@@ -49,6 +49,7 @@ Constraints:
 - `internal/client/client.go`, `interface.go` — remove `GetTraceDetails`
 - `internal/handler/tools/trace_details.go`, `trace_window.go` and `trace_details_test.go` — handler, recovery and coverage
 - `tests/e2e/tests/test_trace_fields.py` and `test_ai_traces.py` — live route and cursor coverage
+- `pkg/querybuilder/traces_guide.go` and `pkg/dashboard/query.go` — trace search syntax
 - `internal/handler/tools/alerts.go`, `views.go`, `pkg/views/instructions.go` and `pkg/querybuilder/ai_guide.go` — align guidance with the spec
 - `internal/handler/tools/traces.go`, `query_param_descriptions.go` — registration and descriptions
 - `internal/mcp-server/testdata/wire-catalog/` — this tool's entry in `tools-list.json`, and the
@@ -57,6 +58,19 @@ Constraints:
 - `docs/mcp-best-practices.md` — pagination guidance in OUT-3 and the review checklist
 
 ## Key Decisions
+
+### 2026-12-14 — Filter expressions and stable thread pages
+
+Use `filter` for the expression input, matching the other trace tools. The proposed
+`search` input never shipped. The function `search('text')` remains valid inside a filter.
+For example, `scope: "children"` with a span ID and `filter: "has_error = true"` lists
+direct children with errors. A list accepts at most one view. A single span accepts bare
+attribute names such as `http.route`. The overview limit is 1,000 per view.
+
+A late parent can appear between the two thread requests. The shortened page must have the
+same ordered span IDs as the items that fit. A mismatch asks the caller to restart without
+a cursor. Window notes use the original overview totals and point from formatted thread
+spans to `spanId`. A span preview reports cuts only for the events and attributes it kept.
 
 ### 2026-12-14 — Use the existing cursor for large results
 
@@ -91,18 +105,18 @@ needs no companion edit.
 ### 2026-11-26 — One tool, with inputs that choose the result
 
 - Decision: keep `signoz_get_trace_details` and add `spanId`, `includeOverview`, `scope`, `view`,
-  `search`, `selectFields`, `limit` and `cursor`.
+  `filter`, `selectFields`, `limit` and `cursor`.
 - Rationale: every call is about one trace, so the agent picks inputs and each session carries one
   description (SUR-3, SUR-4).
 - Alternatives rejected: a second tool for the lists. It removes the rules about which input applies
   where, at the cost of one more tool to choose from. Not evaluated.
 
-### 2026-12-03 — `search` takes a filter expression
+### 2026-12-03 — Matching spans with a filter expression
 
-- Decision: `search` is passed to the routes' `query` as it is. Text is matched with
+- The tool passes `filter` to the routes' `query` parameter. Text is matched with
   `search('text')` inside the expression, as SigNoz/signoz#13745 implements it.
 - Rationale: #13745 dropped bare words in review, so a filter expression is the only form. The
-  eval ran with bare words, so the `search` guidance was evaluated in its earlier form.
+  eval ran with bare words, so the initial evaluation predates the filter expression syntax.
 
 ### 2026-11-26 — `includeOverview` as an input
 
@@ -151,6 +165,33 @@ needs no companion edit.
 - [nerve-pod#31](https://github.com/SigNoz/nerve-pod/issues/31)
 
 ## Verification
+
+### Second review on 2026-12-14
+
+- `GOTOOLCHAIN=go1.26.11 make ci` and `make check-repo-docs READY=1` passed.
+- Temporary handler probes at `51e0da4` reproduced a skipped parent, a repeated span,
+  missing window guidance, and notes naming dropped events and attributes. Regression
+  tests cover a late parent, changed order, a shorter response, and both preview shapes.
+- Five focused live tests passed with SigNoz v0.154.0 and collector v0.144.17. The new
+  `filter` expression found the seeded child spans through trace details and trace search.
+  An independent live check confirmed that trace search and aggregation support
+  `search('text')`, including a combined error predicate and no matches. The overview
+  accepted 1,000 and rejected 1,001. The existing skills PR uses the trace and span IDs
+  and needs no edit for the new filter name.
+
+Fresh Claude Code 2.1.346 sessions with Sonnet 5.5 and tools loaded up front alternated
+between `51e0da4` and the updated filter description against a local stub. Each run required
+the expected answer and a request to the stub. The two filter prompts also required the
+upstream query to use `search('worldpay')`, including the error condition when requested.
+All runs took two turns. These results cover one model and client. The later switch to the
+shared trace filter parser and the regression tests for recovery notes were checked separately.
+
+| Prompt (IDs abbreviated) | 51e0da4 | With filter |
+|---|---|---|
+| What is the root service of trace T? | 3/3 | 3/3 |
+| Use signoz_get_trace_details on trace T with filter "search('worldpay') AND has_error = true". Reply with the matching span name only. | 3/3 | 3/3 |
+| In trace T, which span mentions worldpay anywhere? | 3/3 | 3/3 |
+| In trace T open span S, select just the http.route attribute, and reply with its value only. | 3/3 | 3/3 |
 
 ### Review follow-up on 2026-12-14
 

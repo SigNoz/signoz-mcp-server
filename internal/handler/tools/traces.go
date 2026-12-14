@@ -83,7 +83,7 @@ func (h *Handler) RegisterTracesHandlers(s *mcp.Server) {
 		mcp.WithBoolean("includeOverview", boolOrStringType(), mcp.Description(traceIncludeOverviewParamDescription)),
 		mcp.WithString("scope", mcp.Enum("all", "descendants", "children", "ancestors"), mcp.Description(traceScopeParamDescription)),
 		mcp.WithArray("view", stringOrStringArrayType(), mcp.Description(traceViewParamDescription)),
-		mcp.WithString("search", mcp.Description(traceSearchParamDescription)),
+		mcp.WithString("filter", mcp.Description(traceDetailsFilterParamDescription)),
 		mcp.WithArray("selectFields", stringOrStringArrayType(), mcp.Description(traceSelectFieldsParamDescription)),
 		mcp.WithString("limit", intOrStringType(), mcp.Description(traceLimitParamDescription)),
 		mcp.WithString("cursor", mcp.Description(traceCursorParamDescription)),

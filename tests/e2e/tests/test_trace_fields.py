@@ -243,10 +243,10 @@ def test_trace_details_finds_a_trace_by_id_alone(mcp_client: MCPClient, test_id:
     assert any(isinstance(w, str) and misspelled in w and w in warned["notes"] for w in warned["warnings"]), warned
 
     children = first_block_json(assert_tool_ok(call({"spanId": spans[0]["span_id"], "scope": "children"})))
-    found = first_block_json(assert_tool_ok(call({"search": "search('e2e-operation-child')"})))
+    found = first_block_json(assert_tool_ok(call({"filter": "search('e2e-operation-child')"})))
     for result in (children, found):
         assert [item["span"]["span_id"] for item in result["items"]] == [spans[1]["span_id"]], result
-    missing = first_block_json(assert_tool_ok(call({"search": "search('no-such-operation')"})))
+    missing = first_block_json(assert_tool_ok(call({"filter": "search('no-such-operation')"})))
     assert missing["items"] == [] and missing["total"] == 0, missing
     failures = first_block_json(assert_tool_ok(call({"view": "error_origins"})))
     assert failures["errorOrigins"]["items"][0]["span"]["span_id"] == spans[0]["span_id"], failures
@@ -285,6 +285,8 @@ def test_is_root_selects_root_spans(mcp_client: MCPClient, test_id: str, telemet
 
     # Wait until the child spans are visible, so the isRoot search below can fail.
     wait_for(lambda: len(search({})) == 4, f"root and child spans for {service} visible")
+    children = search({"filter": "search('e2e-operation-child')"})
+    assert [r.get("name") for r in children] == ["e2e-operation-child"] * 2, children
     rows = search({"filter": "isRoot = true"})
     assert sorted(r.get("name") for r in rows) == ["e2e-operation", "e2e-operation"], (
         f"isRoot = true must return only the two roots: {rows}"
