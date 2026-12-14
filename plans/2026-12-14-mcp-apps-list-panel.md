@@ -65,7 +65,42 @@ with a saved limit gets no pager), `queryV5/buildQueryRangeRequest.ts` (`withLis
   keeps them logs a WARN (`panelRowsDriftMarker`) and says so instead of reading as no rows, and a
   list result over the budget is logged and noted as a trace details result is.
 - Rows are not cut down to the panel's columns: the model gets SigNoz's rows, bounded, and the
-  view picks the columns.
+  view picks the columns. Changed in the second review (owner decision, below).
+
+### 2026-12-15 — second review round: rows hold the panel's columns, one way on, a bounded first row
+
+Reported by GPT-6.3 Astra, reproduced by a failing handler test each, fixed by Claude Opus 5.5 in
+Claude Code.
+
+- Owner decision: the SigNoz UI fetches whole records and applies the panel's saved columns
+  afterward, so the request still sends no `selectFields`. The tool projects locally instead:
+  after lifting each map of a record one level as `prepareRawTable` does (a map's children over the
+  record's own fields, the maps in name order, which is the order SigNoz writes a record's keys,
+  so `resources_string` wins over `attributes_string` on a shared key), a row keeps the panel's
+  columns and the fields that name it: `id` and `timestamp` for a log, `trace_id`, `span_id`, and
+  `timestamp` for a span. Rows stay `{timestamp, data}`, so the view reads them as before. A panel
+  that saves no columns keeps whole records. A note says rows hold the panel's columns and that
+  the result's `query`, which is the request as it ran, returns whole records. Test:
+  `TestRenderPanel_ListPanelRowsHoldThePanelsColumns` (a four-column panel whose one record has
+  96 attributes of 620 characters, 53,901 characters before, and a traces list).
+- A first row too long by itself broke the budget: the fit always admitted the first row
+  (`shown > 0`). It is now held to the budget too, as `fitTraceSpan` holds a span: values cut to
+  250, 125, then 100 characters, then fields left out, the identity fields last and the others by
+  name, counted in `pagination.firstRowOmittedFields`; a note says how far values are cut and how
+  many fields are left out, and names `signoz_execute_builder_query` with the result's query to
+  read the row whole. The view's rows note says row 1 is a preview. The handler also measures the
+  finished result, notes included, and drops a row at a time until it fits. Test:
+  `TestRenderPanel_ListPanelShowsAFirstRowTooLongForTheResultAsAPreview` (96 and 400 attributes
+  on a panel that saves no columns).
+- One way on: SigNoz's `nextCursor` is dropped from every query of the result, because it starts
+  after the last row SigNoz returned; with 7 of 25 rows kept it skipped rows 8 to 25. The search
+  tools are no longer offered: a search over the panel's filter starts at the newest row, so for
+  an ascending panel at offset 12 it read offset 0 in descending order. The one continuation is
+  `signoz_execute_builder_query` with the result's `query`, `compositeQuery.queries[0].spec.offset`
+  set to `pagination.nextOffset`; the test replays it and checks the offset, limit, order, window,
+  and variables SigNoz receives. Tests: `TestRenderPanel_ListPanelRowsStayWithinTheSizeLimit`
+  (100 rows, a raw cursor) and `TestRenderPanel_ListPanelSaysHowManyRowsCameBack` (a full page
+  with no variables).
 
 ### 2026-12-14 — the table
 
@@ -134,3 +169,11 @@ Committed on `feat/mcp-apps-view-features`; no PR is open yet. Additive: a panel
 rejected is drawn, and the result of a list panel gains `pagination`, `truncatedFields`, and
 `truncatedFieldCount`. The tool's description and the `panel` parameter's name the kinds drawn.
 SigNoz/agent-skills needs no companion change: no tool, parameter, or existing payload changed.
+
+The second review round changes the unreleased list result: rows hold the panel's columns,
+`nextCursor` is dropped, `pagination.firstRowOmittedFields` is new, and the notes name one next
+call. The tool's and the `panel` parameter's descriptions are unchanged. The prompt comparison
+was not rerun for the changed notes: they name the same next call as before
+(`signoz_execute_builder_query` with the result's query) and drop the search alternative, which
+agents did not take in the L1 to L3 sessions above; the change was checked by replaying the
+continuation in the handler tests instead.

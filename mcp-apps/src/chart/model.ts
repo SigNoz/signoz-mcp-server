@@ -275,7 +275,7 @@ export type View =
 			/** One cell per column. */
 			rows: ListCell[][];
 			/** How many rows came back and where the next ones start, as the result says. */
-			pagination: { hasMore: boolean; rowsReturned: number; rowsShown: number; limit: number; nextOffset: number } | null;
+			pagination: { hasMore: boolean; rowsReturned: number; rowsShown: number; limit: number; nextOffset: number; firstRowOmittedFields: number } | null;
 			warnings: string[];
 			notes: string[];
 	  }
@@ -2262,6 +2262,7 @@ function buildListView(saved: Saved, pagination: Json | null, data: Json, warnin
 				rowsShown: toFiniteNumber(pagination.rowsShown) ?? rows.length,
 				limit: toFiniteNumber(pagination.limit) ?? 0,
 				nextOffset: toFiniteNumber(pagination.nextOffset) ?? 0,
+				firstRowOmittedFields: toFiniteNumber(pagination.firstRowOmittedFields) ?? 0,
 			}
 		: null;
 	if (rows.length === 0) {
@@ -2300,7 +2301,8 @@ export function listRowsNote(view: Extract<View, { kind: "list" }>): string {
 	}
 	const fit = page.rowsShown < page.rowsReturned ? ` of the ${page.rowsReturned} SigNoz returned; the rest did not fit the result` : "";
 	const more = page.hasMore ? ` More may exist: the panel's query asks for at most ${page.limit}, and SigNoz has the rest from row ${page.nextOffset + 1}.` : "";
-	return `${shown} ${shown === 1 ? "row" : "rows"}${fit}.${more}`;
+	const preview = page.firstRowOmittedFields > 0 ? ` Row 1 is a preview: ${page.firstRowOmittedFields} of its fields did not fit the result.` : "";
+	return `${shown} ${shown === 1 ? "row" : "rows"}${fit}.${more}${preview}`;
 }
 
 /** The title to show while the query is still running. */

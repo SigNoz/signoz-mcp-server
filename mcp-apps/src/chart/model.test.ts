@@ -1803,6 +1803,10 @@ test("a list panel that saves no columns shows every column its rows have; one w
 		["b", "", "", "t1"],
 	);
 	assert.equal(buildView({}, listResult("logs", ["body"], [])).kind, "empty");
+
+	// A first row too long for the result is a preview, and the list says so.
+	const preview = list(buildView({}, listResult("logs", [], [{ data: { id: "1", body: "a" } }], { hasMore: false, rowsReturned: 1, rowsShown: 1, limit: 25, firstRowOmittedFields: 60 })));
+	assert.equal(listRowsNote(preview), "1 row. Row 1 is a preview: 60 of its fields did not fit the result.");
 });
 
 test("only the series SigNoz marked partial is marked in a bucket", () => {

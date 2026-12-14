@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -575,19 +576,28 @@ func TestRenderPanel_BarChartStepFollowsTheWindow(t *testing.T) {
 	}
 }
 
+// recentErrorsFilter is the saved filter of the test dashboard's logs list, where a test changes its query.
+const recentErrorsFilter = `"expression": "service.name IN $service AND severity_text = 'ERROR'"
+                      },`
+
 // A list panel's rows are bounded as signoz_get_trace_details bounds a list:
 // long values cut with a marker, and only the rows that fit the size limit.
-// The result says how many came back and where the next ones start, and
-// signoz_execute_builder_query reads them from there with the result's query.
+// The result says how many came back and gives one way to the next ones:
+// signoz_execute_builder_query with the result's query from nextOffset.
+// SigNoz's own cursor would start after the last row it returned, past the
+// rows the result left out, so it is not passed on.
 func TestRenderPanel_ListPanelRowsStayWithinTheSizeLimit(t *testing.T) {
 	dashboard, err := os.ReadFile("testdata/render_panel_dashboard.json")
 	require.NoError(t, err)
+	// A saved limit of 100 rows, more than fit.
+	dashboard = bytes.Replace(dashboard, []byte(recentErrorsFilter), []byte(recentErrorsFilter+`
+                      "limit": 100,`), 1)
 	long := strings.Repeat("stack frame at checkout.Charge(payment.go:42) ", 50)
 	var rows []string
-	for i := range 25 {
-		rows = append(rows, fmt.Sprintf(`{"timestamp":"2026-12-06T16:58:00Z","data":{"id":"%02d","body":%q,"severity_text":"ERROR","resources_string":{"service.name":"payment-svc"},"attributes_string":{"exception.stacktrace":%q,"http.request.body":%q,"http.response.body":%q}}}`, i, long, long, long, long))
+	for i := range 100 {
+		rows = append(rows, fmt.Sprintf(`{"timestamp":"2026-12-06T16:58:00Z","data":{"id":"%03d","body":%q,"severity_text":"ERROR","resources_string":{"service.name":"payment-svc"},"attributes_string":{"exception.stacktrace":%q}}}`, i, long, long))
 	}
-	raw := `{"status":"success","data":{"type":"raw","meta":{},"data":{"results":[{"queryName":"A","nextCursor":"","rows":[` + strings.Join(rows, ",") + `]}]}}}`
+	raw := `{"status":"success","data":{"type":"raw","meta":{},"data":{"results":[{"queryName":"A","nextCursor":"eyJ0cyI6MTc5NjU3NjI4MDAwMH0","rows":[` + strings.Join(rows, ",") + `]}]}}}`
 	_, server, bodies := panelCatalogAnswering(t, dashboard, raw)
 
 	// A client without MCP Apps adds a note; the size limit holds with it.
@@ -600,7 +610,7 @@ func TestRenderPanel_ListPanelRowsStayWithinTheSizeLimit(t *testing.T) {
 		Result struct {
 			Data struct {
 				Data struct {
-					Results []struct{ Rows []map[string]any }
+					Results []map[string]any
 				}
 			}
 		}
@@ -612,33 +622,155 @@ func TestRenderPanel_ListPanelRowsStayWithinTheSizeLimit(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal([]byte(textContent(t, result)), &payload))
 	shown := payload.Pagination.RowsShown
-	require.Equal(t, 25, payload.Pagination.RowsReturned)
-	require.Less(t, shown, 25)
+	require.Equal(t, 100, payload.Pagination.RowsReturned)
+	require.Less(t, shown, 100)
 	require.Positive(t, shown)
-	require.Len(t, payload.Result.Data.Data.Results[0].Rows, shown)
+	listed := payload.Result.Data.Data.Results[0]
+	require.Len(t, listed["rows"], shown)
+	require.NotContains(t, listed, "nextCursor", "SigNoz's cursor skips the rows the result left out")
 	require.Equal(t, shown, payload.Pagination.NextOffset)
 	require.True(t, payload.Pagination.HasMore)
-	body := payload.Result.Data.Data.Results[0].Rows[0]["data"].(map[string]any)["body"].(string)
+	body := listed["rows"].([]any)[0].(map[string]any)["data"].(map[string]any)["body"].(string)
 	require.True(t, strings.HasSuffix(body, fmt.Sprintf("… [cut: %d characters]", len(long))), body)
 	require.LessOrEqual(t, len([]rune(body)), 500)
-	require.Equal(t, 4*shown, payload.TruncatedFieldCount)
+	// Only the body is a column of the panel; the stack trace is not in its rows to be cut.
+	require.Equal(t, shown, payload.TruncatedFieldCount)
 	notes := strings.Join(structuredNotes(t, result), "\n")
-	require.Contains(t, notes, fmt.Sprintf("SigNoz returned 25 rows; the first %d fit this result's size limit.", shown))
-	// The panel's filter names a variable, which the search tools cannot carry: the next call is the query's own.
-	require.Contains(t, notes, fmt.Sprintf("call signoz_execute_builder_query with this result's query and the query's offset set to %d, which carries the dashboard's variables;", shown))
+	require.Contains(t, notes, fmt.Sprintf("SigNoz returned 100 rows; the first %d fit this result's size limit.", shown))
+	require.Contains(t, notes, fmt.Sprintf("More rows may exist. To read them, call signoz_execute_builder_query with this result's query, its compositeQuery.queries[0].spec.offset set to pagination.nextOffset (%d).", shown))
 	require.NotContains(t, notes, "signoz_search_logs")
 	require.Contains(t, notes, "Values over 500 characters are cut")
 	require.Contains(t, notes, traceNotShownNote[:40])
 
-	// The next rows: the result's query with the offset it names.
+	// The next rows: the result's query with the offset it names, which keeps the panel's order, window, and variables.
+	rendered := (*bodies)[0]
 	next := payload.Query
 	next["compositeQuery"].(map[string]any)["queries"].([]any)[0].(map[string]any)["spec"].(map[string]any)["offset"] = payload.Pagination.NextOffset
 	*bodies = nil
 	read := callTool(testCtx(), t, server, builderQueryTool, `{"query":`+mustJSON(t, next)+`}`)
 	require.False(t, read.IsError, allTextBlocks(read))
-	sent := (*bodies)[0]["compositeQuery"].(map[string]any)["queries"].([]any)[0].(map[string]any)["spec"].(map[string]any)
+	spec := func(body map[string]any) map[string]any {
+		return body["compositeQuery"].(map[string]any)["queries"].([]any)[0].(map[string]any)["spec"].(map[string]any)
+	}
+	sent := spec((*bodies)[0])
 	require.EqualValues(t, shown, sent["offset"])
-	require.EqualValues(t, 25, sent["limit"])
+	require.EqualValues(t, 100, sent["limit"])
+	require.Equal(t, spec(rendered)["order"], sent["order"])
+	require.Equal(t, rendered["variables"], (*bodies)[0]["variables"])
+	require.Equal(t, []any{rendered["start"], rendered["end"]}, []any{(*bodies)[0]["start"], (*bodies)[0]["end"]})
+}
+
+// A row holds the panel's saved columns, as the SigNoz UI shows them after it
+// lifts each map of the record one level, with the fields that name the record
+// and say when it happened. The request SigNoz receives is the panel's query
+// as saved, without the columns, and the result keeps it to read whole records.
+func TestRenderPanel_ListPanelRowsHoldThePanelsColumns(t *testing.T) {
+	// One log record with 96 attributes of 620 characters, which did not fit a result whole.
+	attributes := map[string]string{"service.name": "attribute-svc"}
+	for i := range 96 {
+		attributes[fmt.Sprintf("attr.%02d", i)] = strings.Repeat("x", 620)
+	}
+	row := map[string]any{"timestamp": "2026-12-06T16:58:00Z", "data": map[string]any{
+		"id": "0001", "timestamp": 1796576280000000000, "body": "card declined", "severity_text": "ERROR", "trace_id": "4bf92f35",
+		// When two maps name one field, the later map in name order wins, as SigNoz writes a record's keys in name order.
+		"resources_string": map[string]any{"service.name": "payment-svc"}, "attributes_string": attributes,
+	}}
+	raw := `{"status":"success","data":{"type":"raw","meta":{},"data":{"results":[{"queryName":"A","nextCursor":"","rows":[` + mustJSON(t, row) + `]}]}}}`
+	dashboard, err := os.ReadFile("testdata/render_panel_dashboard.json")
+	require.NoError(t, err)
+	_, server, bodies := panelCatalogAnswering(t, dashboard, raw)
+
+	result := renderPanel(t, server, panelArguments("recent-errors", ""))
+
+	require.False(t, result.IsError, allTextBlocks(result))
+	require.LessOrEqual(t, traceResultSize(result), traceResultLimit)
+	var payload struct {
+		Query  map[string]any
+		Result struct {
+			Data struct {
+				Data struct {
+					Results []struct{ Rows []map[string]any }
+				}
+			}
+		}
+		Pagination map[string]any
+	}
+	require.NoError(t, json.Unmarshal([]byte(textContent(t, result)), &payload))
+	requireJSONEqual(t, `{"timestamp":"2026-12-06T16:58:00Z","data":{"id":"0001","timestamp":1796576280000000000,"service.name":"payment-svc","severity_text":"ERROR","body":"card declined"}}`, payload.Result.Data.Data.Results[0].Rows[0])
+	requireJSONEqual(t, `{"hasMore":false,"rowsReturned":1,"rowsShown":1,"limit":25}`, payload.Pagination)
+	require.NotContains(t, (*bodies)[0]["compositeQuery"].(map[string]any)["queries"].([]any)[0].(map[string]any)["spec"], "selectFields")
+	require.Equal(t, (*bodies)[0], payload.Query)
+	require.Contains(t, structuredNotes(t, result), "Each row holds the panel's columns (timestamp, service.name, severity_text, body) and the record's id, not the whole record. signoz_execute_builder_query with this result's query returns whole records.")
+
+	// A traces list keeps its spans' trace and span ids.
+	spans := `{"status":"success","data":{"type":"raw","meta":{},"data":{"results":[{"queryName":"A","nextCursor":"","rows":[{"timestamp":"2026-12-06T16:58:00Z","data":{"trace_id":"4bf92f35","span_id":"00f067aa","name":"POST /charge","duration_nano":250000000,"kind_string":"Server","resources_string":{"service.name":"payment-svc"},"response_status_code":"402","attributes_string":{"http.request.body":"{}"}}}]}]}}}`
+	_, traced, _ := panelCatalogAnswering(t, dashboard, spans)
+	result = renderPanel(t, traced, panelArguments("slow-spans", ""))
+	require.False(t, result.IsError, allTextBlocks(result))
+	require.NoError(t, json.Unmarshal([]byte(textContent(t, result)), &payload))
+	requireJSONEqual(t, `{"timestamp":"2026-12-06T16:58:00Z","data":{"trace_id":"4bf92f35","span_id":"00f067aa","timestamp":"2026-12-06T16:58:00Z","service.name":"payment-svc","name":"POST /charge","duration_nano":250000000,"response_status_code":"402"}}`, payload.Result.Data.Data.Results[0].Rows[0])
+	require.Contains(t, structuredNotes(t, result), "Each row holds the panel's columns (service.name, name, duration_nano, response_status_code) and the span's trace_id, span_id, and timestamp, not the whole record. signoz_execute_builder_query with this result's query returns whole records.")
+}
+
+// A list panel that saves no columns shows whole records. One too long to fit
+// the result by itself is shown as a preview: its values cut shorter and then
+// fields left out, the record's id and timestamp last, with the count in
+// pagination and the call that returns it whole.
+func TestRenderPanel_ListPanelShowsAFirstRowTooLongForTheResultAsAPreview(t *testing.T) {
+	dashboard, err := os.ReadFile("testdata/render_panel_dashboard.json")
+	require.NoError(t, err)
+	start := bytes.Index(dashboard, []byte(`"kind": "signoz/ListPanel",`))
+	end := bytes.Index(dashboard[start:], []byte(`"queries"`))
+	require.Positive(t, end, "the test dashboard's logs list moved")
+	noColumns := slices.Concat(dashboard[:start], []byte(`"kind": "signoz/ListPanel", "spec": {}}, `), dashboard[start+end:])
+	for _, tc := range []struct {
+		name       string
+		attributes int
+	}{
+		{"values cut shorter", 96},
+		{"fields left out", 400},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			attributes := map[string]string{}
+			for i := range tc.attributes {
+				attributes[fmt.Sprintf("attr.%03d", i)] = strings.Repeat("x", 620)
+			}
+			row := map[string]any{"timestamp": "2026-12-06T16:58:00Z", "data": map[string]any{"id": "0001", "timestamp": 1796576280000000000, "body": "card declined", "attributes_string": attributes}}
+			raw := `{"status":"success","data":{"type":"raw","meta":{},"data":{"results":[{"queryName":"A","nextCursor":"","rows":[` + mustJSON(t, row) + `]}]}}}`
+			_, server, _ := panelCatalogAnswering(t, noColumns, raw)
+
+			result := renderPanel(t, server, panelArguments("recent-errors", ""))
+
+			require.False(t, result.IsError, allTextBlocks(result))
+			require.LessOrEqual(t, traceResultSize(result), traceResultLimit, "the first row is held to the size limit too")
+			var payload struct {
+				Result struct {
+					Data struct {
+						Data struct {
+							Results []struct{ Rows []map[string]any }
+						}
+					}
+				}
+				Pagination struct {
+					RowsShown, FirstRowOmittedFields int
+				}
+			}
+			require.NoError(t, json.Unmarshal([]byte(textContent(t, result)), &payload))
+			require.Equal(t, 1, payload.Pagination.RowsShown)
+			shown := payload.Result.Data.Data.Results[0].Rows[0]["data"].(map[string]any)
+			require.Equal(t, "0001", shown["id"])
+			require.EqualValues(t, 1796576280000000000, shown["timestamp"])
+			attributesShown, _ := shown["attributes_string"].(map[string]any)
+			fieldsShown := len(shown) - 1 + len(attributesShown)
+			require.Equal(t, 3+tc.attributes, fieldsShown+payload.Pagination.FirstRowOmittedFields, "every field is shown or counted as left out")
+			notes := strings.Join(structuredNotes(t, result), "\n")
+			require.Contains(t, notes, "The first row is too long to show whole: its values are cut to ")
+			require.Contains(t, notes, "signoz_execute_builder_query with this result's query returns it whole.")
+			if payload.Pagination.FirstRowOmittedFields > 0 {
+				require.Contains(t, notes, fmt.Sprintf("and %d of its fields are left out (pagination.firstRowOmittedFields)", payload.Pagination.FirstRowOmittedFields))
+			}
+		})
+	}
 }
 
 // A list that fits says how many rows came back, and that the panel's query asked for no more.
@@ -665,6 +797,21 @@ func TestRenderPanel_ListPanelSaysHowManyRowsCameBack(t *testing.T) {
 	spec := (*bodies)[0]["compositeQuery"].(map[string]any)["queries"].([]any)[0].(map[string]any)["spec"].(map[string]any)
 	require.EqualValues(t, 100, spec["limit"])
 	require.Contains(t, structuredNotes(t, result), "The panel's query saves a limit of 500 rows; this tool reads at most 100.")
+
+	// A full page with no dashboard variables still names one next call, never a search tool's: a search
+	// over the panel's filter starts at the newest row, whatever the panel's order and offset.
+	unfiltered := bytes.Replace(bytes.Replace(dashboard, []byte(`"limit": 10,`), []byte(`"limit": 2,`), 1), []byte(`"expression": "service.name IN $service"
+                      },
+                      "order"`), []byte(`"expression": "duration_nano > 100"
+                      },
+                      "order"`), 1)
+	require.NotEqual(t, dashboard, unfiltered, "the test dashboard's traces list moved")
+	_, full, _ := panelCatalogWithDashboard(t, unfiltered)
+	result = renderPanel(t, full, panelArguments("slow-spans", ""))
+	require.False(t, result.IsError, allTextBlocks(result))
+	notes := strings.Join(structuredNotes(t, result), "\n")
+	require.Contains(t, notes, "More rows may exist. To read them, call signoz_execute_builder_query with this result's query, its compositeQuery.queries[0].spec.offset set to pagination.nextOffset (2).")
+	require.NotContains(t, notes, "signoz_search_")
 
 	// A logs list that saves its own order gets id after it, in the same direction, as the UI sends it.
 	ordered := bytes.Replace(dashboard, []byte(`"expression": "service.name IN $service AND severity_text = 'ERROR'"

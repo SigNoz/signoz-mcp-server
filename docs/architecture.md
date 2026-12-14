@@ -352,9 +352,11 @@ with. SigNoz returns no rows, and no error, for a filter that names a variable t
 not carry. So a variable the panel uses and nothing resolves is rejected, and a filter that names
 an undeclared variable adds a note and a WARN log. The result wraps SigNoz's response with the
 panel, its saved display options, and the request, which is what the view needs to title the
-chart, pick the mark, and apply the unit. A list panel's raw rows are bounded after the query with
-the helpers of `signoz_get_trace_details` (`cutLongValues`, its 40,000-character budget), and the
-result's `pagination` says how many rows came back and the offset of the next ones.
+chart, pick the mark, and apply the unit. A list panel's raw rows are cut down to the panel's
+saved columns and the fields that name each record, as the SigNoz UI applies the columns after the
+query (the request asks for whole records), and are bounded with the helpers of
+`signoz_get_trace_details` (`cutLongValues`, its 40,000-character budget, measured on the finished
+result). The result's `pagination` says how many rows came back and the offset of the next ones.
 `tests/e2e/tests/test_render_panel.py` checks the request against the pinned release.
 
 Over stateless HTTP a request carries the client's capabilities only on protocol version

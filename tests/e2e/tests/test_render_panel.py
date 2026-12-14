@@ -415,11 +415,16 @@ def test_saved_panels_run_with_the_dashboards_variables(mcp_client: MCPClient, t
         assert (page["hasMore"], page["rowsReturned"], page["limit"]) == (True, 25, 25), page
         assert 1 <= page["rowsShown"] <= 25 and page["nextOffset"] == page["rowsShown"], page
         row = logs["result"]["data"]["data"]["results"][0]["rows"][0]
-        # The view reads each saved column from the row's data, lifting the maps one level.
+        # A row holds the panel's columns, its maps lifted one level as the UI lifts them, and the record's id.
         assert row["data"]["body"] == f"mcp-e2e-{test_id}-list-log", row
         assert row["data"]["severity_text"] == "INFO", row
-        assert row["data"]["resources_string"]["service.name"] == small, row
+        assert row["data"]["service.name"] == small, row
+        assert set(row["data"]) <= {"service.name", "severity_text", "body", "id", "timestamp"}, row
+        assert isinstance(row["data"]["id"], str) and row["data"]["id"], row
         assert isinstance(row["timestamp"], str) and row["timestamp"], row
+        assert "nextCursor" not in logs["result"]["data"]["data"]["results"][0], "a raw cursor would skip rows"
+        spec_sent = logs["query"]["compositeQuery"]["queries"][0]["spec"]
+        assert "selectFields" not in spec_sent, spec_sent
         assert [field["name"] for field in logs["panel"]["options"]["selectFields"]] == [
             "service.name",
             "severity_text",
@@ -435,7 +440,8 @@ def test_saved_panels_run_with_the_dashboards_variables(mcp_client: MCPClient, t
         span = span_rows[0]["data"]
         assert span["duration_nano"] == 250_000_000, span
         assert span["name"] == "e2e-operation", span
-        assert (span.get("resource") or {}).get("service.name", span.get("service.name")) in {small, large}, span
+        assert span["service.name"] in {small, large}, span
+        assert isinstance(span["trace_id"], str) and isinstance(span["span_id"], str), span
 
         # A panel the dashboard does not have is rejected with the ones it does.
         unknown = _render(mcp_client, dashboard_id, "no such panel")

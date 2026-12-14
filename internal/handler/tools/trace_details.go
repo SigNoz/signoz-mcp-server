@@ -697,14 +697,20 @@ func (h *Handler) traceResult(ctx context.Context, payload map[string]any, webUR
 	return res
 }
 
-// checkTraceResultSize logs and notes a result over traceResultLimit, as a client counts it.
-func (h *Handler) checkTraceResultSize(ctx context.Context, res *mcp.CallToolResult) {
+// traceResultTextSize is the size of a result's text blocks as a client counts them.
+func traceResultTextSize(res *mcp.CallToolResult) int {
 	size := 0
 	for _, block := range res.Content {
 		if text, ok := mcp.AsTextContent(block); ok {
 			size += clientLen([]byte(text.Text))
 		}
 	}
+	return size
+}
+
+// checkTraceResultSize logs and notes a result over traceResultLimit, as a client counts it.
+func (h *Handler) checkTraceResultSize(ctx context.Context, res *mcp.CallToolResult) {
+	size := traceResultTextSize(res)
 	if size > traceResultLimit {
 		h.logger.WarnContext(ctx, "Trace details result is over the size limit", slog.Int("size", size), slog.Int("limit", traceResultLimit))
 		appendNotes(ctx, h.logger, res, "This result exceeds the size target. Your client may shorten it.")
