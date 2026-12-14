@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { MAX_PANELS, MAX_ROWS, MAX_SERIES_PER_PANEL, buildView, ruleText, unitForExpression, verdictText } from "./model.ts";
+import { MAX_PANELS, MAX_ROWS, MAX_SERIES_PER_PANEL, buildView, ruleText, singleBucketRange, unitForExpression, verdictText } from "./model.ts";
 import type { Paint, ToolInput, ToolResult, View } from "./model.ts";
 
 interface Fixture {
@@ -592,6 +592,42 @@ test("a saved top list panel is a bar per row in the order the query ranked them
 		section.rows.map((row) => row[0]),
 		["checkout-svc", "cart-svc", "payment-svc"],
 	);
+});
+
+test("a number panel and a top list draw and color their first value only", () => {
+	// A second aggregation of the query, which SigNoz ignores on both panels.
+	const second = (payload: Parameters<Parameters<typeof withPanel>[1]>[0]): void => {
+		const table = payload.result.data.data.results[0] as unknown as { columns: Record<string, unknown>[]; data: unknown[][] };
+		const value = table.columns.findIndex((column) => column.columnType === "aggregation");
+		table.columns.push({ ...table.columns[value], name: "__result_1", aggregationIndex: 1 });
+		table.data = table.data.map((row) => [...row, 999_999]);
+		payload.panel.options.thresholds = [{ value: 0, color: "red", operator: "above", format: "text" }];
+	};
+
+	const [number] = scalar(withPanel("17-panel-number", second)).sections;
+	assert.equal(number.form, "stat");
+	assert.equal(number.rows.flat().includes(999_999), false);
+	assert.equal(number.paints.flat().filter((paint) => paint !== null).length, 1);
+	assert.match(number.remarks.join(" "), /One other value of its query is in the result and not drawn/);
+
+	const [top] = scalar(withPanel("18-panel-top-list", second)).sections;
+	assert.equal(top.form, "bars");
+	assert.equal(top.rows.flat().includes(999_999), false);
+
+	// A table panel has a column for every value.
+	const [table] = scalar(
+		withPanel("18-panel-top-list", (payload) => {
+			second(payload);
+			payload.panel.kind = "signoz/TablePanel";
+		}),
+	).sections;
+	assert.equal(table.rows.flat().includes(999_999), true);
+	assert.deepEqual(table.remarks, []);
+});
+
+test("a chart with one bucket spans that bucket", () => {
+	assert.deepEqual(singleBucketRange([1_800_000_000], 60), [1_799_999_970, 1_800_000_030]);
+	assert.equal(singleBucketRange([1_800_000_000, 1_800_000_060], 60), null);
 });
 
 test("a saved table panel stays a table, with each column's legend and unit", () => {

@@ -619,9 +619,22 @@ function tableColumnUnit(units: Json, key: string): Unit | undefined {
  * then after its query.
  */
 function buildSection(entry: Json, expressions: Map<string, string[]>, saved?: Saved): Section | null {
-	const rawColumns = asArray(entry.columns).filter(isObject);
+	let rawColumns = asArray(entry.columns).filter(isObject);
 	if (rawColumns.length === 0) {
 		return null;
+	}
+	let all = asArray(entry.data).filter(Array.isArray) as unknown[][];
+	// A number panel and a top list show one value, the first value column, as in the
+	// SigNoz UI. Another aggregation of the query is not theirs to draw or to color.
+	let undrawn = 0;
+	if (saved?.kind === NUMBER_PANEL || saved?.kind === TOP_LIST_PANEL) {
+		const first = rawColumns.findIndex((column) => column.columnType === "aggregation");
+		const keep = rawColumns.map((column, index) => column.columnType !== "aggregation" || index === first);
+		undrawn = keep.filter((kept) => !kept).length;
+		if (undrawn > 0) {
+			rawColumns = rawColumns.filter((_, index) => keep[index]);
+			all = all.map((row) => row.filter((_, index) => keep[index]));
+		}
 	}
 	const valuesPerQuery = new Map<string, number>();
 	for (const column of rawColumns) {
@@ -677,7 +690,6 @@ function buildSection(entry: Json, expressions: Map<string, string[]>, saved?: S
 		}
 	});
 
-	const all = asArray(entry.data).filter(Array.isArray) as unknown[][];
 	if (all.length === 0) {
 		return null;
 	}
@@ -712,6 +724,9 @@ function buildSection(entry: Json, expressions: Map<string, string[]>, saved?: S
 
 	// A value is compared in the unit it is shown in, so the color and the number agree.
 	const remarks: string[] = [];
+	if (undrawn > 0) {
+		remarks.push(`The panel shows its first value. ${undrawn === 1 ? "One other value of its query is" : `${undrawn} other values of its query are`} in the result and not drawn.`);
+	}
 	const rules = saved ? comparisonRules(saved, remarks) : [];
 	const paints = rows.map((row) =>
 		columns.map((column, position): Paint | null => {
@@ -788,6 +803,7 @@ function buildScalarView(call: ToolInput, requestedTitle: string, data: Json, wa
 }
 
 const TABLE_PANEL = "signoz/TablePanel";
+const NUMBER_PANEL = "signoz/NumberPanel";
 const TOP_LIST_PANEL = "signoz/TopListPanel";
 const PIE_PANEL = "signoz/PieChartPanel";
 
@@ -1287,6 +1303,15 @@ function buildSavedChart(saved: Saved, data: Json, warnings: string[], notes: st
 
 	const panel = buildPanel("panel", title, step, all, { unit, decimals: saved.decimals, mark, stack, remarks, thresholds });
 	return { kind: "chart", title, panels: [panel], colorOrder: panel.series.map((series) => series.key), omittedPanels: 0, context, details, warnings, notes };
+}
+
+/**
+ * The time axis of a chart with one bucket: half a bucket each side of it.
+ * Left to itself, uPlot pads a lone time by a share of its value, which for a
+ * Unix time is years. null when the chart has more buckets.
+ */
+export function singleBucketRange(times: number[], stepSeconds: number): [number, number] | null {
+	return times.length === 1 ? [times[0] - stepSeconds / 2, times[0] + stepSeconds / 2] : null;
 }
 
 /** The title to show while the query is still running. */

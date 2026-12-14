@@ -16,7 +16,7 @@ import uPlot from "uplot";
 
 import { formatFull, formatExact, formatNumber, formatStep, formatTableValue, formatTick, formatTimestamp, formatValue, formatWindow, isPlainUnit, isWrittenOut, unitLabel } from "./format.ts";
 import type { Locale } from "./format.ts";
-import { MAX_PANELS, buildView, pendingTitle, ruleText, verdictText } from "./model.ts";
+import { MAX_PANELS, buildView, pendingTitle, ruleText, singleBucketRange, verdictText } from "./model.ts";
 import type { Paint, Panel, Section, Series, ToolInput, ToolResult, View } from "./model.ts";
 
 /** Categorical color slots defined in styles.css. Later series share one gray. */
@@ -367,6 +367,12 @@ function tint(color: string, surface: string, share: number): string {
 	return `rgb(${[0, 1, 2].map((index) => Math.round(from[index] * share + to[index] * (1 - share))).join(", ")})`;
 }
 
+/** color at a share of its own opacity, for a fill other marks show through. */
+function wash(color: string, share: number): string {
+	const paint = rgba(color);
+	return paint ? `rgba(${Math.round(paint[0])}, ${Math.round(paint[1])}, ${Math.round(paint[2])}, ${paint[3] * share})` : color;
+}
+
 /**
  * What uPlot draws for a stacked panel: each series' value plus those of the
  * series under it, so painting the tallest first leaves every series its own
@@ -470,6 +476,7 @@ function drawPanel(panel: Panel, host: HTMLElement, height: number, palette: Map
 		return fits ? labels : ticks.map((tick) => formatNumber(tick, where.locale));
 	};
 
+	const lone = singleBucketRange(panel.times, step);
 	const options: uPlot.Options = {
 		width: Math.max(host.clientWidth, 200),
 		height,
@@ -478,7 +485,7 @@ function drawPanel(panel: Panel, host: HTMLElement, height: number, palette: Map
 		tzDate: where.timeZone ? (timestamp) => uPlot.tzDate(new Date(timestamp * 1000), where.timeZone as string) : undefined,
 		scales: {
 			// A bar is centered on its bucket's time, so the axis leaves half a bucket at each end.
-			x: bars ? { time: true, range: (_u, min, max) => [min - step / 2, max + step / 2] } : { time: true },
+			x: lone ? { time: true, range: () => lone } : bars ? { time: true, range: (_u, min, max) => [min - step / 2, max + step / 2] } : { time: true },
 			y:
 				panel.stack === "percent"
 					? { range: [0, 100] }
@@ -535,8 +542,9 @@ function drawPanel(panel: Panel, host: HTMLElement, height: number, palette: Map
 					label: series.label,
 					stroke: colors[position],
 					width: 2,
-					// A stacked band is filled solid so the band under it does not show through; a lone area is a light wash.
-					fill: panel.mark !== "area" ? undefined : stacked ? tint(colors[position], surface, 0.45) : tint(colors[position], surface, 0.12),
+					// A stacked band is filled solid so the band under it does not show through. Areas that
+					// are not stacked overlap, so each is a see-through wash that hides no other line.
+					fill: panel.mark !== "area" ? undefined : stacked ? tint(colors[position], surface, 0.45) : wash(colors[position], 0.12),
 					show,
 					points: { show: isolated.length > 0, size: 6, fill: colors[position], filter: () => isolated },
 				};
