@@ -91,7 +91,10 @@ Claude Code.
   read the row whole. The view's rows note says row 1 is a preview. The handler also measures the
   finished result, notes included, and drops a row at a time until it fits. Test:
   `TestRenderPanel_ListPanelShowsAFirstRowTooLongForTheResultAsAPreview` (96 and 400 attributes
-  on a panel that saves no columns).
+  on a panel that saves no columns). Corrected after drawing it: the first version fitted the
+  preview from the row already cut at 500 characters, so a 620-character value was cut again and
+  said "498 characters"; the preview now starts from the row as projected, and the test checks
+  that each cut keeps the length SigNoz returned.
 - One way on: SigNoz's `nextCursor` is dropped from every query of the result, because it starts
   after the last row SigNoz returned; with 7 of 25 rows kept it skipped rows 8 to 25. The search
   tools are no longer offered: a search over the panel's filter starts at the newest row, so for

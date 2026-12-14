@@ -766,6 +766,11 @@ func TestRenderPanel_ListPanelShowsAFirstRowTooLongForTheResultAsAPreview(t *tes
 			notes := strings.Join(structuredNotes(t, result), "\n")
 			require.Contains(t, notes, "The first row is too long to show whole: its values are cut to ")
 			require.Contains(t, notes, "signoz_execute_builder_query with this result's query returns it whole.")
+			// A cut value keeps the length SigNoz returned, not that of an earlier cut.
+			for name, value := range attributesShown {
+				require.True(t, strings.HasSuffix(value.(string), "… [cut: 620 characters]"), "%s: %s", name, value)
+			}
+			require.Contains(t, notes, "attr.000 (620 characters)")
 			if payload.Pagination.FirstRowOmittedFields > 0 {
 				require.Contains(t, notes, fmt.Sprintf("and %d of its fields are left out (pagination.firstRowOmittedFields)", payload.Pagination.FirstRowOmittedFields))
 			}

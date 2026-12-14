@@ -1171,6 +1171,7 @@ rows:
 				row = projectListRow(row, keep)
 			}
 			path := fmt.Sprintf("result.data.data.results[%d].rows[%d]", at, i)
+			whole := encodeJSON(row)
 			var rowCuts traceCuts
 			cutLongValues(row, path, panelRowValueCut, &rowCuts)
 			rowSize := clientLen(encodeJSON(row)) + 1
@@ -1181,7 +1182,7 @@ rows:
 					}
 					break rows
 				}
-				row, rowCuts, previewCut, omitted = fitListPreview(row, path, room, identity)
+				row, rowCuts, previewCut, omitted = fitListPreview(whole, path, room, identity)
 				rowSize = clientLen(encodeJSON(row)) + 1
 			}
 			size += rowSize
@@ -1295,10 +1296,10 @@ func projectListRow(row any, keep []string) any {
 // fitListPreview shortens a row too long to fit room by itself, as
 // fitTraceSpan shortens a span: its values are cut shorter, down to
 // traceValueFloor characters, and then fields are left out, the identity
-// fields last and the others by name. It returns the row, its cuts, the
-// length its values are cut to, and how many fields it left out.
-func fitListPreview(row any, path string, room int, identity []string) (any, traceCuts, int, int) {
-	original := encodeJSON(row)
+// fields last and the others by name. original is the row before any cut, so
+// each cut keeps the length SigNoz returned. It returns the row, its cuts,
+// the length its values are cut to, and how many fields it left out.
+func fitListPreview(original []byte, path string, room int, identity []string) (any, traceCuts, int, int) {
 	limit := panelRowValueCut
 	for limit > traceValueFloor {
 		limit = max(traceValueFloor, limit/2)
