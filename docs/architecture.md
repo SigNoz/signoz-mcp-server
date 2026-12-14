@@ -331,14 +331,18 @@ change to it ships under the next `chart-vN.html` or `trace-vN.html`.
 
 `signoz_render_trace` (`internal/handler/tools/trace_render.go`) reads the trace detail routes
 that `signoz_get_trace_details` reads, through the same client functions and helpers
-(`fetchTrace`, `fitTraceItems`, `fitTraceSpan`, `traceResult`), so it shares that tool's
-40,000-character budget, its value cuts, and its errors. It reads the trace's summary first, so
-an unknown trace is `NOT_FOUND` as there; then the first page of the span list in tree order, or
-with `spanId` the span, its ancestors, and its descendants, where a 404 is the span and a
-`VALIDATION_FAILED` error names `spanId`. When more spans follow, the result names the
-`signoz_get_trace_details` call that lists them, with a cursor made by that tool's own list plan
-(`traceListPlan`). A result missing a field the view reads is logged as a WARN. The view
-(`mcp-apps/src/trace/model.ts`) draws the spans in SigNoz's tree order and levels;
+(`fetchTrace`, `traceListTotal`, `cutLongValues`), so it shares that tool's 40,000-character
+budget, its value cuts, and its errors. It reads the trace's summary first, so an unknown trace
+is `NOT_FOUND` as there; then the first page of the span list in tree order, or with `spanId`
+the span, its ancestors, and its descendants, where SigNoz's span-not-found 404 is the span and a
+`VALIDATION_FAILED` error names `spanId`. Every listed span is compact: the fields the waterfall
+draws and nothing else. The span named by `spanId` keeps those fields whatever happens and fills
+its details into the room left (`fitFocusedSpan`). The finished result is measured and gives up
+spans until it fits. Each part that can be cut names the `signoz_get_trace_details` call that
+continues it, with a cursor made by that tool's own list plan (`traceListPlan`); the drawing tool
+takes no cursor of its own, because a host draws every call of it (OUT-3 in
+`docs/mcp-best-practices.md`). A result missing a field the view reads is logged as a WARN. The
+view (`mcp-apps/src/trace/model.ts`) draws the spans in SigNoz's tree order and levels;
 `tests/e2e/tests/test_render_trace.py` checks the fields it reads against the pinned release.
 
 `signoz_render_panel` (`internal/handler/tools/panels.go`) draws one panel of a saved dashboard.

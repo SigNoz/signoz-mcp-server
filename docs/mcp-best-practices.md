@@ -217,6 +217,19 @@ evolution.
   that use both methods, accept `cursor` and return `nextCursor`. The tool
   can carry an upstream offset inside an opaque cursor. Callers pass that
   cursor back unchanged.
+
+  A tool that draws a view is the one exception: `signoz_render_trace` takes
+  no `cursor` and continues in another tool. A host draws the view on every
+  call of a linked tool, so a second page would be a second drawing of part
+  of the same trace, and an agent reading on would fill the conversation
+  with them. The drawing is one call. Each part of its result that can be
+  cut says so with its own `hasMore` (`pagination` for the listed spans,
+  `ancestorPagination` for the parents above the nearest, `spanPagination`
+  for the focused span's details), and names the read that continues it in
+  `nextCall`: the `signoz_get_trace_details` tool and its arguments, with a
+  cursor that tool's own list plan made, so that tool accepts it. The read
+  tool links no view, so reading on draws nothing. The handler tests replay
+  each `nextCall` against that tool.
 - **[OUT-4] Partial success** is legitimate only for genuinely independent
   per-item work (one panel of several failing enrichment). Global failures —
   authentication, permission, upstream unavailability — MUST surface as

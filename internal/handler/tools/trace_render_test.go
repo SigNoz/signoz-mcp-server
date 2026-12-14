@@ -89,10 +89,15 @@ func TestRenderTrace_DrawsATraceFromItsRootInTreeOrder(t *testing.T) {
 	result, payload := renderTrace(t, testCtx(), server, map[string]any{"traceId": "00-" + testTraceID + "-00f067aa0ba902b7-01", "searchContext": "show me this trace"})
 
 	require.False(t, result.IsError, allTextBlocks(result))
-	require.Equal(t, []string{testTraceBase + "/summary?", testTraceBase + "/spans?limit=100"}, *requests)
+	require.Equal(t, []string{testTraceBase + "/summary?", testTraceBase + "/spans?limit=200"}, *requests)
 	requireJSONEqual(t, mustJSON(t, fixtureData(t, "summary.json")), payload["summary"])
-	requireJSONEqual(t, mustJSON(t, fixtureData(t, "spans.json")["items"]), payload["items"])
-	require.EqualValues(t, 10, payload["total"])
+	require.Equal(t, testTraceID, payload["traceId"])
+	require.EqualValues(t, 10, payload["traceSpanCount"], "the whole trace's span count")
+	require.NotContains(t, payload, "total")
+	// Every listed span is compact: what the waterfall draws of it, and nothing else.
+	require.Equal(t, []string{"9720b2d6d4ac4b5c", "03ad10a0d89b4150", "9ddcfc2c88864c10"}, spanIDs(payload["items"]))
+	requireJSONEqual(t, `{"span":{"span_id":"9720b2d6d4ac4b5c","parent_span_id":"","name":"POST /api/documents/{id}/archive","service.name":"documents-api","kind_string":"Server","time_unix":1795684155621,"duration_nano":412000000,"has_error":true,"status_code_string":"Error","status_message":"archive failed: storage lock conflict"},"treeStats":{"level":0,"childCount":1,"subtreeSpanCount":9,"ownTimeNano":10000000,"errorAncestorCount":0}}`, payload["items"].([]any)[0])
+	require.Contains(t, structuredNotes(t, result), "Each span in items is compact: its ids, service.name, name, kind, start, duration, status, and treeStats, with no attributes or events; signoz_get_trace_details with traceId and its spanId returns one whole. A span whose treeStats.subtreeSpanCount is more than the spans listed under it has spans below it that are not loaded.")
 	require.Equal(t, "https://signoz.example.com/trace/"+testTraceID, payload["webUrl"])
 	const holds = "items holds 3 of the trace's 10 spans, in tree order from the root; the rest are not loaded."
 	require.Contains(t, allTextBlocks(result), holds)
@@ -140,17 +145,25 @@ func TestRenderTrace_CentersOnASpan(t *testing.T) {
 	result, payload := renderTrace(t, testCtx(), server, map[string]any{"traceId": testTraceID, "spanId": testSpanID})
 
 	require.False(t, result.IsError, allTextBlocks(result))
-	require.Equal(t, []string{testTraceBase + "/summary?", spans + "?", spans + "/ancestors?limit=1000", spans + "/descendants?limit=100"}, *requests)
+	require.Equal(t, []string{testTraceBase + "/summary?", spans + "?", spans + "/ancestors?limit=1000", spans + "/descendants?limit=200"}, *requests)
 	require.Equal(t, testSpanID, payload["spanId"])
 	require.Equal(t, []string{"9720b2d6d4ac4b5c", "03ad10a0d89b4150"}, spanIDs(payload["ancestors"]), "parents are listed from the root down")
 	requireJSONEqual(t, mustJSON(t, fixtureData(t, "span.json")), payload["span"])
+	require.Equal(t, map[string]any{"hasMore": false}, payload["spanPagination"], "the span is whole")
 	require.Equal(t, []string{"c3"}, spanIDs(payload["items"]))
-	require.EqualValues(t, 1, payload["total"])
-	require.Contains(t, structuredNotes(t, result), "span holds span 97adbaac06644874 with its attributes and events, ancestors its parents from the root down, and items 1 of the 1 spans below it, in tree order. Spans beside this path are not loaded; the trace has 10 spans.")
+	// The whole trace's count and the counts around the span are separate fields.
+	require.EqualValues(t, 10, payload["traceSpanCount"])
+	require.EqualValues(t, 2, payload["ancestorCount"])
+	require.EqualValues(t, 1, payload["descendantCount"])
+	require.Equal(t, map[string]any{"hasMore": false}, payload["ancestorPagination"])
+	require.Equal(t, map[string]any{"hasMore": false}, payload["pagination"])
+	require.Contains(t, structuredNotes(t, result), "span holds span 97adbaac06644874, ancestors its parents from the root down, and items 1 of the 1 spans below it, in tree order. Spans beside this path are not loaded; the trace has 10 spans.")
 }
 
 // A span the trace does not have is the caller's mistake, named by field. The
 // trace itself is checked first, so an unknown trace is still NOT_FOUND.
+// SigNoz says so with its span-not-found code; any other 404 on a span route,
+// such as a router's plain one, is SigNoz's answer as signoz_get_trace_details gives it.
 func TestRenderTrace_RejectsASpanTheTraceDoesNotHave(t *testing.T) {
 	server, requests, _ := renderTraceServer(t, map[string]traceRoute{
 		testTraceBase + "/summary":                traceFixture(t, "summary.json"),
@@ -163,6 +176,23 @@ func TestRenderTrace_RejectsASpanTheTraceDoesNotHave(t *testing.T) {
 	require.Equal(t, CodeValidationFailed, resultCode(t, result))
 	require.Contains(t, textContent(t, result), `"spanId" "0000000000000000" is not a span of trace `+testTraceID)
 	require.Len(t, *requests, 2, "the lists around a span that does not exist were read")
+
+	spans := testTraceBase + "/spans/" + testSpanID
+	routerMissing := traceRoute{http.StatusNotFound, "404 page not found\n"}
+	empty := traceJSON(map[string]any{"total": 0, "items": []any{}})
+	for _, route := range []string{spans, spans + "/ancestors", spans + "/descendants"} {
+		t.Run("a router's 404 on "+strings.TrimPrefix(route, testTraceBase), func(t *testing.T) {
+			routes := map[string]traceRoute{testTraceBase + "/summary": traceFixture(t, "summary.json"), spans: traceFixture(t, "span.json"), spans + "/ancestors": empty, spans + "/descendants": empty}
+			routes[route] = routerMissing
+			server, _, _ := renderTraceServer(t, routes)
+
+			drawn, _ := renderTrace(t, testCtx(), server, map[string]any{"traceId": testTraceID, "spanId": testSpanID})
+
+			require.True(t, drawn.IsError, allTextBlocks(drawn))
+			require.Equal(t, CodeNotFound, resultCode(t, drawn), allTextBlocks(drawn))
+			require.NotContains(t, textContent(t, drawn), `"spanId"`, "a missing route is not the caller's span ID")
+		})
+	}
 }
 
 // SigNoz's errors reach the agent as they do from signoz_get_trace_details:
@@ -239,10 +269,269 @@ func TestRenderTrace_StaysWithinTheSizeBudget(t *testing.T) {
 	parents := payload["ancestors"].([]any)
 	require.Less(t, len(parents), 300)
 	require.Equal(t, "p000", spanIDs(payload["ancestors"])[len(parents)-1], "the parent nearest the span was not kept")
-	require.Contains(t, allTextBlocks(result), fmt.Sprintf("ancestors holds the nearest %d of its 300 parents; the ones above them are not loaded.", len(parents)))
-	require.Contains(t, allTextBlocks(result), "span is shortened to fit; signoz_get_trace_details with traceId and spanId returns it whole.")
+	require.Contains(t, allTextBlocks(result), fmt.Sprintf("ancestors holds the nearest %d of its 300 parents; ancestorPagination.nextCall lists the ones above them.", len(parents)))
+	require.Contains(t, allTextBlocks(result), "span is cut to fit: 1 of its values is cut short. spanPagination.nextCall, signoz_get_trace_details with traceId and spanId, returns its JSON in parts:")
 	require.NotEmpty(t, payload["items"], "the spans below the span got no room")
 	require.Contains(t, payload["pagination"].(map[string]any)["nextCall"].(map[string]any)["arguments"], "spanId")
+}
+
+// A span's details give up entries to fit the result, never what the
+// waterfall draws of it. The result says what it left out, and names the
+// signoz_get_trace_details call that returns the span whole: in one result,
+// or for a span too long for that, as its JSON in parts from the first.
+func TestRenderTrace_KeepsWhatTheWaterfallDrawsOfALargeFocusedSpan(t *testing.T) {
+	linked := fixtureData(t, "span.json")
+	var links []any
+	for i := range 128 {
+		links = append(links, map[string]any{"traceId": testTraceID, "spanId": fmt.Sprintf("%016x", i), "refType": "FOLLOWS_FROM"})
+	}
+	linked["references"] = links
+	// 124 attributes and 12 events, too long even for signoz_get_trace_details to return in one result.
+	heavy := fixtureData(t, "span.json")
+	attributes := heavy["attributes"].(map[string]any)
+	for i := range 120 {
+		attributes[fmt.Sprintf("app.payload.%03d", i)] = strings.Repeat("ünïcode payload ", 70)
+	}
+	var events []any
+	for i := range 12 {
+		events = append(events, map[string]any{"name": "exception", "timeUnixNano": 1795684155700000000 + i, "attributeMap": map[string]any{"exception.stacktrace": strings.Repeat("at storage.Lock(lock.go:42) ", 70)}})
+	}
+	heavy["events"] = events
+	spans := testTraceBase + "/spans/" + testSpanID
+	empty := traceJSON(map[string]any{"total": 0, "items": []any{}})
+	for _, tc := range []struct {
+		name  string
+		span  map[string]any
+		parts []string
+	}{
+		{"128 links", linked, []string{"references"}},
+		{"124 long attributes and 12 events", heavy, []string{"attributes", "events"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server, _, _ := renderTraceServer(t, map[string]traceRoute{
+				testTraceBase + "/summary": traceFixture(t, "summary.json"),
+				spans:                      traceJSON(tc.span),
+				spans + "/ancestors":       empty,
+				spans + "/descendants":     empty,
+			})
+
+			result, payload := renderTrace(t, testCtx(), server, map[string]any{"traceId": testTraceID, "spanId": testSpanID})
+
+			require.False(t, result.IsError, allTextBlocks(result))
+			require.LessOrEqual(t, traceResultSize(result), traceResultLimit)
+			span := payload["span"].(map[string]any)
+			for _, field := range []string{"span_id", "trace_id", "parent_span_id", "name", "kind_string", "time_unix", "duration_nano", "has_error", "status_code_string", "status_message"} {
+				require.Equal(t, tc.span[field], span[field], "the waterfall draws %s", field)
+			}
+			require.Equal(t, "documents-api", span["resource"].(map[string]any)["service.name"])
+			more := payload["spanPagination"].(map[string]any)
+			require.Equal(t, true, more["hasMore"])
+			omitted := more["omitted"].(map[string]any)
+			for _, part := range tc.parts {
+				require.Positive(t, omitted[part], "%s gave up no entry", part)
+				shown := span[part]
+				if list, ok := shown.([]any); ok {
+					require.EqualValues(t, len(tc.span[part].([]any)), len(list)+int(omitted[part].(float64)), "every %s entry is shown or counted", part)
+				} else {
+					require.EqualValues(t, len(tc.span[part].(map[string]any)), len(shown.(map[string]any))+int(omitted[part].(float64)), "every %s entry is shown or counted", part)
+				}
+			}
+			require.Contains(t, allTextBlocks(result), "span is cut to fit: it leaves out ")
+
+			// The next call returns the span whole.
+			next := more["nextCall"].(map[string]any)
+			require.Equal(t, "signoz_get_trace_details", next["tool"])
+			requireJSONEqual(t, mustJSON(t, tc.span), readWholeSpan(t, server, next["arguments"].(map[string]any)))
+		})
+	}
+}
+
+// readWholeSpan calls signoz_get_trace_details with arguments for one span and
+// returns the span: whole, or joined from its parts, cursor by cursor.
+func readWholeSpan(t *testing.T, server *mcp.Server, arguments map[string]any) map[string]any {
+	t.Helper()
+	var joined strings.Builder
+	for range 20 {
+		result := callTool(testCtx(), t, server, "signoz_get_trace_details", mustJSON(t, arguments))
+		require.False(t, result.IsError, allTextBlocks(result))
+		var payload map[string]any
+		require.NoError(t, json.Unmarshal([]byte(textContent(t, result)), &payload))
+		window, parted := payload["window"].(map[string]any)
+		if !parted {
+			require.Empty(t, joined.String(), "a part was followed by a whole span")
+			return payload["span"].(map[string]any)
+		}
+		joined.WriteString(window["text"].(string))
+		cursor, _ := payload["pagination"].(map[string]any)["nextCursor"].(string)
+		if cursor == "" {
+			var span map[string]any
+			require.NoError(t, json.Unmarshal([]byte(joined.String()), &span))
+			return span
+		}
+		arguments = map[string]any{"traceId": arguments["traceId"], "spanId": arguments["spanId"], "cursor": cursor}
+	}
+	t.Fatal("the span's parts did not end")
+	return nil
+}
+
+// SigNoz names the root's entry point after its span, so a long root name is
+// in the summary as well as in the spans. Both are cut before the spans get
+// their room, and the finished result, notes included, stays within budget.
+func TestRenderTrace_CutsALongRootNameInTheSummaryAndTheSpans(t *testing.T) {
+	long := strings.Repeat("POST /api/documents/{id}/archive ", 1400)
+	summary := fixtureData(t, "summary.json")
+	summary["rootServiceEntryPoint"] = long
+	root := listItem("9720b2d6d4ac4b5c", "", 0, 9, long)
+	spans := testTraceBase + "/spans/" + testSpanID
+	server, _, _ := renderTraceServer(t, map[string]traceRoute{
+		testTraceBase + "/summary": traceJSON(summary),
+		testTraceBase + "/spans":   traceJSON(map[string]any{"total": 10, "items": []any{root, listItem("03ad10a0d89b4150", "9720b2d6d4ac4b5c", 1, 8, "ArchiveService.archive")}}),
+		spans:                      traceFixture(t, "span.json"),
+		spans + "/ancestors":       traceJSON(map[string]any{"total": 2, "items": []any{listItem("03ad10a0d89b4150", "9720b2d6d4ac4b5c", 1, 8, "ArchiveService.archive"), root}}),
+		spans + "/descendants":     traceJSON(map[string]any{"total": 0, "items": []any{}}),
+	})
+	marker := fmt.Sprintf("… [cut: %d characters]", len(long))
+
+	for _, arguments := range []map[string]any{{"traceId": testTraceID}, {"traceId": testTraceID, "spanId": testSpanID}} {
+		result, payload := renderTrace(t, testCtx(), server, arguments)
+
+		require.False(t, result.IsError, allTextBlocks(result))
+		require.LessOrEqual(t, traceResultSize(result), traceResultLimit)
+		require.True(t, strings.HasSuffix(payload["summary"].(map[string]any)["rootServiceEntryPoint"].(string), marker))
+		var paths []string
+		for _, cut := range payload["truncatedFields"].([]any) {
+			paths = append(paths, cut.(map[string]any)["path"].(string))
+		}
+		require.Contains(t, paths, "summary.rootServiceEntryPoint")
+		if _, centered := arguments["spanId"]; centered {
+			require.Equal(t, "PUT storage-api /objects/{id}/lock", payload["span"].(map[string]any)["name"], "the span lost what the waterfall draws")
+			require.Contains(t, paths, "ancestors[0].span.name")
+		} else {
+			require.Len(t, payload["items"], 2)
+			require.Contains(t, paths, "items[0].span.name")
+		}
+	}
+}
+
+// When a span has more parents than fit, the result keeps the nearest, lists
+// them from the root down, and has a continuation of its own for the parents
+// above them, apart from the one for the spans below the span.
+func TestRenderTrace_ContinuesTheParentsAboveTheNearestOnes(t *testing.T) {
+	var chain []any
+	for i := range 100 {
+		name := fmt.Sprintf("hop %03d %s", i, strings.Repeat("x", 440))
+		if i == 0 {
+			name = strings.Repeat("y", 2000)
+		}
+		chain = append(chain, listItem(fmt.Sprintf("p%03d", i), fmt.Sprintf("p%03d", i+1), 99-i, 100+i, name))
+	}
+	spans := testTraceBase + "/spans/" + testSpanID
+	server, requests, _ := renderTraceServer(t, map[string]traceRoute{
+		testTraceBase + "/summary": traceFixture(t, "summary.json"),
+		spans:                      traceFixture(t, "span.json"),
+		spans + "/ancestors":       traceJSON(map[string]any{"total": 100, "items": chain}),
+		spans + "/descendants":     traceJSON(map[string]any{"total": 0, "items": []any{}}),
+	})
+
+	result, payload := renderTrace(t, testCtx(), server, map[string]any{"traceId": testTraceID, "spanId": testSpanID})
+
+	require.False(t, result.IsError, allTextBlocks(result))
+	parents := spanIDs(payload["ancestors"])
+	kept := len(parents)
+	require.Less(t, kept, 100)
+	require.Equal(t, "p000", parents[kept-1], "the nearest parent is last, from the root down")
+	require.EqualValues(t, 100, payload["ancestorCount"])
+	// Only the nearest parent's name is cut, and the cut names its place in the result.
+	require.Contains(t, allTextBlocks(result), fmt.Sprintf("ancestors[%d].span.name (2000 characters)", kept-1))
+	require.Equal(t, map[string]any{"hasMore": false}, payload["pagination"], "the spans below the span are whole")
+
+	above := payload["ancestorPagination"].(map[string]any)
+	require.Equal(t, true, above["hasMore"])
+	*requests = nil
+	next := callTool(testCtx(), t, server, "signoz_get_trace_details", mustJSON(t, above["nextCall"].(map[string]any)["arguments"]))
+	require.False(t, next.IsError, allTextBlocks(next))
+	require.Equal(t, []string{fmt.Sprintf("%s/ancestors?offset=%d", spans, kept)}, *requests, "the next call starts after the parents kept")
+}
+
+// The next call for the spans below a span starts where the result stops, in
+// the same tree order, so the next span it lists is the one the result left
+// out, however deep it is.
+func TestRenderTrace_ContinuesBelowAFocusedSpanWhereTheResultStops(t *testing.T) {
+	below := []any{listItem("c1", testSpanID, 4, 399, "child")}
+	for i := range 199 {
+		below = append(below, listItem(fmt.Sprintf("g%03d", i), "c1", 5, 0, fmt.Sprintf("grandchild %03d %s", i, strings.Repeat("z", 440))))
+	}
+	spans := testTraceBase + "/spans/" + testSpanID
+	routes := map[string]traceRoute{
+		testTraceBase + "/summary":       traceFixture(t, "summary.json"),
+		spans:                            traceFixture(t, "span.json"),
+		spans + "/ancestors":             traceJSON(map[string]any{"total": 0, "items": []any{}}),
+		spans + "/descendants?limit=200": traceJSON(map[string]any{"total": 400, "items": below}),
+	}
+	server, requests, _ := renderTraceServer(t, routes)
+
+	result, payload := renderTrace(t, testCtx(), server, map[string]any{"traceId": testTraceID, "spanId": testSpanID})
+
+	require.False(t, result.IsError, allTextBlocks(result))
+	shown := len(payload["items"].([]any))
+	require.Less(t, shown, len(below))
+	left := below[shown].(map[string]any)["span"].(map[string]any)["span_id"].(string)
+	require.Equal(t, "g", left[:1], "the fixture's next span left out is not a grandchild")
+
+	// SigNoz's next page, from the span the result left out.
+	routes[spans+"/descendants"] = traceJSON(map[string]any{"total": 400, "items": below[shown:]})
+	*requests = nil
+	next := callTool(testCtx(), t, server, "signoz_get_trace_details", mustJSON(t, payload["pagination"].(map[string]any)["nextCall"].(map[string]any)["arguments"]))
+	require.False(t, next.IsError, allTextBlocks(next))
+	require.Equal(t, []string{fmt.Sprintf("%s/descendants?offset=%d", spans, shown)}, *requests)
+	var page map[string]any
+	require.NoError(t, json.Unmarshal([]byte(textContent(t, next)), &page))
+	require.Equal(t, left, spanIDs(page["items"])[0])
+}
+
+// A list whose total is not a non-negative integer is SigNoz's answer in an
+// unexpected shape, as signoz_get_trace_details reports it, and an empty page
+// below SigNoz's own total has no next call.
+func TestRenderTrace_ReportsMalformedTotalsAndEmptyPagesAsTheDetailsToolDoes(t *testing.T) {
+	spans := testTraceBase + "/spans/" + testSpanID
+	fractional := traceRoute{http.StatusOK, `{"status":"success","data":{"total":0.2,"items":[` + mustJSON(t, listItem("c3", testSpanID, 3, 0, "retry lock")) + `]}}`}
+	for _, tc := range []struct {
+		name      string
+		arguments map[string]any
+		details   map[string]any
+	}{
+		{"from the root", map[string]any{"traceId": testTraceID}, map[string]any{"traceId": testTraceID, "scope": "all"}},
+		{"around a span", map[string]any{"traceId": testTraceID, "spanId": testSpanID}, map[string]any{"traceId": testTraceID, "spanId": testSpanID, "scope": "descendants"}},
+	} {
+		t.Run("a fractional total "+tc.name, func(t *testing.T) {
+			server, _, logs := renderTraceServer(t, map[string]traceRoute{
+				testTraceBase + "/summary": traceFixture(t, "summary.json"),
+				testTraceBase + "/spans":   fractional,
+				spans:                      traceFixture(t, "span.json"),
+				spans + "/ancestors":       traceJSON(map[string]any{"total": 0, "items": []any{}}),
+				spans + "/descendants":     fractional,
+			})
+
+			drawn, _ := renderTrace(t, testCtx(), server, tc.arguments)
+			read := callTool(testCtx(), t, server, "signoz_get_trace_details", mustJSON(t, tc.details))
+
+			require.True(t, drawn.IsError, allTextBlocks(drawn))
+			require.Equal(t, resultCode(t, read), resultCode(t, drawn))
+			require.Contains(t, logs.String(), "data.total must be a non-negative integer")
+		})
+	}
+
+	server, _, logs := renderTraceServer(t, map[string]traceRoute{
+		testTraceBase + "/summary": traceFixture(t, "summary.json"),
+		spans:                      traceFixture(t, "span.json"),
+		spans + "/ancestors":       traceJSON(map[string]any{"total": 0, "items": []any{}}),
+		spans + "/descendants":     traceJSON(map[string]any{"total": 4, "items": []any{}}),
+	})
+	result, payload := renderTrace(t, testCtx(), server, map[string]any{"traceId": testTraceID, "spanId": testSpanID})
+	require.False(t, result.IsError, allTextBlocks(result))
+	require.Equal(t, map[string]any{"hasMore": false, "incomplete": true}, payload["pagination"])
+	require.Contains(t, allTextBlocks(result), "items is empty: SigNoz reported 4 spans below it but listed none.")
+	require.Contains(t, logs.String(), "Empty trace page before the reported total")
 }
 
 // As with the chart tools, a client that declared its capabilities without
@@ -327,4 +616,45 @@ func mustJSON(t *testing.T, value any) string {
 	raw, err := json.Marshal(value)
 	require.NoError(t, err)
 	return string(raw)
+}
+
+// The budget is measured on the finished result, notes and next calls
+// included, so it holds even when they repeat an input too long for the room
+// set aside for them: a trace ID in every next call, a span ID in the notes too.
+func TestRenderTrace_HoldsTheBudgetOnTheFinishedResult(t *testing.T) {
+	var many []any
+	for i := range 200 {
+		many = append(many, listItem(fmt.Sprintf("s%03d", i), "s000", min(i, 1), 0, fmt.Sprintf("operation %03d", i)))
+	}
+	for _, tc := range []struct {
+		name            string
+		traceID, spanID string
+	}{
+		{"from the root", strings.Repeat("ab", 2000), ""},
+		{"around a span", strings.Repeat("ab", 300), strings.Repeat("cd", 300)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			base := "/api/v1/traces/" + tc.traceID
+			span := fixtureData(t, "span.json")
+			span["span_id"] = tc.spanID
+			server, _, _ := renderTraceServer(t, map[string]traceRoute{
+				base + "/summary":                             traceFixture(t, "summary.json"),
+				base + "/spans":                               traceJSON(map[string]any{"total": 5000, "items": many}),
+				base + "/spans/" + tc.spanID:                  traceJSON(span),
+				base + "/spans/" + tc.spanID + "/ancestors":   traceJSON(map[string]any{"total": 300, "items": many}),
+				base + "/spans/" + tc.spanID + "/descendants": traceJSON(map[string]any{"total": 5000, "items": many}),
+			})
+			arguments := map[string]any{"traceId": tc.traceID}
+			if tc.spanID != "" {
+				arguments["spanId"] = tc.spanID
+			}
+
+			result, payload := renderTrace(t, testCtx(), server, arguments)
+
+			require.False(t, result.IsError, allTextBlocks(result))
+			require.LessOrEqual(t, traceResultSize(result), traceResultLimit)
+			require.NotEmpty(t, payload["items"])
+			require.Equal(t, true, payload["pagination"].(map[string]any)["hasMore"])
+		})
+	}
 }

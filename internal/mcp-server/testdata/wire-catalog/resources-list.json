@@ -212,7 +212,7 @@
           "description": "HTML view that an MCP Apps host draws for a signoz_render_trace result. A host loads it by itself; an agent has no reason to read it.",
           "mimeType": "text/html;profile=mcp-app",
           "name": "SigNoz Trace View",
-          "size": 699770,
+          "size": 703792,
           "uri": "ui://signoz/trace-v1.html"
         },
         {

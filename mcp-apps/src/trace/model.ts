@@ -5,22 +5,31 @@
 // reads them (pkg/types/spantypes trace_summary.go, trace_span_list.go and
 // span.go at the pinned release):
 //
+//   traceId                                    the trace, as the server cleaned the argument
 //   summary                                    GET /traces/{id}/summary
 //     .startTimestampMillis, .endTimestampMillis   the whole trace, Unix milliseconds
 //     .totalSpansCount, .totalErrorSpansCount, .hasMissingSpans
-//   items[]                                    a span list in tree order: each span, then the spans below it
-//     .span   .span_id, .parent_span_id, .trace_id, .name, .kind_string, .time_unix (Unix ms),
-//             .duration_nano, .has_error, .status_code_string, .status_message,
-//             .resource (service.name only), .attributes and .events (empty: not selected), .references
+//   traceSpanCount                             the spans of the whole trace
+//   items[]                                    a span list in tree order: each span, then the spans below it,
+//                                              each compact: what the waterfall draws and nothing else
+//     .span   .span_id, .parent_span_id, .name, service.name, .kind_string, .time_unix (Unix ms),
+//             .duration_nano, .has_error, .status_code_string, .status_message
 //     .treeStats  .level (0 for a root), .subtreeSpanCount (spans below it), .childCount
 //     .unmarkedFailureKind                     set when a span reports a failure without the error flag
-//   total                                      the spans items was cut from
-//   spanId, ancestors[], span                  with spanId: the span's parents from the root down
-//                                              (list items), and the span with every attribute and event
-//   pagination.nextCall                        the signoz_get_trace_details call that reads the rest
+//   pagination                                 hasMore, and nextCall: the signoz_get_trace_details call
+//                                              that lists the spans after the last item
+//   with spanId:
+//   spanId, span                               the span whole (attributes, resource, events, references),
+//                                              or as much as fits
+//   spanPagination                             hasMore, omitted (entries left out of each part), cutValues,
+//                                              and nextCall, which returns the span whole or in parts
+//   ancestors[], ancestorCount                 the nearest parents, compact, listed from the root down
+//   ancestorPagination                         hasMore, and nextCall for the parents above them
+//   descendantCount                            the spans below the span; items lists the first of them
 //
-// SigNoz puts a span whose parent it has no record of at the top of its tree
-// (level 0) and keeps that parent's id in parent_span_id.
+// SigNoz puts a span at the top of its tree (level 0), keeping the parent's id
+// in parent_span_id, when it has no record of the parent or when it cuts the
+// span out of a loop of parents.
 
 import { formatDuration, formatNumber } from "../chart/format.ts";
 
@@ -75,12 +84,17 @@ export interface Span {
 	resource: [string, string][];
 	events: SpanEvent[];
 	links: SpanLink[];
-	/** Set for the span the result holds whole: its attributes and events. A listed span has service.name only. */
+	/** Set for the span the result holds with its details: its attributes and events. A compact span has none. */
 	detailsLoaded: boolean;
 	/** The span's parent, as an index into Trace.spans, or null for a span drawn at the top level. */
 	parent: number | null;
-	/** Set when SigNoz has no record of the parent the span names, so it puts the span at the top of its tree. */
-	missingParent: boolean;
+	/**
+	 * Why SigNoz puts a span that names a parent at the top of its tree, or null
+	 * for a span that does not: SigNoz has no record of the parent ("missing"),
+	 * the parent is in the trace, so SigNoz cut the span out of a loop of
+	 * parents ("loop"), or this result cannot tell ("unknown").
+	 */
+	rootReason: "missing" | "loop" | "unknown" | null;
 	/** Set when the span's parent is in the trace but not in this result. */
 	parentNotLoaded: boolean;
 	/** Where the span runs outside its parent's time. */
@@ -117,8 +131,23 @@ export interface Trace {
 	partial: boolean;
 	/** The span the call centered the waterfall on, as an index into spans, or null. The view opens on it. */
 	focus: number | null;
+	/** What the focused span gave up to fit the result, or null when the result holds it whole. */
+	focusCut: FocusCut | null;
+	/** Whether the result names the call that lists the spans after its last item, and the parents above its first. */
+	listContinues: boolean;
+	ancestorsContinue: boolean;
 	/** What a reader should know about what the waterfall shows and leaves out. */
 	notes: string[];
+}
+
+/** What the focused span gave up to fit the result, as spanPagination says. */
+export interface FocusCut {
+	/** Entries left out of each part of the span, such as attributes or events. */
+	omitted: Record<string, number>;
+	/** Values cut short. */
+	cutValues: number;
+	/** Set when the call that returns the span whole returns its JSON in parts. */
+	inParts: boolean;
 }
 
 export type View =
@@ -181,6 +210,11 @@ function pairs(value: unknown): [string, string][] {
 		.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
+/** Words as a sentence lists them: "a", "a and b", "a, b, and c". */
+function joinWords(words: string[]): string {
+	return words.length <= 2 ? words.join(" and ") : `${words.slice(0, -1).join(", ")}, and ${words[words.length - 1]}`;
+}
+
 function plural(count: number, one: string, many: string): string {
 	return `${formatNumber(count, undefined, "exact")} ${count === 1 ? one : many}`;
 }
@@ -234,7 +268,7 @@ function buildTrace(envelope: Json, inputTraceId: string): View {
 	const entries: Entry[] = [];
 	const ancestors = asArray(envelope.ancestors).map(readItem).filter((entry): entry is Entry => entry !== null);
 	entries.push(...ancestors);
-	const below = finiteNumber(envelope.total);
+	const below = finiteNumber(envelope.descendantCount);
 	if (focusData) {
 		// The span's own place: one level below its nearest parent, with the spans below it that SigNoz counted.
 		const parent = ancestors.at(-1);
@@ -244,7 +278,7 @@ function buildTrace(envelope: Json, inputTraceId: string): View {
 	entries.push(...items);
 	const unread = listed.length - ancestors.length - items.length;
 
-	const traceId = asString(entries[0]?.span.trace_id) || cleanTraceId(inputTraceId);
+	const traceId = asString(envelope.traceId) || asString(entries[0]?.span.trace_id) || cleanTraceId(inputTraceId);
 	const title = traceId === "" ? "Trace" : `Trace ${traceId}`;
 	if (entries.length === 0) {
 		return unread === 0
@@ -282,7 +316,8 @@ function buildTrace(envelope: Json, inputTraceId: string): View {
 			parentId,
 			traceId: asString(data.trace_id),
 			name: asString(data.name) || "(no name)",
-			service: asString(resource["service.name"]) || "(unknown service)",
+			// A compact span has its service.name on the span; a whole one in its resource.
+			service: asString(data["service.name"]) || asString(resource["service.name"]) || "(unknown service)",
 			kind: asString(data.kind_string),
 			timestamp: start === null ? "" : new Date(start).toISOString(),
 			start: start === null || startMillis === null ? 0 : (start - startMillis) * 1e6,
@@ -309,7 +344,7 @@ function buildTrace(envelope: Json, inputTraceId: string): View {
 				.map((ref) => ({ traceId: asString(ref.traceId), spanId: asString(ref.spanId), refType: asString(ref.refType) })),
 			detailsLoaded: entry.detailsLoaded,
 			parent,
-			missingParent: entry.level === 0 && parentId !== "",
+			rootReason: null,
 			parentNotLoaded: entry.level > 0 && parent === null,
 			outside: null,
 			children: [],
@@ -345,9 +380,35 @@ function buildTrace(envelope: Json, inputTraceId: string): View {
 
 	const lastEnd = spans.reduce((last, span) => Math.max(last, span.start + span.duration), 0);
 	const boundLength = bounded ? ((boundEnd as number) - (boundStart as number)) * 1e6 : 0;
-	const totalSpans = finiteNumber(summary.totalSpansCount) ?? spans.length;
+	const totalSpans = finiteNumber(envelope.traceSpanCount) ?? finiteNumber(summary.totalSpansCount) ?? spans.length;
 	const focus = focusData ? ancestors.length : null;
 	const missing = Math.max(0, totalSpans - spans.length);
+
+	// SigNoz cuts a loop of parents into roots that keep their parent's id, and puts a span whose parent it
+	// has no record of at the top too. A parent the result holds, or the span itself, can only be a loop;
+	// so can any parent when SigNoz says no span lacks one. Otherwise only a whole trace tells them apart.
+	const ids = new Set(spans.map((span) => span.id));
+	for (const [index, span] of spans.entries()) {
+		if (entries[index].level !== 0 || span.parentId === "") {
+			continue;
+		}
+		span.rootReason = ids.has(span.parentId) || summary.hasMissingSpans === false ? "loop" : missing === 0 ? "missing" : "unknown";
+	}
+
+	const spanPagination = isObject(envelope.spanPagination) ? envelope.spanPagination : null;
+	const omitted = isObject(spanPagination?.omitted) ? spanPagination.omitted : {};
+	const nextSpan = isObject(spanPagination?.nextCall) && isObject(spanPagination.nextCall.arguments) ? spanPagination.nextCall.arguments : {};
+	const focusCut: FocusCut | null =
+		focus !== null && spanPagination?.hasMore === true
+			? {
+					omitted: Object.fromEntries(Object.entries(omitted).flatMap(([part, count]) => (typeof count === "number" && count > 0 ? [[part, count]] : []))),
+					cutValues: nonNegative(spanPagination.cutValues),
+					inParts: asString(nextSpan.cursor) !== "",
+				}
+			: null;
+	const continues = (pagination: unknown): boolean => isObject(pagination) && pagination.hasMore === true && isObject(pagination.nextCall);
+	const listContinues = continues(envelope.pagination);
+	const ancestorsContinue = continues(envelope.ancestorPagination);
 
 	const notes: string[] = [];
 	if (focus !== null) {
@@ -360,15 +421,25 @@ function buildTrace(envelope: Json, inputTraceId: string): View {
 		notes.push(`${formatNumber(spans.length, undefined, "exact")} of this trace's ${formatNumber(totalSpans, undefined, "exact")} spans are loaded, from the root in tree order. The other ${formatNumber(missing, undefined, "exact")} are not, and this view cannot load them.`);
 	}
 	if (spans.some((span) => span.unloaded !== 0)) {
-		notes.push("A span marked with a count, such as “+12”, has that many spans below it that are not loaded. signoz_render_trace with that span's ID draws them.");
+		const after = listContinues ? (focus === null ? " The tool result's pagination.nextCall lists the spans after the last one drawn." : " The tool result's pagination.nextCall lists the rest of the spans below the span it opens on.") : "";
+		notes.push(`A span marked with a count, such as “+12”, has that many spans below it that are not loaded.${after} signoz_render_trace with another span's ID draws the spans below that span.`);
 	}
 	const cutAbove = spans.filter((span) => span.parentNotLoaded).length;
 	if (cutAbove > 0) {
-		notes.push(`The waterfall starts below the root: the spans above ${cutAbove === 1 ? "its first span" : "its top spans"} are not loaded.`);
+		notes.push(`The waterfall starts below the root: the spans above ${cutAbove === 1 ? "its first span" : "its top spans"} are not loaded.${ancestorsContinue ? " The tool result's ancestorPagination.nextCall lists them." : ""}`);
 	}
-	const orphans = spans.filter((span) => span.missingParent).length;
-	if (orphans > 0) {
-		notes.push(`${plural(orphans, "span names a parent", "spans name a parent")} SigNoz has no record of, so ${orphans === 1 ? "it is" : "they are"} drawn at the top level and marked.`);
+	const orphans = spans.filter((span) => span.rootReason !== null);
+	const missed = orphans.filter((span) => span.rootReason === "missing").length;
+	if (missed > 0) {
+		notes.push(`${plural(missed, "span names a parent", "spans name a parent")} SigNoz has no record of, so ${missed === 1 ? "it is" : "they are"} drawn at the top level and marked.`);
+	}
+	const looped = orphans.filter((span) => span.rootReason === "loop").length;
+	if (looped > 0) {
+		notes.push(`${plural(looped, "span names a parent", "spans name parents")} in the trace, but SigNoz lists ${looped === 1 ? "it" : "them"} at the top level, as it does to break a loop of parents. ${looped === 1 ? "It is" : "They are"} drawn there and marked.`);
+	}
+	const unsure = orphans.filter((span) => span.rootReason === "unknown").length;
+	if (unsure > 0) {
+		notes.push(`${plural(unsure, "span names a parent", "spans name parents")} this result does not hold, and SigNoz lists ${unsure === 1 ? "it" : "them"} at the top level. ${unsure === 1 ? "It is" : "They are"} drawn there and marked.`);
 	}
 	const unknown = spans.filter((span) => span.unknownStart).length;
 	if (unknown > 0) {
@@ -388,6 +459,9 @@ function buildTrace(envelope: Json, inputTraceId: string): View {
 		totalSpans,
 		partial: missing > 0,
 		focus,
+		focusCut,
+		listContinues,
+		ancestorsContinue,
 		notes,
 	};
 	return { kind: "trace", title, trace };
@@ -570,6 +644,22 @@ export function rulerMarks(total: number, width: number, measure: (label: string
 	return marks(ticks).map(({ at, share, label, end }) => ({ at, share, label, end }));
 }
 
+/** Why a span that names a parent is drawn at the top level, in words. */
+export const ROOT_WORDS: Record<NonNullable<Span["rootReason"]>, string> = {
+	missing: "SigNoz has no record of its parent span",
+	loop: "its parent span is in the trace, but SigNoz lists it at the top level to break a loop of parents",
+	unknown: "SigNoz lists it at the top level, and its parent span is not in this result",
+};
+
+/** The parts of a span that give up entries to fit, in words. */
+const PART_WORDS: Record<string, [string, string]> = {
+	attributes: ["attribute", "attributes"],
+	events: ["event", "events"],
+	resource: ["resource attribute", "resource attributes"],
+	references: ["link", "links"],
+	fields: ["other field", "other fields"],
+};
+
 const OUTSIDE_WORDS: Record<NonNullable<Span["outside"]>, string> = {
 	before: "starts before its parent",
 	after: "ends after its parent",
@@ -583,8 +673,8 @@ export function rowLabel(span: Span, locale?: string): string {
 	if (span.error) {
 		parts.push("error");
 	}
-	if (span.missingParent) {
-		parts.push("SigNoz has no record of its parent span");
+	if (span.rootReason !== null) {
+		parts.push(ROOT_WORDS[span.rootReason]);
 	}
 	if (span.parentNotLoaded) {
 		parts.push("its parent span is not loaded");
@@ -613,10 +703,21 @@ export function unloadedWords(span: Span, locale?: string): string {
 	return `${formatNumber(span.unloaded, locale, "exact")} ${span.unloaded === 1 ? "span below it is" : "spans below it are"} not loaded`;
 }
 
+/** How many entries of a part of the focused span the result holds, of how many, or null when it holds them all. */
+export function partCount(span: Span, trace: Trace, part: "attributes" | "events" | "resource" | "references"): { shown: number; total: number } | null {
+	const left = span.index === trace.focus ? (trace.focusCut?.omitted[part] ?? 0) : 0;
+	if (left === 0) {
+		return null;
+	}
+	const shown = { attributes: span.attributes.length, events: span.events.length, references: span.links.length, resource: span.resource.length }[part];
+	return { shown, total: shown + left };
+}
+
 /** The details of one span, as label and value, for the panel a selection opens. */
 export function spanDetails(span: Span, trace: Trace, locale?: string): [string, string][] {
 	const parent = span.parent === null ? null : trace.spans[span.parent];
-	const parentNote = span.missingParent ? " (SigNoz has no record of it)" : span.parentNotLoaded ? " (not loaded)" : parent ? ` (${parent.service}: ${parent.name})` : "";
+	const rootNote = span.rootReason === "missing" ? " (SigNoz has no record of it)" : span.rootReason === "loop" ? " (in the trace; SigNoz lists this span at the top level to break a loop of parents)" : span.rootReason === "unknown" ? " (not in this result)" : "";
+	const parentNote = rootNote || (span.parentNotLoaded ? " (not loaded)" : parent ? ` (${parent.service}: ${parent.name})` : "");
 	const details: [string, string][] = [
 		["Service", span.service],
 		["Span", span.name],
@@ -635,12 +736,39 @@ export function spanDetails(span: Span, trace: Trace, locale?: string): [string,
 		details.push(["Timing", `This span ${OUTSIDE_WORDS[span.outside]}.`]);
 	}
 	const traceId = span.traceId || trace.traceId;
+	const detailsCall = `signoz_get_trace_details with traceId ${traceId} and spanId ${span.id}`;
 	if (!span.detailsLoaded) {
-		details.push(["Attributes and events", `Not in this result, which lists each span with its service only. signoz_get_trace_details with traceId ${traceId} and spanId ${span.id} returns them.`]);
+		details.push(["Attributes and events", `Not in this result, which holds this span compact: its ids, timing, and status. ${detailsCall} returns the span whole.`]);
+	}
+	const cut = span.index === trace.focus ? trace.focusCut : null;
+	if (cut) {
+		const parts = Object.entries(cut.omitted);
+		const lost = parts.map(([part, left]) => {
+			const count = part === "fields" ? null : partCount(span, trace, part as "attributes" | "events" | "resource" | "references");
+			const [one, many] = PART_WORDS[part] ?? [part, part];
+			if (count === null) {
+				return plural(left, one, many);
+			}
+			if (count.shown === 0) {
+				return left === 1 ? `its only ${one}` : `all ${plural(left, one, many)}`;
+			}
+			return `${formatNumber(left, locale, "exact")} of its ${plural(count.total, one, many)}`;
+		});
+		const values = cut.cutValues > 0 ? `${plural(cut.cutValues, "value is", "values are")} cut short` : "";
+		const verb = parts.length === 1 && parts[0][1] === 1 ? "is" : "are";
+		const what = [lost.length > 0 ? `${joinWords(lost)} ${verb} left out` : "", values].filter((part) => part !== "").join(", and ");
+		details.push(["Not in this result", `${what.charAt(0).toUpperCase()}${what.slice(1)}, to fit the result. ${detailsCall} returns the span ${cut.inParts ? "as JSON in parts, each result with the cursor of the next" : "whole"}.`]);
 	}
 	const unloaded = unloadedWords(span, locale);
 	if (unloaded) {
-		details.push(["Not loaded", `${unloaded.charAt(0).toUpperCase()}${unloaded.slice(1)}. This view cannot load them; signoz_render_trace with traceId ${traceId} and spanId ${span.id} draws them.`]);
+		// The spans below the focused span go on in the result's next call; drawing it again would draw the same ones.
+		const where =
+			span.index === trace.focus
+				? trace.listContinues
+					? "signoz_get_trace_details lists them from where this result stops, with the arguments in the tool result's pagination.nextCall."
+					: "signoz_get_trace_details with scope descendants and this spanId lists them."
+				: `signoz_render_trace with traceId ${traceId} and spanId ${span.id} draws them.`;
+		details.push(["Not loaded", `${unloaded.charAt(0).toUpperCase()}${unloaded.slice(1)}. This view cannot load them; ${where}`]);
 	}
 	return details;
 }

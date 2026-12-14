@@ -10,7 +10,7 @@ import type { McpUiHostContext } from "@modelcontextprotocol/ext-apps";
 
 import { formatDuration, formatNumber, formatTimestamp } from "../chart/format.ts";
 import type { Locale } from "../chart/format.ts";
-import { MAX_ATTRIBUTES, MAX_ROWS, buildView, keyAction, labelSide, pendingTitle, placement, rowLabel, rowWindow, rulerMarks, spanDetails, unloadedWords, visibleRows, windowNote } from "./model.ts";
+import { MAX_ATTRIBUTES, MAX_ROWS, ROOT_WORDS, buildView, keyAction, labelSide, partCount, pendingTitle, placement, rowLabel, rowWindow, rulerMarks, spanDetails, unloadedWords, visibleRows, windowNote } from "./model.ts";
 import type { Row, Span, ToolInput, ToolResult, Trace } from "./model.ts";
 
 /** Categorical color slots defined in the shared theme. Later services share one gray. */
@@ -200,7 +200,7 @@ function renderTrace(trace: Trace, title: string): () => void {
 		row.tabIndex = span.index === focused ? 0 : -1;
 		row.dataset.index = String(span.index);
 
-		const name = el("div", `name${span.missingParent || span.parentNotLoaded ? " orphan" : ""}`);
+		const name = el("div", `name${span.rootReason !== null || span.parentNotLoaded ? " orphan" : ""}`);
 		name.style.setProperty("--depth", String(span.depth));
 		const toggle = el("span", "toggle", parent ? (expanded ? "▾" : "▸") : "");
 		toggle.setAttribute("aria-hidden", "true");
@@ -218,8 +218,10 @@ function renderTrace(trace: Trace, title: string): () => void {
 		if (span.error) {
 			name.append(badge("error-badge", "!", "Error"));
 		}
-		if (span.missingParent) {
-			name.append(badge("orphan-badge", "?", "SigNoz has no record of its parent span"));
+		if (span.rootReason !== null) {
+			// A loop is SigNoz's own cut, so it gets its own mark; a missing or unknown parent gets the question mark.
+			const words = ROOT_WORDS[span.rootReason];
+			name.append(badge("orphan-badge", span.rootReason === "loop" ? "↺" : "?", `${words.charAt(0).toUpperCase()}${words.slice(1)}`));
 		}
 		if (span.parentNotLoaded) {
 			name.append(badge("orphan-badge", "↑", "Its parent span is not loaded"));
@@ -295,9 +297,13 @@ function renderTrace(trace: Trace, title: string): () => void {
 			fields.append(el("dt", undefined, label), el("dd", undefined, value));
 		}
 		details.append(fields);
-		details.append(...pairsTable("Attributes", span.attributes), ...pairsTable("Resource", span.resource));
+		details.append(...pairsTable("Attributes", span.attributes, partCount(span, trace, "attributes")), ...pairsTable("Resource", span.resource, partCount(span, trace, "resource")));
+		const events = partCount(span, trace, "events");
+		if (events !== null && span.events.length === 0) {
+			details.append(el("h3", "details-heading", `Events (${countText(0, events)})`));
+		}
 		if (span.events.length > 0) {
-			details.append(el("h3", "details-heading", `Events (${formatNumber(span.events.length, where.locale)})`));
+			details.append(el("h3", "details-heading", `Events (${countText(span.events.length, events)})`));
 			const list = el("ul", "events");
 			for (const event of span.events) {
 				const item = el("li");
@@ -310,8 +316,12 @@ function renderTrace(trace: Trace, title: string): () => void {
 			}
 			details.append(list);
 		}
+		const links = partCount(span, trace, "references");
+		if (links !== null && span.links.length === 0) {
+			details.append(el("h3", "details-heading", `Links (${countText(0, links)})`));
+		}
 		if (span.links.length > 0) {
-			details.append(el("h3", "details-heading", `Links (${formatNumber(span.links.length, where.locale)})`));
+			details.append(el("h3", "details-heading", `Links (${countText(span.links.length, links)})`));
 			const list = el("ul", "events");
 			for (const link of span.links) {
 				list.append(el("li", undefined, `${link.refType === "" ? "" : `${link.refType}: `}trace ${link.traceId || "unknown"}, span ${link.spanId || "unknown"}`));
@@ -320,9 +330,14 @@ function renderTrace(trace: Trace, title: string): () => void {
 		}
 	}
 
-	function pairsTable(heading: string, pairs: [string, string][]): HTMLElement[] {
+	/** A heading's count: how many entries, or how many are shown of how many when the result left some out. */
+	function countText(shown: number, count: { shown: number; total: number } | null): string {
+		return count === null ? formatNumber(shown, where.locale) : `${formatNumber(count.shown, where.locale)} of ${formatNumber(count.total, where.locale)} shown`;
+	}
+
+	function pairsTable(heading: string, pairs: [string, string][], count: { shown: number; total: number } | null = null): HTMLElement[] {
 		if (pairs.length === 0) {
-			return [];
+			return count === null ? [] : [el("h3", "details-heading", `${heading} (${countText(0, count)})`)];
 		}
 		const table = el("table", "pairs");
 		const body = el("tbody");
@@ -334,7 +349,7 @@ function renderTrace(trace: Trace, title: string): () => void {
 			body.append(line);
 		}
 		table.append(body);
-		const nodes: HTMLElement[] = [el("h3", "details-heading", `${heading} (${formatNumber(pairs.length, where.locale)})`), table];
+		const nodes: HTMLElement[] = [el("h3", "details-heading", `${heading} (${countText(pairs.length, count)})`), table];
 		if (pairs.length > MAX_ATTRIBUTES) {
 			nodes.push(el("p", "panel-note", `Showing ${formatNumber(MAX_ATTRIBUTES, where.locale)} of ${formatNumber(pairs.length, where.locale)}. The tool result has them all.`));
 		}

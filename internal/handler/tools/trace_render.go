@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"slices"
+	"sort"
 	"strings"
 
 	signozclient "github.com/SigNoz/signoz-mcp-server/internal/client"
@@ -34,13 +36,27 @@ const (
 	// waterfall view cannot read; grep it in production logs.
 	traceRenderDriftMarker = "trace render result is missing fields the trace view reads; the view may draw part of it"
 
+	// traceSpanNotFoundCode is SigNoz's error code for a span its trace does not have.
+	traceSpanNotFoundCode = "trace_span_not_found"
+
 	// traceRenderListLimit is the page asked of a span list. The size budget
-	// decides how many of them the result keeps, which is fewer for most traces.
-	traceRenderListLimit = 100
+	// decides how many of them the result keeps.
+	traceRenderListLimit = 200
 	// traceRenderAncestorLimit asks for a span's whole chain of parents: SigNoz's largest page.
 	traceRenderAncestorLimit = 1000
-	// traceRenderPaginationRoom is kept for pagination.nextCall, added after the spans are fitted.
-	traceRenderPaginationRoom = 512
+	// traceRenderPaginationRoom is kept for the pagination objects and their next calls, added after the spans are fitted.
+	traceRenderPaginationRoom = 1_024
+)
+
+var (
+	// traceDrawingFields are the span fields the waterfall draws and its
+	// inspector reads. A compact span keeps these and service.name and nothing
+	// else; the focused span keeps them whatever else it gives up.
+	traceDrawingFields = []string{"span_id", "parent_span_id", "name", "kind_string", "time_unix", "duration_nano", "has_error", "status_code_string", "status_message"}
+	// traceDetailParts are the parts of the focused span that give up entries
+	// to fit, in the order they are filled back.
+	traceDetailParts = []string{"attributes", "events", "resource", "references"}
+	traceListShape   = map[string]string{"items": "array", "total": "number"}
 )
 
 // RegisterTraceViewHandlers registers signoz_render_trace and the MCP Apps
@@ -120,124 +136,201 @@ func (h *Handler) handleRenderTrace(ctx context.Context, req mcp.CallToolRequest
 	if errResult != nil {
 		return errResult, nil
 	}
-	var notes []string
+	call := traceRender{traceID: traceID, spanID: spanID, webURL: webURL, summary: summary}
+	// A summary string is cut before the spans get their room: SigNoz names the root's entry point after its span.
+	cutLongValues(summary, "summary", traceValueCut, &call.summaryCut)
 	if mcpapps.SupportOf(ctx) == mcpapps.SupportAbsent {
-		notes = append(notes, traceNotShownNote)
+		call.notes = append(call.notes, traceNotShownNote)
 	}
 	if spanID == "" {
-		return h.renderTraceFromRoot(ctx, client, traceID, summary, webURL, notes), nil
+		return h.renderTraceFromRoot(ctx, client, call), nil
 	}
-	return h.renderTraceAroundSpan(ctx, client, traceID, spanID, summary, webURL, notes), nil
+	return h.renderTraceAroundSpan(ctx, client, call), nil
 }
 
-func (h *Handler) renderTraceFromRoot(ctx context.Context, client signozclient.Client, traceID string, summary map[string]any, webURL string, notes []string) *mcp.CallToolResult {
-	list, errResult := h.fetchTrace(ctx, traceID, "spans", map[string]string{"items": "array", "total": "number"}, func() (json.RawMessage, error) {
-		return client.ListTraceSpans(ctx, traceID, "", "", "", "", nil, 0, traceRenderListLimit)
+// traceRender is one signoz_render_trace call once its summary is read.
+type traceRender struct {
+	traceID, spanID, webURL string
+	summary                 map[string]any
+	summaryCut              traceCuts
+	// notes come first in every result of the call.
+	notes []string
+}
+
+func (h *Handler) renderTraceFromRoot(ctx context.Context, client signozclient.Client, call traceRender) *mcp.CallToolResult {
+	list, errResult := h.fetchTrace(ctx, call.traceID, "spans", traceListShape, func() (json.RawMessage, error) {
+		return client.ListTraceSpans(ctx, call.traceID, "", "", "", "", nil, 0, traceRenderListLimit)
 	})
 	if errResult != nil {
 		return errResult
 	}
-	total, _, _ := looseInt(list["total"])
-	payload := map[string]any{"summary": summary, "total": total}
-	items, _ := list["items"].([]any)
-	shown, cut, fitNotes, _ := fitTraceItems(items, "items", traceRenderRoom(payload, webURL))
-	payload["items"] = shown
-
-	more := int64(len(shown)) < total
-	payload["pagination"] = traceRenderPagination(more, map[string]any{"traceId": traceID, "scope": traceScopeAll}, len(shown))
-	if more {
-		notes = append(notes, fmt.Sprintf("items holds %d of the trace's %d spans, in tree order from the root; the rest are not loaded. pagination.nextCall lists the spans that follow. To draw the spans below one span, call signoz_render_trace with its spanId.", len(shown), total))
-	} else {
-		notes = append(notes, fmt.Sprintf("items holds all %d spans of the trace, in tree order from the root.", total))
+	total, errResult := h.traceListTotal(ctx, call.traceID, list)
+	if errResult != nil {
+		return errResult
 	}
-	notes = append(notes, traceRenderCommonNotes(summary, cut, fitNotes)...)
-	h.warnUnreadableRender(ctx, traceID, summary, shown)
-	return h.traceResult(ctx, payload, webURL, notes)
+	items, _ := list["items"].([]any)
+	h.warnUnreadableRender(ctx, call.traceID, call.summary, items)
+	if len(items) == 0 && total > 0 {
+		h.warnEmptyTracePage(ctx, 0, total)
+	}
+	base := map[string]any{"traceId": call.traceID, "summary": call.summary, "traceSpanCount": total}
+	build := func(shown int) *mcp.CallToolResult {
+		payload := maps.Clone(base)
+		kept, cut := compactItems(items[:shown], "items", false)
+		payload["items"] = kept
+		payload["pagination"] = traceRenderPagination(len(items), shown, total, map[string]any{"traceId": call.traceID, "scope": traceScopeAll})
+		notes := slices.Clone(call.notes)
+		switch {
+		case len(items) == 0 && total > 0:
+			notes = append(notes, fmt.Sprintf("SigNoz reported %d spans for this trace but listed none. Draw it again to retry.", total))
+		case int64(shown) < total:
+			notes = append(notes, fmt.Sprintf("items holds %d of the trace's %d spans, in tree order from the root; the rest are not loaded. pagination.nextCall lists the spans that follow. To draw the spans below one span, call signoz_render_trace with its spanId.", shown, total))
+		default:
+			notes = append(notes, fmt.Sprintf("items holds all %d spans of the trace, in tree order from the root.", total))
+		}
+		cut = append(slices.Clone(call.summaryCut), cut...)
+		notes = append(notes, traceRenderCommonNotes(call.summary, "items", cut)...)
+		cut.record(payload)
+		return h.traceRenderResult(ctx, payload, call.webURL, notes)
+	}
+	shown := fitCompactCount(items, traceRenderRoom(base, call.webURL))
+	res := build(shown)
+	for traceResultTextSize(res) > traceResultLimit && shown > 0 {
+		shown--
+		res = build(shown)
+	}
+	h.checkTraceResultSize(ctx, res)
+	return res
 }
 
-func (h *Handler) renderTraceAroundSpan(ctx context.Context, client signozclient.Client, traceID, spanID string, summary map[string]any, webURL string, notes []string) *mcp.CallToolResult {
-	// After the summary the trace exists, so a 404 on a span route is the span.
-	fetch := func(route string, required map[string]string, call func() (json.RawMessage, error)) (map[string]any, *mcp.CallToolResult) {
+func (h *Handler) renderTraceAroundSpan(ctx context.Context, client signozclient.Client, call traceRender) *mcp.CallToolResult {
+	// After the summary the trace exists, so SigNoz's span-not-found on a span route is the span.
+	// Any other 404, such as a router's plain one, is an upstream error as on signoz_get_trace_details.
+	fetch := func(route string, required map[string]string, read func() (json.RawMessage, error)) (map[string]any, *mcp.CallToolResult) {
 		var failed error
-		data, errResult := h.fetchTrace(ctx, traceID, route, required, func() (json.RawMessage, error) {
-			body, err := call()
+		data, errResult := h.fetchTrace(ctx, call.traceID, route, required, func() (json.RawMessage, error) {
+			body, err := read()
 			failed = err
 			return body, err
 		})
 		var status *signozclient.HTTPStatusError
-		if errResult != nil && errors.As(failed, &status) && status.StatusCode == http.StatusNotFound {
-			return nil, validationErrorf("spanId", "%q is not a span of trace %s. Find its span IDs with signoz_get_trace_details, or omit spanId to draw the trace from its root", spanID, traceID)
+		if errResult != nil && errors.As(failed, &status) && status.StatusCode == http.StatusNotFound && signozclient.ParseUpstreamErrorBody(status.Body).Code == traceSpanNotFoundCode {
+			return nil, validationErrorf("spanId", "%q is not a span of trace %s. Find its span IDs with signoz_get_trace_details, or omit spanId to draw the trace from its root", call.spanID, call.traceID)
 		}
 		return data, errResult
 	}
 	span, errResult := fetch("span", nil, func() (json.RawMessage, error) {
-		return client.GetTraceSpan(ctx, traceID, spanID)
+		return client.GetTraceSpan(ctx, call.traceID, call.spanID)
 	})
 	if errResult != nil {
 		return errResult
 	}
-	listed := map[string]string{"items": "array", "total": "number"}
-	ancestors, errResult := fetch("spans", listed, func() (json.RawMessage, error) {
-		return client.ListTraceSpans(ctx, traceID, spanID, "ancestors", "", "", nil, 0, traceRenderAncestorLimit)
+	ancestors, errResult := fetch("spans", traceListShape, func() (json.RawMessage, error) {
+		return client.ListTraceSpans(ctx, call.traceID, call.spanID, "ancestors", "", "", nil, 0, traceRenderAncestorLimit)
 	})
 	if errResult != nil {
 		return errResult
 	}
-	below, errResult := fetch("spans", listed, func() (json.RawMessage, error) {
-		return client.ListTraceSpans(ctx, traceID, spanID, "descendants", "", "", nil, 0, traceRenderListLimit)
+	below, errResult := fetch("spans", traceListShape, func() (json.RawMessage, error) {
+		return client.ListTraceSpans(ctx, call.traceID, call.spanID, "descendants", "", "", nil, 0, traceRenderListLimit)
 	})
 	if errResult != nil {
 		return errResult
+	}
+	ancestorCount, errResult := h.traceListTotal(ctx, call.traceID, ancestors)
+	if errResult != nil {
+		return errResult
+	}
+	descendantCount, errResult := h.traceListTotal(ctx, call.traceID, below)
+	if errResult != nil {
+		return errResult
+	}
+	parentItems, _ := ancestors["items"].([]any)
+	items, _ := below["items"].([]any)
+	h.warnUnreadableRender(ctx, call.traceID, call.summary, slices.Concat(parentItems, items))
+	for _, list := range []struct {
+		listed int
+		total  int64
+	}{{len(parentItems), ancestorCount}, {len(items), descendantCount}} {
+		if list.listed == 0 && list.total > 0 {
+			h.warnEmptyTracePage(ctx, 0, list.total)
+		}
 	}
 
-	ancestorTotal, _, _ := looseInt(ancestors["total"])
-	total, _, _ := looseInt(below["total"])
-	payload := map[string]any{"summary": summary, "spanId": spanID, "total": total}
-	room := traceRenderRoom(payload, webURL)
+	base := map[string]any{"traceId": call.traceID, "summary": call.summary, "spanId": call.spanID, "ancestorCount": ancestorCount, "descendantCount": descendantCount}
+	if count, _, valid := looseInt(call.summary["totalSpansCount"]); valid && count >= 0 {
+		base["traceSpanCount"] = count
+	}
+	original := encodeJSON(span)
+
+	build := func(parents, shown int, focused focusedSpan) *mcp.CallToolResult {
+		payload := maps.Clone(base)
+		payload["span"] = focused.span
+		payload["spanPagination"] = focusedSpanPagination(call.traceID, call.spanID, original, focused)
+		// SigNoz lists the parent first; the nearest are kept and listed from the root down.
+		kept, parentCut := compactItems(parentItems[:parents], "ancestors", true)
+		payload["ancestors"] = kept
+		payload["ancestorPagination"] = traceRenderPagination(len(parentItems), parents, ancestorCount, map[string]any{"traceId": call.traceID, "spanId": call.spanID, "scope": "ancestors"})
+		listed, itemCut := compactItems(items[:shown], "items", false)
+		payload["items"] = listed
+		payload["pagination"] = traceRenderPagination(len(items), shown, descendantCount, map[string]any{"traceId": call.traceID, "spanId": call.spanID, "scope": "descendants"})
+
+		holds := fmt.Sprintf("items %d of the %d spans below it, in tree order", shown, descendantCount)
+		switch {
+		case len(items) == 0 && descendantCount > 0:
+			holds = fmt.Sprintf("items is empty: SigNoz reported %d spans below it but listed none", descendantCount)
+		case descendantCount == 0:
+			holds = "items is empty: no span is below it"
+		}
+		words := fmt.Sprintf("span holds span %s, ancestors its parents from the root down, and %s. Spans beside this path are not loaded; the trace has %v spans.", call.spanID, holds, call.summary["totalSpansCount"])
+		if int64(parents) < ancestorCount {
+			words += fmt.Sprintf(" ancestors holds the nearest %d of its %d parents; ancestorPagination.nextCall lists the ones above them.", parents, ancestorCount)
+		}
+		if int64(shown) < descendantCount && len(items) > 0 {
+			words += " pagination.nextCall lists the spans below it that are not loaded."
+		}
+		notes := append(slices.Clone(call.notes), words)
+		if note := focused.note(original); note != "" {
+			notes = append(notes, note)
+		}
+		cut := slices.Concat(call.summaryCut, focused.cut, parentCut, itemCut)
+		notes = append(notes, traceRenderCommonNotes(call.summary, "ancestors and items", cut)...)
+		cut.record(payload)
+		return h.traceRenderResult(ctx, payload, call.webURL, notes)
+	}
 
 	// The span takes up to a third of the room, its parents up to half of the
-	// rest, and the spans below it whatever is left.
-	var cut traceCuts
-	var fitNotes []string
-	original := encodeJSON(span)
-	if clientLen(original) > room/3 {
-		cut, fitNotes = fitTraceSpan(span, "span", original, room/3, traceValueCut)
-		fitNotes = append(fitNotes, "span is shortened to fit; signoz_get_trace_details with traceId and spanId returns it whole.")
+	// rest, and the spans below it whatever is left. The finished result is
+	// then measured, and gives up spans below, then parents, then the span's
+	// details until it fits.
+	room := traceRenderRoom(base, call.webURL)
+	spanRoom := room / 3
+	focused := fitFocusedSpan(original, spanRoom)
+	room -= clientLen(encodeJSON(focused.span))
+	parents := fitCompactCount(parentItems, room/2)
+	room -= clientLen(encodeJSON(compactOnly(parentItems[:parents])))
+	shown := fitCompactCount(items, room)
+	res := build(parents, shown, focused)
+	for traceResultTextSize(res) > traceResultLimit {
+		switch {
+		case shown > 0:
+			shown--
+		case parents > 0:
+			parents--
+		case spanRoom > 0:
+			spanRoom /= 2
+			if spanRoom < traceNoteRoom {
+				spanRoom = 0
+			}
+			focused = fitFocusedSpan(original, spanRoom)
+		default:
+			h.checkTraceResultSize(ctx, res)
+			return res
+		}
+		res = build(parents, shown, focused)
 	}
-	payload["span"] = span
-	room -= clientLen(encodeJSON(span))
-
-	// SigNoz lists the parent first. The nearest parents are kept when the chain
-	// is too long, and the result lists them from the top down.
-	parentItems, _ := ancestors["items"].([]any)
-	parents, parentCut, parentNotes, _ := fitTraceItems(parentItems, "ancestors", room/2)
-	slices.Reverse(parents)
-	payload["ancestors"] = parents
-	room -= clientLen(encodeJSON(parents))
-
-	items, _ := below["items"].([]any)
-	shown, itemCut, itemNotes, _ := fitTraceItems(items, "items", room)
-	payload["items"] = shown
-	cut = append(append(cut, parentCut...), itemCut...)
-	fitNotes = append(append(fitNotes, parentNotes...), itemNotes...)
-
-	more := int64(len(shown)) < total
-	payload["pagination"] = traceRenderPagination(more, map[string]any{"traceId": traceID, "spanId": spanID, "scope": "descendants"}, len(shown))
-	holds := fmt.Sprintf("items %d of the %d spans below it, in tree order", len(shown), total)
-	if total == 0 {
-		holds = "items is empty: no span is below it"
-	}
-	words := fmt.Sprintf("span holds span %s with its attributes and events, ancestors its parents from the root down, and %s. Spans beside this path are not loaded; the trace has %v spans.", spanID, holds, summary["totalSpansCount"])
-	if int64(len(parents)) < ancestorTotal {
-		words += fmt.Sprintf(" ancestors holds the nearest %d of its %d parents; the ones above them are not loaded.", len(parents), ancestorTotal)
-	}
-	if more {
-		words += " pagination.nextCall lists the spans below it that are not loaded."
-	}
-	notes = append(notes, words)
-	notes = append(notes, traceRenderCommonNotes(summary, cut, fitNotes)...)
-	h.warnUnreadableRender(ctx, traceID, summary, append(slices.Clone(parents), shown...))
-	return h.traceResult(ctx, payload, webURL, notes)
+	h.checkTraceResultSize(ctx, res)
+	return res
 }
 
 // traceRenderRoom is what is left of the size budget for spans after the rest
@@ -246,10 +339,25 @@ func traceRenderRoom(payload map[string]any, webURL string) int {
 	return traceResultLimit - traceNoteRoom - traceRenderPaginationRoom - clientLen(encodeJSON(payload)) - clientLen([]byte(webURL))
 }
 
-// traceRenderPagination says whether a list goes on, and the
-// signoz_get_trace_details call that reads the rest: arguments parsed by that
-// tool's parser and a cursor made by its list plan, so the tool accepts it.
-func traceRenderPagination(more bool, next map[string]any, offset int) map[string]any {
+// traceRenderResult is traceResult before its size is checked, which the caller does on the result it keeps.
+func (h *Handler) traceRenderResult(ctx context.Context, payload map[string]any, webURL string, notes []string) *mcp.CallToolResult {
+	if webURL != "" {
+		payload["webUrl"] = webURL
+	}
+	return structuredResultWithNotes(ctx, h.logger, encodeJSON(payload), notes...)
+}
+
+// traceRenderPagination says whether a list goes on after the spans shown,
+// and names the signoz_get_trace_details call that reads the rest: arguments
+// parsed by that tool's parser and a cursor made by its list plan, so the tool
+// accepts it. A page SigNoz returned empty below its own total has no next
+// call; it is marked incomplete, as signoz_get_trace_details marks one, and
+// the caller logs it once.
+func traceRenderPagination(listed, shown int, total int64, next map[string]any) map[string]any {
+	if listed == 0 && total > 0 {
+		return map[string]any{"hasMore": false, "incomplete": true}
+	}
+	more := int64(shown) < total
 	pagination := map[string]any{"hasMore": more}
 	if !more {
 		return pagination
@@ -259,19 +367,284 @@ func traceRenderPagination(more bool, next map[string]any, offset int) map[strin
 		return pagination
 	}
 	_, _, kind := traceListPlan(call)
-	next["cursor"] = encodeTraceCursor(traceCursor{Kind: kind, Offset: offset})
+	next["cursor"] = encodeTraceCursor(traceCursor{Kind: kind, Offset: shown})
 	pagination["nextCall"] = map[string]any{"tool": traceDetailsToolName, "arguments": next}
 	return pagination
 }
 
+// compactItem is a span list item cut down to what the waterfall draws: the
+// span's drawing fields and its service.name, its treeStats, and a failure
+// SigNoz found that the span does not mark. An item of another shape passes
+// as it is, for the view to count.
+func compactItem(item any) any {
+	obj, ok := item.(map[string]any)
+	span, isSpan := obj["span"].(map[string]any)
+	if !ok || !isSpan {
+		return item
+	}
+	compact := make(map[string]any, len(traceDrawingFields)+1)
+	for _, key := range traceDrawingFields {
+		if value, ok := span[key]; ok {
+			compact[key] = value
+		}
+	}
+	if resource, ok := span["resource"].(map[string]any); ok {
+		if service, ok := resource["service.name"]; ok {
+			compact["service.name"] = service
+		}
+	}
+	out := map[string]any{"span": compact}
+	for _, key := range []string{"treeStats", "unmarkedFailureKind"} {
+		if value, ok := obj[key]; ok {
+			out[key] = value
+		}
+	}
+	return out
+}
+
+// compactOnly is compactItems without the record of cut values.
+func compactOnly(items []any) []any {
+	out, _ := compactItems(items, "", false)
+	return out
+}
+
+// compactItems makes the compact items of a span list, long values cut.
+// Reversed lists them last first, so the cut values' paths name the place
+// each item has in the result.
+func compactItems(items []any, field string, reversed bool) ([]any, traceCuts) {
+	out := make([]any, len(items))
+	var cut traceCuts
+	for at := range items {
+		from := at
+		if reversed {
+			from = len(items) - 1 - at
+		}
+		out[at] = cutLongValues(compactItem(items[from]), fmt.Sprintf("%s[%d]", field, at), traceValueCut, &cut)
+	}
+	return out, cut
+}
+
+// fitCompactCount is how many leading items fit room as compact items.
+func fitCompactCount(items []any, room int) int {
+	size := 0
+	for i, item := range items {
+		var discard traceCuts
+		size += clientLen(encodeJSON(cutLongValues(compactItem(item), "", traceValueCut, &discard))) + 1
+		if size > room {
+			return i
+		}
+	}
+	return len(items)
+}
+
+// focusedSpan is the span named by spanId as the result holds it.
+type focusedSpan struct {
+	span map[string]any
+	cut  traceCuts
+	// omitted counts the entries each part of the span gave up to fit.
+	omitted map[string]int
+}
+
+// fitFocusedSpan keeps the span named by spanId within room. Its drawing
+// fields stay whatever happens, their long values cut. As fitTraceSpan does,
+// values are cut shorter before entries are left out; then the span's
+// attributes, events, resource attributes, and references are filled back in
+// that order, each with the longest prefix that fits (a map's entries by
+// name), after its other fields when they fit.
+func fitFocusedSpan(original []byte, room int) focusedSpan {
+	for limit := traceValueCut; ; limit = max(traceValueFloor, limit/2) {
+		fresh := decodeTraceObject(original)
+		var cut traceCuts
+		cutFocusedValues(fresh, limit, &cut)
+		if clientLen(encodeJSON(fresh)) <= room {
+			return focusedSpan{span: fresh, cut: cut}
+		}
+		if limit == traceValueFloor {
+			break
+		}
+	}
+	whole := decodeTraceObject(original)
+	sizes := make(map[string]int, len(traceDetailParts))
+	for _, part := range traceDetailParts {
+		sizes[part] = len(detailEntries(whole, part))
+	}
+	var others []string
+	for key := range whole {
+		if !slices.Contains(traceDrawingFields, key) && !slices.Contains(traceDetailParts, key) && key != "trace_id" {
+			others = append(others, key)
+		}
+	}
+	slices.Sort(others)
+	kept := make(map[string]int, len(traceDetailParts))
+	keepOthers := true
+	build := func() (map[string]any, traceCuts) {
+		fresh := decodeTraceObject(original)
+		for _, part := range traceDetailParts {
+			keepDetailEntries(fresh, part, kept[part])
+		}
+		if !keepOthers {
+			for _, key := range others {
+				delete(fresh, key)
+			}
+		}
+		var cut traceCuts
+		cutFocusedValues(fresh, traceValueFloor, &cut)
+		return fresh, cut
+	}
+	fits := func() bool {
+		span, _ := build()
+		return clientLen(encodeJSON(span)) <= room
+	}
+	if !fits() {
+		keepOthers = false
+	}
+	for _, part := range traceDetailParts {
+		kept[part] = max(sort.Search(sizes[part]+1, func(n int) bool {
+			kept[part] = n
+			return !fits()
+		})-1, 0)
+	}
+	span, cut := build()
+	omitted := map[string]int{}
+	for _, part := range traceDetailParts {
+		if left := sizes[part] - kept[part]; left > 0 {
+			omitted[part] = left
+		}
+	}
+	if !keepOthers && len(others) > 0 {
+		omitted["fields"] = len(others)
+	}
+	return focusedSpan{span: span, cut: cut, omitted: omitted}
+}
+
+// cutFocusedValues cuts the focused span's long values: its drawing fields to
+// traceValueCut characters, the rest to limit.
+func cutFocusedValues(span map[string]any, limit int, cut *traceCuts) {
+	for _, key := range slices.Sorted(maps.Keys(span)) {
+		most := limit
+		if slices.Contains(traceDrawingFields, key) || key == "trace_id" {
+			most = traceValueCut
+		}
+		span[key] = cutLongValues(span[key], tracePath("span", key), most, cut)
+	}
+}
+
+// detailEntries are the names of a map part, sorted, or the places of a list
+// part. The resource's service.name is a drawing field, not an entry.
+func detailEntries(span map[string]any, part string) []string {
+	switch value := span[part].(type) {
+	case map[string]any:
+		names := slices.Sorted(maps.Keys(value))
+		if part == "resource" {
+			names = slices.DeleteFunc(names, func(name string) bool { return name == "service.name" })
+		}
+		return names
+	case []any:
+		return make([]string, len(value))
+	}
+	return nil
+}
+
+// keepDetailEntries keeps the first n entries of a part of the span.
+func keepDetailEntries(span map[string]any, part string, n int) {
+	switch value := span[part].(type) {
+	case map[string]any:
+		kept := make(map[string]any, n+1)
+		for _, name := range detailEntries(span, part)[:n] {
+			kept[name] = value[name]
+		}
+		if service, ok := value["service.name"]; ok && part == "resource" {
+			kept["service.name"] = service
+		}
+		span[part] = kept
+	case []any:
+		span[part] = value[:n]
+	}
+}
+
+// focusedSpanPagination says whether the focused span is whole and names the
+// signoz_get_trace_details call that returns it whole. That tool returns a
+// span too long for one result as JSON in parts; the call then carries the
+// cursor that tool's own preview gives, which starts at the first part.
+func focusedSpanPagination(traceID, spanID string, original []byte, focused focusedSpan) map[string]any {
+	more := len(focused.cut) > 0 || len(focused.omitted) > 0
+	pagination := map[string]any{"hasMore": more}
+	if !more {
+		return pagination
+	}
+	if len(focused.omitted) > 0 {
+		pagination["omitted"] = focused.omitted
+	}
+	if len(focused.cut) > 0 {
+		pagination["cutValues"] = len(focused.cut)
+	}
+	args := map[string]any{"traceId": traceID, "spanId": spanID}
+	if clientLen(original) > traceResultLimit-traceNoteRoom {
+		if call, errResult := parseTraceDetailsCall(args); errResult == nil {
+			args["cursor"] = encodeTraceCursor(traceCursor{Kind: traceCallKind(call.traceID, "span", call.spanID, call.selectFields), Digest: traceDigest(original)})
+		}
+	}
+	pagination["nextCall"] = map[string]any{"tool": traceDetailsToolName, "arguments": args}
+	return pagination
+}
+
+// traceDetailWords name a part of the span in a note.
+var traceDetailWords = map[string]string{"attributes": "attributes", "events": "events", "resource": "resource attributes", "references": "links", "fields": "other fields"}
+
+// note says what the focused span gave up to fit and how to read it whole, or "" when it is whole.
+func (focused focusedSpan) note(original []byte) string {
+	if len(focused.cut) == 0 && len(focused.omitted) == 0 {
+		return ""
+	}
+	whole := decodeTraceObject(original)
+	var lost []string
+	for _, part := range append(slices.Clone(traceDetailParts), "fields") {
+		left := focused.omitted[part]
+		if left == 0 {
+			continue
+		}
+		total := left
+		if part != "fields" {
+			total = len(detailEntries(whole, part))
+		}
+		lost = append(lost, fmt.Sprintf("%d of its %d %s", left, total, traceDetailWords[part]))
+	}
+	var said []string
+	if len(lost) > 0 {
+		said = append(said, "it leaves out "+joinWords(lost))
+	}
+	if n := len(focused.cut); n == 1 {
+		said = append(said, "1 of its values is cut short")
+	} else if n > 1 {
+		said = append(said, fmt.Sprintf("%d of its values are cut short", n))
+	}
+	how := "returns it whole"
+	if clientLen(original) > traceResultLimit-traceNoteRoom {
+		how = "returns its JSON in parts: send each result's pagination.nextCursor as cursor for the next part, and join window.text in order"
+	}
+	return fmt.Sprintf("span is cut to fit: %s. spanPagination.nextCall, signoz_get_trace_details with traceId and spanId, %s.", strings.Join(said, ", and "), how)
+}
+
+// joinWords joins words as a sentence lists them: "a", "a and b", "a, b, and c".
+func joinWords(words []string) string {
+	switch len(words) {
+	case 0:
+		return ""
+	case 1:
+		return words[0]
+	case 2:
+		return words[0] + " and " + words[1]
+	}
+	return strings.Join(words[:len(words)-1], ", ") + ", and " + words[len(words)-1]
+}
+
 // traceRenderCommonNotes are the notes of either kind of result: what a
-// listed span leaves out, a parent SigNoz has no record of, and cut values.
-func traceRenderCommonNotes(summary map[string]any, cut traceCuts, fitNotes []string) []string {
-	notes := []string{"A listed span has service.name and no other attributes or events; signoz_get_trace_details with traceId and spanId returns them. A span whose treeStats.subtreeSpanCount is more than the spans listed under it has spans below it that are not loaded."}
+// compact span holds, a parent SigNoz has no record of, and cut values.
+func traceRenderCommonNotes(summary map[string]any, lists string, cut traceCuts) []string {
+	notes := []string{fmt.Sprintf("Each span in %s is compact: its ids, service.name, name, kind, start, duration, status, and treeStats, with no attributes or events; signoz_get_trace_details with traceId and its spanId returns one whole. A span whose treeStats.subtreeSpanCount is more than the spans listed under it has spans below it that are not loaded.", lists)}
 	if summary["hasMissingSpans"] == true {
 		notes = append(notes, "Some spans name a parent SigNoz has no record of: each is listed at treeStats.level 0 with that parent_span_id.")
 	}
-	notes = append(notes, fitNotes...)
 	if len(cut) > 0 {
 		notes = append(notes, cut.note())
 	}

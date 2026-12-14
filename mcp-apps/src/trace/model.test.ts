@@ -1,13 +1,13 @@
 // signoz_render_trace results as the server builds them from SigNoz's trace
-// detail routes: the summary, span list items ({span, treeStats}) in tree
-// order, and with spanId the span's parents and the span whole. The fields
-// are those of pkg/types/spantypes at the pinned release; names are
+// detail routes: the summary, compact span list items ({span, treeStats}) in
+// tree order, and with spanId the span's parents and the span whole. The
+// fields are those of pkg/types/spantypes at the pinned release; names are
 // synthetic, and test_render_trace.py checks the fields against it.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { MAX_ROWS, buildView, keyAction, labelSide, pendingTitle, placement, rowLabel, rowWindow, rulerMarks, rulerTicks, spanDetails, unloadedWords, visibleRows, windowNote } from "./model.ts";
+import { MAX_ROWS, buildView, keyAction, labelSide, partCount, pendingTitle, placement, rowLabel, rowWindow, rulerMarks, rulerTicks, spanDetails, unloadedWords, visibleRows, windowNote } from "./model.ts";
 import type { ToolResult, Trace, View } from "./model.ts";
 
 const TRACE = "4bf92f3577b34da6a3ce929d0e0e4736";
@@ -30,25 +30,20 @@ interface SpanSpec {
 	unmarked?: string;
 }
 
-/** A span list item as SigNoz lists it: service.name only, no attributes or events. */
+/** A compact span list item as the server sends it: what the waterfall draws, and nothing else. */
 function item(spec: SpanSpec): Record<string, unknown> {
 	return {
 		span: {
 			span_id: spec.id,
-			trace_id: TRACE,
 			parent_span_id: spec.parent ?? "",
 			name: spec.name ?? `op-${spec.id}`,
+			"service.name": spec.service ?? "checkout-svc",
 			kind_string: "Server",
 			time_unix: T0 + spec.at,
 			duration_nano: spec.took * 1e6,
 			has_error: spec.error === true,
 			status_code_string: spec.error ? "Error" : "Ok",
 			status_message: spec.error ? "boom" : "",
-			response_status_code: "",
-			resource: { "service.name": spec.service ?? "checkout-svc" },
-			attributes: {},
-			events: [],
-			references: spec.parent ? [{ traceId: TRACE, spanId: spec.parent, refType: "CHILD_OF" }] : [],
 		},
 		treeStats: { level: spec.level, childCount: 0, subtreeSpanCount: spec.below ?? 0, ownTimeNano: 0, errorAncestorCount: 0 },
 		...(spec.unmarked ? { unmarkedFailureKind: spec.unmarked } : {}),
@@ -61,13 +56,14 @@ function summary(totalSpans: number, endMs: number, extra: Record<string, unknow
 
 /** A result as signoz_render_trace returns it: block 0 is the structured content as JSON. */
 function result(envelope: Record<string, unknown>): ToolResult {
-	return { content: [{ type: "text", text: JSON.stringify(envelope) }] };
+	return { content: [{ type: "text", text: JSON.stringify({ traceId: TRACE, ...envelope }) }] };
 }
 
 /** A whole trace or its first page, from the root. */
 function fromRoot(specs: SpanSpec[], totalSpans = specs.length, endMs?: number): ToolResult {
 	const end = endMs ?? Math.max(0, ...specs.map((spec) => spec.at + spec.took));
-	return result({ summary: summary(totalSpans, end), items: specs.map(item), total: totalSpans, pagination: { hasMore: specs.length < totalSpans } });
+	const more = specs.length < totalSpans;
+	return result({ summary: summary(totalSpans, end), items: specs.map(item), traceSpanCount: totalSpans, pagination: more ? { hasMore: true, nextCall: { tool: "signoz_get_trace_details", arguments: { traceId: TRACE, scope: "all", cursor: "c" } } } : { hasMore: false } });
 }
 
 function trace(view: View): Trace {
@@ -159,7 +155,7 @@ test("the first page of a larger trace says how many spans are loaded, and each 
 	);
 	assert.deepEqual(view.notes, [
 		"4 of this trace's 10,000 spans are loaded, from the root in tree order. The other 9,996 are not, and this view cannot load them.",
-		"A span marked with a count, such as “+12”, has that many spans below it that are not loaded. signoz_render_trace with that span's ID draws them.",
+		"A span marked with a count, such as “+12”, has that many spans below it that are not loaded. The tool result's pagination.nextCall lists the spans after the last one drawn. signoz_render_trace with another span's ID draws the spans below that span.",
 	]);
 	const b = view.spans[3];
 	assert.equal(unloadedWords(b, "en-US"), "50 spans below it are not loaded");
@@ -197,8 +193,10 @@ test("with spanId the waterfall opens on that span: its parents above it, the sp
 			],
 		},
 		items: [item({ id: "retry", parent: "pay", level: 3, below: 0, at: 300, took: 100, service: "payment-svc" })],
-		total: 4,
-		pagination: { hasMore: true },
+		ancestorCount: 2,
+		descendantCount: 4,
+		pagination: { hasMore: true, nextCall: { tool: "signoz_get_trace_details", arguments: { traceId: TRACE, spanId: "pay", scope: "descendants", cursor: "c" } } },
+		spanPagination: { hasMore: false },
 	};
 	const view = trace(buildView({ traceId: TRACE, spanId: "pay" }, result(envelope)));
 
@@ -237,11 +235,13 @@ test("with spanId the waterfall opens on that span: its parents above it, the sp
 	assert.deepEqual(rowWindow(rows.length, 0, rows.findIndex((row) => row.span.index === view.focus)), { from: 0, to: 4 });
 });
 
-test("a listed span says its attributes and events are not in the result, and which call returns them", () => {
+test("a compact span says its attributes and events are not in the result, and which call returns them", () => {
 	const view = trace(buildView({ traceId: TRACE }, fromRoot([{ id: "root", level: 0, at: 0, took: 10, unmarked: "http_5xx" }])));
 	const details = Object.fromEntries(spanDetails(view.spans[0], view, "en-US"));
 
-	assert.equal(details["Attributes and events"], `Not in this result, which lists each span with its service only. signoz_get_trace_details with traceId ${TRACE} and spanId root returns them.`);
+	// A compact span names its service on the span.
+	assert.equal(view.spans[0].service, "checkout-svc");
+	assert.equal(details["Attributes and events"], `Not in this result, which holds this span compact: its ids, timing, and status. signoz_get_trace_details with traceId ${TRACE} and spanId root returns the span whole.`);
 	assert.equal(details.Failure, "Not marked as an error, but SigNoz found an HTTP 5xx response.");
 	assert.deepEqual(view.spans[0].attributes, []);
 });
@@ -253,38 +253,116 @@ test("a parent list cut below the root starts the waterfall there and says the s
 		ancestors: [item({ id: "p", parent: "q", level: 4, below: 2, at: 0, took: 100 })],
 		span: { span_id: "s", trace_id: TRACE, parent_span_id: "p", name: "leaf", time_unix: T0 + 10, duration_nano: 1e6, resource: { "service.name": "checkout-svc" } },
 		items: [],
-		total: 0,
+		ancestorCount: 5,
+		ancestorPagination: { hasMore: true, nextCall: { tool: "signoz_get_trace_details", arguments: { traceId: TRACE, spanId: "s", scope: "ancestors", cursor: "c" } } },
+		descendantCount: 0,
 	};
 	const view = trace(buildView({ traceId: TRACE }, result(envelope)));
 
 	assert.deepEqual(shape(view), ["p", "  s"]);
 	assert.equal(view.spans[0].parentNotLoaded, true);
-	assert.equal(view.spans[0].missingParent, false);
+	assert.equal(view.spans[0].rootReason, null);
 	assert.match(rowLabel(view.spans[0], "en-US"), /its parent span is not loaded/);
-	assert.ok(view.notes.includes("The waterfall starts below the root: the spans above its first span are not loaded."));
+	assert.ok(view.notes.includes("The waterfall starts below the root: the spans above its first span are not loaded. The tool result's ancestorPagination.nextCall lists them."), view.notes.join("\n"));
 	assert.match(view.notes[0], /with 1 parent above it and no spans below it\. /);
 	assert.equal(Object.fromEntries(spanDetails(view.spans[0], view, "en-US"))["Parent span ID"], "q (not loaded)");
 });
 
 test("a span whose parent SigNoz has no record of is at the top level and marked", () => {
-	const view = trace(
-		buildView(
-			{ traceId: TRACE },
-			fromRoot([
-				{ id: "root", level: 0, at: 0, took: 1000 },
-				{ id: "lost", parent: "gone", level: 0, below: 1, at: 200, took: 100 },
-				{ id: "child", parent: "lost", level: 1, at: 250, took: 10 },
-			]),
-		),
-	);
+	const specs: SpanSpec[] = [
+		{ id: "root", level: 0, at: 0, took: 1000 },
+		{ id: "lost", parent: "gone", level: 0, below: 1, at: 200, took: 100 },
+		{ id: "child", parent: "lost", level: 1, at: 250, took: 10 },
+	];
+	const view = trace(buildView({ traceId: TRACE }, result({ summary: summary(3, 1000, { hasMissingSpans: true }), items: specs.map(item), traceSpanCount: 3, pagination: { hasMore: false } })));
 
 	assert.deepEqual(shape(view), ["root", "lost", "  child"]);
 	const lost = view.spans[1];
-	assert.equal(lost.missingParent, true);
+	assert.equal(lost.rootReason, "missing");
 	assert.equal(lost.parent, null);
 	assert.match(rowLabel(lost, "en-US"), /SigNoz has no record of its parent span/);
 	assert.deepEqual(view.notes, ["1 span names a parent SigNoz has no record of, so it is drawn at the top level and marked."]);
 	assert.equal(Object.fromEntries(spanDetails(lost, view, "en-US"))["Parent span ID"], "gone (SigNoz has no record of it)");
+});
+
+test("a span SigNoz cut out of a loop of parents is not called missing, and a root edge the result cannot explain is named neutrally", () => {
+	// A names B as its parent and B names A: SigNoz keeps A at the top with B's id, and B under it.
+	const loop = trace(
+		buildView(
+			{ traceId: TRACE },
+			fromRoot([
+				{ id: "a", parent: "b", level: 0, below: 1, at: 0, took: 100 },
+				{ id: "b", parent: "a", level: 1, at: 10, took: 50 },
+			]),
+		),
+	);
+	assert.equal(loop.spans[0].rootReason, "loop");
+	assert.doesNotMatch(rowLabel(loop.spans[0], "en-US"), /no record/);
+	assert.equal(Object.fromEntries(spanDetails(loop.spans[0], loop, "en-US"))["Parent span ID"], "b (in the trace; SigNoz lists this span at the top level to break a loop of parents)");
+	assert.deepEqual(loop.notes, ["1 span names a parent in the trace, but SigNoz lists it at the top level, as it does to break a loop of parents. It is drawn there and marked."]);
+
+	// A span that names itself.
+	const self = trace(buildView({ traceId: TRACE }, fromRoot([{ id: "s", parent: "s", level: 0, at: 0, took: 10 }])));
+	assert.equal(self.spans[0].rootReason, "loop");
+
+	// Part of a trace with missing spans, and a parent the result does not hold: missing, or a loop member not loaded.
+	const part = trace(buildView({ traceId: TRACE }, result({ summary: summary(50, 1000, { hasMissingSpans: true }), items: [item({ id: "x", parent: "elsewhere", level: 0, at: 0, took: 10 })], traceSpanCount: 50, pagination: { hasMore: true, nextCall: { tool: "signoz_get_trace_details", arguments: {} } } })));
+	assert.equal(part.spans[0].rootReason, "unknown");
+	assert.match(rowLabel(part.spans[0], "en-US"), /SigNoz lists it at the top level, and its parent span is not in this result/);
+	assert.equal(Object.fromEntries(spanDetails(part.spans[0], part, "en-US"))["Parent span ID"], "elsewhere (not in this result)");
+});
+
+test("the span the waterfall opens on says what it gave up to fit the result, and the call that returns it whole", () => {
+	const envelope = {
+		summary: summary(3, 1000),
+		spanId: "pay",
+		ancestors: [item({ id: "root", level: 0, below: 2, at: 0, took: 1000 })],
+		span: { span_id: "pay", trace_id: TRACE, parent_span_id: "root", name: "POST /charge", kind_string: "Client", time_unix: T0 + 100, duration_nano: 96e6, has_error: false, status_code_string: "Ok", status_message: "", resource: { "service.name": "payment-svc" }, attributes: { a: "1", b: "2" }, events: [], references: [] },
+		spanPagination: { hasMore: true, omitted: { attributes: 37, events: 12 }, cutValues: 2, nextCall: { tool: "signoz_get_trace_details", arguments: { traceId: TRACE, spanId: "pay", cursor: "c" } } },
+		items: [],
+		ancestorCount: 1,
+		descendantCount: 0,
+	};
+	const view = trace(buildView({ traceId: TRACE, spanId: "pay" }, result(envelope)));
+	const pay = view.spans[view.focus as number];
+
+	assert.deepEqual([pay.service, pay.name, pay.duration], ["payment-svc", "POST /charge", 96e6]);
+	assert.deepEqual(view.focusCut, { omitted: { attributes: 37, events: 12 }, cutValues: 2, inParts: true });
+	assert.deepEqual(partCount(pay, view, "attributes"), { shown: 2, total: 39 });
+	assert.deepEqual(partCount(pay, view, "events"), { shown: 0, total: 12 });
+	assert.equal(partCount(pay, view, "references"), null);
+	assert.equal(
+		Object.fromEntries(spanDetails(pay, view, "en-US"))["Not in this result"],
+		`37 of its 39 attributes and all 12 events are left out, and 2 values are cut short, to fit the result. signoz_get_trace_details with traceId ${TRACE} and spanId pay returns the span as JSON in parts, each result with the cursor of the next.`,
+	);
+	// A span the result holds whole says nothing of the kind.
+	envelope.spanPagination = { hasMore: false } as typeof envelope.spanPagination;
+	const whole = trace(buildView({ traceId: TRACE, spanId: "pay" }, result(envelope)));
+	assert.equal(whole.focusCut, null);
+	assert.equal(Object.fromEntries(spanDetails(whole.spans[whole.focus as number], whole, "en-US"))["Not in this result"], undefined);
+});
+
+test("the spans below the span the waterfall opens on go on in the result's next call, not in drawing it again", () => {
+	const children = Array.from({ length: 59 }, (_, index): SpanSpec => ({ id: `c${index}`, parent: "pay", level: 1, at: 100 + index, took: 1 }));
+	const envelope = {
+		summary: summary(501, 1000),
+		spanId: "pay",
+		ancestors: [],
+		span: { span_id: "pay", trace_id: TRACE, parent_span_id: "", name: "POST /batch", time_unix: T0, duration_nano: 900e6, resource: { "service.name": "batch-svc" } },
+		spanPagination: { hasMore: false },
+		items: children.map(item),
+		ancestorCount: 0,
+		descendantCount: 500,
+		pagination: { hasMore: true, nextCall: { tool: "signoz_get_trace_details", arguments: { traceId: TRACE, spanId: "pay", scope: "descendants", cursor: "c" } } },
+	};
+	const view = trace(buildView({ traceId: TRACE, spanId: "pay" }, result(envelope)));
+	const pay = view.spans[view.focus as number];
+
+	assert.equal(pay.unloaded, 441);
+	const notLoaded = Object.fromEntries(spanDetails(pay, view, "en-US"))["Not loaded"];
+	assert.equal(notLoaded, "441 spans below it are not loaded. This view cannot load them; signoz_get_trace_details lists them from where this result stops, with the arguments in the tool result's pagination.nextCall.");
+	assert.doesNotMatch(notLoaded, /signoz_render_trace/);
+	assert.ok(view.notes.includes("A span marked with a count, such as “+12”, has that many spans below it that are not loaded. The tool result's pagination.nextCall lists the rest of the spans below the span it opens on. signoz_render_trace with another span's ID draws the spans below that span."), view.notes.join("\n"));
 });
 
 test("a span that starts before its parent or ends after it is drawn where it ran, and says so; starts are whole milliseconds", () => {
@@ -296,7 +374,7 @@ test("a span that starts before its parent or ends after it is drawn where it ra
 			item({ id: "late", parent: "root", level: 1, at: 400, took: 600 }),
 			item({ id: "both", parent: "root", level: 1, at: 50, took: 900 }),
 		],
-		total: 5,
+		traceSpanCount: 5,
 	};
 	// A child that ends less than a millisecond past its parent may not end past it at all.
 	(envelope.items as { span: Record<string, unknown> }[]).push(item({ id: "close", parent: "root", level: 1, at: 100, took: 500 }) as { span: Record<string, unknown> });
@@ -437,7 +515,7 @@ test("a failed call, an empty trace, and a result of another shape each say what
 	assert.deepEqual(buildView({ traceId: TRACE }, { isError: true, content: [{ type: "text", text: "SigNoz said no" }] }), { kind: "error", title: `Trace ${TRACE}`, message: "SigNoz said no" });
 	assert.equal(buildView({ traceId: TRACE }, fromRoot([])).kind, "empty");
 	// Spans this view cannot read are not a trace with no spans.
-	const unreadable = { summary: summary(2, 10), items: [null, { span: { span_id: "a" } }], total: 2 };
+	const unreadable = { summary: summary(2, 10), items: [null, { span: { span_id: "a" } }], traceSpanCount: 2 };
 	assert.deepEqual(buildView({ traceId: TRACE }, result(unreadable)), { kind: "unsupported", title: `Trace ${TRACE}`, message: "SigNoz returned 2 spans that are not in a shape this view can read." });
 	// The spans it can read are drawn, and the rest are counted.
 	const mixed = { ...unreadable, items: [item({ id: "root", level: 0, at: 0, took: 1 }), null] };
@@ -445,5 +523,5 @@ test("a failed call, an empty trace, and a result of another shape each say what
 	assert.equal(buildView({ traceId: TRACE }, result({ data: { spans: [] } })).kind, "unsupported");
 	assert.equal(buildView({ traceId: TRACE }, { content: [{ type: "text", text: "not json" }] }).kind, "unsupported");
 	// A host that hands over only structured content.
-	assert.equal(buildView({ traceId: TRACE }, { structuredContent: { summary: summary(1, 1), items: [item({ id: "root", level: 0, at: 0, took: 1 })], total: 1 } }).kind, "trace");
+	assert.equal(buildView({ traceId: TRACE }, { structuredContent: { summary: summary(1, 1), items: [item({ id: "root", level: 0, at: 0, took: 1 })], traceSpanCount: 1 } }).kind, "trace");
 });

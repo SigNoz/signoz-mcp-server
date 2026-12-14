@@ -36,10 +36,11 @@ def test_a_rendered_trace_carries_the_tree_and_span_fields_the_waterfall_reads(
     summary = payload["summary"]
     assert summary["hasMissingSpans"] is False
     assert summary["totalErrorSpansCount"] == 1
-    assert payload["total"] == 2 and payload["pagination"]["hasMore"] is False, payload["pagination"]
+    assert payload["traceSpanCount"] == 2 and payload["pagination"]["hasMore"] is False, payload["pagination"]
+    assert payload["traceId"] == trace_id, payload.get("traceId")
     assert "/trace/" in payload.get("webUrl", ""), payload.get("webUrl")
 
-    # The tree in SigNoz's order: the root at level 0 with one span below it, then its child.
+    # The tree in SigNoz's order: the root at level 0 with one span below it, then its child, each compact.
     root, child = (item["span"] for item in payload["items"])
     root_stats, child_stats = (item["treeStats"] for item in payload["items"])
     assert (root["name"], child["name"]) == ("e2e-operation", "e2e-operation-child")
@@ -47,7 +48,7 @@ def test_a_rendered_trace_carries_the_tree_and_span_fields_the_waterfall_reads(
     assert (root_stats["subtreeSpanCount"], child_stats["subtreeSpanCount"]) == (1, 0)
     assert root["parent_span_id"] == "", f"root span: {root}"
     assert child["parent_span_id"] == root["span_id"], f"child span: {child}"
-    assert {root["trace_id"], child["trace_id"]} == {trace_id}
+    assert "attributes" not in root and "events" not in root, f"a compact span: {root}"
 
     # Starts in Unix milliseconds, durations in nanoseconds: the child runs 50 ms to 150 ms into the root.
     assert child["time_unix"] - root["time_unix"] == 50, (root, child)
@@ -59,17 +60,20 @@ def test_a_rendered_trace_carries_the_tree_and_span_fields_the_waterfall_reads(
     assert (root["has_error"], child["has_error"]) == (True, False)
     assert (root["status_code_string"], child["status_code_string"]) == ("Error", "Ok")
     assert isinstance(root["status_message"], str)
-    assert root["resource"]["service.name"] == service
-    assert isinstance(root["references"], list), f"references: {root}"
+    assert root["service.name"] == service, f"root span: {root}"
 
-    # Centered on the child: its parent above it, and the child whole with its attributes.
+    # Centered on the child: its parent above it, and the child whole with its attributes and references.
     centered = first_block_json(assert_tool_ok(_render(mcp_client, trace_id, spanId=child["span_id"])))
     assert [item["span"]["span_id"] for item in centered["ancestors"]] == [root["span_id"]], centered["ancestors"]
     assert centered["ancestors"][0]["treeStats"]["level"] == 0
     assert centered["span"]["span_id"] == child["span_id"]
     assert centered["span"]["attributes"]["e2e.marker"] == service, centered["span"]
     assert isinstance(centered["span"]["events"], list)
-    assert centered["items"] == [] and centered["total"] == 0, centered
+    assert isinstance(centered["span"]["references"], list), centered["span"]
+    assert centered["span"]["resource"]["service.name"] == service, centered["span"]
+    assert centered["spanPagination"] == {"hasMore": False}, centered["spanPagination"]
+    assert centered["ancestorCount"] == 1 and centered["ancestorPagination"]["hasMore"] is False, centered
+    assert centered["items"] == [] and centered["descendantCount"] == 0, centered
 
 
 def test_unknown_trace_and_span_ids_are_rejected(mcp_client: MCPClient, test_id: str, telemetry: None) -> None:

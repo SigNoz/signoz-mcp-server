@@ -482,9 +482,9 @@ func (h *Handler) traceSpanList(ctx context.Context, client signozclient.Client,
 		return errResult
 	}
 
-	total, _, valid := looseInt(data["total"])
-	if !valid || total < 0 {
-		return h.traceShapeError(ctx, call.traceID, "spans", "data.total must be a non-negative integer")
+	total, errResult := h.traceListTotal(ctx, call.traceID, data)
+	if errResult != nil {
+		return errResult
 	}
 	items, _ := data["items"].([]any)
 	delete(data, "items")
@@ -501,7 +501,7 @@ func (h *Handler) traceSpanList(ctx context.Context, client signozclient.Client,
 	case len(shown) == 0:
 		if int64(last) < total {
 			pagination["incomplete"] = true
-			h.logger.WarnContext(ctx, "Empty trace page before the reported total", slog.Int("offset", last), slog.Int64("total", total))
+			h.warnEmptyTracePage(ctx, last, total)
 			notes = append(notes, "SigNoz reported more spans but returned an empty page. Retry without cursor.")
 		}
 		notes = append(notes, fmt.Sprintf("No spans on this page; %d match in all.", total))
@@ -538,6 +538,21 @@ func (h *Handler) traceSpanList(ctx context.Context, client signozclient.Client,
 		}
 	}
 	return h.traceResult(ctx, data, webURL, notes)
+}
+
+// traceListTotal reads the total of a span list, which pages and notes count
+// from: a non-negative integer, or the list is SigNoz's answer in an unexpected shape.
+func (h *Handler) traceListTotal(ctx context.Context, traceID string, data map[string]any) (int64, *mcp.CallToolResult) {
+	total, _, valid := looseInt(data["total"])
+	if !valid || total < 0 {
+		return 0, h.traceShapeError(ctx, traceID, "spans", "data.total must be a non-negative integer")
+	}
+	return total, nil
+}
+
+// warnEmptyTracePage logs a span list page SigNoz returned empty below its own total.
+func (h *Handler) warnEmptyTracePage(ctx context.Context, offset int, total int64) {
+	h.logger.WarnContext(ctx, "Empty trace page before the reported total", slog.Int("offset", offset), slog.Int64("total", total))
 }
 
 func (h *Handler) traceThread(ctx context.Context, client signozclient.Client, call *traceDetailsCall, webURL string) *mcp.CallToolResult {

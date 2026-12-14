@@ -24,9 +24,10 @@ Current (since the rebase onto main's trace detail routes; see that decision bel
 - Server: a read-only tool, `signoz_render_trace`, takes `traceId` and an optional `spanId`, and
   reads the trace detail routes through main's client and helpers, within the 40,000-character
   budget of `signoz_get_trace_details`: the summary, then the span list from the root in tree
-  order, or with `spanId` the span, its ancestors, and its descendants. The result says how many
-  spans it holds of how many and names the details call, cursor included, that reads the rest. It
-  links `ui://signoz/trace-v1.html`. A client that declared capabilities without MCP Apps gets a
+  order, or with `spanId` the span, its ancestors, and its descendants. Every listed span is
+  compact, and the span named by `spanId` keeps its drawing fields before its details (second
+  review round, below). The result says how many spans it holds of how many and names the details
+  call, cursor included, that reads the rest of each part. It links `ui://signoz/trace-v1.html`. A client that declared capabilities without MCP Apps gets a
   note that no waterfall is shown; the description tells the model to treat the waterfall as
   shown. A result missing a field the view reads is logged (WARN).
 - View: `mcp-apps/src/trace/`, built by the same `build.mjs` into one self-contained page. It
@@ -301,6 +302,81 @@ Decision: compose main's pieces, neither wrap the handler nor call the waterfall
   The title's trace ID comes from the result. The rows shape and its tests are gone.
 - Description: 899 of 1,024 bytes. The URI stays `ui://signoz/trace-v1.html`: the tool is
   unreleased.
+
+### 2026-12-15 — second review round: compact spans, a focused span that keeps its bars, and one continuation per part
+
+Reported by GPT-6.3 Astra (reproduced in Chromium, against the pinned backend's behavior, or with
+mutated tests), fixed by Claude Opus 5.5 in Claude Code. Each fix has a handler or view model test
+that failed before it, and undoing each fix fails its test again (mutation run listed under
+Verification).
+
+- Owner decision, compact spans: every span that is not the focused one is a compact list item,
+  `{span, treeStats, unmarkedFailureKind?}` with SigNoz's names: `span_id`, `parent_span_id`,
+  `name`, `service.name` (on the span, as `trimTraceThreadSpan` puts it), `kind_string`,
+  `time_unix`, `duration_nano`, `has_error`, `status_code_string`, `status_message`, and the
+  `treeStats` SigNoz returns. `unmarkedFailureKind` is kept although the owner's list does not
+  name it: the inspector reads it ("Not marked as an error, but SigNoz found ..."). `trace_id` is
+  dropped from compact spans, and the result gains a top-level `traceId`. One note says the spans
+  are compact and names `signoz_get_trace_details` with the span's ID; the view's inspector names
+  the same call. With the recorded list items (698 escaped characters each whole, 455 compact),
+  a result now keeps 75 spans, against about 50 before; the page asked of SigNoz grew from 100 to
+  200 (`traceRenderListLimit`) so the budget, not the page, decides. The tool description still
+  says what the tool returns ("its spans in tree order ... as many as fit one result"), so it is
+  unchanged, and the prompt comparison was not rerun for it.
+- Owner decision, `total` split: `traceSpanCount` is the whole trace's span count (the list total
+  from the root; with `spanId`, the summary's `totalSpansCount` when it is a non-negative
+  integer), and with `spanId` `descendantCount` and `ancestorCount` count the spans below the
+  span and its parents. No field named `total` remains. The view reads them.
+- Owner decision, the continuation: the drawing takes no cursor and continues in
+  `signoz_get_trace_details`, now written down in OUT-3 of `docs/mcp-best-practices.md` and in the
+  tool's README section. Each part that can be cut has its own object with `hasMore` and
+  `nextCall`: `pagination` (the listed spans), `ancestorPagination` (the parents above the
+  nearest, finding 6), and `spanPagination` (the focused span's details, finding 1).
+- Finding 1, a large focused span: `fitTraceSpan` trims only events and attributes, so 128
+  references reduced the 96 ms fixture span to its ID and the view drew "(unknown service)",
+  "(no name)", "0 ns" and "none: a root span". `fitFocusedSpan` keeps the drawing fields and
+  `trace_id` (values cut at 500), cuts other values down to 100 characters, then fills back the
+  span's attributes, events, resource attributes, and references in that order, each with its
+  longest prefix that fits (a map's entries by name), after its other fields when they fit.
+  `spanPagination` gives `omitted` per part and `cutValues`; its `nextCall` is
+  `signoz_get_trace_details` with `traceId` and `spanId`, plus, for a span too long for that
+  tool's own result, the cursor that tool's preview gives (made with its call kind and digest),
+  so the first call already returns the span's JSON from its start. A note says what was left out
+  and how to read the rest, and the inspector says "N of M shown" and names the call. The test
+  replays the call and joins the parts back into the recorded span.
+  `fitTraceSpan` itself is unchanged, so `signoz_get_trace_details` is too.
+- Finding 3, an oversized summary: a 45,000-character root name gave 47,286 characters. Summary
+  strings are cut at 500 characters before the spans get room, and recorded in
+  `truncatedFields`; compact names are cut the same way. The finished result, notes and next calls
+  included, is measured (`traceResultTextSize`, taken out of `checkTraceResultSize` unchanged)
+  and gives up spans below the span, then parents, then the span's details until it fits; a test
+  whose trace and span IDs are repeated into notes and next calls fails without that loop in
+  either mode.
+- Finding 5: the focused span's "+N" inspector said `signoz_render_trace` with the same ID draws
+  the rest, which draws the same prefix. Its details now point to the result's
+  `pagination.nextCall`; other spans keep the render call, which draws another subtree, and the
+  note says both.
+- Finding 6: truncated ancestry has `ancestorCount` and `ancestorPagination`, whose `nextCall`
+  (scope `ancestors`) starts after the nearest parents kept; `pagination` stays the
+  descendants'. The test replays it and checks SigNoz is asked from `offset` the count kept.
+- Finding 9: SigNoz cuts a loop of parents into roots that keep the parent's id. The view's
+  `rootReason` is "loop" when the parent is in the result or is the span itself, or when the
+  summary says no span is missing; "missing" when the result holds the whole trace; else
+  "unknown", with neutral words. A loop gets its own mark (↺).
+- Finding 12: only SigNoz's `trace_span_not_found` envelope makes a 404 on a span route the
+  caller's `spanId`; a router's plain 404 is the upstream error `signoz_get_trace_details` gives.
+- Finding 13: totals go through `traceListTotal` (taken out of `traceSpanList` unchanged), so a
+  fractional or negative total is the details tool's shape error, with its WARN. An empty page
+  below SigNoz's own total has `incomplete` and no `nextCall`, with the details tool's WARN
+  (`warnEmptyTracePage`, also taken out unchanged).
+- Finding 14: ancestors are cut and fitted, then listed from the root down; a cut value's path
+  now names the place the item has in the result.
+- Finding 15: the focused continuation test replays `pagination.nextCall` against a SigNoz whose
+  next omitted span is a grandchild and checks the request (`descendants?offset=N`) and the span
+  that comes back; changing the scope to `children` fails it.
+- The notes changed with these. The prompt comparison was not rerun: the description is
+  unchanged, the notes name the same next calls as before plus `ancestorPagination` and
+  `spanPagination`, and each next call is replayed by a handler test instead.
 
 ## Reference Links
 
