@@ -8,7 +8,7 @@ package views
 const Instructions = `# SigNoz Saved View Schema (v2 typed spec)
 
 A saved view is a reusable snapshot of an Explorer query. It maps 1:1
-to the "Saved Views" feature in the SigNoz UI (traces, logs, metrics,
+to the "Saved Views" feature in the SigNoz UI (traces, logs, metrics, audit,
 and meter / Cost Meter explorers). The tools call the
 /api/v2/saved_views endpoints; schemaVersion is "v2".
 
@@ -30,8 +30,8 @@ allowed but skipped by the signal check.
 | Field        | Type     | Notes |
 |--------------|----------|-------|
 | name         | string   | Reference name, e.g. "A" |
-| signal       | string   | Required. MUST match source for "traces"/"logs"/"metrics". For a "meter" view, signal MUST be "metrics" |
-| source       | string   | Usually "". For a "meter" view it MUST be "meter". Do NOT set "meter" on a "metrics" (or other) source view; Cost Meter views belong on source "meter" |
+| signal       | string   | Required. MUST match source for "traces"/"logs"/"metrics". Use "metrics" for a "meter" view and "logs" for an "audit" view |
+| source       | string   | Usually "". For an "audit" view use "audit". For a "meter" view it MUST be "meter". Do NOT set "meter" on a "metrics" (or other) source view; Cost Meter views belong on source "meter" |
 | stepInterval | integer  | Seconds per bucket. 0 for list panels, e.g. 60 for graphs |
 | filter       | object   | { "expression": "SigNoz filter expression" } |
 | having       | object   | { "expression": "" } unless aggregating |
@@ -45,6 +45,8 @@ allowed but skipped by the signal check.
   A "source":"traces" view must use "signal":"traces" in every
   builder_query spec. SigNoz accepts a mismatch, but the Explorer
   renders only matching views, so the saved view would be unusable.
+- **Audit views** use "source":"audit" on the view and in each builder_query spec.
+  Set "signal":"logs" in each of those queries.
 - **Cost Meter views are special.** A Cost Meter view is "source":"meter"
   (its own Explorer page) but is queried as metrics: every builder_query
   spec sets "signal":"metrics" AND "source":"meter". Do not file a Cost

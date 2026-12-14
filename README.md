@@ -472,7 +472,7 @@ HTTP mode exposes unauthenticated probe endpoints. New Kubernetes deployments sh
 | `signoz_list_services` | A service's request rate, error rate, and latency; APM services with trace activity in a time range |
 | `signoz_get_service_top_operations` | Get ranked operations for one traced service |
 | `signoz_get_service_map` | Get the service dependency graph: callers, callees, and each call edge's rate, errors, and latency |
-| `signoz_list_views` | List saved Explorer views for traces/logs/metrics/Cost Meter and discover UUIDs |
+| `signoz_list_views` | List saved Explorer views for traces/logs/metrics/audit/Cost Meter and discover UUIDs |
 | `signoz_get_view` | Get one saved Explorer view's complete definition by `id` |
 | `signoz_search_docs` | Find ranked official-doc matches when no exact page is selected |
 | `signoz_fetch_doc` | Fetch one known official-doc page or heading as Markdown |
@@ -483,7 +483,7 @@ HTTP mode exposes unauthenticated probe endpoints. New Kubernetes deployments sh
 | `signoz_search_logs` | Return individual log records matching filters; `source="audit"` for SigNoz audit events |
 | `signoz_aggregate_traces` | Aggregate span or per-AI-trace statistics and grouped or top-N breakdowns |
 | `signoz_search_traces` | Return span rows or one row per trace (including AI traces), or discover trace IDs |
-| `signoz_get_trace_details` | Get one known trace: up to 1,000 spans and their hierarchy |
+| `signoz_get_trace_details` | Open a known trace, a span, or an AI conversation and read large values in parts |
 | `signoz_get_ai_pricing` | List AI model prices, or models seen in the last hour with no price |
 | `signoz_list_ai_attribute_mappings` | List the mapping groups that turn vendor AI span attributes into `gen_ai.*` keys |
 | `signoz_test_ai_attribute_mapping` | Run sample spans through the AI attribute mappings without saving anything |
@@ -536,7 +536,7 @@ Docs tools use the same authentication path as other MCP tools.
 | `signoz://query-builder/examples` | `query_range` requests from the SigNoz OpenAPI spec, per query type and request type for `signoz_execute_builder_query` |
 | `signoz://notification-channel/examples` | Every notification channel kind, its `config.spec` fields, and a worked payload per kind |
 | `signoz://view/instructions` | Saved view fields, the v2 typed spec, and read-before-replace workflow |
-| `signoz://view/examples` | Saved-view payloads from the SigNoz OpenAPI spec for logs, traces, metrics, and Cost Meter, plus a replacement body |
+| `signoz://view/examples` | Saved-view payloads from the SigNoz OpenAPI spec for logs, traces, metrics, audit, and Cost Meter, plus a replacement body |
 | `signoz://docs/sitemap` | Indexed official-doc catalog and page URLs |
 
 ### Resource Template Migration
@@ -647,7 +647,7 @@ Lists configured alert-rule summaries from `GET /api/v3/rules`, including inacti
 - **Parameters**:
   - `filter` (optional) - Filter expression, at most 1024 characters. Keys: `name` (the rule title), `severity`, `alert_type`, `rule_type`, `created_by`, `updated_by`, and `created_at` or `updated_at` with RFC 3339 times. Any other key is a rule label, matched case-sensitively (`cluster = 'prod'`); `labels.<key>` matches only the label. A bare word matches the name, description, or labels, ignoring case. Example: `name CONTAINS 'High Response Time' AND severity IN ('critical', 'error')`
   - `states` (optional) - Only rules in these states: `firing`, `pending`, `recovering`, `inactive`, `nodata`, or `disabled`, as an array or a comma-separated string
-  - `sort` (optional) - Field to sort by: `updated_at` (default), `created_at`, `name`, `state`, or `severity`
+  - `sort` (optional) - Field to sort by: `updated_at` (default), `created_at`, `name`, `state`, or `thresholds` (the first threshold name)
   - `order` (optional) - `asc` or `desc` (default)
   - `limit` (optional) - Maximum number of rules to return per page (default: 50, max: 1000; higher values are clamped)
   - `offset` (optional) - Number of rules to skip for pagination (default: 0)
@@ -791,10 +791,10 @@ The response is `{ "status": "success", "data": { "items": [...], "total": <n>, 
 
 #### `signoz_list_views`
 
-List saved Explorer views or discover a view UUID for one Logs, Traces, Metrics, or Cost Meter page. A view stores one reusable Explorer query spec; it is not a multi-panel dashboard. Apply name filters before pagination and follow `pagination.nextOffset` while `pagination.hasMore` is true.
+List saved Explorer views or discover a view UUID for one Logs, Traces, Metrics, Audit, or Cost Meter page. A view stores one reusable Explorer query spec; it is not a multi-panel dashboard. Apply name filters before pagination and follow `pagination.nextOffset` while `pagination.hasMore` is true.
 
 - **Parameters**:
-  - `source` (optional) - Explorer to filter by, for example `traces`, `logs`, `metrics`, or `meter` (Cost Meter, a distinct Explorer page); SigNoz validates the value. Omit to list views from every Explorer
+  - `source` (optional) - Explorer to filter by, for example `traces`, `logs`, `metrics`, `audit`, or `meter` (Cost Meter, a distinct Explorer page); SigNoz validates the value. Omit to list views from every Explorer
   - `name` (optional) - Partial-match filter on view name (server-side)
   - `limit` (optional) - Page size (default: 50, max: 1000; higher values are clamped)
   - `offset` (optional) - Number of results to skip (default: 0)
@@ -842,19 +842,19 @@ Fetch one known official SigNoz docs page's full Markdown or a requested heading
 
 #### `signoz_create_view`
 
-Save one reusable Explorer query spec. Use `signoz_create_dashboard` for a multi-panel dashboard. Set every `builder_query` signal to the view's `source`; SigNoz saves a mismatched view without complaint. Cost Meter views use `source="meter"` with `signal="metrics"` and builder-spec `source="meter"`.
+Save one reusable Explorer query spec. Use `signoz_create_dashboard` for a multi-panel dashboard. Match each `builder_query` signal to the view source for logs, traces and metrics. Audit views use `source="audit"` on both the view and builder spec, with `signal="logs"`. Cost Meter views use `source="meter"` with `signal="metrics"` and builder-spec `source="meter"`.
 
 - **Parameters** (v2 typed shape):
   - `name` (optional) - View name (DNS-1123 label). Required unless `generateName` is true
   - `generateName` (optional) - When true, the server generates `name` from `spec.displayName` and `name` must be empty
-  - `source` (required) - Which Explorer this view belongs to, for example `traces`, `logs`, `metrics`, or `meter`; SigNoz validates the value
+  - `source` (required) - Which Explorer this view belongs to, for example `traces`, `logs`, `metrics`, `audit`, or `meter`; SigNoz validates the value
   - `spec` (required) - Typed view content: `displayName`, `panelType`, `requestType`, `queries`, `selectedFields`, `display`
   - `schemaVersion` (optional) - Always `v2`; defaults when omitted
 - **Required**: Read both MCP resources `signoz://view/instructions` and `signoz://view/examples` before composing any payload.
 
 #### `signoz_update_view`
 
-Fully replace an existing saved Explorer view. Fetch it with `signoz_get_view`, modify its returned `data` object, preserve every unrequested field, and pass that full object as `view`. Upstream keeps `name` immutable on update; the display label lives in `spec.displayName`. When changing source or queries, keep every `builder_query` signal equal to `source` (metrics for a Cost Meter view); SigNoz saves a mismatch.
+Fully replace an existing saved Explorer view. Fetch it with `signoz_get_view`, modify its returned `data` object, preserve every unrequested field, and pass that full object as `view`. Upstream keeps `name` immutable on update; the display label lives in `spec.displayName`. When changing source or queries, keep every `builder_query` signal equal to `source` for logs, traces and metrics. Audit and Cost Meter views keep the builder source set to `audit` or `meter` and use `signal="logs"` or `signal="metrics"`, respectively.
 
 - **Parameters**:
   - `id` (required) - UUID of the view to replace
@@ -960,7 +960,7 @@ Get observed values for a known field key. Use `signoz_get_field_keys` when the 
 Return individual paginated span rows matching service, operation, error, duration, or field filters, and use them to discover trace IDs. With `requestType: trace` it returns one row per trace instead. With `queryType: builder_ai_query` it searches AI traces, also filters on per-trace cost, token, and call counts, and its trace rows carry those per-trace values. Use `signoz_aggregate_traces` for statistics or `signoz_get_trace_details` for one known trace.
 
 - **Parameters**:
-  - `filter` (optional) - Filter expression using SigNoz search syntax. Pass the expression text, not `{"expression": ...}`, which is rejected with a coded error. Combine conditions with AND, OR, and parentheses (e.g., "service.name = 'payment-svc' AND (has_error = true OR attribute.http.response.status_code >= 500)"). The former `query` alias is rejected with a coded error that names `filter`. Every condition needs a key and an operator: there is no full-text search, `key:value`, `STARTS WITH`, or `IS NULL`; use `LIKE 'prefix%'` and `EXISTS` / `NOT EXISTS`. `isRoot = true` and `isEntryPoint = true` select root and service entry spans. See `signoz://traces/query-builder-guide`
+  - `filter` (optional) - Filter expression using SigNoz search syntax. Pass the expression text, not `{"expression": ...}`, which is rejected with a coded error. Combine conditions with AND, OR, and parentheses (e.g., "service.name = 'payment-svc' AND (has_error = true OR attribute.http.response.status_code >= 500)"). The former `query` alias is rejected with a coded error that names `filter`. Use `search('text')` to match text across span fields. Bare words and `key:value` are invalid. Use `LIKE 'prefix%'` for prefixes and `EXISTS` or `NOT EXISTS` for presence. `isRoot = true` and `isEntryPoint = true` select root and service entry spans. See `signoz://traces/query-builder-guide`
   - `service` (optional) - Service name to filter by (adds `resource.service.name = '<value>'`)
   - `operation` (optional) - Operation/span name to filter by
   - `error` (optional) - Filter by error status. Boolean (or the strings `"true"`/`"false"`). An invalid value is rejected rather than silently dropped
@@ -970,7 +970,7 @@ Return individual paginated span rows matching service, operation, error, durati
   - `limit` (optional) - Maximum rows to return (default: 20, max: 10000; higher values are clamped; paginate with `offset`)
   - `offset` (optional) - Number of rows to skip (default: 0)
   - `selectFields` (optional) - Fields to return on each span row instead of the complete record; SigNoz always adds `timestamp`, `trace_id`, and `span_id`. An array of field names or a comma-separated string, at most 50. Names can be span columns (`name`, `duration_nano`), resource attributes (`service.name`, `k8s.pod.name`), or span attributes (`http.route`); a `resource.`, `attribute.`, or `span.` prefix picks the context. Discover names with `signoz_get_field_keys` (`signal="traces"`)
-  - **Rows**: with no `selectFields`, each span row is the span's complete record: the span fields plus `attributes` and `resource` maps, `events`, and `links`, the same shape `signoz_get_trace_details` returns. With `selectFields`, each named field is a flat row key
+  - **Rows**: with no `selectFields`, each span row is the span's complete record: the span fields plus `attributes` and `resource` maps, `events`, and `links`. With `selectFields`, each named field is a flat row key
   - `orderBy` (optional) - Row order as `'<expression> <direction>'` (e.g. `'duration_nano desc'`; direction defaults to `desc`). Span rows order by span fields and default to `timestamp desc`. `builder_ai_query` trace rows order by a trace-level field or `trace.last_activity_time`, e.g. `'trace.estimated_total_cost desc'`, and default to latest activity first. `builder_query` trace rows always come back slowest first; SigNoz ignores `orderBy` for them
   - `queryType` (optional) - `builder_query` (default) searches all traces. Set `builder_ai_query` for AI observability queries: it searches AI traces (traces with an LLM, tool, or agent span), its span rows are only those spans, and `filter` also accepts the trace-level fields `trace.llm_call_count`, `trace.tool_call_count`, `trace.distinct_tool_count`, `trace.input_tokens`, `trace.output_tokens`, `trace.total_tokens`, `trace.estimated_total_cost`, and `trace.max_llm_duration_nano`, e.g. `trace.tool_call_count > 10`. An unknown value runs as `builder_query` with an input validation notice
   - `requestType` (optional) - `raw` (default; one row per span) or `trace` (one row per trace). Span-level filters, including `operation`, `error`, `minDuration`, and `maxDuration`, keep the traces with at least one matching span, and `selectFields` does not apply to trace rows. `builder_query` trace rows carry `trace_id`, the root span `name`, `service.name`, `duration_nano`, and `span_count` (the spans matching the filter). `builder_ai_query` trace rows carry the trace-level fields without the `trace.` prefix (such as `llm_call_count`), plus `root_span_name`, `span_count`, `trace_duration_nano`, `error_count`, and the input and output message JSON. An unknown value runs as `raw` with an input validation notice
@@ -986,7 +986,7 @@ Return request counts, rates, latency percentiles, error counts, grouped/top-N b
   - `aggregations` (required) - Aggregation expressions as the Query Builder writes them: `count()`, `count_distinct(name)`, `avg(duration_nano)`, `p99(duration_nano)`, `rate()`, or a conditional such as `countIf(has_error = true)`; `duration_nano` is span latency in nanoseconds. One expression or an array (e.g. `["count()", "p95(duration_nano)", "p99(duration_nano)"]`), with no alias: SigNoz rejects `count() as total`. Results come back as `__result_0`, `__result_1`, ... in that order. SigNoz validates the expressions. The former `aggregation` and `aggregateOn` inputs return a coded error naming this replacement
   - `groupBy` (optional) - Fields to group by, as an array or a comma-separated string (e.g. `["service.name", "name"]`). An array of objects is rejected with a coded error naming both forms. For values over time use `requestType: time_series`; grouping by `timestamp` fails. Client spans to different services can share a span name: to compare the services a caller calls, group by a destination attribute such as `server.address`; `signoz_get_field_keys` lists the attributes spans carry
   - `having` (optional) - Condition on the aggregation results, applied after grouping (e.g. `p99(duration_nano) > 500000000`). SigNoz validates it
-  - `filter` (optional) - Filter expression using SigNoz search syntax. Pass the expression text, not `{"expression": ...}`, which is rejected with a coded error. Combine conditions with AND, OR, and parentheses. An unknown key may not fail: SigNoz can match a guessed attribute and return a `key ... not found in metadata` warning with no rows, so read that warning as an absent key. Ambiguous keys default to resource context. Every condition needs a key and an operator: there is no full-text search, `key:value`, `STARTS WITH`, or `IS NULL`; use `LIKE 'prefix%'` and `EXISTS` / `NOT EXISTS`. `isRoot = true` and `isEntryPoint = true` select root and service entry spans. See `signoz://traces/query-builder-guide`
+  - `filter` (optional) - Filter expression using SigNoz search syntax. Pass the expression text, not `{"expression": ...}`, which is rejected with a coded error. Combine conditions with AND, OR, and parentheses. An unknown key may not fail: SigNoz can match a guessed attribute and return a `key ... not found in metadata` warning with no rows, so read that warning as an absent key. Ambiguous keys default to resource context. Use `search('text')` to match text across span fields. Bare words and `key:value` are invalid. Use `LIKE 'prefix%'` for prefixes and `EXISTS` or `NOT EXISTS` for presence. `isRoot = true` and `isEntryPoint = true` select root and service entry spans. See `signoz://traces/query-builder-guide`
   - `service` (optional) - Shortcut filter for service name (adds `resource.service.name = '<value>'`)
   - `operation` (optional) - Shortcut filter for span/operation name
   - `error` (optional) - Shortcut filter for error spans. Boolean (or the strings `"true"`/`"false"`). An invalid value is rejected rather than silently dropped
@@ -1004,11 +1004,34 @@ Return request counts, rates, latency percentiles, error counts, grouped/top-N b
 
 #### `signoz_get_trace_details`
 
-For a known trace ID, return its spans and hierarchy. Each span comes back as its complete record: the span fields plus `attributes` and `resource` maps, `events`, and `links`. Use `signoz_search_traces` first when the ID is unknown. SigNoz locates the trace by its ID alone, so the tool takes no time window; an ID SigNoz does not know returns no spans.
+For a known trace ID, return the trace in bounded pieces: an overview, one span, or a paged list of spans. Use `signoz_search_traces` first when the ID is unknown. SigNoz locates the trace by its ID alone, so the tool takes no time window; an ID SigNoz does not know returns a `NOT_FOUND` error.
+
+| You send | You get |
+|---|---|
+| `traceId` | Overview: the trace's totals, its services, and the first spans of each view |
+| `traceId` + `spanId` | That span, with a preview and a cursor if oversized. Add `includeOverview` for context when it fits |
+| `traceId` + `scope: all` | Every span of the trace, in tree order |
+| `traceId` + `filter: "search('worldpay')"` | Only spans containing “worldpay” |
+| `traceId` + `spanId` + `scope: "children"` + `filter: "has_error = true"` | Only direct children of that span with an error |
+| `traceId` + `spanId` + `scope` | `descendants`: the spans below that span. `children`: its direct children. `ancestors`: its parents up to the root |
+| `traceId` + `view: thread` | The conversation of an AI agent trace |
 
 - **Parameters**:
-  - `traceId` (required) - Known trace ID, usually discovered with `signoz_search_traces`
-  - `includeSpans` (optional) - Has no effect: every call returns the trace's spans as complete records, up to 1,000. Boolean (or the strings `"true"`/`"false"`)
+  - `traceId` (required) - 32 hex characters, a dashed UUID, or a whole `traceparent` header
+  - `spanId` (optional) - A span ID of the trace. Alone it returns that span; with `scope`, `view`, or `filter` it narrows the list to the spans around it
+  - `includeOverview` (optional) - With `spanId`, include the overview when it fits, with up to 5 spans per view. The overview appears only on the first response. Boolean (or the strings `"true"`/`"false"`)
+  - `scope` (optional) - `all` (the whole trace), or with a `spanId`: `descendants`, `children`, or `ancestors`. Send `scope: "all"` to list every span. A filter alone searches the whole trace. With `spanId` and a `view` or `filter`, the default is `descendants`
+  - `view` (optional) - One or more of `error_origins`, `unmarked_failures`, `time_spent`, `ai_usage`, `links`, or `thread` alone. With `traceId` alone the views narrow the overview; a list accepts at most one view. Array, or a single string
+  - `filter` (optional) - A filter expression over span keys, where `search('text')` finds text, ignoring case, in the span name, status message, attributes, resource attributes, and events, for example `search('worldpay') AND has_error = true`. Returns only the spans that match, as a list
+  - `selectFields` (optional) - Attribute names to keep on a single span or on each span of a list. For a single span, selection applies only to `attributes`. Use bare names such as `http.route` without the `attribute.` prefix. Resource fields such as `service.name` stay in `resource`. Send an array or a comma-separated string. Discover names with `signoz_get_field_keys` (`signal="traces"`). Empty list attributes and events may be unselected
+  - `limit` (optional) - Spans in each view of the overview (default: 10, max: 1000), in a page of a list (default: 50, max: 1000), or in a page of the thread (default: 20, max: 100). Accepts a positive integer or a decimal string. A single span ignores `limit`
+  - `cursor` (optional) - Pass `pagination.nextCursor` unchanged with the same inputs for the next page or the next part of a large result
+- **Response**: SigNoz's own objects, under SigNoz's keys. Overview: `summary`, `services`, and one object per view (`errorOrigins`, `unmarkedFailures`, `timeSpent`, `aiUsage`, `links`), each with `total` and `items`. Span: `span`, and `traceOverview` with `includeOverview`. List: `total`, `items` (each a `span` with its `treeStats`), and `pagination` (`hasMore`, `nextCursor`). Thread: `spans`, each with its `formattedInput` and `formattedOutput` messages and without attributes, and `pagination`. The tool adds `webUrl` when available and `notes` for recovery and warnings
+- **Validation**: the tool checks input combinations and requires a positive `limit`. SigNoz validates view names and maximum page sizes
+- **Size**: the tool targets 40,000 characters including JSON escaping and notes. If metadata still pushes a response over that target, the tool returns the result with a warning. Overview views shorten as needed, keeping error origins longest. Lists and overview items preview strings over 500 characters. Open a span with `spanId` for more. A large single span includes a preview, a cursor and up to eight shortened fields in `truncatedFields`. An omitted overview is available with `traceId` alone.
+- **Large spans** — Repeat the call with `cursor` set to `pagination.nextCursor`. The first continuation starts at the beginning of the requested span JSON, including events, resource attributes and links. Join only the `window.text` parts in order before parsing the JSON. To narrow the attributes, start a fresh call with `selectFields`, for example `["gen_ai.input.messages"]`.
+- **Threads and overviews** — An oversized formatted thread span or an overview that cannot fit even without view items starts directly with a JSON part. Follow `pagination.nextCursor` while present. When `window.hasMore` is false the current JSON is complete, and any remaining cursor advances to the next thread span. Each part preserves Unicode code points. If the underlying result changes during a read or the thread order changes while a page is being shortened, restart without a cursor.
+- **Retired**: `includeSpans` returns a validation error that names its replacement
 
 #### `signoz_get_ai_pricing`
 

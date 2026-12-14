@@ -19,10 +19,11 @@ Operators: =  !=  >  >=  <  <=  IN  NOT IN  LIKE  NOT LIKE  ILIKE  NOT ILIKE  CO
 Combine:   AND  OR  (use parentheses for precedence)
 
 No other operators exist: write STARTS WITH as LIKE 'prefix%', IS NULL as NOT EXISTS, IS NOT NULL
-as EXISTS, and PromQL's =~ and !~ as REGEXP and NOT REGEXP. Every condition needs a key and an operator. Traces have no full-text search, so a bare word,
-a quoted phrase, or key:value fails; to find a known ID, filter trace_id = '<id>'.
+as EXISTS, and PromQL's =~ and !~ as REGEXP and NOT REGEXP. Use search('text') to match text across span fields.
+A bare word, quoted phrase alone or key:value is invalid. For a known ID, filter trace_id = '<id>'.
 
 Examples:
+  search('worldpay') AND has_error = true
   has_error = true
   duration_nano > 500000000
   status_code_string = 'Error'
