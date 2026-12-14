@@ -7,6 +7,13 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 )
 
+// Client request headers, named by OTel semconv. Span attributes only: their
+// values are client-chosen, so never metric dimensions.
+const (
+	UserAgentOriginalKey                = attribute.Key("user_agent.original")
+	HTTPRequestHeaderAnthropicClientKey = attribute.Key("http.request.header.x-anthropic-client")
+)
+
 // GenAI semantic convention attribute keys — used on tool-execution spans
 // to describe "which tool, what operation." We deliberately do NOT set
 // gen_ai.provider.name (formerly gen_ai.system) because MCP is a tool
@@ -51,10 +58,10 @@ const (
 	// MCPResultNoteRuleKey names the measurement-note rule a result carried;
 	// its values are a fixed set owned by the tools package.
 	MCPResultNoteRuleKey = attribute.Key("mcp.result_note.rule")
-	// MCPToolResultBytes approximates the size, in bytes, of the text content
-	// returned by a tool call — sum of `len(Text)` across TextContent entries.
-	// Non-standard (the registry has no equivalent today); scoped under the
-	// mcp.tool.* namespace used by this server's other tool-call attrs.
+	// MCPToolResultBytesKey is the size, in bytes, of the JSON-serialized tool
+	// result, structuredContent included. Non-standard (the registry has no
+	// equivalent today); scoped under the mcp.tool.* namespace used by this
+	// server's other tool-call attrs.
 	MCPToolResultBytesKey = attribute.Key("mcp.tool.result.size_bytes")
 	// ClientSource is normalized at ingress to a bounded categorical value and
 	// is safe on metrics. The two assistant IDs are per-execution UUIDs and MUST

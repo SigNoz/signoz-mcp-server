@@ -50,7 +50,7 @@ func (s *SigNoz) ListNotificationChannelsV2(ctx context.Context, params types.No
 		Sort:   ptr(apitypes.AlertmanagertypesChannelListSort(params.Sort)),
 		Order:  ptr(apitypes.AlertmanagertypesChannelListOrder(params.Order)),
 		Limit:  ptr(params.Limit),
-		Offset: ptr(params.Offset),
+		Offset: ptr(bunListOffset(params.Offset)),
 	}
 	s.logger.DebugContext(s.ensureTenantContext(ctx), "Listing notification channels")
 	response, err := s.callAPI(ctx, DefaultQueryTimeout, func(ctx context.Context, api *apiclient.Client) (*http.Response, error) {

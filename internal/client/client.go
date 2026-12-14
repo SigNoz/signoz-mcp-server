@@ -525,7 +525,7 @@ func (s *SigNoz) ListDashboards(ctx context.Context, limit, offset int, filter, 
 		Sort:   optEnum[apitypes.DashboardtypesListSort](sort),
 		Order:  optEnum[apitypes.DashboardtypesListOrder](order),
 		Limit:  optInt(limit),
-		Offset: optInt(offset),
+		Offset: optInt(bunListOffset(offset)),
 	}
 	s.logger.DebugContext(s.ensureTenantContext(ctx), "Fetching dashboards from SigNoz (v2)")
 	return s.callAPI(ctx, DefaultQueryTimeout, func(ctx context.Context, api *apiclient.Client) (*http.Response, error) {

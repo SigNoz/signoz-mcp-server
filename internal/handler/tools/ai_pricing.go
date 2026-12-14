@@ -56,12 +56,10 @@ func (h *Handler) handleGetAIPricing(ctx context.Context, req mcp.CallToolReques
 	}
 	searchText, _ := args["searchText"].(string)
 	searchText = strings.TrimSpace(searchText)
-	for _, key := range []string{"limit", "offset"} {
-		if value, present, ok := looseInt(args[key]); present && (!ok || value < 0) {
-			return validationErrorf(key, "must be a non-negative integer, got %v", args[key]), nil
-		}
+	limit, offset, limitClamped, errResult := pageArgs(args)
+	if errResult != nil {
+		return errResult, nil
 	}
-	limit, offset, limitClamped := paginate.ParseParamsClamped(args)
 
 	h.logger.DebugContext(ctx, "Tool called: signoz_get_ai_pricing", slog.String("view", view))
 
@@ -92,8 +90,9 @@ func (h *Handler) handleGetAIPricing(ctx context.Context, req mcp.CallToolReques
 func (h *Handler) listAIPricingRules(ctx context.Context, client signozclient.Client, searchText string, offset, limit int) (aiPricingOutput, *mcp.CallToolResult) {
 	items := make([]json.RawMessage, 0, min(limit, aiPricingRulesUpstreamPageSize))
 	total := 0
-	for pageOffset := offset; pageOffset < offset+limit; {
-		pageLimit := min(aiPricingRulesUpstreamPageSize, offset+limit-pageOffset)
+	// Count rows fetched, not offset+limit, which overflows near MaxInt.
+	for pageOffset := offset; len(items) < limit; {
+		pageLimit := min(aiPricingRulesUpstreamPageSize, limit-len(items))
 		body, err := client.ListAIPricingRules(ctx, pageOffset, pageLimit, searchText)
 		if err != nil {
 			h.logUpstreamFailure(ctx, "Failed to list AI pricing rules", err)

@@ -175,7 +175,10 @@ func (h *Handler) handleListViews(ctx context.Context, req mcp.CallToolRequest) 
 	}
 	source, _ := args["source"].(string)
 	name, _ := args["name"].(string)
-	limit, offset, limitClamped := paginate.ParseParamsClamped(req.Params.Arguments)
+	limit, offset, limitClamped, errResult := pageArgs(req.Params.Arguments)
+	if errResult != nil {
+		return errResult, nil
+	}
 
 	h.logger.DebugContext(ctx, "Tool called: signoz_list_views",
 		slog.String("source", source),

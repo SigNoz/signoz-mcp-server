@@ -168,6 +168,20 @@ Before this change the server sent nothing from a self-hosted install: `ANALYTIC
   agent is told to mask it, as for the copy sent to Segment.
 - Not recorded when feedback is off: the tool returns `UNSUPPORTED` before it reads the arguments.
 
+### 2026-12-09 — the message limit is 8000 characters, up from 2000
+
+- Decision: `message` accepts up to 8000 characters. Nothing else about the tool changes.
+- Rationale: the product owner asked for it. An agent that checks its own work reports what a
+  maintainer needs to reproduce the problem: the input it was given, the query or setting it
+  saved, what the source required, and the numbers that show the difference, sometimes for several
+  findings at once. That does not fit in 2000 characters, and a report cut short cannot be
+  reproduced.
+- Cost: more of the user's query text can reach the log, the span, and Segment in one report. The
+  masking rule in the tool and parameter descriptions is unchanged.
+- Known edge: the Segment client refuses a message over 32,000 bytes. A report of 8000 characters
+  stays under that unless most of its characters are four bytes long. Such a report is still in
+  the server's log and on the span.
+
 ### 2026-11-13 — the agent reports its model, and its effort when it knows it
 
 - Decision: an optional `model` string the agent fills in only when it knows it. The product owner

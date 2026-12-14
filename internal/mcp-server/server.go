@@ -717,7 +717,23 @@ func requestTelemetryAttrs(request mcp.Request) []attribute.KeyValue {
 	if protocolVersion != "" {
 		attrs = append(attrs, otelpkg.MCPProtocolVersionKey.String(protocolVersion))
 	}
-	if clientInfo := serverRequest.ClientInfo(); clientInfo != nil {
+	// Clients before protocol 2026-07-28 send clientInfo only in initialize, so
+	// on this stateless server the User-Agent is all that identifies their calls.
+	if extra := request.GetExtra(); extra != nil {
+		if userAgent := util.NormalizeCallerCorrelationValue(extra.Header.Get("User-Agent")); userAgent != "" {
+			attrs = append(attrs, otelpkg.UserAgentOriginalKey.String(userAgent))
+		}
+		// Claude.ai and Cowork send the same clientInfo; only this header differs.
+		if anthropicClient := util.NormalizeCallerCorrelationValue(extra.Header.Get("X-Anthropic-Client")); anthropicClient != "" {
+			attrs = append(attrs, otelpkg.HTTPRequestHeaderAnthropicClientKey.StringSlice([]string{anthropicClient}))
+		}
+	}
+	clientInfo := serverRequest.ClientInfo()
+	// ClientInfo falls back to the session, which is empty on a stateless server.
+	if params, ok := request.GetParams().(*mcp.InitializeParams); ok && clientInfo == nil && params != nil {
+		clientInfo = params.ClientInfo
+	}
+	if clientInfo != nil {
 		if clientInfo.Name != "" {
 			attrs = append(attrs, otelpkg.MCPClientNameKey.String(util.NormalizeCallerCorrelationValue(clientInfo.Name)))
 		}

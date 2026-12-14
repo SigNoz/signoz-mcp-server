@@ -290,6 +290,8 @@ func (h *Handler) errorCodeDecorator(toolName string, next mcp.ToolHandlerFunc) 
 		}
 		result, appliedFallback := ensureCodedToolError(result)
 		appendAuthorizationOperation(result, toolName)
+		// Handlers and the step above can add text after construction.
+		mirrorErrorMessage(result)
 		if !appliedFallback {
 			return result, nil
 		}

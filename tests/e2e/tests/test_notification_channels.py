@@ -134,6 +134,18 @@ def test_every_provider_config_round_trips_and_update_preserves_it(
         rows = [row for row in channels if row.get("id") == channel_id]
         assert len(rows) == 1
         assert "config" not in rows[0]
+
+        # SigNoz stores channels with Bun, which narrows the offset to int32. An offset past int32
+        # must return an empty page and the real total, not wrap to offset 0 and return this channel.
+        past_int32 = _channel_data(
+            assert_tool_ok(
+                mcp_client.call_tool(
+                    "signoz_list_notification_channels",
+                    {"searchContext": f"page past the end of the {name} list", "query": name, "offset": "4294967296"},
+                )
+            )
+        )
+        assert past_int32["channels"] == [] and past_int32["total"] == 1, past_int32
     finally:
         if channel_id:
             delete_channel(mcp_client, channel_id)
