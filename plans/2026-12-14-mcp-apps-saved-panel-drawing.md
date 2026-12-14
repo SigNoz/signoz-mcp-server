@@ -55,6 +55,11 @@ at a missing bucket, as its README section says.
   which could show another query's value, or "no data" with the table gone.
 - Where it still differs: the number label names the row's group values, which the UI does not
   show.
+- Changed in the second review (2026-12-15): the data table of a number panel colored every
+  value that met a threshold, so with `[1, 999999]` and a threshold of 10,000 the headline showed
+  1 uncolored and the table painted 999,999 red and said it exceeds the threshold. The panel
+  compares only the number it shows, so the table keeps every value and colors none. Test: "a
+  number panel and a top list draw and color their first value only".
 
 ### 2026-12-14 — the saved line options and their defaults
 
@@ -114,6 +119,13 @@ and `generateGradientFill.ts`, and the generated `DashboardtypesTimeSeriesChartA
   not drawn where its series has no value.
 - Changed in review: the first version drew a line across the missing value, so a percent band
   showed 90% for a series the tooltip had no value for.
+- Changed in the second review (2026-12-15): `plotPanel` gave every hidden series null values,
+  stacked or not, and a legend click refreshed the data only for a stack. A chart drawn again
+  while a series was hidden (a host locale change redraws) then drew that series with no pixels
+  once the legend showed it, while the legend and the accessible name counted it. Without a stack
+  a hidden series now keeps its values and uPlot hides it, as at `6d79092c`; the crossed-bucket
+  note counts only the series shown. Test: "a stacked series adds nothing where it has no value
+  or is hidden, ...".
 
 ### 2026-12-14 — where the drawing differs from the SigNoz UI
 

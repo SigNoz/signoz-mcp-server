@@ -652,7 +652,7 @@ test("a saved panel's line options are read as the panel saves them", () => {
 	assert.deepEqual(unknown.line, { interpolation: "spline", dashed: false, points: false, fill: "none", opacity: DEFAULT_FILL_OPACITY, spans: "all" });
 });
 
-test("a stacked series adds nothing where it has no value, and is drawn across only the buckets no series has", () => {
+test("a stacked series adds nothing where it has no value or is hidden, and is drawn across only the buckets no series has", () => {
 	// One-minute buckets. Series 0 has no value in bucket 2, which series 1 has; neither has bucket 4.
 	const series: [number, number][][] = [
 		[[0, 90], [60, 90], [180, 90], [300, 90]],
@@ -680,6 +680,13 @@ test("a stacked series adds nothing where it has no value, and is drawn across o
 	const alone = plotPanel(shares, new Set([shares.series[1].key])).series;
 	assert.deepEqual(alone[0].values, [null, null, null, null, null, null]);
 	assert.deepEqual(alone[1].values, [100, 100, 0, 100, undefined, 100]);
+
+	// Without a stack a hidden series moves no other, so it keeps its values: a chart drawn
+	// while it is hidden (after a locale change, say) draws it again when the legend shows it.
+	const apart = savedPanel({ kind: AREA_PANEL, stack: "none" }, series);
+	const [kept] = plotPanel(apart, new Set([apart.series[0].key])).series;
+	assert.deepEqual(kept.values, plotPanel(apart).series[0].values);
+	assert.equal(bridgeNote(apart, { hidden: new Set([apart.series[0].key]), zoom: null }), bridgeNote(savedPanel({ kind: AREA_PANEL, stack: "none" }, series.slice(1))));
 });
 
 test("a saved gap duration draws lines across shorter gaps only, and never across another series' value", () => {
@@ -991,8 +998,12 @@ test("a number panel and a top list draw and color their first value only", () =
 	assert.equal(number.rows.flat().includes(999_999), false);
 	assert.equal(number.paints.flat().filter((paint) => paint !== null).length, 1);
 	assert.match(number.remarks.join(" "), /The result holds 2 values\. A number panel shows only the first, as in SigNoz; the data table has the others\./);
-	// The number panel's data table has the value it does not draw.
+	// The number panel's data table has the value it does not draw, and no threshold colors it: SigNoz compares only the number shown.
 	assert.equal(numberView.tables.flatMap((table) => table.rows.flat()).includes(999_999), true);
+	assert.deepEqual(
+		numberView.tables.flatMap((table) => table.paints.flat()),
+		numberView.tables.flatMap((table) => table.paints.flat().map(() => null)),
+	);
 
 	const [top] = scalar(withPanel("18-panel-top-list", second)).sections;
 	assert.equal(top.form, "bars");

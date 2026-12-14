@@ -604,9 +604,10 @@ function reached(values: (number | null | undefined)[]): { crossed: boolean[]; i
 }
 
 /**
- * What uPlot draws for a panel, with the series the legend hides left out. The
- * tooltip, the data table, and the averages read Panel.series instead, where a
- * missing value stays null.
+ * What uPlot draws for a panel. A series the legend hides adds nothing to a
+ * stack; without one it keeps its values and uPlot hides it. The tooltip, the
+ * data table, and the averages read Panel.series instead, where a missing
+ * value stays null.
  *
  * The SigNoz UI lines every series up on the times any of them has
  * (prepareAlignedData), stacks them counting a missing value as 0
@@ -668,7 +669,8 @@ export function plotPanel(panel: Panel, hidden: ReadonlySet<string> = new Set())
 			const series = panel.series[order[position]];
 			const value = series.values[bucket];
 			let drawn: number | null | undefined;
-			if (hidden.has(series.key)) {
+			if (stacked && hidden.has(series.key)) {
+				// Without a stack uPlot hides the series itself, and it keeps the values it is shown with again.
 				drawn = null;
 			} else if (!line) {
 				// Straight lines and bars break wherever a value is missing.
@@ -736,7 +738,8 @@ export function bridgeNote(panel: Panel, state: PanelState = WHOLE): string | nu
 		return null;
 	}
 	const inside = (bucket: number): boolean => bucket >= shown.first && bucket <= shown.last;
-	const crossed = new Set(plotPanel(panel, state.hidden).series.flatMap((series) => series.crossed.filter(inside))).size;
+	const shownSeries = plotPanel(panel, state.hidden).series.filter((series) => !state.hidden.has(panel.series[series.index].key));
+	const crossed = new Set(shownSeries.flatMap((series) => series.crossed.filter(inside))).size;
 	if (crossed === 0) {
 		return null;
 	}
@@ -1084,11 +1087,13 @@ function buildScalarView(call: ToolInput, requestedTitle: string, data: Json, wa
 		return { kind: "empty", title: requestedTitle || savedTitle || defaultTitle(call, []), context, details, warnings, notes };
 	}
 	const shown = number ? [number.section] : sections.slice(0, MAX_PANELS);
+	// A number panel compares only the number it shows; the table lists the others uncolored.
+	const tables = number && number.values > 1 ? sections.map((section) => ({ ...section, paints: section.paints.map((row) => row.map(() => null)) })) : [];
 	return {
 		kind: "scalar",
 		title: requestedTitle || savedTitle || (shown.length === 1 && shown[0].title !== "" ? shown[0].title : defaultTitle(call, [])),
 		sections: shown,
-		tables: number && number.values > 1 ? sections : [],
+		tables,
 		context,
 		details,
 		omittedSections: number ? 0 : sections.length - shown.length,
