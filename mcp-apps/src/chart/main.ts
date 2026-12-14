@@ -10,7 +10,7 @@
 // saved panel asks for it. A scalar result is plain HTML: a headline number,
 // one bar per row, or a table.
 
-import { App, applyDocumentTheme, applyHostFonts, applyHostStyleVariables } from "@modelcontextprotocol/ext-apps";
+import { App, applyDocumentTheme, applyHostStyleVariables } from "@modelcontextprotocol/ext-apps";
 import type { McpUiHostContext } from "@modelcontextprotocol/ext-apps";
 import uPlot from "uplot";
 
@@ -1342,9 +1342,8 @@ function applyHostContext(context: McpUiHostContext | undefined): boolean {
 	if (context.styles?.variables) {
 		applyHostStyleVariables(context.styles.variables);
 	}
-	if (context.styles?.css?.fonts) {
-		applyHostFonts(context.styles.css.fonts);
-	}
+	// Not the host's font CSS: it can load fonts from the network, which this page never does.
+	// The host's --font-sans still names its family, with local fallbacks in styles.css.
 	if (context.locale) {
 		where = { ...where, locale: context.locale };
 	}

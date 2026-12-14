@@ -69,10 +69,12 @@ body {
 	padding: 0;
 }
 
+/* A host variable is painted with background-color, never the background shorthand, which would load a url() it holds. */
 body {
-	background: var(--color-background-primary);
+	background-color: var(--color-background-primary);
 	color: var(--color-text-primary);
-	font-family: var(--font-sans);
+	/* A host's family name goes first; the page loads no font, so local ones follow it. */
+	font-family: var(--font-sans), system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 	font-size: var(--font-text-sm-size);
 	line-height: var(--font-text-sm-line-height);
 	-webkit-font-smoothing: antialiased;
@@ -130,12 +132,12 @@ body {
 }
 
 .callout.warning {
-	background: var(--color-background-warning);
+	background-color: var(--color-background-warning);
 	color: var(--color-text-warning);
 }
 
 .callout.danger {
-	background: var(--color-background-danger);
+	background-color: var(--color-background-danger);
 	color: var(--color-text-danger);
 }
 
@@ -247,7 +249,7 @@ body {
 }
 
 .bar-row.active {
-	background: var(--color-background-secondary);
+	background-color: var(--color-background-secondary);
 }
 
 .bar-label {
@@ -270,7 +272,7 @@ body {
 	width: calc((100% - 72px) * var(--share, 0));
 	height: 16px;
 	border-radius: 0 4px 4px 0;
-	background: var(--series-1);
+	background-color: var(--series-1);
 }
 
 .bar-value {
@@ -318,7 +320,7 @@ body {
 	padding: 8px 10px;
 	border: var(--border-width-regular) solid var(--color-border-secondary);
 	border-radius: var(--border-radius-md);
-	background: var(--color-background-primary);
+	background-color: var(--color-background-primary);
 	box-shadow: var(--shadow-md);
 	font-size: var(--font-text-xs-size);
 	line-height: var(--font-text-xs-line-height);
@@ -366,7 +368,7 @@ body {
 	width: 12px;
 	height: 2px;
 	border-radius: 1px;
-	background: var(--key-color, var(--series-rest));
+	background-color: var(--key-color, var(--series-rest));
 }
 
 /* A filled mark (a bar or an area) is keyed by a block of its color. */
@@ -422,7 +424,7 @@ body {
 }
 
 .legend-item:hover {
-	background: var(--color-background-secondary);
+	background-color: var(--color-background-secondary);
 }
 
 .legend-item:focus-visible {
@@ -543,7 +545,7 @@ table.scalar .text {
 thead th {
 	position: sticky;
 	top: 0;
-	background: var(--color-background-primary);
+	background-color: var(--color-background-primary);
 	font-weight: var(--font-weight-medium);
 }
 
@@ -558,8 +560,8 @@ tbody tr:last-child td {
 	padding: 8px 10px;
 	overflow: auto;
 	border-radius: var(--border-radius-md);
-	background: var(--color-background-secondary);
-	font-family: var(--font-mono);
+	background-color: var(--color-background-secondary);
+	font-family: var(--font-mono), ui-monospace, monospace;
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
 }

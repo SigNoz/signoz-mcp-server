@@ -13,7 +13,7 @@ make apps        # rebuild internal/mcpapps/assets/ from these sources
 make check-apps  # type-check, test, and fail if the committed build is stale
 ```
 
-`build.mjs` bundles each view with esbuild into one HTML file with script and styles inlined. A view runs in a sandboxed iframe with no origin of its own and declares no origins in `_meta.ui.csp`, so it must not load anything from the network. The output is deterministic: the same sources and lockfile give the same bytes on every platform.
+`build.mjs` bundles each view with esbuild into one HTML file with script and styles inlined. A view runs in a sandboxed iframe with no origin of its own and declares no origins in `_meta.ui.csp`, so it must not load anything from the network. That includes the font CSS a host can send (`styles.css.fonts`): the view does not apply it, and names the host's `--font-sans` family before local fallbacks instead. A host's style variables are painted with `background-color`, never the `background` shorthand, so a `url()` in one loads nothing. The output is deterministic: the same sources and lockfile give the same bytes on every platform.
 
 The built file is committed because `go build` embeds it. After `make apps` changes it, three derived values in `internal/mcp-server/testdata/wire-catalog/` change with it: `size` in `resources-list.json`, and `serializedLength` and `sha256` in `resources-content-inventory.json`. Run `go test ./internal/mcp-server -run TestGuardrail_WireCatalogGoldens`; it names the stale line and the server's value. Edit only those values.
 
