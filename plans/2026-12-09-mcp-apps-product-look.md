@@ -2,7 +2,7 @@
 
 Status: In Progress
 Issue:
-PR:
+PR: https://github.com/SigNoz/signoz-mcp-server/pull/510
 
 ## Context
 
@@ -413,6 +413,26 @@ These fixes were not reviewed again.
   placeholder filled. The other two are the same `Min` on a second panel and a key that matches
   no saved query. No saved color for a log or trace query, a formula, a bar chart, or a pie chart
   was found to check.
+
+### Moved onto the rebased stack
+
+The stack under this work was rebased and fixed while the reviews above ran, so they read an
+older base. The work is now one commit on the stack's head `a307afc0`, in the single PR that
+combines the stack. 23 conflicts in 8 files were resolved by hand:
+
+- A table cell keeps the stack's full counts (`formatTableValue`) with the saved color and the
+  threshold words of this work.
+- `buildPanel` keeps the stack's ranking before the grid is filled and its Other band for a
+  percent chart of more than 50 series, with this work's series identity, per-series partial
+  flags, and a saved color looked up only for a drawn series.
+- A table column's unit follows the stack's rule (the exact key, then the query's name; an empty
+  entry means no unit), read with this work's one column key.
+- A percent panel left with one series stays a percent chart, as the stack decided. Its
+  thresholds are still left out, and the test says so.
+- The view's URI is `chart-v4.html`, one step for the whole PR.
+
+The view's 77 tests and every local check but `check-deps` (a modified shared module cache) pass.
+The merged drawing code was not rendered in a host again, and the merge was not reviewed.
 
 ## Outcome
 
