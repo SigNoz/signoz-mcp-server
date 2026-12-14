@@ -362,13 +362,22 @@ Verification).
 - Finding 9: SigNoz cuts a loop of parents into roots that keep the parent's id. The view's
   `rootReason` is "loop" when the parent is in the result or is the span itself, or when the
   summary says no span is missing; "missing" when the result holds the whole trace; else
-  "unknown", with neutral words. A loop gets its own mark (↺).
+  "unknown", with neutral words. A loop gets its own mark (↺). Source, at the pinned
+  `9a3653e1`: `GetTraceStats` in `pkg/modules/tracedetail/impltracedetail/store.go` sets
+  `has_missing_spans` when a span's non-empty `parent_span_id` is not among the trace's span IDs,
+  and `GetTraceSkeleton` reads the same spans (same trace ID and `ts_bucket_start` window); in
+  `pkg/types/spantypes/trace_skeleton.go` a span becomes a root only when its parent is not among
+  them or is itself, or when `cutParentLoops` cuts it out of a loop. So with `hasMissingSpans`
+  false, a root that names a parent is a self parent or a loop.
 - Finding 12: only SigNoz's `trace_span_not_found` envelope makes a 404 on a span route the
   caller's `spanId`; a router's plain 404 is the upstream error `signoz_get_trace_details` gives.
 - Finding 13: totals go through `traceListTotal` (taken out of `traceSpanList` unchanged), so a
   fractional or negative total is the details tool's shape error, with its WARN. An empty page
   below SigNoz's own total has `incomplete` and no `nextCall`, with the details tool's WARN
-  (`warnEmptyTracePage`, also taken out unchanged).
+  (`warnEmptyTracePage`, also taken out unchanged), logged once per list. That holds for the
+  parents too: an empty parent page says so in the note instead of naming a next call, and the
+  view puts the span at the level its parent count gives, below parents not loaded, not at the top
+  of the trace (found in review before the commit).
 - Finding 14: ancestors are cut and fitted, then listed from the root down; a cut value's path
   now names the place the item has in the result.
 - Finding 15: the focused continuation test replays `pagination.nextCall` against a SigNoz whose

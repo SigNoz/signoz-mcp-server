@@ -271,8 +271,11 @@ function buildTrace(envelope: Json, inputTraceId: string): View {
 	const below = finiteNumber(envelope.descendantCount);
 	if (focusData) {
 		// The span's own place: one level below its nearest parent, with the spans below it that SigNoz counted.
+		// With no parent listed, its level is how many parents it has: a parent page SigNoz returned empty
+		// leaves it below parents not loaded, not at the top of the trace.
 		const parent = ancestors.at(-1);
-		entries.push({ span: focusData, level: parent ? parent.level + 1 : 0, subtree: below, unmarkedFailure: "", detailsLoaded: true });
+		const level = parent ? parent.level + 1 : (finiteNumber(envelope.ancestorCount) ?? 0);
+		entries.push({ span: focusData, level, subtree: below, unmarkedFailure: "", detailsLoaded: true });
 	}
 	const items = asArray(envelope.items).map(readItem).filter((entry): entry is Entry => entry !== null);
 	entries.push(...items);

@@ -283,7 +283,10 @@ func (h *Handler) renderTraceAroundSpan(ctx context.Context, client signozclient
 			holds = "items is empty: no span is below it"
 		}
 		words := fmt.Sprintf("span holds span %s, ancestors its parents from the root down, and %s. Spans beside this path are not loaded; the trace has %v spans.", call.spanID, holds, call.summary["totalSpansCount"])
-		if int64(parents) < ancestorCount {
+		switch {
+		case len(parentItems) == 0 && ancestorCount > 0:
+			words += fmt.Sprintf(" ancestors is empty: SigNoz reported %d parents but listed none.", ancestorCount)
+		case int64(parents) < ancestorCount:
 			words += fmt.Sprintf(" ancestors holds the nearest %d of its %d parents; ancestorPagination.nextCall lists the ones above them.", parents, ancestorCount)
 		}
 		if int64(shown) < descendantCount && len(items) > 0 {

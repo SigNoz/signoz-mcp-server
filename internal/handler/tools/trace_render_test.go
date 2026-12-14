@@ -532,6 +532,20 @@ func TestRenderTrace_ReportsMalformedTotalsAndEmptyPagesAsTheDetailsToolDoes(t *
 	require.Equal(t, map[string]any{"hasMore": false, "incomplete": true}, payload["pagination"])
 	require.Contains(t, allTextBlocks(result), "items is empty: SigNoz reported 4 spans below it but listed none.")
 	require.Contains(t, logs.String(), "Empty trace page before the reported total")
+
+	// The same for a span's parents: no next call, and no note that names one.
+	server, _, logs = renderTraceServer(t, map[string]traceRoute{
+		testTraceBase + "/summary": traceFixture(t, "summary.json"),
+		spans:                      traceFixture(t, "span.json"),
+		spans + "/ancestors":       traceJSON(map[string]any{"total": 4, "items": []any{}}),
+		spans + "/descendants":     traceJSON(map[string]any{"total": 0, "items": []any{}}),
+	})
+	result, payload = renderTrace(t, testCtx(), server, map[string]any{"traceId": testTraceID, "spanId": testSpanID})
+	require.False(t, result.IsError, allTextBlocks(result))
+	require.Equal(t, map[string]any{"hasMore": false, "incomplete": true}, payload["ancestorPagination"])
+	require.Contains(t, allTextBlocks(result), "ancestors is empty: SigNoz reported 4 parents but listed none.")
+	require.NotContains(t, allTextBlocks(result), "ancestorPagination.nextCall")
+	require.Contains(t, logs.String(), "Empty trace page before the reported total")
 }
 
 // As with the chart tools, a client that declared its capabilities without

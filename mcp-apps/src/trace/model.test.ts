@@ -266,6 +266,13 @@ test("a parent list cut below the root starts the waterfall there and says the s
 	assert.ok(view.notes.includes("The waterfall starts below the root: the spans above its first span are not loaded. The tool result's ancestorPagination.nextCall lists them."), view.notes.join("\n"));
 	assert.match(view.notes[0], /with 1 parent above it and no spans below it\. /);
 	assert.equal(Object.fromEntries(spanDetails(view.spans[0], view, "en-US"))["Parent span ID"], "q (not loaded)");
+
+	// A parent page SigNoz returned empty below its own count: the span sits below parents not loaded, not at the top of the trace.
+	const empty = trace(buildView({ traceId: TRACE }, result({ ...envelope, ancestors: [], ancestorCount: 4, ancestorPagination: { hasMore: false, incomplete: true } })));
+	assert.equal(empty.spans[0].id, "s");
+	assert.equal(empty.spans[0].parentNotLoaded, true);
+	assert.equal(empty.spans[0].rootReason, null);
+	assert.ok(empty.notes.includes("The waterfall starts below the root: the spans above its first span are not loaded."), empty.notes.join("\n"));
 });
 
 test("a span whose parent SigNoz has no record of is at the top level and marked", () => {
