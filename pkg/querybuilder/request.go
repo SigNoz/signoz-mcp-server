@@ -241,7 +241,12 @@ func TraceList(start, end int64, opts TraceSearchOptions) (Request, error) {
 		Having:   emptyHaving(),
 	}
 	if opts.OrderExpr != "" {
-		query.Order = &[]orderBy{newOrderBy(opts.OrderExpr, opts.OrderDir)}
+		orderExpr := opts.OrderExpr
+		// A trace row has no timestamp; its latest span time is last_activity_time.
+		if opts.QueryType == QueryTypeBuilderAI && orderExpr == "timestamp" {
+			orderExpr = "trace.last_activity_time"
+		}
+		query.Order = &[]orderBy{newOrderBy(orderExpr, opts.OrderDir)}
 	}
 	if len(opts.SelectFields) > 0 {
 		query.SelectFields = new(append([]FieldKey(nil), opts.SelectFields...))
