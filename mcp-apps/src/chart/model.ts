@@ -1696,13 +1696,13 @@ function buildSavedChart(saved: Saved, data: Json, warnings: string[], notes: st
 }
 
 /**
- * The time axis from min to max, the first and last bucket a chart shows
- * (Unix seconds): the whole result, or the buckets a zoom shows. A bar is
- * centered on its bucket's time, so the axis leaves half a bucket at each end.
- * So does an axis over one bucket: left to itself, uPlot pads a lone time by a
- * share of its value, which for a Unix time is years.
+ * The time axis of a chart: from its first to its last bucket, or a zoom's
+ * (Unix seconds). A bar is centered on its bucket's time, so the axis leaves
+ * half a bucket at each end. So does an axis over one bucket: uPlot widens a
+ * lone time by a day of milliseconds read as seconds, which is years.
  */
-export function timeAxisRange(min: number, max: number, stepSeconds: number, bars: boolean): [number, number] {
+export function timeAxisRange(panel: Pick<Panel, "times">, zoom: Zoom | null, stepSeconds: number, bars: boolean): [number, number] {
+	const [min, max] = zoom ? [zoom.from, zoom.to] : [panel.times[0], panel.times[panel.times.length - 1]];
 	return bars || min === max ? [min - stepSeconds / 2, max + stepSeconds / 2] : [min, max];
 }
 

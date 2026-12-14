@@ -2,329 +2,247 @@ package tools
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
-	"io"
+	"fmt"
 	"log/slog"
 	"net/http"
-	"net/http/httptest"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/SigNoz/signoz-mcp-server/internal/apiclient/apitypes"
-	signozclient "github.com/SigNoz/signoz-mcp-server/internal/client"
 	"github.com/SigNoz/signoz-mcp-server/internal/mcpapps"
 	mcp "github.com/SigNoz/signoz-mcp-server/internal/mcpcontract"
-	logpkg "github.com/SigNoz/signoz-mcp-server/pkg/log"
+	"github.com/SigNoz/signoz-mcp-server/pkg/util"
 )
 
-const (
-	renderedTraceID = "4bf92f3577b34da6a3ce929d0e0e4736"
-	waterfallPath   = "/api/v4/traces/" + renderedTraceID + "/waterfall"
-	traceWebURL     = "https://signoz.example.com/trace/" + renderedTraceID
-
-	// What the SigNoz trace page sends when it opens a trace with no span in its URL.
-	firstLoadRequest = `{"selectedSpanId":"","uncollapsedSpans":[]}`
-)
-
-// answer is one canned upstream response.
-type answer struct {
-	status      int
-	contentType string
-	body        string
-}
-
-func jsonAnswer(body string) answer {
-	return answer{http.StatusOK, "application/json", body}
-}
-
-// routerMissing is SigNoz's router's answer for a path it has no route for.
-var routerMissing = answer{http.StatusNotFound, "text/plain; charset=utf-8", "404 page not found\n"}
-
-// traceSigNoz records what signoz_render_trace asks SigNoz.
-type traceSigNoz struct {
-	mu sync.Mutex
-	// waterfalls holds the body of each waterfall request, in order.
-	waterfalls []string
-}
-
-func (s *traceSigNoz) waterfallRequests() []string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return append([]string(nil), s.waterfalls...)
-}
-
-// newTraceSigNoz serves the waterfall route with each of waterfall in turn (the
-// last one repeats), and a global config
-// whose browser URL gives results a webUrl.
-func newTraceSigNoz(t *testing.T, logger *slog.Logger, waterfall ...answer) (*mcp.Server, *traceSigNoz) {
+// renderTraceServer registers the whole catalog over a SigNoz that answers the
+// trace detail routes as routes says (see traceUpstream), and records each request.
+func renderTraceServer(t *testing.T, routes map[string]traceRoute) (*mcp.Server, *[]string, *bytes.Buffer) {
 	t.Helper()
-	return newTraceSigNozLinked(t, logger, true, waterfall...)
-}
-
-// newTraceSigNozLinked is newTraceSigNoz with or without a browser URL in the global config.
-func newTraceSigNozLinked(t *testing.T, logger *slog.Logger, linked bool, waterfall ...answer) (*mcp.Server, *traceSigNoz) {
-	t.Helper()
-	signoz := &traceSigNoz{}
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		raw, err := io.ReadAll(r.Body)
-		require.NoError(t, err)
-		reply := routerMissing
-		switch {
-		case r.URL.Path == "/api/v1/global/config" && linked:
-			reply = jsonAnswer(`{"status":"success","data":{"external_url":"https://signoz.example.com"}}`)
-		case r.URL.Path == waterfallPath && r.Method == http.MethodPost:
-			signoz.mu.Lock()
-			signoz.waterfalls = append(signoz.waterfalls, string(raw))
-			reply = waterfall[min(len(signoz.waterfalls), len(waterfall))-1]
-			signoz.mu.Unlock()
-		}
-		w.Header().Set("Content-Type", reply.contentType)
-		w.WriteHeader(reply.status)
-		_, _ = w.Write([]byte(reply.body))
-	}))
-	t.Cleanup(upstream.Close)
-	h := newTestHandler(signozclient.NewClient(logpkg.New("error"), upstream.URL, "test-api-key", "SIGNOZ-API-KEY", nil))
-	if logger != nil {
-		h.logger = logger
-	}
+	h, requests := traceUpstream(t, routes)
+	var logs bytes.Buffer
+	h.logger = slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelWarn}))
 	server := newMCPTestServer()
 	h.RegisterAllToolHandlers(server)
-	return server, signoz
+	return server, requests, &logs
 }
 
-// span is a waterfall span as SigNoz returns it, from the generated type.
-func span(id, parent, service, name string, level, subtree int, hasChildren bool, startMillis, durationNanos int) apitypes.SpantypesWaterfallSpan {
-	return apitypes.SpantypesWaterfallSpan{
-		SpanId:           id,
-		ParentSpanId:     parent,
-		TraceId:          renderedTraceID,
-		Name:             name,
-		Resource:         map[string]string{"service.name": service},
-		KindString:       "Server",
-		Level:            level,
-		SubTreeNodeCount: subtree,
-		HasChildren:      hasChildren,
-		TimeUnix:         startMillis,
-		DurationNano:     durationNanos,
-		Attributes:       map[string]any{},
-		Events:           []apitypes.SpantypesEvent{},
-		References:       []apitypes.SpantypesOtelSpanRef{},
+// renderTrace calls the registered tool, for a tenant whose SigNoz is at
+// signoz.example.com, so results carry a webUrl.
+func renderTrace(t *testing.T, ctx context.Context, server *mcp.Server, args map[string]any) (*mcp.CallToolResult, map[string]any) {
+	t.Helper()
+	raw, err := json.Marshal(args)
+	require.NoError(t, err)
+	result := callTool(util.SetSigNozURL(ctx, "https://signoz.example.com"), t, server, renderTraceToolName, string(raw))
+	if result.IsError {
+		return result, nil
+	}
+	var payload map[string]any
+	require.NoError(t, json.Unmarshal([]byte(textContent(t, result)), &payload))
+	return result, payload
+}
+
+// fixtureData is the data object of a recorded trace route response.
+func fixtureData(t *testing.T, name string) map[string]any {
+	t.Helper()
+	var envelope struct {
+		Data map[string]any `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(traceFixture(t, name).body), &envelope))
+	return envelope.Data
+}
+
+func spanIDs(items any) []string {
+	var ids []string
+	for _, item := range items.([]any) {
+		ids = append(ids, item.(map[string]any)["span"].(map[string]any)["span_id"].(string))
+	}
+	return ids
+}
+
+// listItem is a span list item as SigNoz lists it: the span with service.name
+// only, and its place in the tree.
+func listItem(id, parent string, level, subtree int, name string) map[string]any {
+	return map[string]any{
+		"span": map[string]any{
+			"span_id": id, "trace_id": testTraceID, "parent_span_id": parent, "name": name, "kind_string": "Internal",
+			"time_unix": 1795684155621, "duration_nano": 1000000, "has_error": false, "status_code_string": "Unset",
+			"status_message": "", "response_status_code": "", "resource": map[string]any{"service.name": "documents-api"},
+			"attributes": map[string]any{}, "events": []any{}, "references": []any{},
+		},
+		"treeStats": map[string]any{"level": level, "childCount": 1, "subtreeSpanCount": subtree, "ownTimeNano": 0, "errorAncestorCount": 0},
 	}
 }
 
-// waterfallBody is a waterfall response with SigNoz's success envelope.
-func waterfallBody(t *testing.T, trace apitypes.SpantypesGettableWaterfallTrace) string {
-	t.Helper()
-	body, err := json.Marshal(map[string]any{"status": "success", "data": trace})
-	require.NoError(t, err)
-	return string(body)
-}
-
-// A whole trace: SigNoz's span limit is above its two spans, so it returns all of them.
-func wholeTrace(t *testing.T) string {
-	return waterfallBody(t, apitypes.SpantypesGettableWaterfallTrace{
-		StartTimestampMillis: ptr(1797242400000),
-		EndTimestampMillis:   ptr(1797242400090),
-		RootServiceName:      ptr("orders-svc"),
-		TotalSpansCount:      ptr(2),
-		TotalErrorSpansCount: ptr(0),
-		HasMissingSpans:      ptr(false),
-		HasMore:              ptr(false),
-		Spans: &[]apitypes.SpantypesWaterfallSpan{
-			span("a1", "", "orders-svc", "GET /orders", 0, 2, true, 1797242400000, 90000000),
-			span("b2", "a1", "orders-svc", "SELECT orders", 1, 1, false, 1797242400050, 12000000),
-		},
+// With traceId alone, the trace is drawn from its root: SigNoz's summary and
+// the first page of its span list, in tree order, with the trace's span count.
+// The rest is one signoz_get_trace_details call away, with a cursor that tool takes.
+func TestRenderTrace_DrawsATraceFromItsRootInTreeOrder(t *testing.T) {
+	server, requests, logs := renderTraceServer(t, map[string]traceRoute{
+		testTraceBase + "/summary": traceFixture(t, "summary.json"),
+		testTraceBase + "/spans":   traceFixture(t, "spans.json"),
 	})
-}
 
-// block0 is the first block of a result as JSON, without the notes appendNotes
-// copies into it (each test checks its notes by themselves).
-func block0(t *testing.T, result *mcp.CallToolResult) map[string]any {
-	t.Helper()
-	var got map[string]any
-	require.NoError(t, json.Unmarshal([]byte(textContent(t, result)), &got))
-	delete(got, "notes")
-	return got
-}
-
-// requireResultIs checks that block 0 is SigNoz's body with the trace's webUrl added.
-func requireResultIs(t *testing.T, upstream string, result *mcp.CallToolResult) {
-	t.Helper()
-	got := block0(t, result)
-	data, ok := got["data"].(map[string]any)
-	require.True(t, ok, "the result has no data object: %s", textContent(t, result))
-	require.Equal(t, traceWebURL, data["webUrl"], "the result does not link the trace in SigNoz")
-	delete(data, "webUrl")
-	requireJSONEqual(t, upstream, got)
-}
-
-// A trace under SigNoz's span limit comes back whole from one request, the one
-// the SigNoz trace page sends: no span selected and none opened.
-func TestRenderTrace_ReadsAWholeTraceAsTheSigNozTracePageDoes(t *testing.T) {
-	trace := wholeTrace(t)
-	server, signoz := newTraceSigNoz(t, nil, jsonAnswer(trace))
-
-	result := callTool(testCtx(), t, server, renderTraceToolName, `{"traceId":"4bf92f3577b34da6a3ce929d0e0e4736","searchContext":"show me this trace"}`)
+	// A traceparent header is read as the trace it names, as signoz_get_trace_details reads it.
+	result, payload := renderTrace(t, testCtx(), server, map[string]any{"traceId": "00-" + testTraceID + "-00f067aa0ba902b7-01", "searchContext": "show me this trace"})
 
 	require.False(t, result.IsError, allTextBlocks(result))
-	require.Equal(t, []string{firstLoadRequest}, signoz.waterfallRequests())
-	requireResultIs(t, trace, result)
-	require.NotContains(t, allTextBlocks(result), "note:", "a whole trace needs no note")
-	require.Empty(t, structuredNotes(t, result))
+	require.Equal(t, []string{testTraceBase + "/summary?", testTraceBase + "/spans?limit=100"}, *requests)
+	requireJSONEqual(t, mustJSON(t, fixtureData(t, "summary.json")), payload["summary"])
+	requireJSONEqual(t, mustJSON(t, fixtureData(t, "spans.json")["items"]), payload["items"])
+	require.EqualValues(t, 10, payload["total"])
+	require.Equal(t, "https://signoz.example.com/trace/"+testTraceID, payload["webUrl"])
+	const holds = "items holds 3 of the trace's 10 spans, in tree order from the root; the rest are not loaded."
+	require.Contains(t, allTextBlocks(result), holds)
+	require.Contains(t, structuredNotes(t, result), holds+" pagination.nextCall lists the spans that follow. To draw the spans below one span, call signoz_render_trace with its spanId.")
+	require.Empty(t, logs.String(), "a result the view reads logged a warning")
+
+	// The next call is signoz_get_trace_details, and that tool takes it as its own next page.
+	next := payload["pagination"].(map[string]any)["nextCall"].(map[string]any)
+	require.Equal(t, "signoz_get_trace_details", next["tool"])
+	*requests = nil
+	listed := callTool(testCtx(), t, server, "signoz_get_trace_details", mustJSON(t, next["arguments"]))
+	require.False(t, listed.IsError, allTextBlocks(listed))
+	require.Equal(t, []string{testTraceBase + "/spans?offset=3"}, *requests)
 }
 
-// SigNoz lists a parent it has no record of as a placeholder span named
-// "Missing Span"; the result says so, so a model does not report it as an operation.
-func TestRenderTrace_SaysWhatAMissingSpanIs(t *testing.T) {
-	placeholder := span("gone", "", "", "Missing Span", 0, 2, true, 1797242400010, 30000000)
-	placeholder.Resource = map[string]string{}
-	placeholder.KindString = ""
-	trace := waterfallBody(t, apitypes.SpantypesGettableWaterfallTrace{
-		TotalSpansCount: ptr(2),
-		HasMissingSpans: ptr(true),
-		HasMore:         ptr(false),
-		Spans: &[]apitypes.SpantypesWaterfallSpan{
-			span("a1", "", "orders-svc", "GET /orders", 0, 1, false, 1797242400000, 90000000),
-			placeholder,
-			span("b2", "gone", "orders-svc", "SELECT orders", 1, 1, false, 1797242400010, 30000000),
-		},
+// A trace that fits whole says so, and says nothing follows.
+func TestRenderTrace_SaysWhenItHoldsTheWholeTrace(t *testing.T) {
+	whole := traceJSON(map[string]any{"total": 2, "items": []any{listItem("a1", "", 0, 1, "GET /orders"), listItem("b2", "a1", 1, 0, "SELECT orders")}})
+	server, _, _ := renderTraceServer(t, map[string]traceRoute{
+		testTraceBase + "/summary": traceFixture(t, "summary.json"),
+		testTraceBase + "/spans":   whole,
 	})
-	server, _ := newTraceSigNoz(t, nil, jsonAnswer(trace))
 
-	result := callTool(testCtx(), t, server, renderTraceToolName, `{"traceId":"4bf92f3577b34da6a3ce929d0e0e4736"}`)
+	result, payload := renderTrace(t, testCtx(), server, map[string]any{"traceId": testTraceID})
 
 	require.False(t, result.IsError, allTextBlocks(result))
-	requireResultIs(t, trace, result)
-	require.Equal(t, traceMissingSpansNote, resultNotes(t, result))
-	require.Equal(t, []string{traceMissingSpansNote}, structuredNotes(t, result))
+	require.Equal(t, map[string]any{"hasMore": false}, payload["pagination"])
+	require.Contains(t, structuredNotes(t, result), "items holds all 2 spans of the trace, in tree order from the root.")
 }
 
-// Over SigNoz's span limit, the request the trace page opens with returns only
-// the top-level spans, closed. The tool then asks as the page does when a
-// reader opens the root, and says the result is a window, with SigNoz's counts.
-func TestRenderTrace_OpensTheRootOfALargeTrace(t *testing.T) {
-	roots := waterfallBody(t, apitypes.SpantypesGettableWaterfallTrace{
-		TotalSpansCount: ptr(50000),
-		HasMore:         ptr(true),
-		Spans: &[]apitypes.SpantypesWaterfallSpan{
-			span("a1", "", "orders-svc", "GET /orders", 0, 50000, true, 1797242400000, 90000000),
-		},
-	})
-	// SigNoz's stand-in for a parent it has no record of is not one of the trace's spans.
-	standIn := span("gone", "", "", "Missing Span", 0, 2, true, 1797242400070, 5000000)
-	standIn.Resource = map[string]string{}
-	standIn.KindString = ""
-	window := waterfallBody(t, apitypes.SpantypesGettableWaterfallTrace{
-		TotalSpansCount:  ptr(50000),
-		HasMore:          ptr(true),
-		HasMissingSpans:  ptr(true),
-		UncollapsedSpans: &[]string{"a1", "gone"},
-		Spans: &[]apitypes.SpantypesWaterfallSpan{
-			span("a1", "", "orders-svc", "GET /orders", 0, 49998, true, 1797242400000, 90000000),
-			span("b2", "a1", "orders-svc", "SELECT orders", 1, 1, false, 1797242400050, 12000000),
-			span("c3", "a1", "billing-svc", "POST /charge", 1, 49996, true, 1797242400060, 20000000),
-			standIn,
-			span("d4", "gone", "orders-svc", "publish", 1, 1, false, 1797242400070, 5000000),
-		},
+// With spanId, the waterfall opens on that span: its parents from the root
+// down, the span whole with its attributes and events, and the spans below it.
+func TestRenderTrace_CentersOnASpan(t *testing.T) {
+	spans := testTraceBase + "/spans/" + testSpanID
+	// SigNoz lists the parent first.
+	ancestors := traceJSON(map[string]any{"total": 2, "items": []any{listItem("03ad10a0d89b4150", "9720b2d6d4ac4b5c", 1, 8, "ArchiveService.archive"), listItem("9720b2d6d4ac4b5c", "", 0, 9, "POST /api/documents/{id}/archive")}})
+	below := traceJSON(map[string]any{"total": 1, "items": []any{listItem("c3", testSpanID, 3, 0, "retry lock")}})
+	server, requests, _ := renderTraceServer(t, map[string]traceRoute{
+		testTraceBase + "/summary": traceFixture(t, "summary.json"),
+		spans:                      traceFixture(t, "span.json"),
+		spans + "/ancestors":       ancestors,
+		spans + "/descendants":     below,
 	})
 
-	t.Run("a window of top-level spans only", func(t *testing.T) {
-		server, signoz := newTraceSigNoz(t, nil, jsonAnswer(roots), jsonAnswer(window))
+	result, payload := renderTrace(t, testCtx(), server, map[string]any{"traceId": testTraceID, "spanId": testSpanID})
 
-		result := callTool(testCtx(), t, server, renderTraceToolName, `{"traceId":"4bf92f3577b34da6a3ce929d0e0e4736"}`)
-
-		require.False(t, result.IsError, allTextBlocks(result))
-		require.Equal(t, []string{firstLoadRequest, `{"selectedSpanId":"a1","uncollapsedSpans":["a1"]}`}, signoz.waterfallRequests())
-		requireResultIs(t, window, result)
-		const want = "note: this result is a window of a larger trace: SigNoz returned 4 of its 50000 spans, from the root down in tree order. A span with has_children true and no spans listed under it has its children left out. totalSpansCount and totalErrorSpansCount count the whole trace. " +
-			"To read spans the window leaves out, call signoz_search_traces with filter trace_id = '4bf92f3577b34da6a3ce929d0e0e4736' and start and end set to startTimestampMillis and endTimestampMillis. webUrl opens the whole trace in SigNoz."
-		require.Contains(t, allTextBlocks(result), want)
-		require.Contains(t, structuredNotes(t, result), want, "a client that reads only structured content is not told the result is a window")
-	})
-
-	// A span as SigNoz writes it for an LLM call: decoded gen_ai messages, a scope, mixed
-	// attributes, and a field the tool does not read in a type the spec does not give it.
-	// None of it may stop the tool reading the tree.
-	t.Run("top-level spans with fields the tool does not read", func(t *testing.T) {
-		const llmRoots = `{"status":"success","data":{"totalSpansCount":50000,"hasMore":true,"uncollapsedSpans":null,"spans":[` +
-			`{"span_id":"a1","parent_span_id":"","trace_id":"4bf92f3577b34da6a3ce929d0e0e4736","name":"chat gpt-5","kind_string":"Client","level":0,"has_children":true,"sub_tree_node_count":50000,` +
-			`"time_unix":1797242400000,"duration_nano":90000000,"has_error":false,"flags":"0x1","resource":{"service.name":"agent-svc"},"scope":{"name":"openai","version":"2.1.0","attributes":{"sampled":true}},` +
-			`"attributes":{"gen_ai.usage.input_tokens":9007199254740993,"gen_ai.request.model":"gpt-5","retry":{"count":2}},"events":[],"references":[],` +
-			`"formattedInput":[{"role":"user","parts":[{"type":"text","content":"refund order 42"}]}],` +
-			`"formattedOutput":[{"role":"assistant","parts":[{"type":"tool_call","id":"call_1","name":"refund","arguments":{"order":42}}],"finish_reason":"tool_calls"}],"formatterWarnings":["unknown part"]}]}}`
-		server, signoz := newTraceSigNoz(t, nil, jsonAnswer(llmRoots), jsonAnswer(window))
-
-		result := callTool(testCtx(), t, server, renderTraceToolName, `{"traceId":"4bf92f3577b34da6a3ce929d0e0e4736"}`)
-
-		require.False(t, result.IsError, allTextBlocks(result))
-		require.Equal(t, []string{firstLoadRequest, `{"selectedSpanId":"a1","uncollapsedSpans":["a1"]}`}, signoz.waterfallRequests())
-		requireResultIs(t, window, result)
-	})
-
-	// With no browser URL there is no webUrl, and the note does not name one.
-	t.Run("a window with no browser link", func(t *testing.T) {
-		server, _ := newTraceSigNozLinked(t, nil, false, jsonAnswer(window))
-
-		result := callTool(testCtx(), t, server, renderTraceToolName, `{"traceId":"4bf92f3577b34da6a3ce929d0e0e4736"}`)
-
-		require.False(t, result.IsError, allTextBlocks(result))
-		requireJSONEqual(t, window, block0(t, result))
-		require.Contains(t, resultNotes(t, result), "startTimestampMillis and endTimestampMillis.")
-		require.NotContains(t, resultNotes(t, result), "webUrl")
-	})
-
-	t.Run("a window that already shows a span's children", func(t *testing.T) {
-		server, signoz := newTraceSigNoz(t, nil, jsonAnswer(window))
-
-		result := callTool(testCtx(), t, server, renderTraceToolName, `{"traceId":"4bf92f3577b34da6a3ce929d0e0e4736"}`)
-
-		require.False(t, result.IsError, allTextBlocks(result))
-		require.Equal(t, []string{firstLoadRequest}, signoz.waterfallRequests(), "a window with an opened span was read again")
-		requireResultIs(t, window, result)
-		require.Contains(t, allTextBlocks(result), "SigNoz returned 4 of its 50000 spans")
-	})
+	require.False(t, result.IsError, allTextBlocks(result))
+	require.Equal(t, []string{testTraceBase + "/summary?", spans + "?", spans + "/ancestors?limit=1000", spans + "/descendants?limit=100"}, *requests)
+	require.Equal(t, testSpanID, payload["spanId"])
+	require.Equal(t, []string{"9720b2d6d4ac4b5c", "03ad10a0d89b4150"}, spanIDs(payload["ancestors"]), "parents are listed from the root down")
+	requireJSONEqual(t, mustJSON(t, fixtureData(t, "span.json")), payload["span"])
+	require.Equal(t, []string{"c3"}, spanIDs(payload["items"]))
+	require.EqualValues(t, 1, payload["total"])
+	require.Contains(t, structuredNotes(t, result), "span holds span 97adbaac06644874 with its attributes and events, ancestors its parents from the root down, and items 1 of the 1 spans below it, in tree order. Spans beside this path are not loaded; the trace has 10 spans.")
 }
 
-// A call that names no trace is rejected before SigNoz is asked. SigNoz's own
-// errors on the waterfall route keep their codes: an unknown trace is NOT_FOUND, and a refused key is
-// UNAUTHORIZED or PERMISSION_DENIED, so a client re-authenticates or reports it.
-func TestRenderTrace_RejectsAMissingTraceIDAndKeepsSigNozErrors(t *testing.T) {
-	t.Run("no trace ID", func(t *testing.T) {
-		server, signoz := newTraceSigNoz(t, nil, jsonAnswer(wholeTrace(t)))
-
-		result := callTool(testCtx(), t, server, renderTraceToolName, `{"searchContext":"show me the trace"}`)
-
-		require.True(t, result.IsError)
-		require.Equal(t, CodeValidationFailed, resultCode(t, result))
-		require.Contains(t, textContent(t, result), "traceId")
-		require.Empty(t, signoz.waterfallRequests(), "a call with no trace ID reached SigNoz")
+// A span the trace does not have is the caller's mistake, named by field. The
+// trace itself is checked first, so an unknown trace is still NOT_FOUND.
+func TestRenderTrace_RejectsASpanTheTraceDoesNotHave(t *testing.T) {
+	server, requests, _ := renderTraceServer(t, map[string]traceRoute{
+		testTraceBase + "/summary":                traceFixture(t, "summary.json"),
+		testTraceBase + "/spans/0000000000000000": {http.StatusNotFound, `{"status":"error","error":{"code":"trace_span_not_found","message":"span 0000000000000000 not found in trace d9e8e861f9e84ab9b736603684800956"}}`},
 	})
 
+	result, _ := renderTrace(t, testCtx(), server, map[string]any{"traceId": testTraceID, "spanId": "0000000000000000"})
+
+	require.True(t, result.IsError)
+	require.Equal(t, CodeValidationFailed, resultCode(t, result))
+	require.Contains(t, textContent(t, result), `"spanId" "0000000000000000" is not a span of trace `+testTraceID)
+	require.Len(t, *requests, 2, "the lists around a span that does not exist were read")
+}
+
+// SigNoz's errors reach the agent as they do from signoz_get_trace_details:
+// the same code for an unknown trace, a refused or unknown key, and a SigNoz
+// without the trace routes, so a client re-authenticates or reports it alike.
+func TestRenderTrace_ReportsSigNozErrorsAsTheDetailsToolDoes(t *testing.T) {
 	for _, tc := range []struct {
-		name     string
-		reply    answer
-		wantCode string
-		wantText string
+		name  string
+		reply traceRoute
 	}{
-		{"a trace SigNoz does not know", answer{http.StatusNotFound, "application/json", `{"status":"error","error":{"code":"not_found","message":"trace not found"}}`}, CodeNotFound, "trace not found"},
-		{"SigNoz refuses the API key", answer{http.StatusForbidden, "application/json", `{"status":"error","error":{"code":"forbidden","message":"this key cannot read traces"}}`}, CodePermissionDenied, "this key cannot read traces"},
-		{"SigNoz does not know the API key", answer{http.StatusUnauthorized, "application/json", `{"status":"error","error":{"code":"unauthenticated","message":"invalid api key"}}`}, CodeUnauthorized, "invalid api key"},
-		{"a proxy in front of SigNoz refuses the request", answer{http.StatusForbidden, "text/html", "<html><body>Forbidden</body></html>"}, CodePermissionDenied, "permission denied"},
+		{"a trace SigNoz does not know", traceFixture(t, "not_found.json")},
+		{"SigNoz refuses the key", traceRoute{http.StatusForbidden, `{"status":"error","error":{"code":"forbidden","message":"this key cannot read traces"}}`}},
+		{"SigNoz does not know the key", traceRoute{http.StatusUnauthorized, `{"status":"error","error":{"code":"unauthenticated","message":"invalid api key"}}`}},
+		{"a SigNoz whose router has no such route", traceRoute{http.StatusNotFound, "404 page not found\n"}},
+		{"a SigNoz that serves its web app for the route", traceRoute{http.StatusOK, "<!doctype html><html><body></body></html>"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			server, signoz := newTraceSigNoz(t, nil, tc.reply)
+			if tc.name == "a trace SigNoz does not know" {
+				tc.reply.status = http.StatusNotFound
+			}
+			server, requests, _ := renderTraceServer(t, map[string]traceRoute{testTraceBase + "/summary": tc.reply})
 
-			result := callTool(testCtx(), t, server, renderTraceToolName, `{"traceId":"4bf92f3577b34da6a3ce929d0e0e4736"}`)
+			drawn, _ := renderTrace(t, testCtx(), server, map[string]any{"traceId": testTraceID, "spanId": testSpanID})
+			read := callTool(testCtx(), t, server, "signoz_get_trace_details", `{"traceId":"`+testTraceID+`"}`)
 
-			require.True(t, result.IsError, allTextBlocks(result))
-			require.Equal(t, tc.wantCode, resultCode(t, result))
-			require.Contains(t, textContent(t, result), tc.wantText)
-			require.Len(t, signoz.waterfallRequests(), 1)
+			require.True(t, drawn.IsError, allTextBlocks(drawn))
+			require.True(t, read.IsError, allTextBlocks(read))
+			require.Equal(t, resultCode(t, read), resultCode(t, drawn))
+			require.Equal(t, []string{testTraceBase + "/summary?", testTraceBase + "/summary?"}, *requests, "the render call read more than the summary")
 		})
 	}
+}
+
+// A result stays within signoz_get_trace_details' size budget, notes included,
+// and says how many spans it holds and where the rest are.
+func TestRenderTrace_StaysWithinTheSizeBudget(t *testing.T) {
+	long := strings.Repeat("checkout ", 60)
+	var many, chain []any
+	for i := range 100 {
+		many = append(many, listItem(fmt.Sprintf("s%03d", i), "s000", min(i, 1), 0, long+fmt.Sprint(i)))
+	}
+	for i := range 300 {
+		chain = append(chain, listItem(fmt.Sprintf("p%03d", i), fmt.Sprintf("p%03d", i+1), 299-i, 300+i, long))
+	}
+	big := fixtureData(t, "span.json")
+	big["attributes"].(map[string]any)["gen_ai.input.messages"] = strings.Repeat("ünïcode \"quoted\" ", 4000)
+	spans := testTraceBase + "/spans/" + testSpanID
+	server, requests, _ := renderTraceServer(t, map[string]traceRoute{
+		testTraceBase + "/summary": traceFixture(t, "summary.json"),
+		testTraceBase + "/spans":   traceJSON(map[string]any{"total": 5000, "items": many}),
+		spans:                      traceJSON(big),
+		spans + "/ancestors":       traceJSON(map[string]any{"total": 300, "items": chain}),
+		spans + "/descendants":     traceJSON(map[string]any{"total": 5000, "items": many}),
+	})
+	// A client without MCP Apps adds a note; the budget holds with it.
+	ctx := mcpapps.WithSupport(testCtx(), mcpapps.SupportAbsent)
+
+	result, payload := renderTrace(t, ctx, server, map[string]any{"traceId": testTraceID})
+	require.False(t, result.IsError, allTextBlocks(result))
+	require.LessOrEqual(t, traceResultSize(result), traceResultLimit)
+	shown := len(payload["items"].([]any))
+	require.Less(t, shown, 100)
+	require.Contains(t, structuredNotes(t, result), traceNotShownNote)
+	require.Contains(t, allTextBlocks(result), fmt.Sprintf("items holds %d of the trace's 5000 spans", shown))
+	// The next call starts right after the last span shown.
+	*requests = nil
+	next := callTool(testCtx(), t, server, "signoz_get_trace_details", mustJSON(t, payload["pagination"].(map[string]any)["nextCall"].(map[string]any)["arguments"]))
+	require.False(t, next.IsError, allTextBlocks(next))
+	require.Equal(t, []string{fmt.Sprintf("%s/spans?offset=%d", testTraceBase, shown)}, *requests)
+
+	result, payload = renderTrace(t, ctx, server, map[string]any{"traceId": testTraceID, "spanId": testSpanID})
+	require.False(t, result.IsError, allTextBlocks(result))
+	require.LessOrEqual(t, traceResultSize(result), traceResultLimit)
+	parents := payload["ancestors"].([]any)
+	require.Less(t, len(parents), 300)
+	require.Equal(t, "p000", spanIDs(payload["ancestors"])[len(parents)-1], "the parent nearest the span was not kept")
+	require.Contains(t, allTextBlocks(result), fmt.Sprintf("ancestors holds the nearest %d of its 300 parents; the ones above them are not loaded.", len(parents)))
+	require.Contains(t, allTextBlocks(result), "span is shortened to fit; signoz_get_trace_details with traceId and spanId returns it whole.")
+	require.NotEmpty(t, payload["items"], "the spans below the span got no room")
+	require.Contains(t, payload["pagination"].(map[string]any)["nextCall"].(map[string]any)["arguments"], "spanId")
 }
 
 // As with the chart tools, a client that declared its capabilities without
@@ -332,74 +250,81 @@ func TestRenderTrace_RejectsAMissingTraceIDAndKeepsSigNozErrors(t *testing.T) {
 // The note is in the text blocks and in structured content, because some
 // clients read only one of the two.
 func TestRenderTrace_SaysWhenTheClientShowsNoWaterfall(t *testing.T) {
-	{
-		for _, tc := range []struct {
-			name     string
-			support  mcpapps.Support
-			wantNote bool
-		}{
-			{"capabilities without MCP Apps", mcpapps.SupportAbsent, true},
-			{"no capabilities on the request", mcpapps.SupportUnknown, false},
-			{"MCP Apps declared", mcpapps.SupportPresent, false},
-		} {
-			t.Run(tc.name, func(t *testing.T) {
-				server, _ := newTraceSigNoz(t, nil, jsonAnswer(wholeTrace(t)))
-
-				// The registered tool, as the server's middleware hands it what the client declared.
-				result := callTool(mcpapps.WithSupport(testCtx(), tc.support), t, server, renderTraceToolName, `{"traceId":"4bf92f3577b34da6a3ce929d0e0e4736"}`)
-
-				require.False(t, result.IsError, allTextBlocks(result))
-				if tc.wantNote {
-					require.Contains(t, allTextBlocks(result), traceNotShownNote)
-					require.Contains(t, structuredNotes(t, result), traceNotShownNote, "a client that reads only structured content is not told no waterfall is shown")
-				} else {
-					require.NotContains(t, allTextBlocks(result), "MCP Apps")
-					require.NotContains(t, structuredNotes(t, result), traceNotShownNote)
-				}
-				// The spans stay in the first block either way, for the view and for parsers.
-				var got struct {
-					Data map[string]json.RawMessage `json:"data"`
-				}
-				require.NoError(t, json.Unmarshal([]byte(textContent(t, result)), &got))
-				require.NotEmpty(t, got.Data)
+	for _, tc := range []struct {
+		name     string
+		support  mcpapps.Support
+		wantNote bool
+	}{
+		{"capabilities without MCP Apps", mcpapps.SupportAbsent, true},
+		{"no capabilities on the request", mcpapps.SupportUnknown, false},
+		{"MCP Apps declared", mcpapps.SupportPresent, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server, _, _ := renderTraceServer(t, map[string]traceRoute{
+				testTraceBase + "/summary": traceFixture(t, "summary.json"),
+				testTraceBase + "/spans":   traceFixture(t, "spans.json"),
 			})
-		}
+
+			result, payload := renderTrace(t, mcpapps.WithSupport(testCtx(), tc.support), server, map[string]any{"traceId": testTraceID})
+
+			require.False(t, result.IsError, allTextBlocks(result))
+			if tc.wantNote {
+				require.Contains(t, allTextBlocks(result), traceNotShownNote)
+				require.Contains(t, structuredNotes(t, result), traceNotShownNote, "a client that reads only structured content is not told no waterfall is shown")
+			} else {
+				require.NotContains(t, allTextBlocks(result), "MCP Apps")
+			}
+			require.Len(t, payload["items"], 3, "the spans are in the result either way")
+		})
 	}
 }
 
-// The waterfall runs in the user's browser and cannot report a result it
-// could not read, so the server logs one; the result still goes out unchanged.
-func TestRenderTrace_WarnsWhenSigNozReturnsAnotherShape(t *testing.T) {
-	type shape struct {
-		name     string
-		response string
-		wantWarn bool
-	}
-	t.Run("waterfall", func(t *testing.T) {
-		for _, tc := range []shape{
-			{"a whole trace", wholeTrace(t), false},
-			{"spans under another key", `{"status":"success","data":{"totalSpansCount":2,"hasMore":false,"items":[]}}`, true},
-			{"no spans", `{"status":"success","data":{"totalSpansCount":2,"hasMore":false,"spans":null}}`, true},
-			{"a span without its id", `{"status":"success","data":{"totalSpansCount":1,"hasMore":false,"spans":[{"name":"GET /orders","level":0,"references":[]}]}}`, true},
-			{"no total", `{"status":"success","data":{"hasMore":false,"spans":[{"span_id":"a1","level":0,"references":[]}]}}`, true},
-			{"no data", `{"status":"success"}`, true},
-		} {
-			t.Run(tc.name, func(t *testing.T) {
-				var logs bytes.Buffer
-				server, _ := newTraceSigNoz(t, slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelWarn})), jsonAnswer(tc.response))
-
-				result := callTool(testCtx(), t, server, renderTraceToolName, `{"traceId":"4bf92f3577b34da6a3ce929d0e0e4736"}`)
-
-				require.False(t, result.IsError, allTextBlocks(result))
-				// The link goes in data, or at the top when there is no data object.
-				got := block0(t, result)
-				delete(got, "webUrl")
-				if data, ok := got["data"].(map[string]any); ok {
-					delete(data, "webUrl")
-				}
-				requireJSONEqual(t, tc.response, got)
-				require.Equal(t, tc.wantWarn, strings.Contains(logs.String(), traceWaterfallDriftMarker), logs.String())
-			})
-		}
+// SigNoz lists a span whose parent it has no record of at the top of its tree;
+// the result says how to read such a span.
+func TestRenderTrace_SaysWhatASpanWithAMissingParentIs(t *testing.T) {
+	summary := fixtureData(t, "summary.json")
+	summary["hasMissingSpans"] = true
+	server, _, _ := renderTraceServer(t, map[string]traceRoute{
+		testTraceBase + "/summary": traceJSON(summary),
+		testTraceBase + "/spans":   traceFixture(t, "spans.json"),
 	})
+
+	result, _ := renderTrace(t, testCtx(), server, map[string]any{"traceId": testTraceID})
+
+	require.Contains(t, structuredNotes(t, result), "Some spans name a parent SigNoz has no record of: each is listed at treeStats.level 0 with that parent_span_id.")
+}
+
+// The view runs in the user's browser and cannot report a result it could not
+// read, so the server logs one; the result still goes out.
+func TestRenderTrace_WarnsWhenTheViewCannotReadTheResult(t *testing.T) {
+	noBounds := fixtureData(t, "summary.json")
+	delete(noBounds, "endTimestampMillis")
+	unplaced := listItem("a1", "", 0, 0, "GET /orders")
+	delete(unplaced["treeStats"].(map[string]any), "level")
+	for _, tc := range []struct {
+		name     string
+		summary  traceRoute
+		spans    traceRoute
+		wantWarn bool
+	}{
+		{"recorded responses", traceFixture(t, "summary.json"), traceFixture(t, "spans.json"), false},
+		{"a summary without the trace's end", traceJSON(noBounds), traceFixture(t, "spans.json"), true},
+		{"a span without its level", traceFixture(t, "summary.json"), traceJSON(map[string]any{"total": 1, "items": []any{unplaced}}), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server, _, logs := renderTraceServer(t, map[string]traceRoute{testTraceBase + "/summary": tc.summary, testTraceBase + "/spans": tc.spans})
+
+			result, _ := renderTrace(t, testCtx(), server, map[string]any{"traceId": testTraceID})
+
+			require.False(t, result.IsError, allTextBlocks(result))
+			require.Equal(t, tc.wantWarn, strings.Contains(logs.String(), traceRenderDriftMarker), logs.String())
+		})
+	}
+}
+
+func mustJSON(t *testing.T, value any) string {
+	t.Helper()
+	raw, err := json.Marshal(value)
+	require.NoError(t, err)
+	return string(raw)
 }

@@ -218,9 +218,8 @@ Decisions:
   sentences did not. The view's URI stays `ui://signoz/trace-v1.html`, as the tool is unreleased.
 - Size, open: a whole trace now sends up to the span limit (10,000 complete spans by default) to
   the model, against 1,000 before. The server has no result size cap; this one is SigNoz's.
-- Follow-ups, not done: an optional span to center the window on (an additive `spanId` parameter,
-  sent as `selectedSpanId` and opened); remembering per SigNoz that the route is missing, so an
-  older SigNoz does not pay a failed request on every call.
+- Follow-ups, not done then: an optional span to center the window on. Done with main's routes
+  (below).
 
 ### 2026-12-14 — rebased onto the chart PR at `6d79092c` and main at `93043a9d`
 
@@ -232,6 +231,75 @@ Decisions:
   (`9a3653e1`, v0.154.0); the regenerated span type has plain fields, so the test fixtures moved to
   them. `traceId` takes main's description, so the tool cleans the ID as the details tool does
   (dashes, a traceparent header).
+
+### 2026-12-14 — read the trace through main's trace detail routes
+
+Main's `signoz_get_trace_details` (93043a9d) reads the trace detail routes through the generated
+client, with a 40,000-character budget per result and paging. Two implementations of "read one
+trace" are not kept: the waterfall route, its client method, its generated types, and the narrow
+decoder are gone, and `skaff.yml` and `internal/apiclient/` are the chart PR's again.
+
+Sources, at SigNoz `9a3653e19e7acd6c6ed9a2281560e078f86a2ea7` (v0.154.0, `SIGNOZ_SPEC_REF`):
+`docs/api/openapi.yml`; `pkg/modules/tracedetail/impltracedetail/handler.go` and `module.go`;
+`pkg/types/spantypes/trace_span_list.go` (`scopePositions`, `page`, `span`) and
+`trace_skeleton.go` (`Build`, `treeStats`, `cutParentLoops`).
+
+- The list route returns spans in tree order (each span, then the spans below it, earliest root
+  and earliest child first) with `treeStats.level`, `childCount`, and `subtreeSpanCount` (the spans
+  below a span, not counting it), and `total` for the whole scope. The `descendants` and
+  `ancestors` scopes leave the span itself out; `ancestors` lists the parent first. A span with
+  no parent in the trace, or one SigNoz cut out of a loop of parents, is a root at level 0 and
+  keeps the parent's id in `parent_span_id`; there is no "Missing Span" stand-in. A list span has
+  `service.name` as its only resource attribute and empty attributes and events unless fields are
+  selected. An unknown span is a 404 (`trace_span_not_found`) on every span route, after the
+  trace's bounds are read; an unknown trace is the 404 `not_found` of `GetTraceBounds`.
+
+Decision: compose main's pieces, neither wrap the handler nor call the waterfall route.
+
+- Wrapping `signoz_get_trace_details` with fixed arguments was the brief's preference. Its tree
+  listing (`scope: "all"`) gives the spans in tree order with their counts, but not the trace's
+  bounds or `hasMissingSpans` (those are in the summary, which only its overview reads), its notes
+  tell the caller to send `scope`, `view`, `filter`, and `selectFields`, which this tool does not
+  take, and `spanId` alone returns one span, not the spans around it.
+- The waterfall route returns every span whole up to SigNoz's span limit, would keep a second
+  route, and needs its own budget rules.
+- So `signoz_render_trace` calls `GetTraceSummary` and `ListTraceSpans` (and with `spanId`
+  `GetTraceSpan`) through `fetchTrace`, and fits the result with main's `fitTraceItems` (taken
+  out of `traceSpanList` unchanged), `fitTraceSpan`, `cutLongValues`, and `traceResult`.
+  Without `spanId`: summary, then one list page of 100 (`traceRenderListLimit`); the budget keeps
+  about 50 spans of an ordinary size (689 to 727 escaped characters each in the recorded
+  responses). With `spanId`: summary, the span, its ancestors (page of 1,000), and its
+  descendants (page of 100). The span takes at most a third of the room (cut by `fitTraceSpan`),
+  its parents at most half of the rest, nearest first, and the spans below it what is left.
+- The result is the tool's own envelope of SigNoz's shapes: `summary`, `items`, `total`, and with
+  `spanId` `spanId`, `ancestors` (root first), and `span`; `pagination` with `hasMore` and
+  `nextCall`, the `signoz_get_trace_details` call that lists the rest. Its arguments go through
+  that tool's parser and its cursor is made by that tool's list plan (`traceListPlan`, also taken
+  out of `traceSpanList`), so the tool accepts it; a test sends it and checks the offset SigNoz
+  receives. Notes say how many spans the result holds of how many, what is not loaded, and the
+  call that reads it; every note, the no-MCP-Apps note included, goes through `traceResult`.
+- Parameters: `traceId` (cleaned as the details tool cleans it) and `spanId`, with the meaning
+  the vocabulary gives it. No `cursor` or `limit`: the drawing is one call, and the rest of a list
+  is read with the details tool's cursor. A span with more direct children than fit is centered
+  with its first children only; its next call is the details tool's `descendants` cursor.
+- Errors, as main's `signoz_get_trace_details` gives them, checked by one test that calls both
+  tools: the summary is read first, so an unknown trace is `NOT_FOUND` ("trace not found"), 401
+  `UNAUTHORIZED`, 403 `PERMISSION_DENIED`. A SigNoz without the routes gets what main gives: its
+  router's plain 404 is `NOT_FOUND`, and its web app's page `UPSTREAM_ERROR` ("returned an HTML
+  page instead of a JSON API response"). Main has no older-query fallback, and neither does this
+  tool. After the summary, a 404 on a span route is the span: `VALIDATION_FAILED` naming `spanId`.
+- A result missing the trace's bounds, or a listed span without its id, level, or subtree count,
+  logs a WARN (`traceRenderDriftMarker`); a list without `items` or `total` is main's shape error.
+- View: reads the new shape; each span's parent is the nearest span above it one level up;
+  `unloaded` is `subtreeSpanCount` minus each loaded child and the spans below it; a level 0 span
+  that names a parent is marked as SigNoz having no record of the parent, and a span above level
+  0 whose parent is not in the result as its parent not loaded. With `spanId` it opens on that
+  span (`Trace.focus`), set once per result so a host context change keeps the reader's own
+  selection. A listed span's details say its attributes and events are not in the result and name
+  the details call; a span with spans below it not loaded names the render call that draws them.
+  The title's trace ID comes from the result. The rows shape and its tests are gone.
+- Description: 899 of 1,024 bytes. The URI stays `ui://signoz/trace-v1.html`: the tool is
+  unreleased.
 
 ## Reference Links
 

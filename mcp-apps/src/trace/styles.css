@@ -196,12 +196,6 @@
 	background-color: var(--key-color, var(--series-rest));
 }
 
-/* SigNoz's stand-in for a parent it has no record of: an outline where the span would run. */
-.bar.placeholder {
-	border: var(--border-width-regular) dashed var(--color-text-secondary);
-	background-color: transparent;
-}
-
 .row.error .bar {
 	background-color: var(--color-text-danger);
 	box-shadow: 0 0 0 1px var(--color-background-primary), 0 0 0 2px var(--color-text-danger);

@@ -1,21 +1,21 @@
 """A trace drawn by signoz_render_trace, against the pinned release.
 
-The tool reads the trace through SigNoz's waterfall endpoint, the one the SigNoz
-trace page calls, and the trace view draws the tree from fields of that
-response. A renamed field reaches the view as an empty one, which it cannot
+The tool reads the trace detail routes signoz_get_trace_details reads: the
+summary, the span list in tree order, and with spanId the span, its ancestors
+and its descendants. The trace view draws the tree from fields of those
+responses. A renamed field reaches the view as an empty one, which it cannot
 report, so this suite checks each field the view reads on a seeded root span
-and its child. A trace under SigNoz's span limit comes back whole; the window
-of a larger trace is not seeded here.
+and its child.
 """
 
 from fixtures.mcpclient import MCPClient, assert_tool_ok, text_blocks
-from fixtures.results import first_block_json, first_text_block, query_range_rows, result_code
+from fixtures.results import first_block_json, result_code
 from fixtures.telemetry import seed_traces, wait_for
 
 
-def _render(mcp_client: MCPClient, trace_id: str) -> dict:
+def _render(mcp_client: MCPClient, trace_id: str, **extra: str) -> dict:
     return mcp_client.call_tool(
-        "signoz_render_trace", {"searchContext": f"show me trace {trace_id}", "traceId": trace_id}
+        "signoz_render_trace", {"searchContext": f"show me trace {trace_id}", "traceId": trace_id, **extra}
     )
 
 
@@ -29,35 +29,30 @@ def test_a_rendered_trace_carries_the_tree_and_span_fields_the_waterfall_reads(
         result = _render(mcp_client, trace_id)
         if result.get("isError", False):
             return None
-        data = first_block_json(result)["data"]
-        return result if data.get("totalSpansCount") == 2 else None
+        payload = first_block_json(result)
+        return payload if payload["summary"].get("totalSpansCount") == 2 else None
 
-    result = wait_for(both_spans, f"trace {trace_id} with its root and child span")
-    payload = first_block_json(result)
-    data = payload["data"]
+    payload = wait_for(both_spans, f"trace {trace_id} with its root and child span")
+    summary = payload["summary"]
+    assert summary["hasMissingSpans"] is False
+    assert summary["totalErrorSpansCount"] == 1
+    assert payload["total"] == 2 and payload["pagination"]["hasMore"] is False, payload["pagination"]
+    assert "/trace/" in payload.get("webUrl", ""), payload.get("webUrl")
 
-    # The waterfall endpoint answered: the release has it, so the tool did not fall back.
-    assert "waterfall endpoint" not in text_blocks(result), (
-        f"the tool fell back to the details query: {payload.get('notes')}"
-    )
-    assert data["hasMore"] is False, f"a two-span trace came back as a window: {data}"
-    assert data["hasMissingSpans"] is False
-    assert data["totalErrorSpansCount"] == 1
-
-    # The tree in SigNoz's order: the root at level 0 with one span under it, then its child.
-    root, child = data["spans"]
+    # The tree in SigNoz's order: the root at level 0 with one span below it, then its child.
+    root, child = (item["span"] for item in payload["items"])
+    root_stats, child_stats = (item["treeStats"] for item in payload["items"])
     assert (root["name"], child["name"]) == ("e2e-operation", "e2e-operation-child")
-    assert (root["level"], child["level"]) == (0, 1)
-    assert (root["has_children"], child["has_children"]) == (True, False)
-    assert (root["sub_tree_node_count"], child["sub_tree_node_count"]) == (2, 1)
+    assert (root_stats["level"], child_stats["level"]) == (0, 1)
+    assert (root_stats["subtreeSpanCount"], child_stats["subtreeSpanCount"]) == (1, 0)
     assert root["parent_span_id"] == "", f"root span: {root}"
     assert child["parent_span_id"] == root["span_id"], f"child span: {child}"
     assert {root["trace_id"], child["trace_id"]} == {trace_id}
 
     # Starts in Unix milliseconds, durations in nanoseconds: the child runs 50 ms to 150 ms into the root.
     assert child["time_unix"] - root["time_unix"] == 50, (root, child)
-    assert data["startTimestampMillis"] == root["time_unix"]
-    assert data["endTimestampMillis"] - data["startTimestampMillis"] == 250, data
+    assert summary["startTimestampMillis"] == root["time_unix"]
+    assert summary["endTimestampMillis"] - summary["startTimestampMillis"] == 250, summary
     assert (root["duration_nano"], child["duration_nano"]) == (250_000_000, 100_000_000)
     assert (root["kind_string"], child["kind_string"]) == ("Server", "Internal")
     # The seeding marks the root as an error and the child as OK.
@@ -65,20 +60,28 @@ def test_a_rendered_trace_carries_the_tree_and_span_fields_the_waterfall_reads(
     assert (root["status_code_string"], child["status_code_string"]) == ("Error", "Ok")
     assert isinstance(root["status_message"], str)
     assert root["resource"]["service.name"] == service
-    assert root["attributes"]["e2e.marker"] == service
-    assert isinstance(root["events"], list) and isinstance(root["references"], list), f"events and references: {root}"
+    assert isinstance(root["references"], list), f"references: {root}"
 
-    # The same spans as the details tool reads: the waterfall adds the tree, not other spans.
-    direct = assert_tool_ok(
-        mcp_client.call_tool("signoz_get_trace_details", {"searchContext": f"trace {trace_id}", "traceId": trace_id})
+    # Centered on the child: its parent above it, and the child whole with its attributes.
+    centered = first_block_json(assert_tool_ok(_render(mcp_client, trace_id, spanId=child["span_id"])))
+    assert [item["span"]["span_id"] for item in centered["ancestors"]] == [root["span_id"]], centered["ancestors"]
+    assert centered["ancestors"][0]["treeStats"]["level"] == 0
+    assert centered["span"]["span_id"] == child["span_id"]
+    assert centered["span"]["attributes"]["e2e.marker"] == service, centered["span"]
+    assert isinstance(centered["span"]["events"], list)
+    assert centered["items"] == [] and centered["total"] == 0, centered
+
+
+def test_unknown_trace_and_span_ids_are_rejected(mcp_client: MCPClient, test_id: str, telemetry: None) -> None:
+    unknown = _render(mcp_client, "0" * 32)
+    assert unknown.get("isError", False), f"an unknown trace ID returned a trace: {text_blocks(unknown)[:400]}"
+    assert result_code(unknown) == "NOT_FOUND", text_blocks(unknown)[:400]
+
+    (trace_id,) = seed_traces(f"mcp-e2e-{test_id}-span", count=1)
+    wait_for(lambda: not _render(mcp_client, trace_id).get("isError", False), f"trace {trace_id} found by ID")
+    missing = _render(mcp_client, trace_id, spanId="0" * 16)
+    assert missing.get("isError", False), (
+        f"a span the trace does not have returned a trace: {text_blocks(missing)[:400]}"
     )
-    rows = query_range_rows(first_text_block(direct))
-    assert {row["span_id"] for row in rows} == {root["span_id"], child["span_id"]}
-
-
-def test_a_trace_id_signoz_does_not_know_is_not_found(mcp_client: MCPClient) -> None:
-    result = _render(mcp_client, "0" * 32)
-
-    assert result.get("isError", False), f"an unknown trace ID returned a trace: {text_blocks(result)[:400]}"
-    assert result_code(result) == "NOT_FOUND", text_blocks(result)[:400]
-    assert "trace not found" in text_blocks(result)
+    assert result_code(missing) == "VALIDATION_FAILED", text_blocks(missing)[:400]
+    assert '"spanId"' in text_blocks(missing)

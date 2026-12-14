@@ -372,9 +372,6 @@ type CreateSavedViewJSONRequestBody = apitypes.SavedviewtypesPostableSavedView
 // UpdateSavedViewJSONRequestBody defines body for UpdateSavedView for application/json ContentType.
 type UpdateSavedViewJSONRequestBody = apitypes.SavedviewtypesUpdatableSavedView
 
-// GetWaterfallV4JSONRequestBody defines body for GetWaterfallV4 for application/json ContentType.
-type GetWaterfallV4JSONRequestBody = apitypes.SpantypesPostableWaterfall
-
 // QueryRangeV5JSONRequestBody defines body for QueryRangeV5 for application/json ContentType.
 type QueryRangeV5JSONRequestBody = apitypes.Querybuildertypesv5QueryRangeRequest
 
@@ -940,24 +937,6 @@ type ClientInterface interface {
 	//
 	// Corresponds with GET /api/v3/rules (the `ListRulesV3` operationId).
 	ListRulesV3(ctx context.Context, params *ListRulesV3Params, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// GetWaterfallV4WithBody Get waterfall view for a trace
-	//
-	// Returns the waterfall view of spans including all spans if total spans are under a limit, a max count otherwise. Aggregations are dropped compared to v3. A span carrying gen_ai input or output messages also has them decoded into formattedInput and formattedOutput, with formatterWarnings holding what the converter could not resolve.
-	//
-	// Takes any type of body and a specified content type.
-	//
-	// Corresponds with POST /api/v4/traces/{traceID}/waterfall (the `GetWaterfallV4` operationId).
-	GetWaterfallV4WithBody(ctx context.Context, traceID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// GetWaterfallV4 Get waterfall view for a trace
-	//
-	// Returns the waterfall view of spans including all spans if total spans are under a limit, a max count otherwise. Aggregations are dropped compared to v3. A span carrying gen_ai input or output messages also has them decoded into formattedInput and formattedOutput, with formatterWarnings holding what the converter could not resolve.
-	//
-	// Takes a body of the `application/json` content type.
-	//
-	// Corresponds with POST /api/v4/traces/{traceID}/waterfall (the `GetWaterfallV4` operationId).
-	GetWaterfallV4(ctx context.Context, traceID string, body GetWaterfallV4JSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// QueryRangeV5WithBody Query range
 	//
@@ -2087,44 +2066,6 @@ func (c *Client) GetMetricDashboardsV2(ctx context.Context, params *GetMetricDas
 // Corresponds with GET /api/v3/rules (the `ListRulesV3` operationId).
 func (c *Client) ListRulesV3(ctx context.Context, params *ListRulesV3Params, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewListRulesV3Request(c.Server, params)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-// GetWaterfallV4WithBody Get waterfall view for a trace
-//
-// Returns the waterfall view of spans including all spans if total spans are under a limit, a max count otherwise. Aggregations are dropped compared to v3. A span carrying gen_ai input or output messages also has them decoded into formattedInput and formattedOutput, with formatterWarnings holding what the converter could not resolve.
-//
-// Takes any type of body and a specified content type.
-//
-// Corresponds with POST /api/v4/traces/{traceID}/waterfall (the `GetWaterfallV4` operationId).
-func (c *Client) GetWaterfallV4WithBody(ctx context.Context, traceID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewGetWaterfallV4RequestWithBody(c.Server, traceID, contentType, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-// GetWaterfallV4 Get waterfall view for a trace
-//
-// Returns the waterfall view of spans including all spans if total spans are under a limit, a max count otherwise. Aggregations are dropped compared to v3. A span carrying gen_ai input or output messages also has them decoded into formattedInput and formattedOutput, with formatterWarnings holding what the converter could not resolve.
-//
-// Takes a body of the `application/json` content type.
-//
-// Corresponds with POST /api/v4/traces/{traceID}/waterfall (the `GetWaterfallV4` operationId).
-func (c *Client) GetWaterfallV4(ctx context.Context, traceID string, body GetWaterfallV4JSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewGetWaterfallV4Request(c.Server, traceID, body)
 	if err != nil {
 		return nil, err
 	}
@@ -5338,53 +5279,6 @@ func NewListRulesV3Request(server string, params *ListRulesV3Params) (*http.Requ
 	return req, nil
 }
 
-// NewGetWaterfallV4Request calls the generic GetWaterfallV4 builder with application/json body
-func NewGetWaterfallV4Request(server string, traceID string, body GetWaterfallV4JSONRequestBody) (*http.Request, error) {
-	var bodyReader io.Reader
-	buf, err := json.Marshal(body)
-	if err != nil {
-		return nil, err
-	}
-	bodyReader = bytes.NewReader(buf)
-	return NewGetWaterfallV4RequestWithBody(server, traceID, "application/json", bodyReader)
-}
-
-// NewGetWaterfallV4RequestWithBody constructs an http.Request for the GetWaterfallV4 method, with any body, and a specified content type
-func NewGetWaterfallV4RequestWithBody(server string, traceID string, contentType string, body io.Reader) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "traceID", traceID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/api/v4/traces/%s/waterfall", pathParam0)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
-	if err != nil {
-		return nil, err
-	}
-
-	req.Header.Add("Content-Type", contentType)
-
-	return req, nil
-}
-
 // NewQueryRangeV5Request calls the generic QueryRangeV5 builder with application/json body
 func NewQueryRangeV5Request(server string, body QueryRangeV5JSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
@@ -6035,24 +5929,6 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with GET /api/v3/rules (the `ListRulesV3` operationId).
 	ListRulesV3WithResponse(ctx context.Context, params *ListRulesV3Params, reqEditors ...RequestEditorFn) (*ListRulesV3Response, error)
-
-	// GetWaterfallV4WithBodyWithResponse Get waterfall view for a trace
-	//
-	// Returns the waterfall view of spans including all spans if total spans are under a limit, a max count otherwise. Aggregations are dropped compared to v3. A span carrying gen_ai input or output messages also has them decoded into formattedInput and formattedOutput, with formatterWarnings holding what the converter could not resolve.
-	//
-	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
-	//
-	// Corresponds with POST /api/v4/traces/{traceID}/waterfall (the `GetWaterfallV4` operationId).
-	GetWaterfallV4WithBodyWithResponse(ctx context.Context, traceID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*GetWaterfallV4Response, error)
-
-	// GetWaterfallV4WithResponse Get waterfall view for a trace
-	//
-	// Returns the waterfall view of spans including all spans if total spans are under a limit, a max count otherwise. Aggregations are dropped compared to v3. A span carrying gen_ai input or output messages also has them decoded into formattedInput and formattedOutput, with formatterWarnings holding what the converter could not resolve.
-	//
-	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
-	//
-	// Corresponds with POST /api/v4/traces/{traceID}/waterfall (the `GetWaterfallV4` operationId).
-	GetWaterfallV4WithResponse(ctx context.Context, traceID string, body GetWaterfallV4JSONRequestBody, reqEditors ...RequestEditorFn) (*GetWaterfallV4Response, error)
 
 	// QueryRangeV5WithBodyWithResponse Query range
 	//
@@ -9905,88 +9781,6 @@ func (r ListRulesV3Response) ContentType() string {
 	return ""
 }
 
-type GetWaterfallV4Response struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	// JSON200 the response for an HTTP 200 `application/json` response
-	JSON200 *struct {
-		Data   apitypes.SpantypesGettableWaterfallTrace `json:"data"`
-		Status string                                   `json:"status"`
-	}
-	// JSON400 the response for an HTTP 400 `application/json` response
-	JSON400 *apitypes.RenderErrorResponse
-	// JSON401 the response for an HTTP 401 `application/json` response
-	JSON401 *apitypes.RenderErrorResponse
-	// JSON403 the response for an HTTP 403 `application/json` response
-	JSON403 *apitypes.RenderErrorResponse
-	// JSON404 the response for an HTTP 404 `application/json` response
-	JSON404 *apitypes.RenderErrorResponse
-	// JSON500 the response for an HTTP 500 `application/json` response
-	JSON500 *apitypes.RenderErrorResponse
-}
-
-// GetJSON200 returns the response for an HTTP 200 `application/json` response
-func (r GetWaterfallV4Response) GetJSON200() *struct {
-	Data   apitypes.SpantypesGettableWaterfallTrace `json:"data"`
-	Status string                                   `json:"status"`
-} {
-	return r.JSON200
-}
-
-// GetJSON400 returns the response for an HTTP 400 `application/json` response
-func (r GetWaterfallV4Response) GetJSON400() *apitypes.RenderErrorResponse {
-	return r.JSON400
-}
-
-// GetJSON401 returns the response for an HTTP 401 `application/json` response
-func (r GetWaterfallV4Response) GetJSON401() *apitypes.RenderErrorResponse {
-	return r.JSON401
-}
-
-// GetJSON403 returns the response for an HTTP 403 `application/json` response
-func (r GetWaterfallV4Response) GetJSON403() *apitypes.RenderErrorResponse {
-	return r.JSON403
-}
-
-// GetJSON404 returns the response for an HTTP 404 `application/json` response
-func (r GetWaterfallV4Response) GetJSON404() *apitypes.RenderErrorResponse {
-	return r.JSON404
-}
-
-// GetJSON500 returns the response for an HTTP 500 `application/json` response
-func (r GetWaterfallV4Response) GetJSON500() *apitypes.RenderErrorResponse {
-	return r.JSON500
-}
-
-// GetBody returns the raw response body bytes
-func (r GetWaterfallV4Response) GetBody() []byte {
-	return r.Body
-}
-
-// Status returns HTTPResponse.Status
-func (r GetWaterfallV4Response) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r GetWaterfallV4Response) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r GetWaterfallV4Response) ContentType() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Header.Get("Content-Type")
-	}
-	return ""
-}
-
 type QueryRangeV5Response struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -11007,36 +10801,6 @@ func (c *ClientWithResponses) ListRulesV3WithResponse(ctx context.Context, param
 		return nil, err
 	}
 	return ParseListRulesV3Response(rsp)
-}
-
-// GetWaterfallV4WithBodyWithResponse Get waterfall view for a trace
-//
-// Returns the waterfall view of spans including all spans if total spans are under a limit, a max count otherwise. Aggregations are dropped compared to v3. A span carrying gen_ai input or output messages also has them decoded into formattedInput and formattedOutput, with formatterWarnings holding what the converter could not resolve.
-//
-// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
-//
-// Corresponds with POST /api/v4/traces/{traceID}/waterfall (the `GetWaterfallV4` operationId).
-func (c *ClientWithResponses) GetWaterfallV4WithBodyWithResponse(ctx context.Context, traceID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*GetWaterfallV4Response, error) {
-	rsp, err := c.GetWaterfallV4WithBody(ctx, traceID, contentType, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseGetWaterfallV4Response(rsp)
-}
-
-// GetWaterfallV4WithResponse Get waterfall view for a trace
-//
-// Returns the waterfall view of spans including all spans if total spans are under a limit, a max count otherwise. Aggregations are dropped compared to v3. A span carrying gen_ai input or output messages also has them decoded into formattedInput and formattedOutput, with formatterWarnings holding what the converter could not resolve.
-//
-// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
-//
-// Corresponds with POST /api/v4/traces/{traceID}/waterfall (the `GetWaterfallV4` operationId).
-func (c *ClientWithResponses) GetWaterfallV4WithResponse(ctx context.Context, traceID string, body GetWaterfallV4JSONRequestBody, reqEditors ...RequestEditorFn) (*GetWaterfallV4Response, error) {
-	rsp, err := c.GetWaterfallV4(ctx, traceID, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseGetWaterfallV4Response(rsp)
 }
 
 // QueryRangeV5WithBodyWithResponse Query range
@@ -14012,70 +13776,6 @@ func ParseListRulesV3Response(rsp *http.Response) (*ListRulesV3Response, error) 
 			return nil, err
 		}
 		response.JSON403 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
-		var dest apitypes.RenderErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON500 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseGetWaterfallV4Response parses an HTTP response from a GetWaterfallV4WithResponse call
-func ParseGetWaterfallV4Response(rsp *http.Response) (*GetWaterfallV4Response, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &GetWaterfallV4Response{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest struct {
-			Data   apitypes.SpantypesGettableWaterfallTrace `json:"data"`
-			Status string                                   `json:"status"`
-		}
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest apitypes.RenderErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest apitypes.RenderErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON401 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest apitypes.RenderErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON403 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest apitypes.RenderErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON404 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest apitypes.RenderErrorResponse

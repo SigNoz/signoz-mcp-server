@@ -714,16 +714,6 @@ func (s *SigNoz) GetAIFieldKeys(ctx context.Context, searchText, fieldContext, f
 	})
 }
 
-// GetTraceWaterfall reads one trace through the endpoint the SigNoz trace page
-// calls. The request names the selected span and the spans whose children are
-// shown, as the page's own state does.
-func (s *SigNoz) GetTraceWaterfall(ctx context.Context, traceID string, request apitypes.SpantypesPostableWaterfall) (json.RawMessage, error) {
-	s.logger.DebugContext(s.ensureTenantContext(ctx), "Fetching trace waterfall", slog.String("traceId", traceID))
-	return s.callAPI(withReplaySafe(ctx, true), DefaultQueryTimeout, func(ctx context.Context, api *apiclient.Client) (*http.Response, error) {
-		return api.GetWaterfallV4(ctx, traceID, request)
-	})
-}
-
 // CreateDashboardRaw creates a v2 (Perses) dashboard from raw JSON bytes.
 // The MCP server is a pass-through: the v2 API validates the payload
 // (schemaVersion, DisallowUnknownFields, panel/query rules), so the bytes are

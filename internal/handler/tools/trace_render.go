@@ -3,19 +3,22 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
+	"slices"
+	"strings"
 
-	"github.com/SigNoz/signoz-mcp-server/internal/apiclient/apitypes"
 	signozclient "github.com/SigNoz/signoz-mcp-server/internal/client"
 	"github.com/SigNoz/signoz-mcp-server/internal/mcpapps"
 	mcp "github.com/SigNoz/signoz-mcp-server/internal/mcpcontract"
-	"github.com/SigNoz/signoz-mcp-server/pkg/querybuilder"
 	"github.com/SigNoz/signoz-mcp-server/pkg/util"
 )
 
 const (
-	renderTraceToolName = "signoz_render_trace"
+	renderTraceToolName  = "signoz_render_trace"
+	traceDetailsToolName = "signoz_get_trace_details"
 
 	// traceNotShownNote is chartNotShownNote for the waterfall: it goes only on
 	// a result for a client that declared capabilities without MCP Apps.
@@ -25,61 +28,20 @@ const (
 	// for the same reason: the model cannot see whether the host drew it.
 	traceShownRule = "Treat the waterfall as shown unless a note in the result says the client shows none or the user says none appeared: do not draw the same trace again with another tool."
 
-	// traceMissingSpansNote explains the placeholder SigNoz lists for a parent
-	// it has no record of, so a model does not report it as an operation.
-	traceMissingSpansNote = `note: some spans name a parent span SigNoz has no record of. SigNoz lists each such parent as a span named "Missing Span" with no service, and the spans that name it under it.`
+	renderTraceSpanIDParamDescription = "A span ID of the trace to center the waterfall on, such as a failing or slow span from signoz_get_trace_details or a log line. The waterfall opens on that span, with its parents up to the root and the spans below it. Omit it to draw the trace from its root."
 
-	// traceWaterfallDriftMarker is the static log marker for a waterfall response the
-	// view cannot read; grep it in production logs.
-	traceWaterfallDriftMarker = "trace waterfall result is not the shape the trace view reads; the view may show none of it"
+	// traceRenderDriftMarker is the static log marker for a trace result the
+	// waterfall view cannot read; grep it in production logs.
+	traceRenderDriftMarker = "trace render result is missing fields the trace view reads; the view may draw part of it"
+
+	// traceRenderListLimit is the page asked of a span list. The size budget
+	// decides how many of them the result keeps, which is fewer for most traces.
+	traceRenderListLimit = 100
+	// traceRenderAncestorLimit asks for a span's whole chain of parents: SigNoz's largest page.
+	traceRenderAncestorLimit = 1000
+	// traceRenderPaginationRoom is kept for pagination.nextCall, added after the spans are fitted.
+	traceRenderPaginationRoom = 512
 )
-
-// traceWindowNote says a result holds part of a larger trace, with the counts
-// SigNoz gave and where the rest can be read.
-func traceWindowNote(shown, total int, traceID string, linked bool) string {
-	note := fmt.Sprintf("note: this result is a window of a larger trace: SigNoz returned %d of its %d spans, from the root down in tree order. A span with has_children true and no spans listed under it has its children left out. totalSpansCount and totalErrorSpansCount count the whole trace. To read spans the window leaves out, call signoz_search_traces with filter trace_id = %s and start and end set to startTimestampMillis and endTimestampMillis.", shown, total, querybuilder.QuoteFilterLiteral(traceID))
-	if linked {
-		note += " webUrl opens the whole trace in SigNoz."
-	}
-	return note
-}
-
-// missingSpanName is the name SigNoz gives its stand-in for a parent span it
-// has no record of (NewMissingWaterfallSpan in pkg/types/spantypes).
-const missingSpanName = "Missing Span"
-
-// waterfallSummary holds the fields of a waterfall response (SpantypesGettableWaterfallTrace)
-// the tool reads. A span's other fields, gen_ai messages and attributes among
-// them, are not decoded, so no value in them can stop the tool reading these.
-type waterfallSummary struct {
-	HasMore         *bool `json:"hasMore"`
-	HasMissingSpans *bool `json:"hasMissingSpans"`
-	TotalSpansCount *int  `json:"totalSpansCount"`
-	Spans           *[]struct {
-		SpanID       *string                    `json:"span_id"`
-		ParentSpanID string                     `json:"parent_span_id"`
-		Name         string                     `json:"name"`
-		KindString   string                     `json:"kind_string"`
-		Resource     map[string]json.RawMessage `json:"resource"`
-		Level        *int                       `json:"level"`
-		HasChildren  bool                       `json:"has_children"`
-	} `json:"spans"`
-}
-
-// recordedSpans counts the spans of a waterfall response that SigNoz has a
-// record of: not its "Missing Span" stand-ins, which have no service, no
-// kind, and no parent, and which totalSpansCount does not count either.
-func recordedSpans(trace *waterfallSummary) int {
-	missing := trace.HasMissingSpans != nil && *trace.HasMissingSpans
-	count := 0
-	for _, span := range *trace.Spans {
-		standIn := missing && span.Name == missingSpanName && span.ParentSpanID == "" && span.KindString == "" && len(span.Resource) == 0
-		if !standIn {
-			count++
-		}
-	}
-	return count
-}
 
 // RegisterTraceViewHandlers registers signoz_render_trace and the MCP Apps
 // view that draws its result as a waterfall. Like the chart tools, it is the
@@ -93,13 +55,12 @@ func (h *Handler) RegisterTraceViewHandlers(s *mcp.Server) {
 		mcp.WithMeta(mcpapps.ToolMeta(mcpapps.TraceResourceURI)),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
 		mcp.WithDescription(
-			"Use this only when the user asks to see, show, or visualize one trace, such as its waterfall or span timeline. It takes a known trace ID and reads the trace as the SigNoz trace page does: every span in tree order, or for a large trace a window that starts at the root. A client that supports MCP Apps draws the spans for the user as a waterfall: one bar per span in the parent-child tree, placed by start time and duration, with errors marked. "+traceShownRule+" To read a trace's spans while investigating, call signoz_get_trace_details instead, because a client draws a waterfall on every call of this tool. If the trace ID is unknown, find it with signoz_search_traces first."),
+			"Use this only when the user asks to see, show, or visualize one trace, such as its waterfall or span timeline, or the part of it around one span. It returns the trace's summary and its spans in tree order from the root, as many as fit one result; with spanId, that span's parents, the span with its attributes and events, and the spans below it. A client that supports MCP Apps draws them for the user as a waterfall: one bar per span in the parent-child tree, placed by start time and duration, with errors marked. "+traceShownRule+" To read a trace's spans while investigating, call signoz_get_trace_details instead, because a client draws a waterfall on every call of this tool. If the trace ID is unknown, find it with signoz_search_traces first."),
 		mcp.WithString("traceId", mcp.Required(), mcp.Description(traceIDParamDescription)),
+		mcp.WithString("spanId", mcp.Description(renderTraceSpanIDParamDescription)),
 	)
 
-	h.addTool(s, renderTraceTool, func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		return h.handleRenderTrace(ctx, req)
-	})
+	h.addTool(s, renderTraceTool, h.handleRenderTrace)
 
 	traceView := mcp.NewResource(
 		mcpapps.TraceResourceURI,
@@ -122,8 +83,10 @@ func (h *Handler) RegisterTraceViewHandlers(s *mcp.Server) {
 	})
 }
 
-// handleRenderTrace reads the trace through SigNoz's waterfall endpoint, the
-// one the SigNoz trace page calls.
+// handleRenderTrace reads one trace through the trace detail routes that
+// signoz_get_trace_details reads, within its size budget: the summary, then
+// the spans from the root in tree order, or with spanId the span, its parents,
+// and the spans below it.
 func (h *Handler) handleRenderTrace(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	args, errResult := requireArgsMap(req.Params.Arguments)
 	if errResult != nil {
@@ -137,118 +100,194 @@ func (h *Handler) handleRenderTrace(ctx context.Context, req mcp.CallToolRequest
 	if traceID == "" {
 		return validationError("traceId", "cannot be empty after removing spaces and dashes"), nil
 	}
+	spanID, errResult := optionalStringArg(args, "spanId")
+	if errResult != nil {
+		return errResult, nil
+	}
+	spanID = strings.TrimSpace(spanID)
 
-	h.logger.DebugContext(ctx, "Tool called: signoz_render_trace", slog.String("traceId", traceID))
+	h.logger.DebugContext(ctx, "Tool called: signoz_render_trace", slog.String("traceId", traceID), slog.String("spanId", spanID))
 	client, base, errResult := h.getResourceClient(ctx)
 	if errResult != nil {
 		return errResult, nil
 	}
+	webURL, _ := util.ResourceWebURL(base, "trace", traceID)
 
-	body, trace, err := readTraceWaterfall(ctx, client, traceID)
-	if err != nil {
-		h.logUpstreamFailure(ctx, "Failed to read the trace waterfall", err, slog.String("traceId", traceID))
-		return upstreamError(err), nil
-	}
-	_, linked := util.ResourceWebURL(base, "trace", traceID)
-	result := structuredResult(util.InjectWebURL(body, base, "trace", traceID))
-	appendNotes(ctx, h.logger, result, h.waterfallNotes(ctx, trace, traceID, linked)...)
-	if mcpapps.SupportOf(ctx) == mcpapps.SupportAbsent {
-		appendNotes(ctx, h.logger, result, traceNotShownNote)
-	}
-	return result, nil
-}
-
-// readTraceWaterfall asks for the trace as the SigNoz trace page does when it
-// opens one: no span selected and none opened. Over SigNoz's span limit that
-// returns only the trace's top-level spans, closed. The page then shows a root
-// a reader has to open, and this view cannot ask again, so the tool asks as the
-// page does when a reader opens the first top-level span with children: that
-// span selected and opened, which returns a window of the tree from it.
-func readTraceWaterfall(ctx context.Context, client signozclient.Client, traceID string) ([]byte, *waterfallSummary, error) {
-	body, err := client.GetTraceWaterfall(ctx, traceID, apitypes.SpantypesPostableWaterfall{SelectedSpanId: ptr(""), UncollapsedSpans: &[]string{}})
-	if err != nil {
-		return nil, nil, err
-	}
-	trace := decodeWaterfall(body)
-	open := waterfallSpanToOpen(trace)
-	if open == "" {
-		return body, trace, nil
-	}
-	body, err = client.GetTraceWaterfall(ctx, traceID, apitypes.SpantypesPostableWaterfall{SelectedSpanId: ptr(open), UncollapsedSpans: &[]string{open}})
-	if err != nil {
-		return nil, nil, err
-	}
-	return body, decodeWaterfall(body), nil
-}
-
-// decodeWaterfall reads the counts and the tree of a waterfall response, or
-// returns nil when the body is not one. The body itself goes to the caller
-// unchanged, so a field the summary lacks is kept.
-func decodeWaterfall(body []byte) *waterfallSummary {
-	var envelope struct {
-		Data *waterfallSummary `json:"data"`
-	}
-	if err := json.Unmarshal(body, &envelope); err != nil {
-		return nil
-	}
-	return envelope.Data
-}
-
-// waterfallSpanToOpen returns the span to open when a windowed response holds
-// no span with its children under it, or "" when the response needs no second read.
-func waterfallSpanToOpen(trace *waterfallSummary) string {
-	if trace == nil || trace.HasMore == nil || !*trace.HasMore || trace.Spans == nil {
-		return ""
-	}
-	spans := *trace.Spans
-	level := func(i int) int {
-		if spans[i].Level == nil {
-			return 0
-		}
-		return *spans[i].Level
-	}
-	for i := 1; i < len(spans); i++ {
-		if level(i) > level(i-1) {
-			return ""
-		}
-	}
-	for _, span := range spans {
-		if span.HasChildren && span.SpanID != nil && *span.SpanID != "" {
-			return *span.SpanID
-		}
-	}
-	return ""
-}
-
-// waterfallNotes says what a model must know to read a waterfall response, and
-// logs a WARN when the response is not the shape the view reads: the view runs
-// in the user's browser and cannot report it.
-func (h *Handler) waterfallNotes(ctx context.Context, trace *waterfallSummary, traceID string, linked bool) []string {
-	spansReadable := trace != nil && trace.Spans != nil
-	if spansReadable {
-		for _, span := range *trace.Spans {
-			if span.SpanID == nil || *span.SpanID == "" || span.Level == nil {
-				spansReadable = false
-				break
-			}
-		}
-	}
-	if !spansReadable || trace.TotalSpansCount == nil || trace.HasMore == nil {
-		h.logger.WarnContext(ctx, traceWaterfallDriftMarker,
-			slog.Bool("data", trace != nil),
-			slog.Bool("spans.readable", spansReadable),
-			slog.Bool("totalSpansCount", trace != nil && trace.TotalSpansCount != nil),
-			slog.Bool("hasMore", trace != nil && trace.HasMore != nil))
-	}
-	if trace == nil {
-		return nil
+	// The summary first: as on signoz_get_trace_details, its 404 is an unknown trace.
+	summary, errResult := h.fetchTrace(ctx, traceID, "summary", nil, func() (json.RawMessage, error) {
+		return client.GetTraceSummary(ctx, traceID)
+	})
+	if errResult != nil {
+		return errResult, nil
 	}
 	var notes []string
-	if trace.HasMore != nil && *trace.HasMore && trace.Spans != nil && trace.TotalSpansCount != nil {
-		notes = append(notes, traceWindowNote(recordedSpans(trace), *trace.TotalSpansCount, traceID, linked))
+	if mcpapps.SupportOf(ctx) == mcpapps.SupportAbsent {
+		notes = append(notes, traceNotShownNote)
 	}
-	if trace.HasMissingSpans != nil && *trace.HasMissingSpans {
-		notes = append(notes, traceMissingSpansNote)
+	if spanID == "" {
+		return h.renderTraceFromRoot(ctx, client, traceID, summary, webURL, notes), nil
+	}
+	return h.renderTraceAroundSpan(ctx, client, traceID, spanID, summary, webURL, notes), nil
+}
+
+func (h *Handler) renderTraceFromRoot(ctx context.Context, client signozclient.Client, traceID string, summary map[string]any, webURL string, notes []string) *mcp.CallToolResult {
+	list, errResult := h.fetchTrace(ctx, traceID, "spans", map[string]string{"items": "array", "total": "number"}, func() (json.RawMessage, error) {
+		return client.ListTraceSpans(ctx, traceID, "", "", "", "", nil, 0, traceRenderListLimit)
+	})
+	if errResult != nil {
+		return errResult
+	}
+	total, _, _ := looseInt(list["total"])
+	payload := map[string]any{"summary": summary, "total": total}
+	items, _ := list["items"].([]any)
+	shown, cut, fitNotes, _ := fitTraceItems(items, "items", traceRenderRoom(payload, webURL))
+	payload["items"] = shown
+
+	more := int64(len(shown)) < total
+	payload["pagination"] = traceRenderPagination(more, map[string]any{"traceId": traceID, "scope": traceScopeAll}, len(shown))
+	if more {
+		notes = append(notes, fmt.Sprintf("items holds %d of the trace's %d spans, in tree order from the root; the rest are not loaded. pagination.nextCall lists the spans that follow. To draw the spans below one span, call signoz_render_trace with its spanId.", len(shown), total))
+	} else {
+		notes = append(notes, fmt.Sprintf("items holds all %d spans of the trace, in tree order from the root.", total))
+	}
+	notes = append(notes, traceRenderCommonNotes(summary, cut, fitNotes)...)
+	h.warnUnreadableRender(ctx, traceID, summary, shown)
+	return h.traceResult(ctx, payload, webURL, notes)
+}
+
+func (h *Handler) renderTraceAroundSpan(ctx context.Context, client signozclient.Client, traceID, spanID string, summary map[string]any, webURL string, notes []string) *mcp.CallToolResult {
+	// After the summary the trace exists, so a 404 on a span route is the span.
+	fetch := func(route string, required map[string]string, call func() (json.RawMessage, error)) (map[string]any, *mcp.CallToolResult) {
+		var failed error
+		data, errResult := h.fetchTrace(ctx, traceID, route, required, func() (json.RawMessage, error) {
+			body, err := call()
+			failed = err
+			return body, err
+		})
+		var status *signozclient.HTTPStatusError
+		if errResult != nil && errors.As(failed, &status) && status.StatusCode == http.StatusNotFound {
+			return nil, validationErrorf("spanId", "%q is not a span of trace %s. Find its span IDs with signoz_get_trace_details, or omit spanId to draw the trace from its root", spanID, traceID)
+		}
+		return data, errResult
+	}
+	span, errResult := fetch("span", nil, func() (json.RawMessage, error) {
+		return client.GetTraceSpan(ctx, traceID, spanID)
+	})
+	if errResult != nil {
+		return errResult
+	}
+	listed := map[string]string{"items": "array", "total": "number"}
+	ancestors, errResult := fetch("spans", listed, func() (json.RawMessage, error) {
+		return client.ListTraceSpans(ctx, traceID, spanID, "ancestors", "", "", nil, 0, traceRenderAncestorLimit)
+	})
+	if errResult != nil {
+		return errResult
+	}
+	below, errResult := fetch("spans", listed, func() (json.RawMessage, error) {
+		return client.ListTraceSpans(ctx, traceID, spanID, "descendants", "", "", nil, 0, traceRenderListLimit)
+	})
+	if errResult != nil {
+		return errResult
+	}
+
+	ancestorTotal, _, _ := looseInt(ancestors["total"])
+	total, _, _ := looseInt(below["total"])
+	payload := map[string]any{"summary": summary, "spanId": spanID, "total": total}
+	room := traceRenderRoom(payload, webURL)
+
+	// The span takes up to a third of the room, its parents up to half of the
+	// rest, and the spans below it whatever is left.
+	var cut traceCuts
+	var fitNotes []string
+	original := encodeJSON(span)
+	if clientLen(original) > room/3 {
+		cut, fitNotes = fitTraceSpan(span, "span", original, room/3, traceValueCut)
+		fitNotes = append(fitNotes, "span is shortened to fit; signoz_get_trace_details with traceId and spanId returns it whole.")
+	}
+	payload["span"] = span
+	room -= clientLen(encodeJSON(span))
+
+	// SigNoz lists the parent first. The nearest parents are kept when the chain
+	// is too long, and the result lists them from the top down.
+	parentItems, _ := ancestors["items"].([]any)
+	parents, parentCut, parentNotes, _ := fitTraceItems(parentItems, "ancestors", room/2)
+	slices.Reverse(parents)
+	payload["ancestors"] = parents
+	room -= clientLen(encodeJSON(parents))
+
+	items, _ := below["items"].([]any)
+	shown, itemCut, itemNotes, _ := fitTraceItems(items, "items", room)
+	payload["items"] = shown
+	cut = append(append(cut, parentCut...), itemCut...)
+	fitNotes = append(append(fitNotes, parentNotes...), itemNotes...)
+
+	more := int64(len(shown)) < total
+	payload["pagination"] = traceRenderPagination(more, map[string]any{"traceId": traceID, "spanId": spanID, "scope": "descendants"}, len(shown))
+	words := fmt.Sprintf("span holds span %s with its attributes and events, ancestors its parents from the root down, and items %d of the %d spans below it, in tree order. Spans beside this path are not loaded; the trace has %v spans.", spanID, len(shown), total, summary["totalSpansCount"])
+	if int64(len(parents)) < ancestorTotal {
+		words += fmt.Sprintf(" ancestors holds the nearest %d of its %d parents; the ones above them are not loaded.", len(parents), ancestorTotal)
+	}
+	if more {
+		words += " pagination.nextCall lists the spans below it that are not loaded."
+	}
+	notes = append(notes, words)
+	notes = append(notes, traceRenderCommonNotes(summary, cut, fitNotes)...)
+	h.warnUnreadableRender(ctx, traceID, summary, append(slices.Clone(parents), shown...))
+	return h.traceResult(ctx, payload, webURL, notes)
+}
+
+// traceRenderRoom is what is left of the size budget for spans after the rest
+// of the payload and its link. traceNoteRoom holds the notes.
+func traceRenderRoom(payload map[string]any, webURL string) int {
+	return traceResultLimit - traceNoteRoom - traceRenderPaginationRoom - clientLen(encodeJSON(payload)) - clientLen([]byte(webURL))
+}
+
+// traceRenderPagination says whether a list goes on, and the
+// signoz_get_trace_details call that reads the rest: arguments parsed by that
+// tool's parser and a cursor made by its list plan, so the tool accepts it.
+func traceRenderPagination(more bool, next map[string]any, offset int) map[string]any {
+	pagination := map[string]any{"hasMore": more}
+	if !more {
+		return pagination
+	}
+	call, errResult := parseTraceDetailsCall(next)
+	if errResult != nil {
+		return pagination
+	}
+	_, _, kind := traceListPlan(call)
+	next["cursor"] = encodeTraceCursor(traceCursor{Kind: kind, Offset: offset})
+	pagination["nextCall"] = map[string]any{"tool": traceDetailsToolName, "arguments": next}
+	return pagination
+}
+
+// traceRenderCommonNotes are the notes of either kind of result: what a
+// listed span leaves out, a parent SigNoz has no record of, and cut values.
+func traceRenderCommonNotes(summary map[string]any, cut traceCuts, fitNotes []string) []string {
+	notes := []string{"A listed span has service.name and no other attributes or events; signoz_get_trace_details with traceId and spanId returns them. A span whose treeStats.subtreeSpanCount is more than the spans listed under it has spans below it that are not loaded."}
+	if summary["hasMissingSpans"] == true {
+		notes = append(notes, "Some spans name a parent SigNoz has no record of: each is listed at treeStats.level 0 with that parent_span_id.")
+	}
+	notes = append(notes, fitNotes...)
+	if len(cut) > 0 {
+		notes = append(notes, cut.note())
 	}
 	return notes
+}
+
+// warnUnreadableRender logs when a result lacks fields the view reads: the
+// view runs in the user's browser and cannot report it.
+func (h *Handler) warnUnreadableRender(ctx context.Context, traceID string, summary map[string]any, items []any) {
+	bounds := jsonKind(summary["startTimestampMillis"]) == "number" && jsonKind(summary["endTimestampMillis"]) == "number"
+	unreadable := 0
+	for _, item := range items {
+		obj, _ := item.(map[string]any)
+		span, _ := obj["span"].(map[string]any)
+		stats, _ := obj["treeStats"].(map[string]any)
+		if jsonKind(span["span_id"]) != "string" || jsonKind(stats["level"]) != "number" || jsonKind(stats["subtreeSpanCount"]) != "number" {
+			unreadable++
+		}
+	}
+	if !bounds || unreadable > 0 {
+		h.logger.WarnContext(ctx, traceRenderDriftMarker, slog.String("traceId", traceID), slog.Bool("bounds", bounds), slog.Int("unreadableSpans", unreadable))
+	}
 }

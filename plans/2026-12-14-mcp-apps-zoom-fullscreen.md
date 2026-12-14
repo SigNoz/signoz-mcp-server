@@ -110,6 +110,10 @@ change before this one).
   It became `timeAxisRange(min, max, step, bars)`, the x range of every chart: half a bucket each
   side when the shown buckets are one (a one-bucket chart or a zoom to one bucket, which `zoomTo`
   allows on a chart beside one with two) or when the chart is bars. One test covers both.
+- Corrected after drawing it: the first version read the shown range from uPlot's `min` and
+  `max`, but uPlot widens a lone time by 86,400 / 0.001 seconds (about 2.7 years) before it calls
+  the range, so a one-bucket chart still had an axis years wide (drawn in headless Chromium).
+  `timeAxisRange` now takes the panel's buckets and the zoom, never uPlot's arguments.
 - The chart PR's font and style-variable fix is the same fix as this plan's: the chrome is in
   `src/shared/theme.css`, so the base's edits to `chart/styles.css` were taken there, and both
   views apply no host font CSS and paint host variables with `background-color`.

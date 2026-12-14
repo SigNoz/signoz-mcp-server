@@ -8688,11 +8688,15 @@
             "openWorldHint": true,
             "readOnlyHint": true
           },
-          "description": "Use this only when the user asks to see, show, or visualize one trace, such as its waterfall or span timeline. It takes a known trace ID and reads the trace as the SigNoz trace page does: every span in tree order, or for a large trace a window that starts at the root. A client that supports MCP Apps draws the spans for the user as a waterfall: one bar per span in the parent-child tree, placed by start time and duration, with errors marked. Treat the waterfall as shown unless a note in the result says the client shows none or the user says none appeared: do not draw the same trace again with another tool. To read a trace's spans while investigating, call signoz_get_trace_details instead, because a client draws a waterfall on every call of this tool. If the trace ID is unknown, find it with signoz_search_traces first.",
+          "description": "Use this only when the user asks to see, show, or visualize one trace, such as its waterfall or span timeline, or the part of it around one span. It returns the trace's summary and its spans in tree order from the root, as many as fit one result; with spanId, that span's parents, the span with its attributes and events, and the spans below it. A client that supports MCP Apps draws them for the user as a waterfall: one bar per span in the parent-child tree, placed by start time and duration, with errors marked. Treat the waterfall as shown unless a note in the result says the client shows none or the user says none appeared: do not draw the same trace again with another tool. To read a trace's spans while investigating, call signoz_get_trace_details instead, because a client draws a waterfall on every call of this tool. If the trace ID is unknown, find it with signoz_search_traces first.",
           "inputSchema": {
             "properties": {
               "searchContext": {
                 "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "type": "string"
+              },
+              "spanId": {
+                "description": "A span ID of the trace to center the waterfall on, such as a failing or slow span from signoz_get_trace_details or a log line. The waterfall opens on that span, with its parents up to the root and the spans below it. Omit it to draw the trace from its root.",
                 "type": "string"
               },
               "traceId": {

@@ -1011,12 +1011,15 @@ test("a number panel and a top list draw and color their first value only", () =
 });
 
 test("a chart with one bucket spans that bucket, also when a zoom shows one bucket", () => {
-	// min and max are the first and last bucket shown, of the result or of a zoom.
-	assert.deepEqual(timeAxisRange(1_800_000_000, 1_800_000_000, 60, false), [1_799_999_970, 1_800_000_030]);
-	assert.deepEqual(timeAxisRange(1_800_000_000, 1_800_000_060, 60, false), [1_800_000_000, 1_800_000_060]);
+	const one = { times: [1_800_000_000] };
+	const two = { times: [1_800_000_000, 1_800_000_060] };
+	assert.deepEqual(timeAxisRange(one, null, 60, false), [1_799_999_970, 1_800_000_030]);
+	assert.deepEqual(timeAxisRange(two, null, 60, false), [1_800_000_000, 1_800_000_060]);
+	// A zoom to one bucket, beside a chart with two buckets in the range.
+	assert.deepEqual(timeAxisRange(two, { from: 1_800_000_060, to: 1_800_000_060 }, 60, false), [1_800_000_030, 1_800_000_090]);
 	// A bar is centered on its bucket, so a bar chart always leaves half a bucket at each end.
-	assert.deepEqual(timeAxisRange(1_800_000_000, 1_800_000_060, 60, true), [1_799_999_970, 1_800_000_090]);
-	assert.deepEqual(timeAxisRange(1_800_000_000, 1_800_000_000, 60, true), [1_799_999_970, 1_800_000_030]);
+	assert.deepEqual(timeAxisRange(two, null, 60, true), [1_799_999_970, 1_800_000_090]);
+	assert.deepEqual(timeAxisRange(one, null, 60, true), [1_799_999_970, 1_800_000_030]);
 });
 
 test("a saved table panel stays a table, with each column's legend and unit", () => {

@@ -324,21 +324,21 @@ host's font CSS included. Beyond the handshake and its size reports, the one thi
 of the host is the chart view's request to enter or leave full screen, made only when the host
 lists that display mode. The model that turns a result into what the page draws is plain
 TypeScript tested with `node --test`: the chart's against results captured from SigNoz, the
-trace's against synthetic span rows in the shape SigNoz returns. `tests/e2e/tests/` has
+trace's against synthetic span list items in the shape SigNoz returns. `tests/e2e/tests/` has
 `test_render_chart.py`, `test_render_panel.py`, and `test_render_trace.py`, which check the
 fields the views read against the pinned release. A host may cache a page by its URI, so each
 change to it ships under the next `chart-vN.html` or `trace-vN.html`.
 
-`signoz_render_trace` (`internal/handler/tools/trace_render.go`) reads the trace through SigNoz's
-trace waterfall endpoint (`POST /api/v4/traces/{traceID}/waterfall`, the `GetWaterfallV4`
-operation of the generated client), the one the SigNoz trace page calls. It sends what the page
-sends when it opens a trace, no span selected and none opened. Above SigNoz's span limit that
-returns only the trace's top-level spans, closed, so the tool asks once more as the page does when
-a reader opens the first top-level span with children, which returns a window of the tree from it.
-The result is SigNoz's response with the trace's `webUrl`, and a note when it is a window.
-SigNoz's errors, an unknown trace's 404 and 401 and 403 included, go back through
-`upstreamError`. A successful response the waterfall cannot read is logged as a WARN. The view
-(`mcp-apps/src/trace/model.ts`) draws a waterfall response as SigNoz ordered and leveled it;
+`signoz_render_trace` (`internal/handler/tools/trace_render.go`) reads the trace detail routes
+that `signoz_get_trace_details` reads, through the same client functions and helpers
+(`fetchTrace`, `fitTraceItems`, `fitTraceSpan`, `traceResult`), so it shares that tool's
+40,000-character budget, its value cuts, and its errors. It reads the trace's summary first, so
+an unknown trace is `NOT_FOUND` as there; then the first page of the span list in tree order, or
+with `spanId` the span, its ancestors, and its descendants, where a 404 is the span and a
+`VALIDATION_FAILED` error names `spanId`. When more spans follow, the result names the
+`signoz_get_trace_details` call that lists them, with a cursor made by that tool's own list plan
+(`traceListPlan`). A result missing a field the view reads is logged as a WARN. The view
+(`mcp-apps/src/trace/model.ts`) draws the spans in SigNoz's tree order and levels;
 `tests/e2e/tests/test_render_trace.py` checks the fields it reads against the pinned release.
 
 `signoz_render_panel` (`internal/handler/tools/panels.go`) draws one panel of a saved dashboard.

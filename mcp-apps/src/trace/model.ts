@@ -1,44 +1,32 @@
 // Turns a signoz_render_trace call (its arguments and its result) into the
 // rows of a waterfall. Plain data in and out, so it runs under `node --test`.
 //
-// The result is SigNoz's trace waterfall response (POST /api/v4/traces/{id}/waterfall,
-// pkg/types/spantypes/waterfall_trace.go and waterfall_span.go at v0.151.0):
-// the spans in tree order, each with its depth, either the whole trace or,
-// above SigNoz's span limit, a window of it from the root down.
+// The result holds SigNoz's trace detail routes as signoz_get_trace_details
+// reads them (pkg/types/spantypes trace_summary.go, trace_span_list.go and
+// span.go at the pinned release):
 //
-//   data.spans[]                               in tree order: each span, then its shown children
-//     .span_id, .parent_span_id, .trace_id     "" for the parent of a root
-//     .level                                   0 at the top
-//     .has_children, .sub_tree_node_count      whether it has children, and its subtree's spans, itself included
-//     .time_unix                               its start, Unix milliseconds
-//     .name, .kind_string, .duration_nano, .has_error, .status_code_string, .status_message
-//     .resource["service.name"], .attributes   maps
-//     .events[]   {name, timeUnixNano, attributeMap}
-//     .references[]  {traceId, spanId, refType}
-//   data.totalSpansCount, .totalErrorSpansCount   the whole trace
-//   data.startTimestampMillis, .endTimestampMillis
-//   data.hasMore                               set for a window: the response is not the whole trace
-//   data.hasMissingSpans                       some span names a parent SigNoz has no record of; SigNoz
-//                                              lists that parent as a span named "Missing Span"
+//   summary                                    GET /traces/{id}/summary
+//     .startTimestampMillis, .endTimestampMillis   the whole trace, Unix milliseconds
+//     .totalSpansCount, .totalErrorSpansCount, .hasMissingSpans
+//   items[]                                    a span list in tree order: each span, then the spans below it
+//     .span   .span_id, .parent_span_id, .trace_id, .name, .kind_string, .time_unix (Unix ms),
+//             .duration_nano, .has_error, .status_code_string, .status_message,
+//             .resource (service.name only), .attributes and .events (empty: not selected), .references
+//     .treeStats  .level (0 for a root), .subtreeSpanCount (spans below it), .childCount
+//     .unmarkedFailureKind                     set when a span reports a failure without the error flag
+//   total                                      the spans items was cut from
+//   spanId, ancestors[], span                  with spanId: the span's parents from the root down
+//                                              (list items), and the span with every attribute and event
+//   pagination.nextCall                        the signoz_get_trace_details call that reads the rest
 //
-// A SigNoz without that endpoint gets what signoz_get_trace_details returns:
-// SigNoz's raw query_range envelope, one row per span, newest first, at most 1,000 rows.
-//
-//   data.type                                  "raw"
-//   data.data.results[].nextCursor             "" when there are no more rows
-//   data.data.results[].rows[].data            one span:
-//     .timestamp                               its start, RFC 3339 with nanoseconds
-//     .span_id, .parent_span_id, .trace_id     "" for the parent of a root
-//     .name, .kind_string (or .kind), .duration_nano
-//     .has_error, .status_code_string, .status_message
-//     .resource["service.name"], .attributes   maps
-//     .events[]   {name, timeUnixNano, attributes}
-//     .links[]    {traceId, spanId}
+// SigNoz puts a span whose parent it has no record of at the top of its tree
+// (level 0) and keeps that parent's id in parent_span_id.
 
 import { formatDuration, formatNumber } from "../chart/format.ts";
 
 export interface ToolInput {
 	traceId?: unknown;
+	spanId?: unknown;
 }
 
 export interface ToolResult {
@@ -62,7 +50,7 @@ export interface SpanLink {
 }
 
 export interface Span {
-	/** Place in the result, unique even when two spans share an id. */
+	/** Place in Trace.spans, unique even when two spans share an id. */
 	index: number;
 	id: string;
 	parentId: string;
@@ -70,9 +58,9 @@ export interface Span {
 	name: string;
 	service: string;
 	kind: string;
-	/** The start as SigNoz wrote it. */
+	/** The start as an ISO time, or "" when the result has none. */
 	timestamp: string;
-	/** Nanoseconds from the start of the trace's first span. */
+	/** Nanoseconds from the start of the trace. */
 	start: number;
 	/** Set when the start could not be read: the span is drawn at the start of the trace. */
 	unknownStart: boolean;
@@ -81,48 +69,54 @@ export interface Span {
 	error: boolean;
 	status: string;
 	statusMessage: string;
+	/** Why SigNoz calls the span a failure it is not marked as, such as http_5xx, or "". */
+	unmarkedFailure: string;
 	attributes: [string, string][];
 	resource: [string, string][];
 	events: SpanEvent[];
 	links: SpanLink[];
+	/** Set for the span the result holds whole: its attributes and events. A listed span has service.name only. */
+	detailsLoaded: boolean;
 	/** The span's parent, as an index into Trace.spans, or null for a span drawn at the top level. */
 	parent: number | null;
-	/** Set when the result has no span with the id of this span's parent. */
-	orphan: boolean;
+	/** Set when SigNoz has no record of the parent the span names, so it puts the span at the top of its tree. */
+	missingParent: boolean;
+	/** Set when the span's parent is in the trace but not in this result. */
+	parentNotLoaded: boolean;
 	/** Where the span runs outside its parent's time. */
 	outside: "before" | "after" | "both" | null;
-	/** Indexes into Trace.spans, by start time. */
+	/** Indexes into Trace.spans, in tree order. */
 	children: number[];
-	/** 0 at the top level. */
+	/** 0 at the top level of the drawing. */
 	depth: number;
-	/** The span's place among its siblings, from 1, and how many there are. */
+	/** The span's place among its siblings in the drawing, from 1, and how many there are. */
 	position: number;
 	siblings: number;
 	/**
-	 * Spans the result leaves out below this one, counted where they are cut off:
-	 * under its children that the result does not hold. 0 when it holds every
-	 * child, null when it holds none and SigNoz gave no count.
+	 * Spans below this one that the result leaves out, counted where they are
+	 * cut off: under its children the result does not hold. 0 when it holds
+	 * every span below it, null when SigNoz gave no count.
 	 */
 	unloaded: number | null;
-	/** Set for SigNoz's stand-in for a parent span it has no record of. */
-	placeholder: boolean;
 }
 
 export interface Trace {
 	traceId: string;
-	/** In tree order: each span, then its children by start time. index is the place in this list. */
+	/** In tree order: each span, then the spans below it. index is the place in this list. */
 	spans: Span[];
-	/** Nanoseconds from the first start to the last end. */
+	/** Nanoseconds from the trace's start to its end. */
 	total: number;
-	/** The first start as SigNoz wrote it, and in Unix seconds, or null when no start could be read. */
+	/** The trace's start as an ISO time and in Unix seconds, or null when no start could be read. */
 	startText: string;
 	startSeconds: number | null;
 	/** Services in the order the tree first shows them. */
 	services: string[];
 	/** Spans in the whole trace: SigNoz's count when it gave one, else the spans in the result. */
 	totalSpans: number;
-	/** Set when the result is a window of a larger trace, which this view cannot load more of. */
+	/** Set when the result holds part of the trace, which this view cannot load more of. */
 	partial: boolean;
+	/** The span the call centered the waterfall on, as an index into spans, or null. The view opens on it. */
+	focus: number | null;
 	/** What a reader should know about what the waterfall shows and leaves out. */
 	notes: string[];
 }
@@ -132,9 +126,6 @@ export type View =
 	| { kind: "empty"; title: string; message: string }
 	| { kind: "error"; title: string; message: string }
 	| { kind: "unsupported"; title: string; message: string };
-
-/** The most spans signoz_get_trace_details reads; a result this long may be cut. */
-export const SPAN_LIMIT = 1000;
 
 /**
  * Rows the waterfall draws. Each row is a few elements; past a few hundred a
@@ -172,41 +163,8 @@ function parseJsonObject(text: string): Json | null {
 	}
 }
 
-/** An instant as whole Unix seconds and nanoseconds, so two of them subtract without losing a nanosecond. */
-interface Instant {
-	seconds: number;
-	nanos: number;
-}
-
-const RFC3339 = /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:[.,](\d+))?(Z|[+-]\d\d:\d\d)$/i;
-
-/**
- * A span's start. Epoch nanoseconds are past what a number holds exactly
- * (2^53), so a string is split into seconds and nanoseconds instead.
- */
-export function parseInstant(value: unknown): Instant | null {
-	if (typeof value === "string") {
-		const match = RFC3339.exec(value.trim());
-		if (!match) {
-			return null;
-		}
-		const millis = Date.parse(`${match[1]}${match[3].toUpperCase()}`);
-		if (!Number.isFinite(millis)) {
-			return null;
-		}
-		const fraction = (match[2] ?? "").slice(0, 9).padEnd(9, "0");
-		return { seconds: millis / 1000, nanos: Number(fraction) };
-	}
-	if (typeof value === "number" && Number.isFinite(value) && value > 0) {
-		// A number is taken as epoch nanoseconds, the unit SigNoz stores.
-		const seconds = Math.floor(value / 1e9);
-		return { seconds, nanos: value - seconds * 1e9 };
-	}
-	return null;
-}
-
-function between(from: Instant, to: Instant): number {
-	return (to.seconds - from.seconds) * 1e9 + (to.nanos - from.nanos);
+function finiteNumber(value: unknown): number | null {
+	return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
 function nonNegative(value: unknown): number {
@@ -223,350 +181,142 @@ function pairs(value: unknown): [string, string][] {
 		.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
-/** SigNoz sends events and links as objects; an older release sent each as JSON text. */
-function records(value: unknown): Json[] {
-	const list = typeof value === "string" ? (parseJsonArray(value) ?? []) : asArray(value);
-	return list.flatMap((item) => {
-		if (typeof item === "string") {
-			const parsed = parseJsonObject(item);
-			return parsed ? [parsed] : [];
-		}
-		return isObject(item) ? [item] : [];
-	});
+function plural(count: number, one: string, many: string): string {
+	return `${formatNumber(count, undefined, "exact")} ${count === 1 ? one : many}`;
 }
 
-function parseJsonArray(text: string): unknown[] | null {
-	try {
-		const parsed: unknown = JSON.parse(text);
-		return Array.isArray(parsed) ? parsed : null;
-	} catch {
+/** A trace ID as signoz_render_trace reads it: lower case, without dashes, or the trace ID of a traceparent header. */
+export function cleanTraceId(raw: string): string {
+	const value = raw.trim().toLowerCase();
+	const header = /^[0-9a-f]{2}-([0-9a-f]{32})-[0-9a-f]{16}-[0-9a-f]{2}$/.exec(value);
+	return header ? header[1] : value.replaceAll("-", "");
+}
+
+/** One span of the result with its place in SigNoz's tree, before it is drawn. */
+interface Entry {
+	span: Json;
+	level: number;
+	/** Spans below it in the trace, or null when SigNoz gave no count. */
+	subtree: number | null;
+	unmarkedFailure: string;
+	detailsLoaded: boolean;
+}
+
+/** A list item this view reads: a span with its id, and its level in SigNoz's tree. The server logs any other. */
+function readItem(item: unknown): Entry | null {
+	if (!isObject(item) || !isObject(item.span) || !isObject(item.treeStats)) {
 		return null;
 	}
+	const level = finiteNumber(item.treeStats.level);
+	if (asString(item.span.span_id) === "" || level === null || level < 0) {
+		return null;
+	}
+	return { span: item.span, level, subtree: finiteNumber(item.treeStats.subtreeSpanCount), unmarkedFailure: asString(item.unmarkedFailureKind), detailsLoaded: false };
 }
 
-const KINDS = ["Unspecified", "Internal", "Server", "Client", "Producer", "Consumer"];
-
-interface Raw {
-	span: Omit<Span, "index" | "start" | "parent" | "orphan" | "outside" | "children" | "depth" | "position" | "siblings" | "unloaded" | "placeholder">;
-	instant: Instant | null;
-	epochNanos: number | null;
-	rawEvents: Json[];
-}
-
-/** A row this view reads: an object that holds its span in an object, data, as SigNoz's raw rows do. The server logs any other row. */
-function readable(row: unknown): row is Json & { data: Json } {
-	return isObject(row) && isObject(row.data);
-}
-
-function readSpan(row: Json & { data: Json }): Raw {
-	const data = row.data;
-	const resource = isObject(data.resource) ? data.resource : {};
-	const timestamp = data.timestamp ?? row.timestamp;
-	const instant = parseInstant(timestamp);
-	const kind = asString(data.kind_string) || KINDS[Number(data.kind)] || "";
-	const status = asString(data.status_code_string);
-	return {
-		span: {
-			id: asString(data.span_id),
-			parentId: asString(data.parent_span_id),
-			traceId: asString(data.trace_id),
-			name: asString(data.name) || "(no name)",
-			service: asString(data["service.name"]) || asString(resource["service.name"]) || "(unknown service)",
-			kind,
-			timestamp: asString(timestamp),
-			unknownStart: instant === null,
-			duration: nonNegative(data.duration_nano),
-			error: data.has_error === true || status.toLowerCase() === "error",
-			status,
-			statusMessage: asString(data.status_message),
-			attributes: pairs(data.attributes),
-			resource: pairs(resource),
-			events: [],
-			links: records(data.links).map((link) => ({ traceId: asString(link.traceId ?? link.TraceId), spanId: asString(link.spanId ?? link.SpanId), refType: "" })),
-		},
-		instant,
-		epochNanos: instant ? instant.seconds * 1e9 + instant.nanos : null,
-		rawEvents: records(data.events),
-	};
-}
-
-function plural(count: number, one: string, many: string): string {
-	return `${formatNumber(count)} ${count === 1 ? one : many}`;
-}
+const FAILURE_WORDS: Record<string, string> = {
+	http_4xx: "an HTTP 4xx response",
+	http_5xx: "an HTTP 5xx response",
+	grpc_status: "a gRPC status other than OK",
+	exception_event: "an exception event",
+};
 
 /**
- * The spans of a result as a tree. A span's parent is the first span with its
- * parent's id. A span whose parent is not in the result is drawn at the top
- * level and marked. Spans that name each other as parents in a loop have no
- * way up to the top; the earliest of each loop is drawn at the top level.
+ * The waterfall of a signoz_render_trace result: its spans in SigNoz's tree
+ * order, each under the nearest span above it one level up, placed against
+ * the whole trace's time. A span with spans below it that the result does not
+ * hold says how many.
  */
-export function buildTrace(rows: (Json & { data: Json })[], traceId: string, cut: boolean): Trace {
-	const raws = rows.map(readSpan);
-	const known = raws.flatMap((raw) => (raw.instant ? [raw.instant] : []));
-	const first = known.reduce<Instant | null>((earliest, instant) => (earliest === null || between(instant, earliest) > 0 ? instant : earliest), null);
-
-	const starts = raws.map((raw) => (raw.instant && first ? between(first, raw.instant) : 0));
-	const byId = new Map<string, number>();
-	let duplicates = 0;
-	raws.forEach((raw, index) => {
-		if (raw.span.id === "" || byId.has(raw.span.id)) {
-			duplicates += raw.span.id === "" ? 0 : 1;
-			return;
-		}
-		byId.set(raw.span.id, index);
-	});
-
-	const parentOf = raws.map((raw): number | null => (raw.span.parentId === "" ? null : (byId.get(raw.span.parentId) ?? null)));
-	const orphan = raws.map((raw, index) => raw.span.parentId !== "" && parentOf[index] === null);
-	const byStart = (a: number, b: number): number => starts[a] - starts[b] || a - b;
-
-	// Follow each span's parents up. A walk that comes back to a span it passed
-	// is a loop, which has no way up to the top: it is broken at its earliest span.
-	let loops = 0;
-	let selfParents = 0;
-	const state = raws.map(() => 0);
-	for (const from of raws.map((_raw, index) => index).sort(byStart)) {
-		const path: number[] = [];
-		let at: number | null = from;
-		while (at !== null && state[at] === 0) {
-			state[at] = 1;
-			path.push(at);
-			at = parentOf[at];
-		}
-		if (at !== null && state[at] === 1) {
-			const loop = path.slice(path.indexOf(at));
-			parentOf[[...loop].sort(byStart)[0]] = null;
-			if (loop.length === 1) {
-				selfParents += 1;
-			} else {
-				loops += 1;
-			}
-		}
-		for (const passed of path) {
-			state[passed] = 2;
-		}
+function buildTrace(envelope: Json, inputTraceId: string): View {
+	const summary = isObject(envelope.summary) ? envelope.summary : {};
+	const focusData = isObject(envelope.span) && asString(envelope.span.span_id) !== "" ? envelope.span : null;
+	const listed = [...asArray(envelope.ancestors), ...asArray(envelope.items)];
+	const entries: Entry[] = [];
+	const ancestors = asArray(envelope.ancestors).map(readItem).filter((entry): entry is Entry => entry !== null);
+	entries.push(...ancestors);
+	const below = finiteNumber(envelope.total);
+	if (focusData) {
+		// The span's own place: one level below its nearest parent, with the spans below it that SigNoz counted.
+		const parent = ancestors.at(-1);
+		entries.push({ span: focusData, level: parent ? parent.level + 1 : 0, subtree: below, unmarkedFailure: "", detailsLoaded: true });
 	}
-	const children = raws.map((): number[] => []);
-	parentOf.forEach((parent, index) => parent !== null && children[parent].push(index));
-	for (const list of children) {
-		list.sort(byStart);
-	}
+	const items = asArray(envelope.items).map(readItem).filter((entry): entry is Entry => entry !== null);
+	entries.push(...items);
+	const unread = listed.length - ancestors.length - items.length;
 
-	// Walk the tree from its top-level spans in start order.
-	const order: number[] = [];
-	const depth = raws.map(() => 0);
-	const seen = raws.map(() => false);
-	const walk = (root: number): void => {
-		const stack = [root];
-		seen[root] = true;
-		while (stack.length > 0) {
-			const at = stack.pop() as number;
-			order.push(at);
-			const next = children[at].filter((child) => !seen[child]);
-			for (const child of next) {
-				seen[child] = true;
-				depth[child] = depth[at] + 1;
-			}
-			stack.push(...next.reverse());
-		}
-	};
-	const roots = raws
-		.map((_raw, index) => index)
-		.filter((index) => parentOf[index] === null)
-		.sort(byStart);
-	for (const root of roots) {
-		walk(root);
-	}
-
-	// Indexes from here on are places in tree order.
-	const place = new Map(order.map((index, at) => [index, at]));
-	const spans: Span[] = order.map((index, at) => {
-		const raw = raws[index];
-		const parent = parentOf[index] === null ? null : (place.get(parentOf[index] as number) as number);
-		const siblings = parent === null ? roots : children[parentOf[index] as number];
-		return {
-			...raw.span,
-			index: at,
-			start: starts[index],
-			events: raw.rawEvents.map((event) => {
-				const time = nonNegative(event.timeUnixNano);
-				return {
-					name: asString(event.name) || "(no name)",
-					offset: time > 0 && raw.epochNanos !== null ? time - raw.epochNanos : null,
-					attributes: pairs(event.attributes ?? event.attributeMap),
-				};
-			}),
-			parent,
-			orphan: orphan[index],
-			outside: null,
-			children: children[index].map((child) => place.get(child) as number),
-			depth: depth[index],
-			position: Math.max(1, siblings.indexOf(index) + 1),
-			siblings: Math.max(1, siblings.length),
-			unloaded: 0,
-			placeholder: false,
-		};
-	});
-	markOutside(spans, 0);
-
-	const total = Math.max(0, ...spans.map((span) => span.start + span.duration));
-	const firstText = first ? (raws.find((raw) => raw.instant && between(first, raw.instant) === 0)?.span.timestamp ?? "") : "";
-	const notes: string[] = [];
-	if (cut) {
-		const why =
-			rows.length >= SPAN_LIMIT
-				? `SigNoz returned ${formatNumber(rows.length)} spans, the most signoz_get_trace_details reads, newest first, so the trace may have more.`
-				: `SigNoz returned ${plural(rows.length, "span", "spans")}, newest first, and says the trace has more.`;
-		notes.push(`${why} Its earliest spans, often the root, can be missing, and how many is not known.`);
-	}
-	const orphans = spans.filter((span) => span.orphan).length;
-	if (orphans > 0) {
-		notes.push(`${plural(orphans, "span has a parent", "spans have a parent")} that is not in this result, so ${orphans === 1 ? "it is" : "they are"} drawn at the top level and marked.`);
-	}
-	if (loops > 0) {
-		notes.push(`${plural(loops, "group of spans names", "groups of spans name")} each other as parents. The earliest span of each group is drawn at the top level.`);
-	}
-	if (selfParents > 0) {
-		notes.push(`${plural(selfParents, "span names itself as its parent, so it is", "spans name themselves as their parents, so they are")} drawn at the top level.`);
-	}
-	if (duplicates > 0) {
-		notes.push(`${plural(duplicates, "span has", "spans have")} the same id as another span. Children of that id are drawn under the one SigNoz returned first.`);
-	}
-	const unknown = spans.filter((span) => span.unknownStart).length;
-	if (unknown > 0) {
-		notes.push(`${plural(unknown, "span has a start time", "spans have a start time")} this view cannot read, drawn at the start of the trace.`);
-	}
-
-	return {
-		traceId,
-		spans,
-		total,
-		startText: firstText,
-		startSeconds: first ? first.seconds + first.nanos / 1e9 : null,
-		services: [...new Set(spans.map((span) => span.service))],
-		totalSpans: spans.length,
-		partial: false,
-		notes,
-	};
-}
-
-/**
- * Sets where each span runs outside its parent's time. `slack` is how far a
- * start may be off: SigNoz's waterfall gives starts in whole milliseconds, so
- * an end within a millisecond past its parent's may not be past it at all.
- */
-function markOutside(spans: Span[], slack: number): void {
-	for (const span of spans) {
-		if (span.parent === null) {
-			continue;
-		}
-		const parent = spans[span.parent];
-		const before = span.start < parent.start;
-		const past = span.start + span.duration - (parent.start + parent.duration);
-		const after = slack === 0 ? past > 0 : past >= slack;
-		span.outside = before && after ? "both" : before ? "before" : after ? "after" : null;
-	}
-}
-
-/** The name SigNoz gives its stand-in for a parent it has no record of (NewMissingWaterfallSpan). */
-const MISSING_SPAN = "Missing Span";
-
-function finiteNumber(value: unknown): number | null {
-	return typeof value === "number" && Number.isFinite(value) ? value : null;
-}
-
-/** A waterfall span this view reads: an object with its id and its depth. The server logs any other. */
-function readableWaterfallSpan(value: unknown): value is Json & { span_id: string; level: number } {
-	return isObject(value) && typeof value.span_id === "string" && value.span_id !== "" && finiteNumber(value.level) !== null && (value.level as number) >= 0;
-}
-
-/**
- * The spans of a waterfall response, drawn as SigNoz returned them: in its
- * order, at its depths, each under the nearest span above it one level up.
- * A span with children the result does not hold says how many are missing.
- */
-export function buildWaterfall(data: Json, traceId: string): View {
+	const traceId = asString(entries[0]?.span.trace_id) || cleanTraceId(inputTraceId);
 	const title = traceId === "" ? "Trace" : `Trace ${traceId}`;
-	const all = asArray(data.spans);
-	const items = all.filter(readableWaterfallSpan);
-	const unread = all.length - items.length;
-	if (items.length === 0) {
+	if (entries.length === 0) {
 		return unread === 0
 			? { kind: "empty", title, message: "SigNoz returned no spans for this trace ID." }
 			: { kind: "unsupported", title, message: `SigNoz returned ${plural(unread, "span that is", "spans that are")} not in a shape this view can read.` };
 	}
 
-	const starts = items.map((item) => finiteNumber(item.time_unix));
-	// A reduce, not a spread: a trace can hold more spans than a call takes arguments.
+	const starts = entries.map((entry) => finiteNumber(entry.span.time_unix));
+	// Reductions, not spreads: a result can hold more spans than a call takes arguments.
 	const firstMillis = starts.reduce<number | null>((first, start) => (start !== null && (first === null || start < first) ? start : first), null);
-	// SigNoz's trace bounds hold the whole trace, also the spans a window leaves out.
-	const boundStart = finiteNumber(data.startTimestampMillis);
-	const boundEnd = finiteNumber(data.endTimestampMillis);
-	let startMillis = firstMillis;
-	// The trace's length from its bounds, or null when they say nothing usable.
-	let boundLength: number | null = null;
-	if (boundStart !== null && boundEnd !== null && boundEnd >= boundStart) {
-		if (firstMillis !== null && boundStart < firstMillis / 10) {
-			// Bounds far below every span's start are a length, not Unix milliseconds; the SigNoz UI
-			// reads them so too (getTraceV4.tsx), and draws them from the first span's start.
-			boundLength = boundEnd - boundStart;
-		} else if (firstMillis === null || boundStart <= firstMillis) {
-			startMillis = boundStart;
-			boundLength = boundEnd - boundStart;
-		} else {
-			boundLength = boundEnd - firstMillis;
-		}
-	}
-	const missingSpans = data.hasMissingSpans === true;
+	const boundStart = finiteNumber(summary.startTimestampMillis);
+	const boundEnd = finiteNumber(summary.endTimestampMillis);
+	// SigNoz's bounds hold the whole trace, also the spans the result leaves out.
+	const bounded = boundStart !== null && boundEnd !== null && boundEnd >= boundStart && (firstMillis === null || boundStart <= firstMillis);
+	const startMillis = bounded ? boundStart : firstMillis;
+	const top = entries.reduce((lowest, entry) => Math.min(lowest, entry.level), Number.POSITIVE_INFINITY);
 
 	const spans: Span[] = [];
-	// lastAt[level] is the latest span at that level: the parent of the next span one level down.
+	// lastAt[depth] is the latest span at that depth: the parent of the next span one level down.
 	const lastAt: number[] = [];
-	items.forEach((item, index) => {
-		const depth = item.level;
+	entries.forEach((entry, index) => {
+		const data = entry.span;
+		const depth = entry.level - top;
 		const parent = depth > 0 && lastAt[depth - 1] !== undefined ? lastAt[depth - 1] : null;
 		lastAt[depth] = index;
 		lastAt.length = depth + 1;
-		const resource = isObject(item.resource) ? item.resource : {};
-		const status = asString(item.status_code_string);
+		const resource = isObject(data.resource) ? data.resource : {};
+		const status = asString(data.status_code_string);
 		const start = starts[index];
 		const startNanos = start === null ? null : start * 1e6;
-		const placeholder = missingSpans && item.name === MISSING_SPAN && asString(item.parent_span_id) === "" && Object.keys(resource).length === 0 && asString(item.kind_string) === "";
+		const parentId = asString(data.parent_span_id);
 		spans.push({
 			index,
-			id: item.span_id,
-			parentId: asString(item.parent_span_id),
-			traceId: asString(item.trace_id),
-			name: asString(item.name) || "(no name)",
-			service: placeholder ? "(no record)" : asString(resource["service.name"]) || "(unknown service)",
-			kind: asString(item.kind_string),
+			id: asString(data.span_id),
+			parentId,
+			traceId: asString(data.trace_id),
+			name: asString(data.name) || "(no name)",
+			service: asString(resource["service.name"]) || "(unknown service)",
+			kind: asString(data.kind_string),
 			timestamp: start === null ? "" : new Date(start).toISOString(),
 			start: start === null || startMillis === null ? 0 : (start - startMillis) * 1e6,
 			unknownStart: start === null,
-			duration: nonNegative(item.duration_nano),
-			error: item.has_error === true || status.toLowerCase() === "error",
+			duration: nonNegative(data.duration_nano),
+			error: data.has_error === true || status.toLowerCase() === "error",
 			status,
-			statusMessage: asString(item.status_message),
-			attributes: pairs(item.attributes),
+			statusMessage: asString(data.status_message),
+			unmarkedFailure: entry.unmarkedFailure,
+			attributes: pairs(data.attributes),
 			resource: pairs(resource),
-			events: records(item.events).map((event) => {
-				const time = nonNegative(event.timeUnixNano);
-				return {
-					name: asString(event.name) || "(no name)",
-					offset: time > 0 && startNanos !== null ? time - startNanos : null,
-					attributes: pairs(event.attributeMap ?? event.attributes),
-				};
-			}),
-			links: records(item.references).map((ref) => ({ traceId: asString(ref.traceId), spanId: asString(ref.spanId), refType: asString(ref.refType) })),
+			events: asArray(data.events)
+				.filter(isObject)
+				.map((event) => {
+					const time = nonNegative(event.timeUnixNano);
+					return {
+						name: asString(event.name) || "(no name)",
+						offset: time > 0 && startNanos !== null ? time - startNanos : null,
+						attributes: pairs(event.attributeMap ?? event.attributes),
+					};
+				}),
+			links: asArray(data.references)
+				.filter(isObject)
+				.map((ref) => ({ traceId: asString(ref.traceId), spanId: asString(ref.spanId), refType: asString(ref.refType) })),
+			detailsLoaded: entry.detailsLoaded,
 			parent,
-			orphan: depth > 0 && parent === null,
+			missingParent: entry.level === 0 && parentId !== "",
+			parentNotLoaded: entry.level > 0 && parent === null,
 			outside: null,
 			children: [],
 			depth,
 			position: 1,
 			siblings: 1,
 			unloaded: 0,
-			placeholder,
 		});
 		if (parent !== null) {
 			spans[parent].children.push(index);
@@ -574,45 +324,51 @@ export function buildWaterfall(data: Json, traceId: string): View {
 	});
 
 	const roots = spans.filter((span) => span.parent === null).map((span) => span.index);
-	const subtrees = items.map((item) => finiteNumber(item.sub_tree_node_count));
 	spans.forEach((span, index) => {
 		const siblings = span.parent === null ? roots : spans[span.parent].children;
 		span.position = siblings.indexOf(index) + 1;
 		span.siblings = siblings.length;
-		// A subtree is the span and its children's subtrees: what the children here do not
-		// account for is under children the result does not hold.
-		const subtree = subtrees[index];
-		const below = span.children.map((child) => subtrees[child]);
-		if (subtree !== null && below.every((count) => count !== null)) {
-			span.unloaded = Math.max(0, subtree - 1 - below.reduce<number>((sum, count) => sum + (count as number), 0));
-		} else if (items[index].has_children === true && span.children.length === 0) {
-			span.unloaded = null;
-		}
+		// What the children here do not account for is under spans the result does not hold.
+		const subtree = entries[index].subtree;
+		const counted = span.children.map((child) => entries[child].subtree);
+		span.unloaded = subtree === null || counted.some((count) => count === null) ? null : Math.max(0, subtree - counted.reduce<number>((sum, count) => sum + 1 + (count as number), 0));
 	});
-	markOutside(spans, 1e6);
+	// Starts are whole milliseconds, so an end within a millisecond past its parent's may not be past it.
+	for (const span of spans) {
+		if (span.parent !== null) {
+			const parent = spans[span.parent];
+			const before = span.start < parent.start;
+			const after = span.start + span.duration - (parent.start + parent.duration) >= 1e6;
+			span.outside = before && after ? "both" : before ? "before" : after ? "after" : null;
+		}
+	}
 
 	const lastEnd = spans.reduce((last, span) => Math.max(last, span.start + span.duration), 0);
-	const bound = boundLength !== null && boundLength > 0 ? boundLength * 1e6 : 0;
-	const totalSpans = finiteNumber(data.totalSpansCount) ?? spans.filter((span) => !span.placeholder).length;
-	const partial = data.hasMore === true;
+	const boundLength = bounded ? ((boundEnd as number) - (boundStart as number)) * 1e6 : 0;
+	const totalSpans = finiteNumber(summary.totalSpansCount) ?? spans.length;
+	const focus = focusData ? ancestors.length : null;
+	const missing = Math.max(0, totalSpans - spans.length);
 
 	const notes: string[] = [];
-	if (partial) {
-		const shown = spans.filter((span) => !span.placeholder).length;
-		const missing = Math.max(0, totalSpans - shown);
+	if (focus !== null) {
+		const shown = spans[focus];
 		notes.push(
-			`SigNoz returned ${formatNumber(shown, undefined, "exact")} of this trace's ${formatNumber(totalSpans, undefined, "exact")} spans, from the root down in tree order. ` +
-				`The other ${formatNumber(missing, undefined, "exact")} are not loaded, and this view cannot load them; the SigNoz trace page can. ` +
-				`A span marked with a count, such as “+12”, has that many spans below it that are not loaded.`,
+			`The waterfall opens on ${shown.service}: ${shown.name}, with ${plural(ancestors.length, "parent", "parents")} above it and ${formatNumber(items.length, undefined, "exact")} of the ${formatNumber(below ?? items.length, undefined, "exact")} spans below it. ` +
+				`The trace has ${plural(totalSpans, "span", "spans")}; the other ${formatNumber(missing, undefined, "exact")} are not loaded, and this view cannot load them.`,
 		);
+	} else if (missing > 0) {
+		notes.push(`${formatNumber(spans.length, undefined, "exact")} of this trace's ${formatNumber(totalSpans, undefined, "exact")} spans are loaded, from the root in tree order. The other ${formatNumber(missing, undefined, "exact")} are not, and this view cannot load them.`);
 	}
-	const placeholders = spans.filter((span) => span.placeholder).length;
-	if (placeholders > 0) {
-		notes.push(`SigNoz has no record of ${plural(placeholders, "span that other spans name as their parent; it is", "spans that other spans name as their parent; each is")} drawn as “${MISSING_SPAN}” and marked, with those spans under it.`);
+	if (spans.some((span) => span.unloaded !== 0)) {
+		notes.push("A span marked with a count, such as “+12”, has that many spans below it that are not loaded. signoz_render_trace with that span's ID draws them.");
 	}
-	const orphans = spans.filter((span) => span.orphan).length;
+	const cutAbove = spans.filter((span) => span.parentNotLoaded).length;
+	if (cutAbove > 0) {
+		notes.push(`The waterfall starts below the root: the spans above ${cutAbove === 1 ? "its first span" : "its top spans"} are not loaded.`);
+	}
+	const orphans = spans.filter((span) => span.missingParent).length;
 	if (orphans > 0) {
-		notes.push(`${plural(orphans, "span has a parent", "spans have a parent")} that is not in this result, so ${orphans === 1 ? "it is" : "they are"} drawn at the top level and marked.`);
+		notes.push(`${plural(orphans, "span names a parent", "spans name a parent")} SigNoz has no record of, so ${orphans === 1 ? "it is" : "they are"} drawn at the top level and marked.`);
 	}
 	const unknown = spans.filter((span) => span.unknownStart).length;
 	if (unknown > 0) {
@@ -625,12 +381,13 @@ export function buildWaterfall(data: Json, traceId: string): View {
 	const trace: Trace = {
 		traceId,
 		spans,
-		total: Math.max(bound, lastEnd),
+		total: Math.max(boundLength, lastEnd),
 		startText: startMillis === null ? "" : new Date(startMillis).toISOString(),
 		startSeconds: startMillis === null ? null : startMillis / 1000,
-		services: [...new Set(spans.filter((span) => !span.placeholder).map((span) => span.service))],
+		services: [...new Set(spans.map((span) => span.service))],
 		totalSpans,
-		partial,
+		partial: missing > 0,
+		focus,
 		notes,
 	};
 	return { kind: "trace", title, trace };
@@ -641,45 +398,22 @@ export function buildWaterfall(data: Json, traceId: string): View {
  * for every call, including ones that failed.
  */
 export function buildView(input: ToolInput | undefined, result: ToolResult): View {
-	const traceId = asString(input?.traceId).trim();
-	const title = traceId === "" ? "Trace" : `Trace ${traceId}`;
+	const inputTraceId = asString(input?.traceId);
+	const title = pendingTitle(input);
 	const blocks = textBlocks(result);
 	if (result.isError === true) {
 		return { kind: "error", title, message: blocks.join("\n\n").trim() || "The trace could not be read, and the result says nothing more." };
 	}
 	const envelope = isObject(result.structuredContent) ? result.structuredContent : parseJsonObject(blocks[0] ?? "");
-	const data = envelope && isObject(envelope.data) ? envelope.data : null;
-	if (data && (Array.isArray(data.spans) || (data.spans === null && "totalSpansCount" in data))) {
-		return buildWaterfall(data, traceId);
-	}
-	const results = data && isObject(data.data) ? data.data.results : undefined;
-	if (!data || data.type !== "raw" || !(Array.isArray(results) || results === null)) {
+	if (!envelope || !Array.isArray(envelope.items) || !isObject(envelope.summary)) {
 		return { kind: "unsupported", title, message: "This result holds no spans in a shape this view reads." };
 	}
-	const entries = asArray(results);
-	// rows is null when SigNoz found no spans. A missing rows key, or another shape, is not an empty trace.
-	if (!entries.every((entry) => isObject(entry) && (Array.isArray(entry.rows) || entry.rows === null))) {
-		return { kind: "unsupported", title, message: "This result holds no spans in a shape this view reads." };
-	}
-	const all = entries.flatMap((entry) => asArray((entry as Json).rows));
-	const rows = all.filter(readable);
-	const unread = all.length - rows.length;
-	if (rows.length === 0) {
-		return unread === 0
-			? { kind: "empty", title, message: "SigNoz returned no spans for this trace ID." }
-			: { kind: "unsupported", title, message: `SigNoz returned ${plural(unread, "row that is", "rows that are")} not a span this view can read.` };
-	}
-	const cut = all.length >= SPAN_LIMIT || entries.some((entry) => asString((entry as Json).nextCursor) !== "");
-	const trace = buildTrace(rows, traceId, cut);
-	if (unread > 0) {
-		trace.notes.push(`${plural(unread, "row of the result is not a span", "rows of the result are not spans")} this view can read, so ${unread === 1 ? "it is" : "they are"} left out.`);
-	}
-	return { kind: "trace", title, trace };
+	return buildTrace(envelope, inputTraceId);
 }
 
 /** The title to show while the trace is still being read. */
 export function pendingTitle(input: ToolInput | undefined): string {
-	const traceId = asString(input?.traceId).trim();
+	const traceId = cleanTraceId(asString(input?.traceId));
 	return traceId === "" ? "Trace" : `Trace ${traceId}`;
 }
 
@@ -849,11 +583,11 @@ export function rowLabel(span: Span, locale?: string): string {
 	if (span.error) {
 		parts.push("error");
 	}
-	if (span.placeholder) {
-		parts.push("SigNoz has no record of this span");
+	if (span.missingParent) {
+		parts.push("SigNoz has no record of its parent span");
 	}
-	if (span.orphan) {
-		parts.push("its parent span is not in this result");
+	if (span.parentNotLoaded) {
+		parts.push("its parent span is not loaded");
 	}
 	if (span.outside) {
 		parts.push(OUTSIDE_WORDS[span.outside]);
@@ -882,6 +616,7 @@ export function unloadedWords(span: Span, locale?: string): string {
 /** The details of one span, as label and value, for the panel a selection opens. */
 export function spanDetails(span: Span, trace: Trace, locale?: string): [string, string][] {
 	const parent = span.parent === null ? null : trace.spans[span.parent];
+	const parentNote = span.missingParent ? " (SigNoz has no record of it)" : span.parentNotLoaded ? " (not loaded)" : parent ? ` (${parent.service}: ${parent.name})` : "";
 	const details: [string, string][] = [
 		["Service", span.service],
 		["Span", span.name],
@@ -890,18 +625,22 @@ export function spanDetails(span: Span, trace: Trace, locale?: string): [string,
 		["Kind", span.kind || "not recorded"],
 		["Status", `${span.status || "not recorded"}${span.statusMessage === "" ? "" : `: ${span.statusMessage}`}${span.error && span.status.toLowerCase() !== "error" ? " (marked as an error)" : ""}`],
 		["Span ID", span.id || "none"],
-		["Parent span ID", span.parentId === "" ? "none: a root span" : `${span.parentId}${span.orphan ? " (not in this result)" : parent ? ` (${parent.service}: ${parent.name})` : ""}`],
+		["Parent span ID", span.parentId === "" ? "none: a root span" : `${span.parentId}${parentNote}`],
 		["Trace ID", span.traceId || trace.traceId],
 	];
+	if (span.unmarkedFailure !== "") {
+		details.push(["Failure", `Not marked as an error, but SigNoz found ${FAILURE_WORDS[span.unmarkedFailure] ?? span.unmarkedFailure}.`]);
+	}
 	if (span.outside) {
 		details.push(["Timing", `This span ${OUTSIDE_WORDS[span.outside]}.`]);
 	}
-	if (span.placeholder) {
-		details[0] = ["Service", "none: SigNoz has no record of this span, only of the spans that name it as their parent"];
+	const traceId = span.traceId || trace.traceId;
+	if (!span.detailsLoaded) {
+		details.push(["Attributes and events", `Not in this result, which lists each span with its service only. signoz_get_trace_details with traceId ${traceId} and spanId ${span.id} returns them.`]);
 	}
 	const unloaded = unloadedWords(span, locale);
 	if (unloaded) {
-		details.push(["Not loaded", `${unloaded.charAt(0).toUpperCase()}${unloaded.slice(1)}. This view cannot load them.`]);
+		details.push(["Not loaded", `${unloaded.charAt(0).toUpperCase()}${unloaded.slice(1)}. This view cannot load them; signoz_render_trace with traceId ${traceId} and spanId ${span.id} draws them.`]);
 	}
 	return details;
 }

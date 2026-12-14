@@ -203,7 +203,7 @@
     },
     {
       "name": "signoz_render_trace",
-      "description": "Show one known trace as the SigNoz trace page reads it: every span in tree order, or a window from the root for a large trace; clients that support MCP Apps also draw it as a waterfall"
+      "description": "Show one known trace from its root, or the part around one span, as SigNoz's trace summary and span list in tree order; clients that support MCP Apps also draw it as a waterfall"
     },
     {
       "name": "signoz_list_notification_channels",

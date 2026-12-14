@@ -419,19 +419,58 @@ func decodeTraceObject(data []byte) map[string]any {
 	return object
 }
 
-func (h *Handler) traceSpanList(ctx context.Context, client signozclient.Client, call *traceDetailsCall, webURL string) *mcp.CallToolResult {
-	scope := call.scope
+// traceListPlan is the list a call reads: its scope, its view, and the kind its
+// cursors carry, so a cursor made for one list is refused by another.
+func traceListPlan(call *traceDetailsCall) (scope, view, kind string) {
+	scope = call.scope
 	if scope == "" {
 		scope = traceScopeAll
 		if call.spanID != "" {
 			scope = "descendants"
 		}
 	}
-	view := ""
 	if len(call.views) > 0 {
 		view = call.views[0]
 	}
-	kind := traceCallKind(call.traceID, call.spanID, scope, view, call.filter, call.selectFields)
+	return scope, view, traceCallKind(call.traceID, call.spanID, scope, view, call.filter, call.selectFields)
+}
+
+// fitTraceItems keeps the leading items of a span list that fit within room,
+// each with its long values cut. A first item too long by itself has its span
+// fitted instead, and notes say what it lost.
+func fitTraceItems(items []any, field string, room int) (shown []any, cut traceCuts, notes []string, firstShortened bool) {
+	shown = make([]any, 0, len(items))
+	size := 0
+	for i, item := range items {
+		var itemCuts traceCuts
+		path := fmt.Sprintf("%s[%d]", field, i)
+		obj, _ := item.(map[string]any)
+		span, _ := obj["span"].(map[string]any)
+		if i == 0 && span != nil && clientLen(encodeJSON(item)) >= room {
+			original := encodeJSON(span)
+			overhead := clientLen(encodeJSON(item)) - clientLen(original) + 1
+			itemCuts, notes = fitTraceSpan(span, path+".span", original, room-overhead, traceValueCut)
+			if len(notes) > 0 {
+				firstShortened = true
+				if len(itemCuts) == 0 {
+					notes = append(notes, "Open the span with spanId to read more.")
+				}
+			}
+		} else {
+			cutLongValues(item, path, traceValueCut, &itemCuts)
+		}
+		size += clientLen(encodeJSON(item)) + 1
+		if len(shown) > 0 && size > room {
+			break
+		}
+		cut = append(cut, itemCuts...)
+		shown = append(shown, item)
+	}
+	return shown, cut, notes, firstShortened
+}
+
+func (h *Handler) traceSpanList(ctx context.Context, client signozclient.Client, call *traceDetailsCall, webURL string) *mcp.CallToolResult {
+	scope, view, kind := traceListPlan(call)
 	position, errResult := decodeTraceCursor(call.cursor, kind)
 	if errResult != nil {
 		return errResult
@@ -447,38 +486,12 @@ func (h *Handler) traceSpanList(ctx context.Context, client signozclient.Client,
 	if !valid || total < 0 {
 		return h.traceShapeError(ctx, call.traceID, "spans", "data.total must be a non-negative integer")
 	}
-	var cut traceCuts
-	var notes []string
 	items, _ := data["items"].([]any)
-	shown := make([]any, 0, len(items))
 	delete(data, "items")
 	room := traceResultLimit - traceNoteRoom - clientLen(encodeJSON(data))
-	size := 0
-	for i, item := range items {
-		var itemCuts traceCuts
-		path := fmt.Sprintf("items[%d]", i)
-		obj, _ := item.(map[string]any)
-		span, _ := obj["span"].(map[string]any)
-		if i == 0 && span != nil && clientLen(encodeJSON(item)) >= room {
-			original := encodeJSON(span)
-			overhead := clientLen(encodeJSON(item)) - clientLen(original) + 1
-			itemCuts, notes = fitTraceSpan(span, path+".span", original, room-overhead, traceValueCut)
-			if len(notes) > 0 {
-				data["firstSpanShortened"] = true
-				if len(itemCuts) == 0 {
-					notes = append(notes, "Open the span with spanId to read more.")
-				}
-			}
-		} else {
-			cutLongValues(item, path, traceValueCut, &itemCuts)
-		}
-		itemSize := clientLen(encodeJSON(item)) + 1
-		size += itemSize
-		if len(shown) > 0 && size > room {
-			break
-		}
-		cut = append(cut, itemCuts...)
-		shown = append(shown, item)
+	shown, cut, notes, firstShortened := fitTraceItems(items, "items", room)
+	if firstShortened {
+		data["firstSpanShortened"] = true
 	}
 	data["items"] = shown
 

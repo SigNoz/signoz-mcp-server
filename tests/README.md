@@ -127,12 +127,12 @@ variables: `--reuse`, `--teardown`, `--foundry-binary-path`, `--license-key`.
   caller's value), a variable nothing resolves is rejected, each panel kind sends the
   request type SigNoz answers in the shape the view reads, and the result carries the
   saved display options, line options included.
-- `test_render_trace.py` — a seeded root span and its child through `signoz_render_trace`,
-  read from SigNoz's waterfall endpoint without falling back: the tree in SigNoz's order (level,
-  has_children, sub_tree_node_count, parent), the trace's counts and bounds, every span field the
-  MCP Apps trace view reads (ids, start in milliseconds, duration, kind, error and status,
-  service, attributes, events, references), the same spans as `signoz_get_trace_details`, and
-  `NOT_FOUND` for an unknown trace.
+- `test_render_trace.py` — a seeded root span and its child through `signoz_render_trace`:
+  the summary's counts and bounds, the span list in tree order (level, subtreeSpanCount,
+  parent), every span field the MCP Apps trace view reads (ids, start in milliseconds,
+  duration, kind, error and status, service, references), the child centered by `spanId` with
+  its parent above it and its own attributes, `NOT_FOUND` for an unknown trace, and
+  `VALIDATION_FAILED` naming `spanId` for a span the trace does not have.
 - `test_logs.py` — seeded log search, explicit scoped/unscoped search grammar,
   quoted terms, body-only legacy search text, and upstream warning preservation.
 - `test_audit_logs.py` — audit events through `source="audit"`: the audit row shape,

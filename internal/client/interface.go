@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 
 	"github.com/SigNoz/signoz-mcp-server/internal/apiclient"
-	"github.com/SigNoz/signoz-mcp-server/internal/apiclient/apitypes"
 	"github.com/SigNoz/signoz-mcp-server/pkg/types"
 )
 
@@ -46,7 +45,6 @@ type Client interface {
 	GetTraceSpan(ctx context.Context, traceID, spanID string) (json.RawMessage, error)
 	ListTraceSpans(ctx context.Context, traceID, spanID, scope, view, query string, selectFields []string, offset, limit int) (json.RawMessage, error)
 	GetTraceThread(ctx context.Context, traceID string, limit int, after string) (json.RawMessage, error)
-	GetTraceWaterfall(ctx context.Context, traceID string, request apitypes.SpantypesPostableWaterfall) (json.RawMessage, error)
 	CreateAlertRule(ctx context.Context, alertJSON []byte) (json.RawMessage, error)
 	UpdateAlertRule(ctx context.Context, ruleID string, alertJSON []byte) error
 	DeleteAlertRule(ctx context.Context, ruleID string) error

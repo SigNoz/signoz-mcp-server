@@ -563,8 +563,8 @@ function drawPanel(panel: Panel, host: HTMLElement, initialHeight: number, palet
 		},
 		tzDate: where.timeZone ? (timestamp) => uPlot.tzDate(new Date(timestamp * 1000), where.timeZone as string) : undefined,
 		scales: {
-			// min and max are the first and last bucket shown: the whole result, or a zoom's.
-			x: { time: true, range: (_u, min, max) => timeAxisRange(min, max, step, bars) },
+			// From the buckets shown, never uPlot's own min and max: it widens a lone time by years.
+			x: { time: true, range: (_u, min, max) => (panel.times.length === 0 ? [min, max] : timeAxisRange(panel, zoom, step, bars)) },
 			y:
 				panel.stack === "percent"
 					? { range: [0, 100] }

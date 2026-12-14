@@ -65,10 +65,10 @@ function serviceColor(trace: Trace, service: string): string {
 }
 
 function subtitleFor(trace: Trace): string {
-	const first = trace.spans.find((span) => !span.placeholder) ?? trace.spans[0];
+	const first = trace.spans[0];
 	let count = `${formatNumber(trace.totalSpans, where.locale, "exact")} ${trace.totalSpans === 1 ? "span" : "spans"}`;
 	if (trace.partial) {
-		count += `, ${formatNumber(trace.spans.filter((span) => !span.placeholder).length, where.locale, "exact")} loaded`;
+		count += `, ${formatNumber(trace.spans.length, where.locale, "exact")} loaded`;
 	}
 	const parts = [`${first.service}: ${first.name}`, count, formatDuration(trace.total, where.locale)];
 	if (trace.startSeconds !== null) {
@@ -200,7 +200,7 @@ function renderTrace(trace: Trace, title: string): () => void {
 		row.tabIndex = span.index === focused ? 0 : -1;
 		row.dataset.index = String(span.index);
 
-		const name = el("div", `name${span.orphan || span.placeholder ? " orphan" : ""}`);
+		const name = el("div", `name${span.missingParent || span.parentNotLoaded ? " orphan" : ""}`);
 		name.style.setProperty("--depth", String(span.depth));
 		const toggle = el("span", "toggle", parent ? (expanded ? "▾" : "▸") : "");
 		toggle.setAttribute("aria-hidden", "true");
@@ -218,11 +218,11 @@ function renderTrace(trace: Trace, title: string): () => void {
 		if (span.error) {
 			name.append(badge("error-badge", "!", "Error"));
 		}
-		if (span.orphan) {
-			name.append(badge("orphan-badge", "?", "Its parent span is not in this result"));
+		if (span.missingParent) {
+			name.append(badge("orphan-badge", "?", "SigNoz has no record of its parent span"));
 		}
-		if (span.placeholder) {
-			name.append(badge("orphan-badge", "?", "SigNoz has no record of this span"));
+		if (span.parentNotLoaded) {
+			name.append(badge("orphan-badge", "↑", "Its parent span is not loaded"));
 		}
 		// Children the result does not hold cannot be opened: the row says how many instead of offering to.
 		const unloaded = unloadedWords(span, where.locale);
@@ -236,7 +236,7 @@ function renderTrace(trace: Trace, title: string): () => void {
 
 		const lane = el("div", "lane");
 		const { left, width } = placement(span, trace.total);
-		const bar = el("span", span.placeholder ? "bar placeholder" : "bar");
+		const bar = el("span", "bar");
 		bar.style.left = `${left * 100}%`;
 		bar.style.width = `${width * 100}%`;
 		bar.style.setProperty("--key-color", serviceColor(trace, span.service));
@@ -453,6 +453,12 @@ app.ontoolinput = (params) => {
 app.ontoolresult = (params) => {
 	result = params as ToolResult;
 	cancelled = undefined;
+	// A call that names a span opens on it, once per result: a later redraw keeps the reader's own selection.
+	const view = buildView(input, result);
+	if (view.kind === "trace" && view.trace.focus !== null) {
+		selected = view.trace.focus;
+		focused = view.trace.focus;
+	}
 	render();
 };
 app.ontoolcancelled = (params) => {
