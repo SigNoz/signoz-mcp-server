@@ -29,7 +29,7 @@ const (
 
 	renderPanelDashboardIDParamDescription = "Dashboard id from signoz_list_dashboards."
 
-	renderPanelPanelParamDescription = "The panel to draw: its id (its key under spec.panels in signoz_get_dashboard) or its exact title. Time series, area chart, bar chart, number, table, top list, and pie chart panels are drawn. When nothing matches, the error lists the dashboard's panels."
+	renderPanelPanelParamDescription = "The panel to draw: its id (its key under spec.panels in signoz_get_dashboard) or its exact title. Time series, area chart, bar chart, number, table, top list, pie chart, and list panels of logs or traces are drawn. When nothing matches, the error lists the dashboard's panels."
 
 	renderPanelVariablesParamDescription = "Values for the dashboard's variables, keyed by the name the dashboard gives each variable (spec.variables[].spec.name, the $name its queries use), which is often not the attribute it filters. Pass a string, number, or boolean, or an array to select several values. In builder filters, multiple values require IN or NOT IN. Omit a variable to use its saved selection. For service.name IN $service, pass {\"service\": \"checkout\"}."
 
@@ -39,6 +39,14 @@ const (
 
 	// panelListLimit caps the panels and values an error text lists.
 	panelListLimit = 40
+
+	// panelRowPageSize is the page a list panel shows when its query saves no
+	// limit: the SigNoz UI's first page size (DEFAULT_LIST_PAGE_SIZE).
+	panelRowPageSize = 25
+	// panelRowCap is the most rows a list panel's request asks for.
+	panelRowCap = 100
+	// panelRowValueCut is the most characters of one value a list row keeps.
+	panelRowValueCut = traceValueCut
 )
 
 // panelDrawing is how the SigNoz UI queries one kind of panel.
@@ -53,12 +61,14 @@ type panelDrawing struct {
 	bucketedStep bool
 	// defaultLimit is the row limit of a lone builder query that sets none.
 	defaultLimit int
+	// rows pages a list of logs or spans as the UI's list panel does.
+	rows bool
 }
 
 // panelDrawings are the panel kinds this tool draws, with the request the UI
 // sends for each (frontend DashboardContainer/Panels/kinds/*/definition.ts at
-// the pinned SigNoz release). Histogram, heatmap, scatter plot, geo map, list,
-// and text panels are left out: the chart view has no mark for them.
+// the pinned SigNoz release). Histogram, heatmap, scatter plot, geo map, and
+// text panels are left out: the chart view has no mark for them.
 var panelDrawings = map[string]panelDrawing{
 	"signoz/TimeSeriesPanel": {requestType: timeSeriesRequest, fillsGaps: true},
 	"signoz/AreaChartPanel":  {requestType: timeSeriesRequest, fillsGaps: true},
@@ -67,9 +77,10 @@ var panelDrawings = map[string]panelDrawing{
 	"signoz/PieChartPanel":   {requestType: scalarRequest},
 	"signoz/TopListPanel":    {requestType: scalarRequest, defaultLimit: 10},
 	"signoz/TablePanel":      {requestType: scalarRequest, joinsRows: true},
+	"signoz/ListPanel":       {requestType: requestTypeRaw, rows: true},
 }
 
-const drawnPanelKinds = "time series, area chart, bar chart, number, table, top list, and pie chart panels"
+const drawnPanelKinds = "time series, area chart, bar chart, number, table, top list, and pie chart panels, and list panels of logs or traces"
 
 // panelTimePreferences are the fixed ranges a panel can be saved with. A panel
 // on global_time follows the dashboard's range.
@@ -173,6 +184,20 @@ type panelResult struct {
 	Panel     panelResultPanel     `json:"panel"`
 	Query     json.RawMessage      `json:"query"`
 	Result    json.RawMessage      `json:"result"`
+	// Pagination says how many rows of a list panel the result holds, and where the next ones start.
+	Pagination      *panelRowPagination `json:"pagination,omitempty"`
+	TruncatedFields traceCuts           `json:"truncatedFields,omitempty"`
+	TruncatedCount  int                 `json:"truncatedFieldCount,omitempty"`
+}
+
+// panelRowPagination bounds a list panel's rows: what came back, what fit the
+// size limit, and the offset of the first row not shown.
+type panelRowPagination struct {
+	HasMore      bool `json:"hasMore"`
+	RowsReturned int  `json:"rowsReturned"`
+	RowsShown    int  `json:"rowsShown"`
+	Limit        int  `json:"limit"`
+	NextOffset   int  `json:"nextOffset,omitempty"`
 }
 
 // RegisterPanelHandlers registers signoz_render_panel, which draws one panel
@@ -185,7 +210,7 @@ func (h *Handler) RegisterPanelHandlers(s *mcp.Server) {
 		mcp.WithMeta(mcpapps.ToolMeta(mcpapps.ChartResourceURI)),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
 		mcp.WithDescription(
-			"Use this only when the user asks to see, show, or render a panel of a saved SigNoz dashboard. It runs the panel's saved query over the panel's time range, with the dashboard's variables filled in, and returns the panel, the request that ran, and SigNoz's result. A client that supports MCP Apps draws it for the user as the panel's type asks: lines, areas, or bars over time, a number, a bar per row, or a table. "+chartShownRule+" To list a dashboard's panels or read their definitions, call signoz_get_dashboard. To chart a query that no panel saves, call signoz_render_chart."),
+			"Use this only when the user asks to see, show, or render a panel of a saved SigNoz dashboard. It runs the panel's saved query over the panel's time range, with the dashboard's variables filled in, and returns the panel, the request that ran, and SigNoz's result. A client that supports MCP Apps draws it for the user as the panel's type asks: lines, areas, or bars over time, a number, a bar per row, a donut, a table, or a list panel's log or span rows. "+chartShownRule+" To list a dashboard's panels or read their definitions, call signoz_get_dashboard. To chart a query that no panel saves, call signoz_render_chart."),
 		mcp.WithString("dashboardId", mcp.Required(), mcp.Description(renderPanelDashboardIDParamDescription)),
 		mcp.WithString("panel", mcp.Required(), mcp.Description(renderPanelPanelParamDescription)),
 		mcp.WithObject("variables", openObject(), mcp.Description(renderPanelVariablesParamDescription)),
@@ -266,6 +291,12 @@ func (h *Handler) handleRenderPanel(ctx context.Context, req mcp.CallToolRequest
 	if drawing.defaultLimit > 0 {
 		applyDefaultRowLimit(envelopes, drawing.defaultLimit)
 	}
+	var rowPage panelRowPage
+	if drawing.rows {
+		if rowPage, errResult = pageListPanel(panel, envelopes); errResult != nil {
+			return errResult, nil
+		}
+	}
 
 	refs := panelReferences(envelopes)
 	variables, errResult := resolvePanelVariables(dashboard.Spec.Variables, callerVariables, refs)
@@ -308,6 +339,8 @@ func (h *Handler) handleRenderPanel(ctx context.Context, req mcp.CallToolRequest
 	if err != nil {
 		return InternalErrorResult("failed to encode the panel's request: " + err.Error()), nil
 	}
+	notes := append([]string{windowNote(startMs, endMs)}, timeNotes...)
+	notes = append(notes, rowPage.notes...)
 	result := panelResult{
 		Dashboard: panelResultDashboard{ID: dashboardID, Title: dashboard.Spec.Display.Name},
 		Panel: panelResultPanel{
@@ -323,13 +356,17 @@ func (h *Handler) handleRenderPanel(ctx context.Context, req mcp.CallToolRequest
 	if webURL, ok := util.ResourceWebURL(base, "dashboard", dashboardID); ok {
 		result.Dashboard.WebURL = webURL
 	}
+	if drawing.rows {
+		var rowNotes []string
+		result, rowNotes = fitListRows(result, rowPage)
+		notes = append(notes, rowNotes...)
+	}
 	payload, err := json.Marshal(result)
 	if err != nil {
 		h.logger.ErrorContext(ctx, "Failed to encode the panel result", slog.Any("error", err))
 		return InternalErrorResult("failed to encode the panel result: " + err.Error()), nil
 	}
 
-	notes := append([]string{windowNote(startMs, endMs)}, timeNotes...)
 	notes = append(notes, h.undeclaredReferenceNotes(ctx, refs.filters, variables)...)
 	notes = append(notes, innerNotes...)
 	if mcpapps.SupportOf(ctx) == mcpapps.SupportAbsent {
@@ -957,4 +994,154 @@ func nonNullJSON(raw json.RawMessage) json.RawMessage {
 		return nil
 	}
 	return raw
+}
+
+// panelRowPage is the page of rows a list panel's request asks for.
+type panelRowPage struct {
+	signal string
+	limit  int
+	offset int
+	notes  []string
+}
+
+// pageListPanel sends a list panel's request as the SigNoz UI does
+// (ListPanel/definition.ts, usePanelQuery.ts, buildQueryRangeRequest.ts): raw
+// rows of one logs or traces builder query, logs in a total order that ends
+// in id, and the panel's page under panelRowCap: the limit its query saves, or
+// the UI's first page from offset 0.
+func pageListPanel(panel savedPanel, envelopes []map[string]any) (panelRowPage, *mcp.CallToolResult) {
+	page := panelRowPage{limit: panelRowPageSize}
+	for i, envelope := range envelopes {
+		spec, _ := envelope["spec"].(map[string]any)
+		signal, _ := spec["signal"].(string)
+		builder := envelope["type"] == "builder_query" && (signal == "logs" || signal == "traces") || envelope["type"] == "builder_ai_query"
+		if !builder || spec == nil {
+			return page, validationErrorf("panel", "%q is a list panel whose query is not a logs or traces builder query, which the SigNoz UI does not list either. This tool draws list panels of logs or traces", panel.Spec.Display.Name)
+		}
+		if i == 0 {
+			page.signal = signal
+			if page.signal == "" {
+				page.signal = "traces"
+			}
+		}
+		if signal == "logs" {
+			orderListByID(spec)
+		}
+		saved, _, _ := looseInt(spec["limit"])
+		switch {
+		case saved > panelRowCap:
+			page.notes = append(page.notes, fmt.Sprintf("The panel's query saves a limit of %d rows; this tool reads at most %d.", saved, panelRowCap))
+			spec["limit"] = panelRowCap
+		case saved > 0:
+			spec["limit"] = int(saved)
+		default:
+			// With no saved limit the UI pages on the server, from the first page.
+			spec["limit"], spec["offset"] = panelRowPageSize, 0
+		}
+		if i == 0 {
+			page.limit, _ = spec["limit"].(int)
+			offset, _, _ := looseInt(spec["offset"])
+			page.offset = int(offset)
+		}
+	}
+	return page, nil
+}
+
+// orderListByID gives a logs list a total order, as the UI's
+// withListOrderTiebreaker does: timestamp desc when the query saves no order,
+// then id in the first key's direction, so an offset never repeats or skips a row.
+func orderListByID(spec map[string]any) {
+	order, _ := spec["order"].([]any)
+	for _, entry := range order {
+		key, _ := entry.(map[string]any)["key"].(map[string]any)
+		if key["name"] == "id" {
+			return
+		}
+	}
+	if len(order) == 0 {
+		order = []any{map[string]any{"key": map[string]any{"name": "timestamp"}, "direction": "desc"}}
+	}
+	direction, _ := order[0].(map[string]any)["direction"].(string)
+	spec["order"] = append(order, map[string]any{"key": map[string]any{"name": "id"}, "direction": direction})
+}
+
+// fitListRows keeps a list panel's result within the trace details budget:
+// each value cut to panelRowValueCut characters, then the leading rows that fit.
+// The result says how many rows came back and where the next ones start.
+func fitListRows(result panelResult, page panelRowPage) (panelResult, []string) {
+	envelope := decodeTraceObject(result.Result)
+	data, _ := envelope["data"].(map[string]any)
+	inner, _ := data["data"].(map[string]any)
+	queries, _ := inner["results"].([]any)
+	type list struct {
+		query map[string]any
+		rows  []any
+	}
+	var lists []list
+	returned := 0
+	moreCursor := false
+	for _, entry := range queries {
+		query, _ := entry.(map[string]any)
+		rows, _ := query["rows"].([]any)
+		lists = append(lists, list{query, rows})
+		returned += len(rows)
+		if cursor, _ := query["nextCursor"].(string); cursor != "" {
+			moreCursor = true
+		}
+		if query != nil {
+			query["rows"] = []any{}
+		}
+	}
+	result.Result = encodeJSON(envelope)
+	// Room for the rows: the budget less the rest of the result and its pagination.
+	result.Pagination = &panelRowPagination{HasMore: true, RowsReturned: returned, RowsShown: returned, Limit: page.limit, NextOffset: page.offset + returned}
+	room := traceResultLimit - traceNoteRoom - clientLen(encodeJSON(result))
+	var cut traceCuts
+	shown := 0
+	size := 0
+	for at, entry := range lists {
+		var kept []any
+		for i, row := range entry.rows {
+			var rowCuts traceCuts
+			cutLongValues(row, fmt.Sprintf("result.data.data.results[%d].rows[%d]", at, i), panelRowValueCut, &rowCuts)
+			size += clientLen(encodeJSON(row)) + 1
+			if shown > 0 && size > room {
+				break
+			}
+			cut = append(cut, rowCuts...)
+			kept = append(kept, row)
+			shown++
+		}
+		if entry.query != nil && kept != nil {
+			entry.query["rows"] = kept
+		}
+	}
+	result.Result = encodeJSON(envelope)
+
+	more := shown < returned || moreCursor || (page.limit > 0 && returned >= page.limit)
+	result.Pagination = &panelRowPagination{HasMore: more, RowsReturned: returned, RowsShown: shown, Limit: page.limit}
+	var notes []string
+	switch {
+	case returned == 0:
+		notes = append(notes, "SigNoz returned no rows for this list panel in the window queried.")
+	case shown < returned:
+		notes = append(notes, fmt.Sprintf("SigNoz returned %d rows; the first %d fit this result's size limit.", returned, shown))
+	case returned >= page.limit:
+		notes = append(notes, fmt.Sprintf("SigNoz returned %d rows, the most the panel's query asks for.", returned))
+	default:
+		notes = append(notes, fmt.Sprintf("SigNoz returned %d rows; the panel's query asks for at most %d.", returned, page.limit))
+	}
+	if more {
+		result.Pagination.NextOffset = page.offset + shown
+		search := "signoz_search_traces"
+		if page.signal == "logs" {
+			search = "signoz_search_logs"
+		}
+		notes = append(notes, fmt.Sprintf("More rows may exist. To read them, call signoz_execute_builder_query with this result's query and the query's offset set to %d, or %s with the panel's filter over the same window; dashboard.webUrl opens the dashboard in SigNoz.", result.Pagination.NextOffset, search))
+	}
+	if len(cut) > 0 {
+		result.TruncatedFields, result.TruncatedCount = cut.sample(), len(cut)
+		notes = append(notes, fmt.Sprintf("Values over %d characters are cut, ending in a marker with their length: %s. signoz_execute_builder_query with this result's query returns them whole.", panelRowValueCut, cut.list()))
+	}
+	return result, notes
 }

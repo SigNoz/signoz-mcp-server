@@ -3,6 +3,7 @@ package tools
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -38,6 +39,17 @@ func panelCatalog(t *testing.T) (*Handler, *mcp.Server, *[]map[string]any) {
 
 func panelCatalogWithDashboard(t *testing.T, dashboard []byte) (*Handler, *mcp.Server, *[]map[string]any) {
 	t.Helper()
+	return panelCatalogAnswering(t, dashboard, panelRawResponse)
+}
+
+// panelRawResponse is SigNoz's answer to a list panel's raw request: two log rows.
+const panelRawResponse = `{"status":"success","data":{"type":"raw","meta":{},"data":{"results":[{"queryName":"A","nextCursor":"","rows":[` +
+	`{"timestamp":"2026-12-06T16:58:00.123456789Z","data":{"id":"b","timestamp":1796576280123456789,"body":"card declined","severity_text":"ERROR","resources_string":{"service.name":"payment-svc"},"attributes_string":{}}},` +
+	`{"timestamp":"2026-12-06T16:57:00Z","data":{"id":"a","timestamp":1796576220000000000,"body":"timeout","severity_text":"ERROR","resources_string":{"service.name":"cart-svc"},"attributes_string":{}}}]}]}}}`
+
+// panelCatalogAnswering is panelCatalogWithDashboard with raw requests answered by rows.
+func panelCatalogAnswering(t *testing.T, dashboard []byte, rows string) (*Handler, *mcp.Server, *[]map[string]any) {
+	t.Helper()
 	var bodies []map[string]any
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -52,6 +64,10 @@ func panelCatalogWithDashboard(t *testing.T, dashboard []byte) (*Handler, *mcp.S
 			bodies = append(bodies, body)
 			if body["requestType"] == "scalar" {
 				_, _ = w.Write([]byte(panelScalarResponse))
+				return
+			}
+			if body["requestType"] == "raw" {
+				_, _ = w.Write([]byte(rows))
 				return
 			}
 			_, _ = w.Write([]byte(chartSeriesResponse))
@@ -132,6 +148,20 @@ func TestRenderPanel_SendsTheRequestTheUISendsForEachPanelKind(t *testing.T) {
 		// A table asks SigNoz to merge its queries into one set of rows.
 		{"service-summary", "scalar", `{"fillGaps":false,"formatTableResultForUI":true}`, []string{"builder_query", "builder_query"},
 			func(t *testing.T, specs []map[string]any) { require.EqualValues(t, 20, specs[0]["limit"]) }},
+		// A logs list with no saved limit asks for the UI's first page, in a total order that ends in id.
+		{"recent-errors", "raw", `{"fillGaps":false,"formatTableResultForUI":false}`, []string{"builder_query"},
+			func(t *testing.T, specs []map[string]any) {
+				require.EqualValues(t, 25, specs[0]["limit"])
+				require.EqualValues(t, 0, specs[0]["offset"])
+				requireJSONEqual(t, `[{"key":{"name":"timestamp"},"direction":"desc"},{"key":{"name":"id"},"direction":"desc"}]`, specs[0]["order"])
+			}},
+		// A traces list keeps its saved limit and order.
+		{"slow-spans", "raw", `{"fillGaps":false,"formatTableResultForUI":false}`, []string{"builder_query"},
+			func(t *testing.T, specs []map[string]any) {
+				require.EqualValues(t, 10, specs[0]["limit"])
+				require.NotContains(t, specs[0], "offset")
+				requireJSONEqual(t, `[{"key":{"name":"duration_nano"},"direction":"desc"}]`, specs[0]["order"])
+			}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.panel, func(t *testing.T) {
@@ -327,7 +357,9 @@ func TestRenderPanel_RejectsWhatItCannotDraw(t *testing.T) {
 		{"an unknown panel", panelArguments("latency", ""),
 			`"panel" "latency" is neither a panel id nor a panel title of this dashboard. Its panels: "busiest-services" "Busiest services" (TopListPanel); "error-count" "Errors" (NumberPanel)`},
 		{"a panel kind with no mark", panelArguments("latency-heatmap", ""),
-			`"panel" "Latency heatmap" is a signoz/HeatmapPanel, which this tool does not draw. It draws time series, area chart, bar chart, number, table, top list, and pie chart panels`},
+			`"panel" "Latency heatmap" is a signoz/HeatmapPanel, which this tool does not draw. It draws time series, area chart, bar chart, number, table, top list, and pie chart panels, and list panels of logs or traces`},
+		{"a list panel of metrics", panelArguments("metric-list", ""),
+			`"panel" "Metric samples" is a list panel whose query is not a logs or traces builder query, which the SigNoz UI does not list either. This tool draws list panels of logs or traces`},
 		{"a text panel", panelArguments("notes", ""), `"panel" "About this dashboard" is a text panel, which runs no query. Read its text with signoz_get_dashboard`},
 		{"a variable the dashboard does not have", panelArguments("request-rate", `"variables":{"svc":"payment-svc"}`),
 			`"variables.svc" is not a variable of this dashboard. Its variables: service, environment, region, host`},
@@ -541,4 +573,106 @@ func TestRenderPanel_BarChartStepFollowsTheWindow(t *testing.T) {
 			require.EqualValues(t, tc.wantStep, envelope["spec"].(map[string]any)["stepInterval"])
 		})
 	}
+}
+
+// A list panel's rows are bounded as signoz_get_trace_details bounds a list:
+// long values cut with a marker, and only the rows that fit the size limit.
+// The result says how many came back and where the next ones start, and
+// signoz_execute_builder_query reads them from there with the result's query.
+func TestRenderPanel_ListPanelRowsStayWithinTheSizeLimit(t *testing.T) {
+	dashboard, err := os.ReadFile("testdata/render_panel_dashboard.json")
+	require.NoError(t, err)
+	long := strings.Repeat("stack frame at checkout.Charge(payment.go:42) ", 50)
+	var rows []string
+	for i := range 25 {
+		rows = append(rows, fmt.Sprintf(`{"timestamp":"2026-12-06T16:58:00Z","data":{"id":"%02d","body":%q,"severity_text":"ERROR","resources_string":{"service.name":"payment-svc"},"attributes_string":{"exception.stacktrace":%q,"http.request.body":%q,"http.response.body":%q}}}`, i, long, long, long, long))
+	}
+	raw := `{"status":"success","data":{"type":"raw","meta":{},"data":{"results":[{"queryName":"A","nextCursor":"","rows":[` + strings.Join(rows, ",") + `]}]}}}`
+	_, server, bodies := panelCatalogAnswering(t, dashboard, raw)
+
+	// A client without MCP Apps adds a note; the size limit holds with it.
+	result := callTool(mcpapps.WithSupport(testCtx(), mcpapps.SupportAbsent), t, server, renderPanelToolName, panelArguments("recent-errors", ""))
+
+	require.False(t, result.IsError, allTextBlocks(result))
+	require.LessOrEqual(t, traceResultSize(result), traceResultLimit)
+	var payload struct {
+		Query  map[string]any
+		Result struct {
+			Data struct {
+				Data struct {
+					Results []struct{ Rows []map[string]any }
+				}
+			}
+		}
+		Pagination struct {
+			HasMore                                    bool
+			RowsReturned, RowsShown, Limit, NextOffset int
+		}
+		TruncatedFieldCount int
+	}
+	require.NoError(t, json.Unmarshal([]byte(textContent(t, result)), &payload))
+	shown := payload.Pagination.RowsShown
+	require.Equal(t, 25, payload.Pagination.RowsReturned)
+	require.Less(t, shown, 25)
+	require.Positive(t, shown)
+	require.Len(t, payload.Result.Data.Data.Results[0].Rows, shown)
+	require.Equal(t, shown, payload.Pagination.NextOffset)
+	require.True(t, payload.Pagination.HasMore)
+	body := payload.Result.Data.Data.Results[0].Rows[0]["data"].(map[string]any)["body"].(string)
+	require.True(t, strings.HasSuffix(body, fmt.Sprintf("… [cut: %d characters]", len(long))), body)
+	require.LessOrEqual(t, len([]rune(body)), 500)
+	require.Equal(t, 4*shown, payload.TruncatedFieldCount)
+	notes := strings.Join(structuredNotes(t, result), "\n")
+	require.Contains(t, notes, fmt.Sprintf("SigNoz returned 25 rows; the first %d fit this result's size limit.", shown))
+	require.Contains(t, notes, fmt.Sprintf("call signoz_execute_builder_query with this result's query and the query's offset set to %d, or signoz_search_logs", shown))
+	require.Contains(t, notes, "Values over 500 characters are cut")
+	require.Contains(t, notes, traceNotShownNote[:40])
+
+	// The next rows: the result's query with the offset it names.
+	next := payload.Query
+	next["compositeQuery"].(map[string]any)["queries"].([]any)[0].(map[string]any)["spec"].(map[string]any)["offset"] = payload.Pagination.NextOffset
+	*bodies = nil
+	read := callTool(testCtx(), t, server, builderQueryTool, `{"query":`+mustJSON(t, next)+`}`)
+	require.False(t, read.IsError, allTextBlocks(read))
+	sent := (*bodies)[0]["compositeQuery"].(map[string]any)["queries"].([]any)[0].(map[string]any)["spec"].(map[string]any)
+	require.EqualValues(t, shown, sent["offset"])
+	require.EqualValues(t, 25, sent["limit"])
+}
+
+// A list that fits says how many rows came back, and that the panel's query asked for no more.
+func TestRenderPanel_ListPanelSaysHowManyRowsCameBack(t *testing.T) {
+	_, server, _ := panelCatalog(t)
+
+	result := renderPanel(t, server, panelArguments("slow-spans", ""))
+
+	require.False(t, result.IsError, allTextBlocks(result))
+	var payload struct {
+		Pagination map[string]any
+	}
+	require.NoError(t, json.Unmarshal([]byte(textContent(t, result)), &payload))
+	requireJSONEqual(t, `{"hasMore":false,"rowsReturned":2,"rowsShown":2,"limit":10}`, payload.Pagination)
+	require.Contains(t, structuredNotes(t, result), "SigNoz returned 2 rows; the panel's query asks for at most 10.")
+	require.NotContains(t, allTextBlocks(result), "More rows may exist")
+
+	// A saved limit past the cap is read as the cap, and said.
+	dashboard, err := os.ReadFile("testdata/render_panel_dashboard.json")
+	require.NoError(t, err)
+	_, capped, bodies := panelCatalogWithDashboard(t, bytes.Replace(dashboard, []byte(`"limit": 10,`), []byte(`"limit": 500,`), 1))
+	result = renderPanel(t, capped, panelArguments("slow-spans", ""))
+	require.False(t, result.IsError, allTextBlocks(result))
+	spec := (*bodies)[0]["compositeQuery"].(map[string]any)["queries"].([]any)[0].(map[string]any)["spec"].(map[string]any)
+	require.EqualValues(t, 100, spec["limit"])
+	require.Contains(t, structuredNotes(t, result), "The panel's query saves a limit of 500 rows; this tool reads at most 100.")
+
+	// A logs list that saves its own order gets id after it, in the same direction, as the UI sends it.
+	ordered := bytes.Replace(dashboard, []byte(`"expression": "service.name IN $service AND severity_text = 'ERROR'"
+                      },`), []byte(`"expression": "service.name IN $service AND severity_text = 'ERROR'"
+                      },
+                      "order": [{"key": {"name": "severity_text"}, "direction": "asc"}],`), 1)
+	require.NotEqual(t, dashboard, ordered, "the test dashboard's logs list moved")
+	_, sorted, sent := panelCatalogWithDashboard(t, ordered)
+	result = renderPanel(t, sorted, panelArguments("recent-errors", ""))
+	require.False(t, result.IsError, allTextBlocks(result))
+	order := (*sent)[0]["compositeQuery"].(map[string]any)["queries"].([]any)[0].(map[string]any)["spec"].(map[string]any)["order"]
+	requireJSONEqual(t, `[{"key":{"name":"severity_text"},"direction":"asc"},{"key":{"name":"id"},"direction":"asc"}]`, order)
 }

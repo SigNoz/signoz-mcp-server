@@ -264,6 +264,21 @@ export type View =
 			warnings: string[];
 			notes: string[];
 	  }
+	| {
+			kind: "list";
+			title: string;
+			context: string;
+			details: string[];
+			window: Window | null;
+			/** The panel's columns in order, timestamp first when the rows have one. */
+			columns: string[];
+			/** One cell per column. */
+			rows: ListCell[][];
+			/** How many rows came back and where the next ones start, as the result says. */
+			pagination: { hasMore: boolean; rowsReturned: number; rowsShown: number; limit: number; nextOffset: number } | null;
+			warnings: string[];
+			notes: string[];
+	  }
 	| { kind: "empty"; title: string; context: string; details: string[]; warnings: string[]; notes: string[] }
 	| { kind: "error"; title: string; message: string }
 	| { kind: "unsupported"; title: string; message: string };
@@ -1323,6 +1338,7 @@ function numberSection(built: { entry: Json; section: Section | null }[], saved:
 }
 
 const TABLE_PANEL = "signoz/TablePanel";
+const LIST_PANEL = "signoz/ListPanel";
 const NUMBER_PANEL = "signoz/NumberPanel";
 const TOP_LIST_PANEL = "signoz/TopListPanel";
 const PIE_PANEL = "signoz/PieChartPanel";
@@ -1428,6 +1444,8 @@ interface Saved {
 	line: LineStyle | null;
 	/** What a reader should know about how the saved line options were read. */
 	lineRemarks: string[];
+	/** The columns a list panel saves (selectFields), by name. */
+	selectFields: string[];
 	/** The request that ran. */
 	query: Json;
 	/** That request as a signoz_execute_builder_query call, which names its series the same way. */
@@ -1487,6 +1505,7 @@ function readSaved(first: Json | null): { saved: Saved; envelope: Json } | null 
 			colors,
 			thresholds: asArray(options.thresholds).filter(isObject),
 			barColor: isObject(options.appearance) ? asString(options.appearance.barColor).trim() : "",
+			selectFields: asArray(options.selectFields).flatMap((field) => (isObject(field) && asString(field.name) !== "" ? [asString(field.name)] : [])),
 			query,
 			call: { queryTool: "signoz_execute_builder_query", queryArguments: { query } },
 		},
@@ -2123,6 +2142,155 @@ export function modeAfterChange(mode: DisplayMode, change: { displayMode?: Displ
 	return change.displayMode ?? mode;
 }
 
+/** A cell of a list panel, kept typed so the view formats it in the host's locale and time zone. */
+export type ListCell = { kind: "time"; ms: number | null } | { kind: "duration"; nanoseconds: number | null } | { kind: "text"; text: string };
+
+/** Trace columns the SigNoz UI writes as a duration in milliseconds (ListPanel/columns.tsx). */
+const LIST_DURATION_FIELDS = new Set(["durationNano", "duration_nano"]);
+
+/** A value as the SigNoz UI writes it in a cell (coerceToString). */
+function cellText(value: unknown): string {
+	if (value === null || value === undefined) {
+		return "";
+	}
+	return typeof value === "string" ? value : typeof value === "object" ? JSON.stringify(value) : String(value);
+}
+
+/** An epoch in nanoseconds, microseconds, milliseconds, or seconds, read by its size, as the UI reads it. */
+function epochToMillis(value: number): number {
+	return value >= 1e18 ? Math.floor(value / 1e6) : value >= 1e15 ? Math.floor(value / 1e3) : value >= 1e12 ? value : value >= 1e9 ? value * 1e3 : value;
+}
+
+/** A list row's timestamp in Unix milliseconds: an epoch of any unit, or an RFC 3339 time; null when there is none. */
+function listTime(value: unknown): number | null {
+	if (typeof value === "number" && Number.isFinite(value)) {
+		return epochToMillis(value);
+	}
+	if (typeof value !== "string" || value.trim() === "") {
+		return null;
+	}
+	const trimmed = value.trim();
+	if (/^\d+$/.test(trimmed)) {
+		return epochToMillis(Number(trimmed));
+	}
+	// Past milliseconds a fraction adds nothing the cell shows.
+	const parsed = Date.parse(trimmed.replace(/(\.\d{3})\d+/, "$1"));
+	return Number.isFinite(parsed) ? parsed : null;
+}
+
+/** A log body as the SigNoz UI shows it: a body of only a message is that message (getBodyDisplay). */
+function bodyText(value: unknown): string {
+	if (isObject(value) && Object.keys(value).length === 1 && "message" in value) {
+		return typeof value.message === "string" ? value.message : JSON.stringify(value.message);
+	}
+	return cellText(value);
+}
+
+/**
+ * A saved list panel's rows as the SigNoz UI lays them out (prepareRawTable,
+ * ListPanel/columns.tsx): the first result with rows; each row's data with the
+ * children of its maps (resources_string, attributes_string, ...) lifted up a
+ * level; the panel's saved columns, or every column the rows have; and the
+ * timestamp first.
+ */
+function buildListView(saved: Saved, pagination: Json | null, data: Json, warnings: string[], notes: string[]): View {
+	const title = saved.title || "List";
+	const results = asArray(isObject(data.data) ? data.data.results : undefined).filter(isObject);
+	const result = results.find((entry) => asArray(entry.rows).length > 0);
+	const signal = asString(saved.builders[0]?.signal) || "logs";
+	const rows: Json[] = asArray(result?.rows)
+		.filter(isObject)
+		.map((row) => {
+			const record = isObject(row.data) ? row.data : {};
+			const flat: Json = { ...(row.timestamp ? { timestamp: row.timestamp } : {}), ...record };
+			for (const value of Object.values(record)) {
+				if (isObject(value)) {
+					Object.assign(flat, value);
+				}
+			}
+			return flat;
+		});
+	let columns = saved.selectFields;
+	if (columns.length === 0) {
+		const seen = new Set<string>();
+		for (const row of rows) {
+			for (const [key, value] of Object.entries(row)) {
+				if (!isObject(value)) {
+					seen.add(key);
+				}
+			}
+		}
+		columns = [...seen];
+	}
+	const rest = columns.filter((column) => column !== "timestamp");
+	columns = rows.some((row) => row.timestamp !== null && row.timestamp !== undefined) ? ["timestamp", ...rest] : rest;
+
+	const cells = rows.map((row) =>
+		columns.map((column): ListCell => {
+			const value = row[column];
+			if (column === "timestamp") {
+				return { kind: "time", ms: listTime(value) };
+			}
+			if (signal === "traces") {
+				if (value === null || value === undefined || value === "") {
+					return { kind: "text", text: "N/A" };
+				}
+				if (LIST_DURATION_FIELDS.has(column)) {
+					const nanoseconds = Number(value);
+					return { kind: "duration", nanoseconds: Number.isFinite(nanoseconds) ? nanoseconds : null };
+				}
+			}
+			return { kind: "text", text: column === "body" ? bodyText(value) : cellText(value) };
+		}),
+	);
+	const page = pagination
+		? {
+				hasMore: pagination.hasMore === true,
+				rowsReturned: toFiniteNumber(pagination.rowsReturned) ?? rows.length,
+				rowsShown: toFiniteNumber(pagination.rowsShown) ?? rows.length,
+				limit: toFiniteNumber(pagination.limit) ?? 0,
+				nextOffset: toFiniteNumber(pagination.nextOffset) ?? 0,
+			}
+		: null;
+	if (rows.length === 0) {
+		return { kind: "empty", title, context: saved.dashboardTitle, details: savedDetails(saved), warnings, notes };
+	}
+	return { kind: "list", title, context: saved.dashboardTitle, details: savedDetails(saved), window: windowOf(saved.call, notes), columns, rows: cells, pagination: page, warnings, notes };
+}
+
+/** What a list cell shows: a time to the millisecond in the host's time zone, a duration in milliseconds, or the text. */
+export function listCellText(cell: ListCell, where: Locale): string {
+	if (cell.kind === "text") {
+		return cell.text;
+	}
+	if (cell.kind === "duration") {
+		// The UI's getMs keeps only the milliseconds under a second; this writes the whole duration.
+		return cell.nanoseconds === null ? "N/A" : `${(cell.nanoseconds / 1e6).toFixed(2)}ms`;
+	}
+	if (cell.ms === null) {
+		return "";
+	}
+	const parts = Object.fromEntries(
+		new Intl.DateTimeFormat("en-US", { timeZone: where.timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" })
+			.formatToParts(new Date(cell.ms))
+			.map((part) => [part.type, part.value]),
+	);
+	const millis = String(((cell.ms % 1000) + 1000) % 1000).padStart(3, "0");
+	return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}:${parts.second}.${millis}`;
+}
+
+/** What the list says of its rows: how many, and whether more may exist and where. */
+export function listRowsNote(view: Extract<View, { kind: "list" }>): string {
+	const shown = view.rows.length;
+	const page = view.pagination;
+	if (!page) {
+		return `${shown} ${shown === 1 ? "row" : "rows"}.`;
+	}
+	const fit = page.rowsShown < page.rowsReturned ? ` of the ${page.rowsReturned} SigNoz returned; the rest did not fit the result` : "";
+	const more = page.hasMore ? ` More may exist: the panel's query asks for at most ${page.limit}, and SigNoz has the rest from row ${page.nextOffset + 1}.` : "";
+	return `${shown} ${shown === 1 ? "row" : "rows"}${fit}.${more}`;
+}
+
 /** The title to show while the query is still running. */
 export function pendingTitle(input: ToolInput | undefined): string {
 	const title = input ? asString(input.title).trim() || asString(input.panel).trim() : "";
@@ -2158,6 +2326,9 @@ export function buildView(input: ToolInput | undefined, result: ToolResult): Vie
 		notes = asArray(first.notes).filter((note): note is string => typeof note === "string" && note.trim() !== "");
 	}
 	const warnings = resultWarnings(data);
+	if (data.type === "raw" && saved?.kind === LIST_PANEL) {
+		return buildListView(saved, isObject(first?.pagination) ? first.pagination : null, data, warnings, notes);
+	}
 	if (data.type === "scalar") {
 		return buildScalarView(call, requestedTitle, data, warnings, notes, saved);
 	}

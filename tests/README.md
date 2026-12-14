@@ -126,7 +126,9 @@ variables: `--reuse`, `--teardown`, `--foundry-binary-path`, `--license-key`.
   variables reach SigNoz and change the rows (a saved default, every value, and a
   caller's value), a variable nothing resolves is rejected, each panel kind sends the
   request type SigNoz answers in the shape the view reads, and the result carries the
-  saved display options, line options included.
+  saved display options, line options included. A logs list panel asks for the UI's first
+  page of 25 in an order that ends in id, its raw rows carry the fields the view lists, and
+  the result says more rows may exist; a traces list panel keeps its saved limit.
 - `test_render_trace.py` — a seeded root span and its child through `signoz_render_trace`:
   the summary's counts and bounds, the span list in tree order (level, subtreeSpanCount,
   parent), every span field the MCP Apps trace view reads (ids, start in milliseconds,

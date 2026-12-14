@@ -10,7 +10,7 @@ right one.
 
 from fixtures.mcpclient import MCPClient, assert_tool_ok
 from fixtures.results import first_block_json, first_text_block, note_blocks, result_code
-from fixtures.telemetry import seed_traces, wait_for
+from fixtures.telemetry import seed_logs, seed_traces, wait_for
 
 GROUP_BY_SERVICE = [{"name": "service.name", "fieldContext": "resource", "fieldDataType": "string", "signal": "traces"}]
 
@@ -74,6 +74,14 @@ def _builder(spec: dict) -> dict:
 
 def _list_variable(name: str, plugin: dict, **extra: object) -> dict:
     return {"kind": "ListVariable", "spec": {"name": name, "display": {"name": name}, "plugin": plugin, **extra}}
+
+
+def _list_query(signal: str, filter_expression: str, **extra: object) -> dict:
+    return {"signal": signal, "name": "A", "filter": {"expression": filter_expression}, "disabled": False, **extra}
+
+
+def _columns(signal: str, *names: tuple[str, str]) -> list[dict]:
+    return [{"name": name, "fieldContext": context, "signal": signal} for name, context in names]
 
 
 def _dashboard(title: str, small: str, large: str) -> dict:
@@ -173,6 +181,26 @@ def _dashboard(title: str, small: str, large: str) -> dict:
                 _query("A", ["count()"], both, grouped=True, order=[{"key": {"name": "count()"}, "direction": "desc"}])
             ),
         ),
+        # A logs list with no saved limit: the UI's first page, ordered to the log's id.
+        "recent-logs": _panel(
+            "Recent logs",
+            "signoz/ListPanel",
+            {"selectFields": _columns("logs", ("service.name", "resource"), ("severity_text", "log"), ("body", "log"))},
+            "raw",
+            _builder(_list_query("logs", f"service.name = '{small}'")),
+        ),
+        # A traces list with a saved limit.
+        "slow-spans": _panel(
+            "Slow spans",
+            "signoz/ListPanel",
+            {
+                "selectFields": _columns(
+                    "traces", ("service.name", "resource"), ("name", "span"), ("duration_nano", "span")
+                )
+            },
+            "raw",
+            _builder(_list_query("traces", both, limit=3)),
+        ),
     }
     variables = [
         _list_variable(
@@ -249,6 +277,7 @@ def test_saved_panels_run_with_the_dashboards_variables(mcp_client: MCPClient, t
     small, large = f"mcp-e2e-{test_id}-panel-small", f"mcp-e2e-{test_id}-panel-large"
     seed_traces(small, count=3)
     seed_traces(large, count=5)
+    seed_logs(small, f"mcp-e2e-{test_id}-list-log", count=30)
     title = f"mcp-e2e-panel-{test_id}"
 
     created = assert_tool_ok(mcp_client.call_tool("signoz_create_dashboard", _dashboard(title, small, large)))
@@ -367,6 +396,51 @@ def test_saved_panels_run_with_the_dashboards_variables(mcp_client: MCPClient, t
         assert top["panel"]["options"]["appearance"]["barColor"] == TOP_LIST_BAR_COLOR, (
             f"the saved bar color: {top['panel']}"
         )
+
+        # A logs list: raw rows in the shape the view reads, at the UI's first page of 25.
+        def log_rows() -> dict | None:
+            result = _render(mcp_client, dashboard_id, "recent-logs")
+            if result.get("isError", False):
+                return None
+            payload = first_block_json(result)
+            (query,) = payload["result"]["data"]["data"]["results"]
+            return payload if len(query.get("rows") or []) == 25 else None
+
+        logs = wait_for(log_rows, "a page of 25 seeded log rows in the list panel")
+        spec = logs["query"]["compositeQuery"]["queries"][0]["spec"]
+        assert logs["query"]["requestType"] == "raw"
+        assert (spec["limit"], spec["offset"]) == (25, 0), spec
+        assert [entry["key"]["name"] for entry in spec["order"]] == ["timestamp", "id"], spec["order"]
+        assert logs["result"]["data"]["type"] == "raw"
+        assert logs["pagination"] == {
+            "hasMore": True,
+            "rowsReturned": 25,
+            "rowsShown": 25,
+            "limit": 25,
+            "nextOffset": 25,
+        }
+        row = logs["result"]["data"]["data"]["results"][0]["rows"][0]
+        # The view reads each saved column from the row's data, lifting the maps one level.
+        assert row["data"]["body"] == f"mcp-e2e-{test_id}-list-log", row
+        assert row["data"]["severity_text"] == "INFO", row
+        assert row["data"]["resources_string"]["service.name"] == small, row
+        assert isinstance(row["timestamp"], str) and row["timestamp"], row
+        assert [field["name"] for field in logs["panel"]["options"]["selectFields"]] == [
+            "service.name",
+            "severity_text",
+            "body",
+        ]
+        assert "More rows may exist" in note_blocks(_render(mcp_client, dashboard_id, "recent-logs"))
+
+        # A traces list keeps its saved limit; its spans carry their duration in nanoseconds.
+        spans = first_block_json(assert_tool_ok(_render(mcp_client, dashboard_id, "slow-spans")))
+        assert spans["query"]["compositeQuery"]["queries"][0]["spec"]["limit"] == 3
+        span_rows = spans["result"]["data"]["data"]["results"][0]["rows"]
+        assert len(span_rows) == 3, span_rows
+        span = span_rows[0]["data"]
+        assert span["duration_nano"] == 250_000_000, span
+        assert span["name"] == "e2e-operation", span
+        assert (span.get("resource") or {}).get("service.name", span.get("service.name")) in {small, large}, span
 
         # A panel the dashboard does not have is rejected with the ones it does.
         unknown = _render(mcp_client, dashboard_id, "no such panel")

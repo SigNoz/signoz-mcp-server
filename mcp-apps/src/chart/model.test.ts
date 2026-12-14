@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { DEFAULT_FILL_OPACITY, MAX_PANELS, MAX_ROWS, MAX_SERIES_PER_PANEL, bridgeNote, bucketsWithin, buildView, chartLabel, cursorBucket, donut, donutTotalSize, durationSeconds, emptyNote, modeAfterChange, modeAnswered, nextBucket, partialNote, plotPanel, ruleText, screenControl, shareText, timeAxisRange, unitForExpression, verdictText, zoomText, zoomTo } from "./model.ts";
+import { DEFAULT_FILL_OPACITY, MAX_PANELS, MAX_ROWS, MAX_SERIES_PER_PANEL, bridgeNote, bucketsWithin, buildView, chartLabel, cursorBucket, donut, donutTotalSize, durationSeconds, listCellText, listRowsNote, emptyNote, modeAfterChange, modeAnswered, nextBucket, partialNote, plotPanel, ruleText, screenControl, shareText, timeAxisRange, unitForExpression, verdictText, zoomText, zoomTo } from "./model.ts";
 import type { DonutArc, Paint, Panel, PieSlice, ToolInput, ToolResult, View } from "./model.ts";
 
 interface Fixture {
@@ -1719,6 +1719,74 @@ test("the total in the hole shrinks as it grows, and a share reads to a tenth of
 	assert.equal(shareText(0.6, "en-US"), "60%");
 	assert.equal(shareText(0.12345, "en-US"), "12.3%");
 	assert.equal(shareText(0.0004, "en-US"), "<0.1%");
+});
+
+/** A signoz_render_panel result for a list panel, as the server returns it. */
+function listResult(signal: string, selectFields: string[], rows: unknown[], pagination?: Record<string, unknown>): ToolResult {
+	const payload = {
+		dashboard: { id: "d1", title: "Checkout overview" },
+		panel: { id: "recent", title: "Recent errors", kind: "signoz/ListPanel", options: { selectFields: selectFields.map((name) => ({ name })) } },
+		query: { start: 1796575980000, end: 1796579580000, requestType: "raw", compositeQuery: { queries: [{ type: "builder_query", spec: { name: "A", signal, limit: 25 } }] } },
+		result: { status: "success", data: { type: "raw", data: { results: [{ queryName: "A", nextCursor: "", rows }] } } },
+		...(pagination ? { pagination } : {}),
+	};
+	return { content: [{ type: "text", text: JSON.stringify(payload) }, { type: "text", text: "window queried: 1796575980000 to 1796579580000 (Unix ms)" }] };
+}
+
+function list(view: View): Extract<View, { kind: "list" }> {
+	assert.equal(view.kind, "list");
+	return view as Extract<View, { kind: "list" }>;
+}
+
+test("a saved logs list panel is a table of its saved columns, timestamp first, read from each row's maps", () => {
+	const view = list(
+		buildView(
+			{},
+			listResult(
+				"logs",
+				["service.name", "severity_text", "body"],
+				[
+					// SigNoz's raw log row: the record's own timestamp (nanoseconds) wins over the row's, as in the UI.
+					{ timestamp: "2026-12-06T16:58:00.999Z", data: { timestamp: 1796576280123456789, body: { message: "card declined" }, severity_text: "ERROR", resources_string: { "service.name": "payment-svc" }, attributes_string: { "http.status_code": "402" } } },
+					{ timestamp: "2026-12-06T16:57:00Z", data: { body: "plain text", severity_text: "WARN", resources_string: { "service.name": "cart-svc" } } },
+				],
+				{ hasMore: true, rowsReturned: 25, rowsShown: 2, limit: 25, nextOffset: 2 },
+			),
+		),
+	);
+	assert.equal(view.title, "Recent errors");
+	assert.equal(view.context, "Checkout overview");
+	assert.deepEqual(view.columns, ["timestamp", "service.name", "severity_text", "body"]);
+	const utc = { locale: "en-US", timeZone: "UTC" };
+	assert.deepEqual(
+		view.rows.map((row) => row.map((cell) => listCellText(cell, utc))),
+		[
+			["2026-12-06 16:58:00.123", "payment-svc", "ERROR", "card declined"],
+			["2026-12-06 16:57:00.000", "cart-svc", "WARN", "plain text"],
+		],
+	);
+	assert.equal(listCellText(view.rows[0][0], { locale: "en-US", timeZone: "Asia/Kolkata" }), "2026-12-06 22:28:00.123");
+	assert.equal(listRowsNote(view), "2 rows of the 25 SigNoz returned; the rest did not fit the result. More may exist: the panel's query asks for at most 25, and SigNoz has the rest from row 3.");
+	assert.deepEqual(view.window, { startMs: 1796575980000, endMs: 1796579580000 });
+});
+
+test("a traces list writes an empty value as N/A and a duration in milliseconds, also past a second", () => {
+	const view = list(buildView({}, listResult("traces", ["name", "duration_nano", "http_method"], [{ timestamp: "2026-12-06T16:58:00Z", data: { name: "POST /charge", duration_nano: 1_500_000_000, http_method: "" } }])));
+	assert.deepEqual(
+		view.rows[0].map((cell) => listCellText(cell, { timeZone: "UTC" })),
+		["2026-12-06 16:58:00.000", "POST /charge", "1500.00ms", "N/A"],
+	);
+	assert.equal(listRowsNote(view), "1 row.");
+});
+
+test("a list panel that saves no columns shows every column its rows have; one with no rows is empty", () => {
+	const view = list(buildView({}, listResult("logs", [], [{ data: { body: "a", severity_text: "INFO", attributes_string: { "k8s.pod.name": "web-1" } } }, { data: { body: "b", trace_id: "t1" } }])));
+	assert.deepEqual(view.columns, ["body", "severity_text", "k8s.pod.name", "trace_id"]);
+	assert.deepEqual(
+		view.rows[1].map((cell) => listCellText(cell, {})),
+		["b", "", "", "t1"],
+	);
+	assert.equal(buildView({}, listResult("logs", ["body"], [])).kind, "empty");
 });
 
 test("only the series SigNoz marked partial is marked in a bucket", () => {

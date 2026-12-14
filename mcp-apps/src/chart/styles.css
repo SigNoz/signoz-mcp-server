@@ -384,6 +384,84 @@
 	font-variant-numeric: tabular-nums;
 }
 
+/* A list panel: a table of its columns; under 480 px each row is a block of label and value. */
+.list-scroll {
+	overflow-x: auto;
+}
+
+.list-table {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: var(--font-text-xs-size);
+	line-height: var(--font-text-xs-line-height);
+}
+
+.list-table th,
+.list-table td {
+	padding: 4px 8px;
+	border-bottom: var(--border-width-regular) solid var(--color-border-secondary);
+	text-align: left;
+	vertical-align: top;
+}
+
+.list-table th {
+	color: var(--color-text-secondary);
+	font-weight: var(--font-weight-medium);
+	white-space: nowrap;
+}
+
+.list-value {
+	display: block;
+	overflow-wrap: anywhere;
+	white-space: pre-wrap;
+}
+
+.list-value.clamped {
+	display: -webkit-box;
+	overflow: hidden;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 3;
+}
+
+.list-more {
+	margin-top: 2px;
+}
+
+@media (max-width: 480px) {
+	.list-table thead {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+	}
+
+	.list-table tr {
+		display: block;
+		padding: 6px 0;
+		border-bottom: var(--border-width-regular) solid var(--color-border-secondary);
+	}
+
+	.list-table td {
+		display: grid;
+		grid-template-columns: minmax(72px, 30%) 1fr;
+		gap: 8px;
+		padding: 2px 0;
+		border: 0;
+	}
+
+	.list-table td::before {
+		content: attr(data-label);
+		color: var(--color-text-secondary);
+		overflow-wrap: anywhere;
+	}
+
+	.list-more {
+		grid-column: 2;
+		justify-self: start;
+	}
+}
+
 /* The toggles under a chart share one row; what each opens goes under the row. */
 .extras {
 	margin-top: 12px;

@@ -826,6 +826,172 @@
             },
             "queries": []
           }
+        },
+        "recent-errors": {
+          "kind": "Panel",
+          "spec": {
+            "display": {
+              "name": "Recent errors"
+            },
+            "links": [],
+            "plugin": {
+              "kind": "signoz/ListPanel",
+              "spec": {
+                "selectFields": [
+                  {
+                    "name": "timestamp",
+                    "fieldContext": "log",
+                    "fieldDataType": "string",
+                    "signal": "logs"
+                  },
+                  {
+                    "name": "service.name",
+                    "fieldContext": "resource",
+                    "fieldDataType": "string",
+                    "signal": "logs"
+                  },
+                  {
+                    "name": "severity_text",
+                    "fieldContext": "log",
+                    "fieldDataType": "string",
+                    "signal": "logs"
+                  },
+                  {
+                    "name": "body",
+                    "fieldContext": "log",
+                    "fieldDataType": "string",
+                    "signal": "logs"
+                  }
+                ]
+              }
+            },
+            "queries": [
+              {
+                "kind": "raw",
+                "spec": {
+                  "name": "A",
+                  "plugin": {
+                    "kind": "signoz/BuilderQuery",
+                    "spec": {
+                      "signal": "logs",
+                      "name": "A",
+                      "filter": {
+                        "expression": "service.name IN $service AND severity_text = 'ERROR'"
+                      },
+                      "disabled": false
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "slow-spans": {
+          "kind": "Panel",
+          "spec": {
+            "display": {
+              "name": "Slow spans"
+            },
+            "links": [],
+            "plugin": {
+              "kind": "signoz/ListPanel",
+              "spec": {
+                "selectFields": [
+                  {
+                    "name": "service.name",
+                    "fieldContext": "resource",
+                    "fieldDataType": "string",
+                    "signal": "traces"
+                  },
+                  {
+                    "name": "name",
+                    "fieldContext": "span",
+                    "fieldDataType": "string",
+                    "signal": "traces"
+                  },
+                  {
+                    "name": "duration_nano",
+                    "fieldContext": "span",
+                    "fieldDataType": "int64",
+                    "signal": "traces"
+                  },
+                  {
+                    "name": "response_status_code",
+                    "fieldContext": "span",
+                    "fieldDataType": "string",
+                    "signal": "traces"
+                  }
+                ]
+              }
+            },
+            "queries": [
+              {
+                "kind": "raw",
+                "spec": {
+                  "name": "A",
+                  "plugin": {
+                    "kind": "signoz/BuilderQuery",
+                    "spec": {
+                      "signal": "traces",
+                      "name": "A",
+                      "filter": {
+                        "expression": "service.name IN $service"
+                      },
+                      "order": [
+                        {
+                          "key": {
+                            "name": "duration_nano"
+                          },
+                          "direction": "desc"
+                        }
+                      ],
+                      "limit": 10,
+                      "disabled": false
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "metric-list": {
+          "kind": "Panel",
+          "spec": {
+            "display": {
+              "name": "Metric samples"
+            },
+            "links": [],
+            "plugin": {
+              "kind": "signoz/ListPanel",
+              "spec": {}
+            },
+            "queries": [
+              {
+                "kind": "raw",
+                "spec": {
+                  "name": "A",
+                  "plugin": {
+                    "kind": "signoz/BuilderQuery",
+                    "spec": {
+                      "signal": "metrics",
+                      "name": "A",
+                      "aggregations": [
+                        {
+                          "metricName": "signoz_calls_total",
+                          "timeAggregation": "rate",
+                          "spaceAggregation": "sum"
+                        }
+                      ],
+                      "filter": {
+                        "expression": "service.name IN $service"
+                      },
+                      "disabled": false
+                    }
+                  }
+                }
+              }
+            ]
+          }
         }
       },
       "layouts": [
@@ -939,6 +1105,33 @@
                 "height": 6,
                 "content": {
                   "$ref": "#/spec/panels/notes"
+                }
+              },
+              {
+                "x": 0,
+                "y": 36,
+                "width": 12,
+                "height": 6,
+                "content": {
+                  "$ref": "#/spec/panels/recent-errors"
+                }
+              },
+              {
+                "x": 0,
+                "y": 42,
+                "width": 12,
+                "height": 6,
+                "content": {
+                  "$ref": "#/spec/panels/slow-spans"
+                }
+              },
+              {
+                "x": 0,
+                "y": 48,
+                "width": 12,
+                "height": 6,
+                "content": {
+                  "$ref": "#/spec/panels/metric-list"
                 }
               }
             ]

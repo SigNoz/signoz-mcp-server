@@ -16,7 +16,7 @@ import uPlot from "uplot";
 
 import { formatFull, formatExact, formatNumber, formatStep, formatTableValue, formatTick, formatTimestamp, formatValue, formatWindow, isPlainUnit, isWrittenOut, unitLabel } from "./format.ts";
 import type { Locale } from "./format.ts";
-import { MAX_PANELS, TABLE_COLUMNS, bridgeNote, buildView, chartLabel, cursorBucket, donut, donutTotalSize, emptyNote, modeAfterChange, modeAnswered, nextBucket, partialNote, pendingTitle, plotPanel, ruleText, screenControl, shareText, timeAxisRange, verdictText, zoomText, zoomTo } from "./model.ts";
+import { MAX_PANELS, TABLE_COLUMNS, bridgeNote, buildView, chartLabel, cursorBucket, donut, donutTotalSize, listCellText, listRowsNote, emptyNote, modeAfterChange, modeAnswered, nextBucket, partialNote, pendingTitle, plotPanel, ruleText, screenControl, shareText, timeAxisRange, verdictText, zoomText, zoomTo } from "./model.ts";
 import type { DisplayMode, LineStyle, Paint, Panel, PanelState, PlotFill, Section, ToolInput, ToolResult, View, Zoom } from "./model.ts";
 
 /** Categorical color slots defined in styles.css. Later series share one gray. */
@@ -1270,6 +1270,69 @@ function bars(section: Section): { node: HTMLElement; destroy(): void } {
 	};
 }
 
+/** A cell longer than this many characters is clamped to three lines, with a control to read all of it. */
+const LIST_CLAMP = 160;
+
+/**
+ * A saved list panel: its rows as a table of the panel's columns, as the
+ * SigNoz UI lists them. A long value is clamped to three lines with a control
+ * that shows the whole value the result holds. Under 480 px each row reads as
+ * a block of label and value.
+ */
+function renderList(view: Extract<View, { kind: "list" }>): void {
+	const parts = view.context === "" ? [] : [view.context];
+	if (view.window) {
+		parts.push("last" in view.window ? `Last ${view.window.last}` : formatWindow(view.window.startMs / 1000, view.window.endMs / 1000, where));
+	}
+	root.append(header(view.title, parts.length > 0 ? parts.join(" · ") : undefined, true));
+	for (const warning of view.warnings) {
+		root.append(callout("warning", "SigNoz warning", warning));
+	}
+	root.append(el("p", "panel-note", listRowsNote(view)));
+	const scroll = el("div", "list-scroll");
+	const table = el("table", "list-table");
+	table.append(el("caption", "sr-only", `${view.title}: ${listRowsNote(view)}`));
+	const head = el("tr");
+	for (const column of view.columns) {
+		const cell = el("th", undefined, column === "timestamp" ? "Timestamp" : column);
+		cell.scope = "col";
+		head.append(cell);
+	}
+	const thead = el("thead");
+	thead.append(head);
+	const tbody = el("tbody");
+	for (const row of view.rows) {
+		const line = el("tr");
+		row.forEach((cell, at) => {
+			const text = listCellText(cell, where);
+			const td = el("td");
+			td.dataset.label = view.columns[at] === "timestamp" ? "Timestamp" : view.columns[at];
+			const value = el("span", text.length > LIST_CLAMP ? "list-value clamped" : "list-value", text);
+			td.append(value);
+			if (text.length > LIST_CLAMP) {
+				const more = el("button", "control list-more", "Show all");
+				more.type = "button";
+				more.setAttribute("aria-expanded", "false");
+				more.addEventListener("click", () => {
+					const open = value.classList.toggle("clamped") === false;
+					more.textContent = open ? "Show less" : "Show all";
+					more.setAttribute("aria-expanded", String(open));
+				});
+				td.append(more);
+			}
+			line.append(td);
+		});
+		tbody.append(line);
+	}
+	table.append(thead, tbody);
+	scroll.append(table);
+	root.append(scroll);
+	const footer = extras([queryExtra(view.details, view.notes)]);
+	if (footer) {
+		root.append(footer);
+	}
+}
+
 /** The donut's height inline and full screen; its width is the view's. */
 const DONUT_HEIGHT = 280;
 const DONUT_HEIGHT_FULL = 480;
@@ -1621,6 +1684,9 @@ function render(): void {
 			return;
 		case "scalar":
 			dispose = renderScalar(view);
+			return;
+		case "list":
+			renderList(view);
 			return;
 		case "empty": {
 			root.append(header(view.title, view.context === "" ? undefined : view.context));

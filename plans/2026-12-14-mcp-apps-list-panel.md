@@ -1,0 +1,105 @@
+# Plan: A Saved List Panel Is a Bounded Table
+
+Status: In Progress
+Issue:
+PR:
+
+## Context
+
+`signoz_render_panel` rejected a list panel: the chart view had no mark for raw rows. The SigNoz
+dashboard draws a list panel of logs or traces as a paged table of the panel's columns. A list's
+rows can be long and many, so the result must stay within the size budget main gives
+`signoz_get_trace_details`, and say what it leaves out. The reference is SigNoz/signoz at
+`3c09545476989bfc03d2f68ade1e2d15995802b5`, `frontend/src`, and the server's spec at the pin.
+
+## Approach
+
+- Server (`panels.go`): the list panel kind sends the request the UI sends, through the
+  `signoz_execute_builder_query` handler as the other kinds do, and then bounds the rows before
+  the result goes out.
+- View (`mcp-apps/src/chart`): a `list` view of the panel's columns; the model lays out rows and
+  writes cells, `main.ts` draws a table. Still `chart-v5` (unreleased).
+
+## Files to Modify
+
+- `internal/handler/tools/panels.go` and `panels_test.go`, `testdata/render_panel_dashboard.json`
+  (a logs list, a traces list, and a list of metrics)
+- `mcp-apps/src/chart/model.ts`, `model.test.ts`, `main.ts`, `styles.css`
+- `README.md`, `mcp-apps/README.md`, `tests/README.md`, `tests/e2e/tests/test_render_panel.py`
+- `internal/mcp-server/testdata/wire-catalog/tools-list.json` (the tool's description and the
+  `panel` parameter's), the chart page's size and hash
+
+## Key Decisions
+
+### 2026-12-14 — the request the UI sends
+
+Sources: `Panels/kinds/ListPanel/definition.ts` (`requestType: raw`,
+`formatTableResultForUI: false`, `orderTiebreaker`, `serverPaginated`; logs and traces builder
+queries, traces AI builder queries), `hooks/usePanelQuery.ts` (`DEFAULT_LIST_PAGE_SIZE` 25; a query
+with a saved limit gets no pager), `queryV5/buildQueryRangeRequest.ts` (`withListOrderTiebreaker`,
+`withPagination`).
+
+- Decision: `raw`; a logs query gets `id` after its order, in the first key's direction, or
+  `timestamp desc, id desc` when it saves none (the builder handler's own default is the same);
+  a query with no saved limit asks for 25 rows from offset 0; a saved limit is kept; no request
+  asks for more than 100 rows (`panelRowCap`), and a note says when a saved limit is lowered. A
+  list panel whose query is not a logs or traces builder query is rejected by name: the UI does
+  not list one either.
+- The UI's page size is a reader's choice, not saved, so "the panel's page size" is its saved
+  limit or the UI's first page.
+
+### 2026-12-14 — bounding the rows
+
+- Decision: the rows are bounded as `signoz_get_trace_details` bounds a list, with its helpers:
+  each value over 500 characters (`traceValueCut`) is cut and ends in "… [cut: N characters]"
+  (`cutLongValues`), and the leading rows that fit 40,000 characters less the note room
+  (`traceResultLimit`, `traceNoteRoom`) are kept, at least one. The result's shape is SigNoz's
+  otherwise; `truncatedFields` and `truncatedFieldCount` name the cut values, and `pagination`
+  (`hasMore`, `rowsReturned`, `rowsShown`, `limit`, `nextOffset`) says what came back. `hasMore`
+  is set when rows were dropped, when SigNoz returned a `nextCursor`, or when it returned as many
+  rows as the limit. A note names the next call: `signoz_execute_builder_query` with the result's
+  `query` and its offset set to `nextOffset` (a test runs it), `signoz_search_logs` or
+  `signoz_search_traces` with the panel's filter, or the dashboard's `webUrl`.
+- Rows are not cut down to the panel's columns: the model gets SigNoz's rows, bounded, and the
+  view picks the columns.
+
+### 2026-12-14 — the table
+
+Sources: `Panels/kinds/ListPanel/Renderer.tsx` and `columns.tsx`, `queryV5/prepareRawTable.ts`,
+`lib/logs/logBody.ts`, `utils/timeUtils.ts` (`getMs`), `constants/dateTimeFormats.ts`.
+
+- The first result with rows; each row's data with the children of its maps lifted one level, the
+  record's own timestamp winning over the row's; the panel's `selectFields` as columns, or every
+  non-map column of the rows; the timestamp first, written `YYYY-MM-DD HH:mm:ss.SSS` in the host's
+  time zone from an epoch of any unit or an RFC 3339 time. A log body of only a message shows the
+  message. A trace cell that is empty reads N/A, and `duration_nano` reads in milliseconds.
+- Departures: a duration is the whole duration in milliseconds, where the UI's `getMs` keeps only
+  the milliseconds under a second (1.5 s reads 500.00ms there); an HTTP method or status is text,
+  not a tag; there is no pager, search, live tail, or detail drawer; a cell over 160 characters is
+  clamped to three lines with a "Show all" button; under 480 px a row is a block of label and value.
+
+## Reference Links
+
+- SigNoz/signoz at `3c09545476989bfc03d2f68ade1e2d15995802b5`: the files named above
+
+## Verification
+
+- Handler tests through the registered tool: the request of a logs list and of a traces list
+  (`TestRenderPanel_SendsTheRequestTheUISendsForEachPanelKind`), a list of metrics rejected
+  (`TestRenderPanel_RejectsWhatItCannotDraw`), 25 long log rows cut and fitted to the size limit
+  with the pagination, notes, and the next call run (`TestRenderPanel_ListPanelRowsStayWithinTheSizeLimit`),
+  and a short list, a saved limit over the cap, and a saved logs order given `id`
+  (`TestRenderPanel_ListPanelSaysHowManyRowsCameBack`). Each of eight server behaviors was undone
+  once and a named test failed.
+- View tests: the logs list's columns, lifted maps, timestamp in two time zones, body, and rows
+  note; the traces list's N/A and duration past a second; derived columns and an empty list. Each
+  of seven view behaviors was undone once and a test failed.
+- e2e: `test_render_panel.py` adds a logs list and a traces list to its dashboard and seeds 30
+  logs. Not run here (no `foundryctl`); it passes the style check.
+
+## Outcome
+
+Committed on `feat/mcp-apps-view-features`; no PR is open yet. Additive: a panel kind that was
+rejected is drawn, and the result of a list panel gains `pagination`, `truncatedFields`, and
+`truncatedFieldCount`. The tool's description and the `panel` parameter's name the kinds drawn.
+SigNoz/agent-skills needs no companion change: no tool, parameter, or existing payload changed.
