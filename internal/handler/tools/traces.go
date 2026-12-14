@@ -85,7 +85,7 @@ func (h *Handler) RegisterTracesHandlers(s *mcp.Server) {
 		mcp.WithArray("view", stringOrStringArrayType(), mcp.Description(traceViewParamDescription)),
 		mcp.WithString("search", mcp.Description(traceSearchParamDescription)),
 		mcp.WithArray("selectFields", stringOrStringArrayType(), mcp.Description(traceSelectFieldsParamDescription)),
-		mcp.WithString("pageSize", intOrStringType(), mcp.Description(tracePageSizeParamDescription)),
+		mcp.WithString("limit", intOrStringType(), mcp.Description(traceLimitParamDescription)),
 		mcp.WithString("cursor", mcp.Description(traceCursorParamDescription)),
 	)
 

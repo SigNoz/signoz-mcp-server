@@ -198,6 +198,13 @@ evolution.
   explicit in machine-readable result metadata with the next step attached
   (`pagination.hasMore`/`nextOffset`, `data.nextCursor`), never silent. An
   agent that cannot see truncation will present partial data as complete.
+
+  Use `limit` for page size. A paginated tool MUST expose a single way to
+  continue a result. When SigNoz pages by offset, accept `offset` and return
+  `nextOffset`. When SigNoz pages by cursor, or one tool combines routes
+  that use both methods, accept `cursor` and return `nextCursor`. The tool
+  can carry an upstream offset inside an opaque cursor. Callers pass that
+  cursor back unchanged.
 - **[OUT-4] Partial success** is legitimate only for genuinely independent
   per-item work (one panel of several failing enrichment). Global failures —
   authentication, permission, upstream unavailability — MUST surface as
@@ -427,7 +434,8 @@ For any PR touching a client-visible MCP surface, review the applicable items:
 
 **Results**
 - [ ] Handles returned where they save a lookup; reads write back cleanly (OUT-1, OUT-2)
-- [ ] Truncation/pagination explicit with next step; partial success only for independent items (OUT-3, OUT-4)
+- [ ] Truncation and pagination include the next step. Page size uses `limit` and each paginated tool accepts one continuation parameter, `offset` or `cursor` (OUT-3)
+- [ ] Partial success only for independent items (OUT-4)
 - [ ] Notes on a structured result also appear in `structuredContent.notes`, added through `appendNotes` (OUT-6)
 - [ ] A silent wrong-answer shape gets a narrow, counted measurement note that stays true for the legitimate question, with any fix verified against SigNoz (OUT-7)
 

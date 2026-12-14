@@ -175,7 +175,7 @@
     },
     {
       "name": "signoz_get_trace_details",
-      "description": "For a known trace ID, return its overview, one span, a paged list of spans, or an AI conversation. Follow the cursor to read large results in parts. Use signoz_search_traces when the ID is unknown"
+      "description": "For a known trace ID, return its overview, one span, a paged list of spans, or an AI conversation. Use limit to set the number of spans and cursor to continue a page or a large result. Use signoz_search_traces when the ID is unknown"
     },
     {
       "name": "signoz_get_ai_pricing",

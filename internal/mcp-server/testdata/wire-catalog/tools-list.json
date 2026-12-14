@@ -7500,14 +7500,14 @@
                 "type": "string"
               },
               "includeOverview": {
-                "description": "With spanId, include the overview when it fits, with up to 5 spans per view. Use it when the question is about the span and the request around it. It has no effect on a list.",
+                "description": "With spanId, include the overview on the first response when it fits, with up to 5 spans per view. Use it when the question is about the span and the request around it. It has no effect on a list.",
                 "type": [
                   "boolean",
                   "string"
                 ]
               },
-              "pageSize": {
-                "description": "At most this many spans: in each view of the overview (default 10), in a page of a list (default 50, at most 1000), or in a page of the thread (default 20, at most 100). A page holds fewer when the result reaches its size limit.",
+              "limit": {
+                "description": "Maximum spans per overview view (default 10), list page (default 50, maximum 1000) or thread page (default 20, maximum 100). A page can hold fewer spans to fit the result. A single span ignores limit.",
                 "type": [
                   "integer",
                   "string"
@@ -7532,7 +7532,7 @@
                 "type": "string"
               },
               "selectFields": {
-                "description": "Attribute names to keep on a single span or on each span of a list, for example http.route or db.statement. Discover names with signoz_get_field_keys (signal=\"traces\"). Without selection, list spans show service.name. Empty attributes and events may be unselected. To narrow a large span, send spanId with just the names you need.",
+                "description": "Attribute names to keep, for example http.route or db.statement. With spanId alone, this filters span attributes only. Resource attributes stay in resource. Discover names with signoz_get_field_keys (signal=\"traces\"). Without selection, list spans show service.name. Empty attributes and events may be unselected. To narrow a large span, send spanId with just the names you need.",
                 "items": {
                   "type": "string"
                 },

@@ -238,6 +238,10 @@ def test_trace_details_finds_a_trace_by_id_alone(mcp_client: MCPClient, test_id:
     assert not spans[0].get("attributes"), f"an unselected list span carried attributes: {spans[0]}"
     assert listed["pagination"]["hasMore"] is False, listed["pagination"]
 
+    misspelled = "e2e.markre"
+    warned = first_block_json(assert_tool_ok(call({"scope": "all", "selectFields": [misspelled]})))
+    assert any(isinstance(w, str) and misspelled in w and w in warned["notes"] for w in warned["warnings"]), warned
+
     children = first_block_json(assert_tool_ok(call({"spanId": spans[0]["span_id"], "scope": "children"})))
     found = first_block_json(assert_tool_ok(call({"search": "search('e2e-operation-child')"})))
     for result in (children, found):

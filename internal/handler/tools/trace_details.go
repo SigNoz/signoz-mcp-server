@@ -50,7 +50,7 @@ type traceDetailsCall struct {
 	views           []string
 	search          string
 	selectFields    []string
-	pageSize        int
+	limit           int
 	cursor          string
 	includeOverview bool
 }
@@ -126,15 +126,15 @@ func parseTraceDetailsCall(args map[string]any) (*traceDetailsCall, *mcp.CallToo
 	if call.includeOverview, _, err = parseBoolArg(args, "includeOverview"); err != nil {
 		return nil, errorWithCode(CodeValidationFailed, validationErrorPrefix+" "+err.Error())
 	}
-	pageSize, sent, ok := looseInt(args["pageSize"])
-	if !ok || (sent && pageSize < 1) {
-		return nil, validationError("pageSize", "must be a positive integer")
+	limit, sent, ok := looseInt(args["limit"])
+	if !ok || (sent && limit < 1) {
+		return nil, validationError("limit", "must be a positive integer")
 	}
-	call.pageSize = int(pageSize)
+	call.limit = int(limit)
 
 	thread := slices.Contains(call.views, traceThreadView)
 	if thread && (len(call.views) > 1 || call.spanID != "" || call.scope != "" || call.search != "" || len(call.selectFields) > 0) {
-		return nil, validationError("view", `"thread" takes only traceId, pageSize and cursor`)
+		return nil, validationError("view", `"thread" takes only traceId, limit and cursor`)
 	}
 	listed := !thread && (call.scope != "" || call.search != "" || call.spanID != "")
 	if listed && len(call.views) > 1 {
@@ -152,30 +152,31 @@ func cleanTraceID(raw string) string {
 }
 
 func (h *Handler) traceOverview(ctx context.Context, client signozclient.Client, call *traceDetailsCall, webURL string) *mcp.CallToolResult {
-	position, errResult := decodeTraceCursor(call.cursor, traceCallKind(call.traceID, "overview", call.views, call.pageSize))
+	position, errResult := decodeTraceCursor(call.cursor, traceCallKind(call.traceID, "overview", call.views, call.limit))
 	if errResult != nil {
 		return errResult
 	}
-	overview, errResult := h.fetchTraceOverview(ctx, client, call.traceID, call.views, call.pageSize)
+	overview, errResult := h.fetchTraceOverview(ctx, client, call.traceID, call.views, call.limit)
 	if errResult != nil {
 		return errResult
 	}
-	original := encodeJSON(overview)
-	if call.cursor != "" {
-		return h.traceWindow(ctx, position, original, webURL, "", unusedTraceInputs(call, false))
-	}
-	notes := shortenTraceOverview(overview, overview)
-	if clientLen(encodeJSON(overview)) > traceResultLimit-traceNoteRoom {
-		return h.traceWindow(ctx, position, original, webURL, "", unusedTraceInputs(call, false))
-	}
+	notes := unusedTraceInputs(call, false)
 	if summary, ok := overview["summary"].(map[string]any); ok && summary["ai"] != nil {
 		notes = append(notes, `This trace has AI spans: view "thread" returns the conversation.`)
 	}
-	notes = append(notes, unusedTraceInputs(call, false)...)
+	original := encodeJSON(overview)
+	if call.cursor != "" {
+		return h.traceWindow(ctx, position, original, webURL, "", notes)
+	}
+	shortened := shortenTraceOverview(overview, overview)
+	if clientLen(encodeJSON(overview)) > traceResultLimit-traceNoteRoom {
+		return h.traceWindow(ctx, position, original, webURL, "", notes)
+	}
+	notes = append(shortened, notes...)
 	return h.traceResult(ctx, overview, webURL, notes)
 }
 
-func (h *Handler) fetchTraceOverview(ctx context.Context, client signozclient.Client, traceID string, views []string, pageSize int) (map[string]any, *mcp.CallToolResult) {
+func (h *Handler) fetchTraceOverview(ctx context.Context, client signozclient.Client, traceID string, views []string, limit int) (map[string]any, *mcp.CallToolResult) {
 	summary, errResult := h.fetchTrace(ctx, traceID, "summary", nil, func() (json.RawMessage, error) {
 		return client.GetTraceSummary(ctx, traceID)
 	})
@@ -183,7 +184,7 @@ func (h *Handler) fetchTraceOverview(ctx context.Context, client signozclient.Cl
 		return nil, errResult
 	}
 	overview, errResult := h.fetchTrace(ctx, traceID, "highlights", map[string]string{"services": "array"}, func() (json.RawMessage, error) {
-		return client.GetTraceHighlights(ctx, traceID, views, pageSize)
+		return client.GetTraceHighlights(ctx, traceID, views, limit)
 	})
 	if errResult != nil {
 		return nil, errResult
@@ -258,8 +259,8 @@ func (h *Handler) traceSingleSpan(ctx context.Context, client signozclient.Clien
 		return errResult
 	}
 	var notes []string
-	if call.pageSize > 0 {
-		notes = append(notes, "pageSize does not change a single span or its attached overview.")
+	if call.limit > 0 {
+		notes = append(notes, "limit does not change a single span or its attached overview.")
 	}
 	if len(call.selectFields) > 0 {
 		attrs, _ := span["attributes"].(map[string]any)
@@ -270,7 +271,7 @@ func (h *Handler) traceSingleSpan(ctx context.Context, client signozclient.Clien
 			}
 		}
 		if len(selected) == 0 {
-			return validationError("selectFields", "none of these attributes occur on the span. Omit selectFields to see the span")
+			return validationError("selectFields", "none of these names match span attributes. Resource attributes such as service.name are in resource. Omit selectFields to see the full span")
 		}
 		if len(selected) < len(call.selectFields) {
 			notes = append(notes, "Only matching attributes are shown. Omit selectFields to see the span.")
@@ -281,6 +282,9 @@ func (h *Handler) traceSingleSpan(ctx context.Context, client signozclient.Clien
 	payload := map[string]any{"span": span}
 	preview := encodeJSON(span)
 	if call.cursor != "" {
+		if call.includeOverview {
+			notes = append(notes, "includeOverview applies only to the first response. Send traceId alone for the overview.")
+		}
 		return h.traceWindow(ctx, position, preview, webURL, "", notes)
 	}
 	if clientLen(preview) > traceResultLimit-traceNoteRoom {
@@ -400,7 +404,7 @@ func (h *Handler) traceSpanList(ctx context.Context, client signozclient.Client,
 		return errResult
 	}
 	data, errResult := h.fetchTrace(ctx, call.traceID, "spans", map[string]string{"items": "array", "total": "number"}, func() (json.RawMessage, error) {
-		return client.ListTraceSpans(ctx, call.traceID, call.spanID, traceScopeRoutes[scope], view, call.search, call.selectFields, position.Offset, call.pageSize)
+		return client.ListTraceSpans(ctx, call.traceID, call.spanID, traceScopeRoutes[scope], view, call.search, call.selectFields, position.Offset, call.limit)
 	})
 	if errResult != nil {
 		return errResult
@@ -501,11 +505,11 @@ func (h *Handler) traceThread(ctx context.Context, client signozclient.Client, c
 			return client.GetTraceThread(ctx, call.traceID, limit, position.Thread)
 		})
 	}
-	pageSize := call.pageSize
+	limit := call.limit
 	if position.Digest != "" {
-		pageSize = 1
+		limit = 1
 	}
-	data, errResult := fetch(pageSize)
+	data, errResult := fetch(limit)
 	if errResult != nil {
 		return errResult
 	}
@@ -636,7 +640,7 @@ func (h *Handler) traceResult(ctx context.Context, payload map[string]any, webUR
 	}
 	if size > traceResultLimit {
 		h.logger.WarnContext(ctx, "Trace details result is over the size limit", slog.Int("size", size), slog.Int("limit", traceResultLimit))
-		return upstreamResponseError("The trace result metadata exceeds the size limit. Retry with fewer selected fields or open a single span with spanId.")
+		appendNotes(ctx, h.logger, res, "This result exceeds the size target. Your client may shorten it.")
 	}
 	return res
 }

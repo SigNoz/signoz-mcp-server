@@ -121,7 +121,7 @@ def test_trace_thread_continues_in_time_order_and_excludes_plain_spans(mcp_clien
     def thread(trace_id: str, **args: str) -> dict:
         result = mcp_client.call_tool(
             "signoz_get_trace_details",
-            {"searchContext": "agent conversation", "traceId": trace_id, "view": "thread", "pageSize": 2, **args},
+            {"searchContext": "agent conversation", "traceId": trace_id, "view": "thread", "limit": 2, **args},
         )
         return first_block_json(assert_tool_ok(result))
 

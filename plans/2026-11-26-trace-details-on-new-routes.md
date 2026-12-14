@@ -54,6 +54,7 @@ Constraints:
 - `internal/mcp-server/testdata/wire-catalog/` — this tool's entry in `tools-list.json`, and the
   dashboard and saved view entries and the two examples resources the regenerated spec changed
 - `README.md`, `manifest.json` — the tool reference
+- `docs/mcp-best-practices.md` — pagination guidance in OUT-3 and the review checklist
 
 ## Key Decisions
 
@@ -68,8 +69,10 @@ A single span that exceeds the budget starts with a structured preview. The exis
 `pagination.nextCursor` lets the caller read the requested span JSON from the beginning.
 `selectFields` can narrow the attributes of a single span, superseding the list-only decision
 below. A thread cursor finishes the formatted span before advancing to the next span.
-`pageSize` still counts spans. Using one cursor keeps the input schema unchanged and requires
-sequential reads to reach the end of a large value.
+`limit` counts spans per overview view, list page or thread page. Reaching the end of a large
+value requires sequential reads. The unreleased `pageSize` input was renamed to `limit` to
+match other tools. The previous release had neither input. OUT-3 now describes when to use
+`offset` or `cursor` and requires a single continuation parameter per tool.
 
 Each continuation fetches the original data again. The cursor records a content digest
 and a position at a UTF-8 boundary. A changed value requires a restart so the client cannot
@@ -82,12 +85,13 @@ The spec bump replaces the alert sort option severity with thresholds (severity 
 in filters). Audit saved views use logs queries with builder source audit. Both changes are
 reflected in the registered descriptions, resources, README and wire catalog. The existing
 companion [skills change](https://github.com/SigNoz/agent-skills/pull/131) covers the span ID.
-Following the cursor requires no new inputs.
+None of the five files changed by that PR at `8dc1ecc` uses `pageSize`, so the rename
+needs no companion edit.
 
 ### 2026-11-26 — One tool, with inputs that choose the result
 
 - Decision: keep `signoz_get_trace_details` and add `spanId`, `includeOverview`, `scope`, `view`,
-  `search`, `selectFields`, `pageSize` and `cursor`.
+  `search`, `selectFields`, `limit` and `cursor`.
 - Rationale: every call is about one trace, so the agent picks inputs and each session carries one
   description (SUR-3, SUR-4).
 - Alternatives rejected: a second tool for the lists. It removes the rules about which input applies
@@ -158,11 +162,28 @@ Following the cursor requires no new inputs.
   code points of emoji, 70,000 code points with combining marks, control characters and
   JSON escapes, and 300,000 ASCII characters. The largest response used 36,637 escaped
   bytes across the text blocks. The 300,000-character case took ten calls with the preview.
-  The tool input names, types and required fields match `148af78`.
+  This check used `891bdb1`, before the span count input was renamed to `limit`.
 - Three live trace tests passed on a fresh SigNoz v0.154.0 and collector v0.144.17 cast.
   The tests exercised search with and without matches, children, error origins, the attached
-  overview, single-span attribute selection, two thread pages and a non-AI trace. The last returned
-  an empty array. Teardown removed the ephemeral resources.
+  overview, single-span attribute selection, two thread pages with `limit: 2` and a non-AI
+  trace. The last returned an empty array. A misspelled `e2e.markre` field produced a string
+  in `warnings` that also appeared in structured notes and a trailing text block.
+
+#### Span count and field selection
+
+Fresh Claude Code 2.1.346 sessions with Sonnet 5.5 and tools loaded up front alternated
+between `891bdb1` and the local `limit` build. The same stdio stub served a trace rooted at
+frost-shop with three spans and a span from ledger-worker. Each run required the correct
+answer and a request reaching the stub. Both list prompts also required `limit=2` on the
+first upstream request. Three runs per prompt on one client found no change in accuracy or
+turns. These short prompts do not measure large-result recovery.
+
+| Prompt (IDs abbreviated) | 891bdb1 | With limit | Turns before / after |
+|---|---|---|---|
+| What is the root service of trace T? | 3/3 | 3/3 | 2 / 2 |
+| Use signoz_get_trace_details on trace T with scope all and limit 2. Return the second span name only. | 3/3 | 3/3 | 2 / 2 |
+| In trace T, fetch just the first two spans in tree order. What is the second one called? | 3/3 | 3/3 | 2 / 2 |
+| Open trace T, span S, first trying selectFields for service.name. What service produced this span? | 3/3 | 3/3 | 3 / 3 |
 
 #### Cursor evaluation
 
@@ -228,7 +249,10 @@ stdio check above followed each returned cursor and compared the full reconstruc
 
 ## Outcome
 
-The tool targets 40,000 characters. A shortened result explains how to continue.
+The tool targets 40,000 characters. A shortened result explains how to continue. If the
+metadata still takes the result over budget, the handler logs a WARN and returns the data,
+the cursor and a note warning that a client may shorten it. A local size target cannot
+determine whether SigNoz failed.
 
 | What exceeds the budget | What the tool returns | How to continue |
 |---|---|---|
