@@ -1,6 +1,6 @@
 # Plan: The Chart View Follows the SigNoz UI
 
-Status: In Progress
+Status: Done
 Issue:
 PR: https://github.com/SigNoz/signoz-mcp-server/pull/510
 
@@ -432,11 +432,54 @@ combines the stack. 23 conflicts in 8 files were resolved by hand:
 - The view's URI is `chart-v4.html`, one step for the whole PR.
 
 The view's 77 tests and every local check but `check-deps` (a modified shared module cache) pass.
-The merged drawing code was not rendered in a host again, and the merge was not reviewed.
+GPT-6.3 Astra then compared the commit before and after the move against both sides and found
+nothing lost, duplicated or combined wrongly.
+
+### Made ready to merge
+
+The branch was rebased onto `main` at `93043a9d` with no conflict. Four things changed after that:
+
+- `main` gained a guardrail that lists every top-level parameter of a read-only tool with its
+  meaning (SCH-7). The six names of the two render tools are new meanings and were added:
+  `queryTool`, `queryArguments`, `title`, `dashboardId`, `panel`, `variables`. `dashboardId` is
+  not `id`: `signoz_get_dashboard` reads one dashboard, and `signoz_render_panel` reads one panel
+  inside a dashboard, as `signoz_get_trace_details` takes `traceId` beside `spanId`.
+- The view applied the font CSS a host sends and painted host style variables with the
+  `background` shorthand, so a URL in either made the page fetch it. It no longer applies host
+  font CSS, and paints variables with `background-color`. Rendered before and after with URLs in
+  both: the page before fetched six, the page after none, across 262 renders.
+- A review loop of two rounds with GPT-6.3 Astra found three defects, all fixed and rendered
+  before and after: a chart with one time bucket got an axis years wide; areas that are not
+  stacked were filled solid and hid other series; a number panel or top list whose query has a
+  second aggregation drew and colored both values. The second round approved. Two nits on
+  synthetic step metadata were declined: a reported step of zero, and repeated tick labels for a
+  five-second bucket on a wide chart.
+- A read-only smoke test against a live SigNoz showed a result note naming a dashboard variable
+  as a service (`service "$service.name"`). A variable reference is no longer read as a service
+  name.
+
+Proof gathered on the rebased branch:
+
+- The view was rendered in headless Chromium in a local MCP Apps host, light at 700 px and dark
+  at 360 px, for twelve groups of cases from the fixtures: line charts, partial buckets,
+  thresholds and their units, 180-bucket and stacked bars, percent areas with an Other band,
+  isolated readings, number, top list, table and pie panels, the keyboard path, and error, empty
+  and unreadable results. No page error, no outside request, no horizontal scroll at 360 px.
+- Both render tools ran read-only against a live SigNoz from this build: five saved panels
+  returned data with their saved colors and thresholds, and a list panel was refused by name.
+- The prompt comparison for the corrected threshold guidance, three runs per prompt per build
+  against a fake SigNoz: the four prompts that ask for a threshold line went from 0 of 3 to 3 of 3
+  each, because the old text made the agent tell the user no line would be drawn; three negative
+  prompts stayed at 3 of 3.
+
+Left as follow-ups: a threshold label can have a data line through it; a table count is shortened
+when its column has a written-out unit; a long legend is cut at three rows with no visible
+scrollbar; each load raises one content-security-policy report from a library's capability probe,
+with nothing fetched.
 
 ## Outcome
 
-Pending the PR.
+Shipped in the single PR that combines the chart stack, SigNoz/signoz-mcp-server#510.
 
 - SigNoz/agent-skills needs a companion change: `signoz-explaining-dashboards/SKILL.md` repeats
   the old claim ("a time series colors the threshold label or tints the panel background and
@@ -444,6 +487,7 @@ Pending the PR.
 - No breaking change. The view's resource is `ui://signoz/chart-v4.html`, and `chart-v3.html` is
   no longer registered. No release holds any version of the view: it exists only in the unmerged
   PRs of this stack, so no host can have `chart-v3` cached.
-- The before-and-after prompt comparison that the corrected guidance calls for has not been run.
+- The before-and-after prompt comparison for the corrected guidance is under "Made ready to
+  merge" above.
 - Not drawn: axis bounds, log scales, line styles and interpolation (the SigNoz UI's default is a
   spline; the view draws straight segments), and the hashed series palette.
