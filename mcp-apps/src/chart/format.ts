@@ -36,8 +36,15 @@ function numberFormat(locale: string | undefined, options: Intl.NumberFormatOpti
 	return formatter;
 }
 
+/** How a number is rounded: as a panel asks, or "exact" for the words about a threshold. */
+type Digits = Decimals | "exact";
+
 /** Rounding for a number: the panel's decimal places when it saves them, or else significant digits. */
-function rounding(decimals: Decimals | undefined, significant: number): Intl.NumberFormatOptions {
+function rounding(decimals: Digits | undefined, significant: number): Intl.NumberFormatOptions {
+	if (decimals === "exact") {
+		// Fifteen digits: all a number holds for certain, and short of the tail floating point leaves.
+		return { maximumSignificantDigits: 15 };
+	}
 	if (decimals === "full") {
 		return { maximumFractionDigits: 15 };
 	}
@@ -51,8 +58,8 @@ function rounding(decimals: Decimals | undefined, significant: number): Intl.Num
  * A count or rate. In full below 10,000 (four significant digits, so 0.01235
  * and 9,876 both keep their meaning), compact from there up (12.9K, 4.2M).
  */
-export function formatNumber(value: number, locale?: string, decimals?: Decimals): string {
-	if (Math.abs(value) >= 10_000) {
+export function formatNumber(value: number, locale?: string, decimals?: Digits): string {
+	if (Math.abs(value) >= 10_000 && decimals !== "exact") {
 		const digits = decimals === null || decimals === undefined ? { maximumFractionDigits: 1 } : rounding(decimals, 3);
 		return numberFormat(locale, { notation: "compact", ...digits }).format(value);
 	}
@@ -77,12 +84,25 @@ const DURATION_STEPS: { limit: number; divisor: number; suffix: string }[] = [
 	{ limit: Number.POSITIVE_INFINITY, divisor: 86_400e9, suffix: "d" },
 ];
 
+/** The place of seconds in DURATION_STEPS: every step up to it is a power of ten of the one before. */
+const SECONDS_STEP = 3;
+
 /** A duration given in nanoseconds, in the unit that keeps it short. */
-export function formatDuration(nanoseconds: number, locale?: string, decimals?: Decimals): string {
+export function formatDuration(nanoseconds: number, locale?: string, decimals?: Digits): string {
 	const magnitude = Math.abs(nanoseconds);
-	const step = DURATION_STEPS.find((candidate) => magnitude < candidate.limit) ?? DURATION_STEPS[DURATION_STEPS.length - 1];
-	const scaled = nanoseconds / step.divisor;
-	return `${numberFormat(locale, rounding(decimals, 3)).format(scaled)} ${step.suffix}`;
+	let at = DURATION_STEPS.findIndex((candidate) => magnitude < candidate.limit);
+	if (at === -1) {
+		at = DURATION_STEPS.length - 1;
+	}
+	if (decimals === "exact") {
+		// 100 s is 1.666… min, which no number of digits writes: it stays 100 s.
+		const thousandths = (step: number): number => (nanoseconds / DURATION_STEPS[step].divisor) * 1000;
+		while (at > SECONDS_STEP && Math.abs(thousandths(at) - Math.round(thousandths(at))) > 1e-6) {
+			at -= 1;
+		}
+	}
+	const step = DURATION_STEPS[at];
+	return `${numberFormat(locale, rounding(decimals, 3)).format(nanoseconds / step.divisor)} ${step.suffix}`;
 }
 
 /** Nanoseconds in one of each time unit a panel can save. */
@@ -133,14 +153,78 @@ const LABEL_UNITS: Record<string, string> = {
 	"{write}/s": "wr/s",
 };
 
+/** A unit that only labels the number, as the chart writes it after one. */
+export function unitLabel(unit: Unit): string {
+	// Own entries only: a panel can save a unit named "constructor".
+	return Object.hasOwn(LABEL_UNITS, unit) ? LABEL_UNITS[unit] : unit;
+}
+
+/** Whether formatValue writes this unit out after the number, having no shorter form for it. */
+export function isWrittenOut(unit: Unit): boolean {
+	return !PLAIN_UNITS.has(unit) && !Object.hasOwn(TIME_UNITS, unit) && !Object.hasOwn(DATA_UNITS, unit) && unit !== "percent" && unit !== "%" && unit !== "percentunit";
+}
+
 const PLAIN_UNITS = new Set(["", "none", "short", "1", "{count}"]);
+
+/**
+ * The units this view converts between, by kind, each with what one of it is
+ * worth in its kind's base unit. It is the SigNoz frontend's table (unitsMapping
+ * in lib/getConvertedValue.ts, under both the SigNoz and the Grafana id of each
+ * unit, at 2c2532a98a) with two changes. That table makes a rate per minute
+ * worth 60 per second, so 60/min converts to 3,600/s; here 60/min is 1/s. And it
+ * lacks fifteen units its own unit selector offers in these kinds, which are
+ * added: the byte and bit rates from mega to peta, and requests per minute.
+ */
+const CONVERTIBLE: Record<string, Record<string, number>> = {
+	"Data": { "By": 1, "EBy": 1e+18, "Ebit": 1.25e+17, "EiBy": 1.152921504606847e+18, "GBy": 1000000000, "Gbit": 125000000, "GiBy": 1073741824, "KiBy": 1024, "MBy": 1000000, "Mbit": 125000, "MiBy": 1048576, "PBy": 1000000000000000.0, "Pbit": 125000000000000, "PiBy": 1125899906842624.0, "TBy": 1000000000000, "Tbit": 125000000000, "TiBy": 1099511627776, "YBy": 1e+24, "Ybit": 1.25e+23, "YiBy": 1.2089258196146292e+24, "ZBy": 1e+21, "Zbit": 1.25e+20, "ZiBy": 1.1805916207174113e+21, "bit": 0.125, "bits": 0.125, "bytes": 1, "decbits": 0.125, "decbytes": 1, "decgbytes": 1000000000, "deckbytes": 1000, "decmbytes": 1000000, "decpbytes": 1000000000000000.0, "dectbytes": 1000000000000, "gbytes": 1073741824, "kBy": 1000, "kbit": 125, "kbytes": 1024, "mbytes": 1048576, "pbytes": 1125899906842624.0, "tbytes": 1099511627776 },
+	"DataRate": { "Bps": 1, "By/s": 1, "EBy/s": 1e+18, "Ebit/s": 1.25e+17, "EiBy/s": 1.152921504606847e+18, "Eibit/s": 1.4411518807585587e+17, "GBs": 1000000000, "GBy/s": 1000000000, "Gbit/s": 125000000, "Gbits": 125000000, "GiBs": 1073741824, "GiBy/s": 1073741824, "Gibit/s": 134217728, "Gibits": 134217728, "KBs": 1000, "Kbits": 125, "KiBs": 1024, "KiBy/s": 1024, "Kibit/s": 128, "Kibits": 128, "MBs": 1000000, "MBy/s": 1000000, "Mbit/s": 125000, "Mbits": 125000, "MiBs": 1048576, "MiBy/s": 1048576, "Mibit/s": 131072, "Mibits": 131072, "PBs": 1000000000000000, "PBy/s": 1000000000000000, "Pbit/s": 125000000000000, "Pbits": 125000000000000, "PiBs": 1125899906842624, "PiBy/s": 1125899906842624, "Pibit/s": 140737488355328, "Pibits": 140737488355328, "TBs": 1000000000000, "TBy/s": 1000000000000, "Tbit/s": 125000000000, "Tbits": 125000000000, "TiBs": 1099511627776, "TiBy/s": 1099511627776, "Tibit/s": 137438953472, "Tibits": 137438953472, "YBy/s": 1e+24, "Ybit/s": 1.25e+23, "YiBy/s": 1.2089258196146292e+24, "Yibit/s": 1.5111572745182865e+23, "ZBy/s": 1e+21, "Zbit/s": 1.25e+20, "ZiBy/s": 1.1805916207174113e+21, "Zibit/s": 1.4757395258967641e+20, "binBps": 1, "binbps": 0.125, "bit/s": 0.125, "bps": 0.125, "kBy/s": 1000, "kbit/s": 125 },
+	"Time": { "d": 86400000000000, "h": 3600000000000, "m": 60000000000, "min": 60000000000, "ms": 1000000, "ns": 1, "s": 1000000000, "us": 1000, "µs": 1000 },
+	"Count": { "cpm": 1, "cps": 60, "{count}/min": 1, "{count}/s": 60 },
+	"Operations": { "iops": 60, "opm": 1, "ops": 60, "reqpm": 1, "reqps": 60, "rpm": 1, "rps": 60, "wpm": 1, "wps": 60, "{iops}/s": 60, "{ops}/min": 1, "{ops}/s": 60, "{read}/min": 1, "{read}/s": 60, "{req}/min": 1, "{req}/s": 60, "{write}/min": 1, "{write}/s": 60 },
+	"Miscellaneous": { "%": 1, "percent": 1, "percentunit": 100 },
+	"Boolean": { "bool": 1, "bool_yes_no": 1, "{bool_yn}": 1, "{bool}": 1 },
+};
+
+function scaleOf(unit: Unit): { kind: string; scale: number } | null {
+	for (const [kind, units] of Object.entries(CONVERTIBLE)) {
+		if (Object.hasOwn(units, unit)) {
+			return { kind, scale: units[unit] };
+		}
+	}
+	return null;
+}
+
+/**
+ * A value of one unit written in another unit of the same kind: 2 s in ms is
+ * 2000. null when the table has no factor for one of the units or their kinds
+ * differ. The arithmetic is the SigNoz frontend's, a multiplication and a
+ * division in floating point, so the result can carry its tail: 0.07 as a
+ * ratio is 7.000000000000001 percent, here as there.
+ */
+export function convertUnit(value: number, from: Unit, to: Unit): number | null {
+	if (from === to) {
+		return value;
+	}
+	const source = scaleOf(from);
+	const target = scaleOf(to);
+	if (!source || !target || source.kind !== target.kind) {
+		return null;
+	}
+	if (source.scale === target.scale) {
+		// Two ids of one unit.
+		return value;
+	}
+	const scaled = (value * source.scale) / target.scale;
+	// The product can pass what a number holds when the result does not: 1e300 PiBy is 1.024e303 TiBy.
+	return Number.isFinite(scaled) || !Number.isFinite(value) ? scaled : value * (source.scale / target.scale);
+}
 
 /** Whether a unit leaves the number as it is, with nothing after it. */
 export function isPlainUnit(unit: Unit): boolean {
 	return PLAIN_UNITS.has(unit);
 }
 
-function formatData(value: number, unit: { base: 1000 | 1024; scale: number; suffix: string }, locale?: string, decimals?: Decimals): string {
+function formatData(value: number, unit: { base: 1000 | 1024; scale: number; suffix: string }, locale?: string, decimals?: Digits): string {
 	let scaled = value * unit.scale;
 	const prefixes = DATA_PREFIXES[unit.base];
 	let step = 0;
@@ -155,17 +239,17 @@ function formatData(value: number, unit: { base: 1000 | 1024; scale: number; suf
  * A value in its unit. A unit this view does not know is written after the
  * number as it is, which never changes the number.
  */
-export function formatValue(value: number | null, unit: Unit, locale?: string, decimals?: Decimals): string {
+export function formatValue(value: number | null, unit: Unit, locale?: string, decimals?: Digits): string {
 	if (value === null) {
 		return "–";
 	}
 	if (isPlainUnit(unit)) {
 		return formatNumber(value, locale, decimals);
 	}
-	if (unit in TIME_UNITS) {
+	if (Object.hasOwn(TIME_UNITS, unit)) {
 		return formatDuration(value * TIME_UNITS[unit], locale, decimals);
 	}
-	if (unit in DATA_UNITS) {
+	if (Object.hasOwn(DATA_UNITS, unit)) {
 		return formatData(value, DATA_UNITS[unit], locale, decimals);
 	}
 	if (unit === "percent" || unit === "%") {
@@ -174,7 +258,18 @@ export function formatValue(value: number | null, unit: Unit, locale?: string, d
 	if (unit === "percentunit") {
 		return `${formatNumber(value * 100, locale, decimals)}%`;
 	}
-	return `${formatNumber(value, locale, decimals)} ${LABEL_UNITS[unit] ?? unit}`;
+	return `${formatNumber(value, locale, decimals)} ${unitLabel(unit)}`;
+}
+
+/**
+ * A number for the words about a threshold, in its unit: fifteen digits and
+ * never compact, whatever the panel's rounding. Rounded the way a value is,
+ * 0.25 reads 0 on a panel of no decimal places and 10,001 reads 10K. Two
+ * numbers that differ past the fifteenth digit, or only after the unit is
+ * scaled, still read alike.
+ */
+export function formatExact(value: number, unit: Unit, locale?: string): string {
+	return formatValue(value, unit, locale, "exact");
 }
 
 /** Scalar tables need the digits that compact labels leave out. */

@@ -22,6 +22,19 @@
           "decimalPrecision": "1",
           "unit": "reqps"
         },
+        "legend": {
+          "customColors": {
+            "{service.name=\"cart-svc\"}": "#eccd03"
+          },
+          "position": "bottom"
+        },
+        "thresholds": [
+          {
+            "color": "#F1575F",
+            "label": "Capacity",
+            "value": 2500
+          }
+        ],
         "visualization": {
           "fillSpans": false,
           "timePreference": "global_time"

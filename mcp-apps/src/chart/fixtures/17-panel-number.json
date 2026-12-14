@@ -21,6 +21,20 @@
           "decimalPrecision": "0",
           "unit": ""
         },
+        "thresholds": [
+          {
+            "color": "#F1575F",
+            "format": "background",
+            "operator": "above",
+            "value": 10000
+          },
+          {
+            "color": "#FFD778",
+            "format": "text",
+            "operator": "above",
+            "value": 1000
+          }
+        ],
         "visualization": {
           "timePreference": "global_time"
         }

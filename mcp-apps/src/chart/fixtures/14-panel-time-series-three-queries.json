@@ -20,6 +20,20 @@
         "formatting": {
           "unit": "ns"
         },
+        "legend": {
+          "customColors": {
+            "p99": "#b44be1"
+          },
+          "position": "bottom"
+        },
+        "thresholds": [
+          {
+            "color": "#F1575F",
+            "label": "SLO",
+            "unit": "ms",
+            "value": 300
+          }
+        ],
         "visualization": {
           "fillSpans": false,
           "timePreference": "global_time"

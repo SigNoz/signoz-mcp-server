@@ -23,6 +23,16 @@
           },
           "decimalPrecision": "2"
         },
+        "thresholds": [
+          {
+            "color": "#F1575F",
+            "columnName": "B",
+            "format": "background",
+            "operator": "above",
+            "unit": "ms",
+            "value": 220
+          }
+        ],
         "visualization": {
           "timePreference": "global_time"
         }

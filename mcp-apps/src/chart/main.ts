@@ -14,10 +14,10 @@ import { App, applyDocumentTheme, applyHostFonts, applyHostStyleVariables } from
 import type { McpUiHostContext } from "@modelcontextprotocol/ext-apps";
 import uPlot from "uplot";
 
-import { formatFull, formatStep, formatTableValue, formatTick, formatTimestamp, formatValue, formatWindow, isPlainUnit } from "./format.ts";
+import { formatFull, formatExact, formatNumber, formatStep, formatTableValue, formatTick, formatTimestamp, formatValue, formatWindow, isPlainUnit, isWrittenOut, unitLabel } from "./format.ts";
 import type { Locale } from "./format.ts";
-import { MAX_PANELS, buildView, pendingTitle } from "./model.ts";
-import type { Panel, Section, Series, ToolInput, ToolResult, View } from "./model.ts";
+import { MAX_PANELS, buildView, pendingTitle, ruleText, verdictText } from "./model.ts";
+import type { Paint, Panel, Section, Series, ToolInput, ToolResult, View } from "./model.ts";
 
 /** Categorical color slots defined in styles.css. Later series share one gray. */
 const SERIES_SLOTS = 8;
@@ -27,6 +27,27 @@ const PANEL_HEIGHT_STACKED = 180;
 const TOOLTIP_ROWS = 10;
 /** Columns the data table shows before it says how many it left out. */
 const TABLE_COLUMNS = 12;
+/**
+ * The marks below follow the SigNoz UI, so a chart here reads like the same
+ * chart there: its grid, its ring around a point of a partial bucket, and its
+ * dashed threshold line. Sizes are CSS pixels. The UI sizes a threshold line
+ * in canvas pixels (2 wide, dashes of 10 and 5), so it is half as heavy on a
+ * 2x display; the line here is one size, between the two.
+ */
+const GRID_WIDTH = 0.2;
+const TICK_WIDTH = 0.3;
+const PARTIAL_DOT_RADIUS = 2.5;
+const PARTIAL_GAP = 3;
+const PARTIAL_WIDTH = 1.5;
+const PARTIAL_DASH = [2, 2];
+const THRESHOLD_WIDTH = 1.5;
+const THRESHOLD_DASH = [6, 3];
+/** The color SigNoz gives a threshold that saves none. */
+const THRESHOLD_COLOR = "red";
+/** Characters of a threshold's label the chart draws at most: no plot is wide enough for more. */
+const THRESHOLD_LABEL_LETTERS = 200;
+/** Thresholds the note under a chart names before it says how many more there are. */
+const THRESHOLD_NOTE_ROWS = 20;
 /** Bars a section draws before it says how many rows it left to the table. */
 const BAR_ROWS = 20;
 
@@ -52,7 +73,7 @@ let cancelled: string | undefined;
 let where: Locale = {};
 /** Series the reader switched off in the legend, by series key. */
 const hidden = new Set<string>();
-/** Disclosures the reader opened, so a redraw does not close them. */
+/** Sections the reader opened under the chart, so a redraw does not close them. */
 const opened = new Set<string>();
 /** Tears down the charts of the current render. */
 let dispose: (() => void) | undefined;
@@ -71,23 +92,181 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, t
 }
 
 /**
- * A CSS variable as a color the canvas can paint. Host variables and the
- * fallbacks are light-dark() pairs, which a custom property hands back
- * unresolved, so a probe element resolves them through a real property.
+ * A CSS color as one the canvas can paint. Host variables and the fallbacks
+ * are light-dark() pairs, which a custom property hands back unresolved, so a
+ * probe element resolves them through a real property.
  */
-function cssColor(variable: string): string {
+function paintable(color: string): string {
 	const probe = el("span");
-	probe.style.color = `var(${variable})`;
+	probe.style.color = color;
 	probe.style.display = "none";
 	document.body.append(probe);
-	const color = getComputedStyle(probe).color;
+	const resolved = getComputedStyle(probe).color;
 	probe.remove();
-	return color;
+	return resolved;
 }
 
-function seriesVariable(view: Extract<View, { kind: "chart" }>, key: string): string {
-	const slot = view.colorOrder.indexOf(key);
-	return slot >= 0 && slot < SERIES_SLOTS ? `--series-${slot + 1}` : "--series-rest";
+function cssColor(variable: string): string {
+	return paintable(`var(${variable})`);
+}
+
+/**
+ * A color a panel saved, as the rgb() the browser computes for it, or null when
+ * it is not a color. A canvas given other text keeps its last color without a
+ * word, and saved text never goes into a style as written.
+ */
+function savedColor(color: string | null): string | null {
+	return color !== null && color !== "" && CSS.supports("color", color) ? paintable(color) : null;
+}
+
+/**
+ * The CSS color of each series, by key. A series the panel saved a color for
+ * keeps it and takes no slot; the rest take the slots in order, then the gray.
+ */
+function seriesColors(view: Extract<View, { kind: "chart" }>): { colors: Map<string, string>; gray: number; saved: number } {
+	const own = new Map<string, string>();
+	for (const panel of view.panels) {
+		for (const series of panel.series) {
+			const color = own.has(series.key) ? null : savedColor(series.color);
+			if (color !== null) {
+				own.set(series.key, color);
+			}
+		}
+	}
+	const colors = new Map<string, string>();
+	let slot = 0;
+	for (const key of view.colorOrder) {
+		const color = own.get(key);
+		if (color !== undefined) {
+			colors.set(key, color);
+			continue;
+		}
+		slot += 1;
+		colors.set(key, slot <= SERIES_SLOTS ? `var(--series-${slot})` : "var(--series-rest)");
+	}
+	return { colors, gray: Math.max(slot - SERIES_SLOTS, 0), saved: own.size };
+}
+
+/**
+ * The start of a threshold's label as whole characters, so an accent or a
+ * joined emoji stays with its letter when the label is cut. At most `most` of
+ * them: the label is as long as its author made it.
+ */
+const graphemes = typeof Intl.Segmenter === "function" ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : null;
+
+function labelLetters(label: string, most: number): { letters: string[]; cut: boolean } {
+	// Not through the two halves of one character.
+	const head = label.slice(0, most * 8).replace(/[\uD800-\uDBFF]$/, "");
+	const letters = graphemes ? Array.from(graphemes.segment(head), (part) => part.segment) : [...head];
+	if (head.length < label.length) {
+		// The cut may have gone through the last one.
+		letters.pop();
+	}
+	return { letters: letters.slice(0, most), cut: letters.length > most || head.length < label.length };
+}
+
+type Rgba = [red: number, green: number, blue: number, alpha: number];
+
+let pixel: CanvasRenderingContext2D | null | undefined;
+
+/**
+ * The red, green, and blue (0 to 255) and the alpha (0 to 1) of a color, read
+ * back from a pixel painted with it, so rgb(), oklch(), and a translucent color
+ * all read the same way. null when the canvas does not take the color.
+ */
+function rgba(color: string): Rgba | null {
+	if (pixel === undefined) {
+		const canvas = document.createElement("canvas");
+		canvas.width = 1;
+		canvas.height = 1;
+		pixel = canvas.getContext("2d", { willReadFrequently: true });
+	}
+	if (!pixel) {
+		return null;
+	}
+	// A canvas keeps its last color when it is given text it cannot paint, so two
+	// different starting colors tell a refusal from a match.
+	const taken = ["#010203", "#030201"].some((start) => {
+		(pixel as CanvasRenderingContext2D).fillStyle = start;
+		(pixel as CanvasRenderingContext2D).fillStyle = color;
+		return (pixel as CanvasRenderingContext2D).fillStyle !== start;
+	});
+	if (!taken) {
+		return null;
+	}
+	pixel.clearRect(0, 0, 1, 1);
+	pixel.fillRect(0, 0, 1, 1);
+	const [red, green, blue, alpha] = pixel.getImageData(0, 0, 1, 1).data;
+	return [red, green, blue, alpha / 255];
+}
+
+/** A color as it shows when laid over a surface. */
+function over(color: Rgba, surface: Rgba): Rgba {
+	const mix = (index: number): number => color[index] * color[3] + surface[index] * (1 - color[3]);
+	return [mix(0), mix(1), mix(2), 1];
+}
+
+/** The WCAG contrast ratio of two opaque colors. */
+function contrast(one: Rgba, other: Rgba): number {
+	const luminance = (color: Rgba): number => {
+		const [red, green, blue] = color.slice(0, 3).map((channel) => {
+			const share = channel / 255;
+			return share <= 0.04045 ? share / 12.92 : ((share + 0.055) / 1.055) ** 2.4;
+		});
+		return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+	};
+	const [high, low] = [luminance(one), luminance(other)].sort((a, b) => b - a);
+	return (high + 0.05) / (low + 0.05);
+}
+
+/** A small block of a color, set before the text it belongs to. */
+function swatch(color: string): HTMLElement {
+	const key = el("span", "key block inline");
+	key.style.setProperty("--key-color", color);
+	return key;
+}
+
+/**
+ * Colors a value the way the saved threshold it meets asks: its text, or what
+ * is behind it. The value stays readable: on a saved background the text turns
+ * black or white, and a text color that is too faint on this surface, or that
+ * cannot be measured, becomes a block of that color before the value. minimum
+ * is the contrast the text needs.
+ */
+function applyPaint(paint: Paint | null, text: HTMLElement, surface: HTMLElement, minimum = 4.5): boolean {
+	const color = paint ? savedColor(paint.color) : null;
+	if (!paint || color === null) {
+		return false;
+	}
+	const under = rgba(cssColor("--color-background-primary"));
+	const measured = rgba(color);
+	// What the eye gets: a translucent color lets the surface through.
+	const shown = under && measured ? over(measured, under) : null;
+	if (paint.on === "background" && shown) {
+		surface.style.background = color;
+		surface.style.color = contrast(shown, [0, 0, 0, 1]) >= contrast(shown, [255, 255, 255, 1]) ? "#000000" : "#ffffff";
+	} else if (paint.on === "text" && shown && under && contrast(shown, under) >= minimum) {
+		text.style.color = color;
+	} else {
+		text.prepend(swatch(color));
+	}
+	return true;
+}
+
+/**
+ * The saved thresholds that the first rows of a section meet, in words, for a
+ * line under its table or bars.
+ */
+function paintNote(section: Section, rows = section.rows.length): HTMLElement | null {
+	const met = new Set<string>();
+	section.paints.slice(0, rows).forEach((row) =>
+		row.forEach((paint, position) => {
+			if (paint && savedColor(paint.color) !== null) {
+				met.add(`${section.columns[position].label} ${ruleText(paint, where.locale)}`);
+			}
+		}),
+	);
+	return met.size === 0 ? null : el("p", "panel-note", `Colored: ${[...met].join("; ")}.`);
 }
 
 function callout(kind: "warning" | "danger", label: string, text: string): HTMLElement {
@@ -134,24 +313,39 @@ function isolatedPoints(values: (number | null)[]): number[] {
 	return isolated;
 }
 
+/** What the mark on a partial bucket means, for the series the legend shows now. */
 function partialNote(panel: Panel): string | null {
-	const last = panel.partial.length - 1;
-	const first = panel.partial[0];
-	const final = last > 0 && panel.partial[last];
-	const inside = panel.partial.some((flag, index) => flag && index !== 0 && index !== last);
+	const flags = panel.times.map((_time, bucket) => panel.series.some((series) => !hidden.has(series.key) && series.partial[bucket]));
+	const last = flags.length - 1;
+	const first = flags[0];
+	const final = last > 0 && flags[last];
+	const inside = flags.some((flag, index) => flag && index !== 0 && index !== last);
+	const mark = panel.mark === "bars" ? "Dashed outline" : "Dashed ring";
 	if (inside) {
-		return "Shaded buckets cover only part of their interval.";
+		return `${mark}: buckets that cover only part of their interval, so they do not compare with full ones.`;
 	}
 	if (first && final) {
-		return "The first and last buckets are shaded because they cover only part of their interval.";
+		return `${mark}: the first and last buckets cover only part of their interval, so they do not compare with full ones.`;
 	}
 	if (first) {
-		return "The first bucket is shaded because it covers only part of its interval.";
+		return `${mark}: the first bucket covers only part of its interval, so it does not compare with a full one.`;
 	}
 	if (final) {
-		return "The last bucket is shaded because it covers only part of its interval.";
+		return `${mark}: the last bucket covers only part of its interval, so it does not compare with a full one.`;
 	}
 	return null;
+}
+
+function thresholdNote(panel: Panel): string | null {
+	if (panel.thresholds.length === 0) {
+		return null;
+	}
+	const lines = panel.thresholds.slice(0, THRESHOLD_NOTE_ROWS).map((threshold) => {
+		const value = formatExact(threshold.value, panel.unit, where.locale);
+		return threshold.label === "" ? value : `${threshold.label} at ${value}`;
+	});
+	const more = panel.thresholds.length - lines.length;
+	return `${panel.thresholds.length === 1 ? "Threshold" : "Thresholds"}: ${lines.join("; ")}${more > 0 ? `; and ${formatNumber(more, where.locale)} more` : ""}.`;
 }
 
 interface Plot {
@@ -163,17 +357,14 @@ interface Plot {
 
 /** A color between a series color and the surface, for a fill that must not let the layer under it show. */
 function tint(color: string, surface: string, share: number): string {
-	const channels = (value: string): number[] | null => {
-		const match = /^rgba?\(([^)]+)\)$/.exec(value.trim());
-		const parts = match ? match[1].split(/[\s,/]+/).filter(Boolean).slice(0, 3).map(Number) : [];
-		return parts.length === 3 && parts.every(Number.isFinite) ? parts : null;
-	};
-	const from = channels(color);
-	const to = channels(surface);
-	if (!from || !to) {
+	const paint = rgba(color);
+	const to = rgba(surface);
+	if (!paint || !to) {
 		return color;
 	}
-	return `rgb(${from.map((channel, index) => Math.round(channel * share + to[index] * (1 - share))).join(", ")})`;
+	// A translucent saved color is first what it shows as on the surface.
+	const from = over(paint, to);
+	return `rgb(${[0, 1, 2].map((index) => Math.round(from[index] * share + to[index] * (1 - share))).join(", ")})`;
 }
 
 /**
@@ -205,25 +396,79 @@ function stackedValues(panel: Panel, order: number[]): (number | null)[][] {
 	return drawn;
 }
 
-function drawPanel(view: Extract<View, { kind: "chart" }>, panel: Panel, host: HTMLElement, height: number): Plot {
+/** The width the value axes of one view share, so its charts' time axes line up. */
+interface SharedAxis {
+	width: number;
+	charts: Set<uPlot>;
+}
+
+function drawPanel(panel: Panel, host: HTMLElement, height: number, palette: Map<string, string>, shared: SharedAxis): Plot {
 	const tooltip = el("div", "tooltip");
 	tooltip.hidden = true;
 	host.append(tooltip);
 
 	const text = cssColor("--color-text-secondary");
-	const grid = cssColor("--color-border-secondary");
+	const grid = cssColor("--chart-grid");
 	const surface = cssColor("--color-background-primary");
-	const shade = cssColor("--color-background-secondary");
-	const font = `12px ${getComputedStyle(document.body).fontFamily}`;
+	const family = getComputedStyle(document.body).fontFamily;
+	const font = `12px ${family}`;
 	const stacked = panel.stack !== "none";
 	const bars = panel.mark === "bars";
 	// uPlot paints series in order. A stack is painted from its top band down,
 	// so the series with the highest average ends at the bottom, on the baseline.
 	const order = panel.series.map((_series, index) => (stacked ? panel.series.length - 1 - index : index));
-	const colors = order.map((index) => cssColor(seriesVariable(view, panel.series[index].key)));
+	const colors = order.map((index) => paintable(palette.get(panel.series[index].key) ?? "var(--series-rest)"));
+	const limits = panel.thresholds.map((threshold) => ({ value: threshold.value, color: savedColor(threshold.color) ?? paintable(THRESHOLD_COLOR), ...labelLetters(threshold.label, THRESHOLD_LABEL_LETTERS) }));
+	// Where uPlot drew each bar, by series position then bucket, in canvas pixels.
+	const barRects = order.map(() => new Map<number, { left: number; top: number; width: number; height: number }>());
 	const step = panel.stepSeconds ?? (panel.times.length > 1 ? panel.times[1] - panel.times[0] : 60);
 	const values = (): (number | null)[][] => (stacked ? stackedValues(panel, order) : order.map((index) => panel.series[index].values));
 	const axisValue = (tick: number): string => (panel.stack === "percent" ? `${tick}%` : formatValue(tick, panel.unit, where.locale));
+	// Non-negative data starts at zero so a small wobble does not read as a cliff.
+	const fit: uPlot.Range.Config = { min: { pad: 0.1, soft: 0, mode: 1 }, max: { pad: 0.1, soft: 0, mode: 1 } };
+	const lines: uPlot.Axis.Grid & uPlot.Axis.Border = { show: true, stroke: grid, width: GRID_WIDTH };
+	// The value axis is as wide as the widest label of any chart in the view, so
+	// their plots line up: never narrower than 64px, and never more than two
+	// fifths of the chart, which keeps a plot to draw in.
+	const axisRoom = 17;
+	const axisCap = (self: uPlot): number => Math.max(64, Math.floor(self.width * 0.4));
+	// Each label is measured: digits differ in width, so the longest text is not always the widest.
+	const widest = (self: uPlot, labels: string[]): number => {
+		self.ctx.font = `${12 * uPlot.pxRatio}px ${family}`;
+		return Math.ceil(Math.max(0, ...labels.map((label) => self.ctx.measureText(label).width)) / uPlot.pxRatio);
+	};
+	const valueAxisSize: uPlot.Axis.Size = (self, values, axisIndex, cycle) => {
+		const axis = self.axes[axisIndex] as uPlot.Axis & { _size?: number };
+		if (cycle > 2 && axis._size !== undefined) {
+			// uPlot lays the axes out again after a size change; this stops it going round.
+			return axis._size;
+		}
+		const needed = Math.min(axisCap(self), Math.max(64, widest(self, values ?? []) + axisRoom));
+		if (needed > shared.width) {
+			shared.width = needed;
+			// The other charts lay out again at the new width. It only grows, so this ends.
+			queueMicrotask(() => {
+				for (const other of shared.charts) {
+					if (other !== self) {
+						other.setSize({ width: other.width, height: other.height });
+					}
+				}
+			});
+		}
+		return Math.min(axisCap(self), shared.width);
+	};
+	// A unit with no short form is written out after every number. When that
+	// would not fit, the axis shows the numbers alone and a line under the plot names the unit.
+	const droppable = panel.stack !== "percent" && isWrittenOut(panel.unit);
+	const unitNote = el("p", "panel-note", `Values are in ${unitLabel(panel.unit)}.`);
+	unitNote.hidden = true;
+	host.after(unitNote);
+	const valueAxisLabels = (self: uPlot, ticks: number[]): string[] => {
+		const labels = ticks.map(axisValue);
+		const fits = !droppable || widest(self, labels) + axisRoom <= axisCap(self);
+		unitNote.hidden = fits;
+		return fits ? labels : ticks.map((tick) => formatNumber(tick, where.locale));
+	};
 
 	const options: uPlot.Options = {
 		width: Math.max(host.clientWidth, 200),
@@ -234,25 +479,37 @@ function drawPanel(view: Extract<View, { kind: "chart" }>, panel: Panel, host: H
 		scales: {
 			// A bar is centered on its bucket's time, so the axis leaves half a bucket at each end.
 			x: bars ? { time: true, range: (_u, min, max) => [min - step / 2, max + step / 2] } : { time: true },
-			// Non-negative data starts at zero so a small wobble does not read as a cliff.
-			y: panel.stack === "percent" ? { range: [0, 100] } : { range: { min: { pad: 0.1, soft: 0, mode: 1 }, max: { pad: 0.1, soft: 0, mode: 1 } } },
+			y:
+				panel.stack === "percent"
+					? { range: [0, 100] }
+					: limits.length === 0
+						? { range: fit }
+						: // The axis reaches every threshold, so no line falls off the chart.
+							{
+								range: (_u, low, high) => {
+									const values = [...limits.map((limit) => limit.value), ...(low === null || high === null ? [] : [low, high])];
+									return uPlot.rangeNum(Math.min(...values), Math.max(...values), fit);
+								},
+							},
 		},
 		axes: [
 			{
 				stroke: text,
 				font,
 				space: 64,
-				grid: { show: false },
-				ticks: { stroke: grid, width: 1 },
+				grid: lines,
+				border: lines,
+				ticks: { stroke: grid, width: TICK_WIDTH },
 				values: (_u, ticks, _axis, _space, spacing) => ticks.map((tick) => formatTick(tick, spacing, where)),
 			},
 			{
 				stroke: text,
 				font,
-				size: 64,
-				grid: { stroke: grid, width: 1 },
-				ticks: { show: false },
-				values: (_u, ticks) => ticks.map(axisValue),
+				size: valueAxisSize,
+				grid: lines,
+				border: lines,
+				ticks: { stroke: grid, width: TICK_WIDTH },
+				values: valueAxisLabels,
 			},
 		],
 		series: [
@@ -261,11 +518,17 @@ function drawPanel(view: Extract<View, { kind: "chart" }>, panel: Panel, host: H
 				const series = panel.series[index];
 				const show = !hidden.has(series.key);
 				if (bars) {
-					// uPlot normally fills narrow bars with the outline color, which is the background.
-					// Per-bar colors keep the fill visible and preserve separators where they fit.
-					const color = (value: string): uPlot.Series.BarsPathBuilderFacet => ({ unit: 3, values: () => new Array<string>(panel.times.length).fill(value) });
-					const disp = { fill: color(colors[position]), stroke: color(surface) };
-					return { label: series.label, stroke: surface, width: 1, fill: colors[position], show, paths: uPlot.paths.bars?.({ size: [0.85, 96], align: 0, disp }), points: { show: false } };
+					const each = (_u: uPlot, _series: number, bucket: number, left: number, top: number, width: number, height: number): void => {
+						barRects[position].set(bucket, { left, top, width, height });
+					};
+					// A stack paints each band over the taller one behind it, which a translucent
+					// saved color would let through: the fill is what the color shows as on the surface.
+					const fill = tint(colors[position], surface, 1);
+					// The surface-colored outline is the gap between neighboring bars and bands.
+					// The colors go in per bar: given one color for the series, uPlot fills a bar
+					// too narrow for its outline with the outline's color, and the bars vanish.
+					const whole = (color: string): uPlot.Series.BarsPathBuilderFacet => ({ unit: 3, values: () => panel.times.map(() => color) });
+					return { label: series.label, stroke: surface, width: 1, fill, show, paths: uPlot.paths.bars?.({ size: [0.85, 96], align: 0, each, disp: { fill: whole(fill), stroke: whole(surface) } }), points: { show: false } };
 				}
 				const isolated = isolatedPoints(series.values);
 				return {
@@ -279,27 +542,168 @@ function drawPanel(view: Extract<View, { kind: "chart" }>, panel: Panel, host: H
 				};
 			}),
 		],
-		hooks: { setCursor: [(chart) => showTooltip(chart)], drawAxes: [(chart) => shadePartial(chart)] },
+		hooks: {
+			setCursor: [(chart) => showTooltip(chart)],
+			// After the series, so the marks sit on top of them.
+			draw: [
+				(chart) => {
+					markPartial(chart);
+					drawThresholds(chart);
+				},
+			],
+		},
 	};
 
 	const data = (): uPlot.AlignedData => [panel.times, ...values()] as uPlot.AlignedData;
 	const chart = new uPlot(options, data(), host);
+	shared.charts.add(chart);
 
-	// Shade the line segments that touch a partial bucket.
-	function shadePartial(target: uPlot): void {
+	// A partial bucket does not compare with a full one, and the line into it
+	// looks like a turn. Each of its points gets a dot in a dashed ring, and a bar
+	// a dashed outline.
+	function markPartial(target: uPlot): void {
+		if (!panel.partial.some(Boolean)) {
+			return;
+		}
+		const ratio = uPlot.pxRatio;
+		const { ctx } = target;
 		const { left, top, width, height } = target.bbox;
-		const last = panel.times.length - 1;
-		target.ctx.save();
-		target.ctx.fillStyle = shade;
-		panel.partial.forEach((flag, index) => {
+		const gap = PARTIAL_GAP * ratio;
+		// The first and last buckets sit on the plot's edges, so the marks get room past them.
+		const room = (PARTIAL_DOT_RADIUS + PARTIAL_WIDTH) * ratio + gap;
+		ctx.save();
+		ctx.beginPath();
+		ctx.rect(left - room, top - room, width + 2 * room, height + 2 * room);
+		ctx.clip();
+		ctx.lineWidth = PARTIAL_WIDTH * ratio;
+		const dash = PARTIAL_DASH.map((segment) => segment * ratio);
+		panel.partial.forEach((flag, bucket) => {
 			if (!flag) {
 				return;
 			}
-			const from = index === 0 ? left : target.valToPos(panel.times[index - 1], "x", true);
-			const to = index === last ? left + width : target.valToPos(panel.times[index + 1], "x", true);
-			target.ctx.fillRect(from, top, to - from, height);
+			if (bars) {
+				// One outline a bucket, around the tallest bar there: stacked bands share a
+				// column. It takes a lone series' color, and the axis color around a stack.
+				const drawn = order
+					.map((index, position) => ({
+						rect: barRects[position].get(bucket),
+						color: colors[position],
+						shown: !hidden.has(panel.series[index].key) && target.data[position + 1][bucket] != null,
+						partial: panel.series[index].partial[bucket],
+					}))
+					.filter((bar) => bar.shown && bar.rect !== undefined);
+				if (!drawn.some((bar) => bar.partial)) {
+					return;
+				}
+				const tallest = drawn.reduce<(typeof drawn)[number] | null>((best, bar) => (best === null || (bar.rect?.top ?? 0) < (best.rect?.top ?? 0) ? bar : best), null);
+				if (tallest?.rect) {
+					ctx.strokeStyle = drawn.length === 1 ? tallest.color : text;
+					ctx.setLineDash(dash);
+					ctx.strokeRect(tallest.rect.left - gap, tallest.rect.top - gap, tallest.rect.width + 2 * gap, tallest.rect.height + 2 * gap);
+				}
+				return;
+			}
+			const x = target.valToPos(panel.times[bucket], "x", true);
+			order.forEach((index, position) => {
+				// The height uPlot drew: in a stack, the top of the series' band.
+				const value = target.data[position + 1][bucket];
+				if (hidden.has(panel.series[index].key) || value == null || !panel.series[index].partial[bucket]) {
+					return;
+				}
+				const y = target.valToPos(value, "y", true);
+				ctx.fillStyle = colors[position];
+				ctx.strokeStyle = colors[position];
+				ctx.setLineDash([]);
+				ctx.beginPath();
+				ctx.arc(x, y, PARTIAL_DOT_RADIUS * ratio, 0, 2 * Math.PI);
+				ctx.fill();
+				ctx.setLineDash(dash);
+				ctx.beginPath();
+				ctx.arc(x, y, PARTIAL_DOT_RADIUS * ratio + gap, 0, 2 * Math.PI);
+				ctx.stroke();
+			});
 		});
-		target.ctx.restore();
+		ctx.restore();
+	}
+
+	// A dashed line across the plot at each saved threshold, with its label at the
+	// right end. A label is cut to the plot's width, and one with no room clear of
+	// the other lines and labels is left to the note under the chart.
+	function drawThresholds(target: uPlot): void {
+		if (limits.length === 0) {
+			return;
+		}
+		const ratio = uPlot.pxRatio;
+		const { ctx } = target;
+		const { left, top, width, height } = target.bbox;
+		ctx.save();
+		ctx.lineWidth = THRESHOLD_WIDTH * ratio;
+		// Nothing left of the plot, where the value axis is. A line on the plot's top or bottom edge keeps its full weight.
+		ctx.beginPath();
+		ctx.rect(left, top - ctx.lineWidth, width, height + 2 * ctx.lineWidth);
+		ctx.clip();
+		ctx.setLineDash(THRESHOLD_DASH.map((segment) => segment * ratio));
+		ctx.font = `${11 * ratio}px ${family}`;
+		ctx.textAlign = "right";
+		ctx.textBaseline = "alphabetic";
+		const room = width - 12 * ratio;
+		const fitted = (letters: string[], cut: boolean): string => {
+			if (!cut && ctx.measureText(letters.join("")).width <= room) {
+				return letters.join("");
+			}
+			// The longest start of the label that fits with an ellipsis after it.
+			let fits = 0;
+			let most = letters.length;
+			while (fits < most) {
+				const middle = Math.ceil((fits + most) / 2);
+				if (ctx.measureText(`${letters.slice(0, middle).join("")}…`).width <= room) {
+					fits = middle;
+				} else {
+					most = middle - 1;
+				}
+			}
+			return fits === 0 ? "" : `${letters.slice(0, fits).join("")}…`;
+		};
+		const heights = limits.map((limit) => Math.round(target.valToPos(limit.value, "y", true)));
+		limits.forEach((limit, index) => {
+			ctx.strokeStyle = limit.color;
+			ctx.beginPath();
+			ctx.moveTo(left, heights[index]);
+			ctx.lineTo(left + width, heights[index]);
+			ctx.stroke();
+		});
+		// The text of a label reaches this far above and under its baseline.
+		const rise = 10 * ratio;
+		const drop = 3 * ratio;
+		// Lines are looked up by their pixel row, so thousands of thresholds draw as fast as ten.
+		const rows = new Set(heights);
+		const taken: number[] = [];
+		limits.forEach((limit, index) => {
+			if (limit.letters.length === 0) {
+				return;
+			}
+			const clear = (baseline: number): boolean => {
+				if (baseline - rise < top || baseline + drop > top + height || taken.some((other) => Math.abs(other - baseline) < rise + drop)) {
+					return false;
+				}
+				// No line through the text. A label's own line is outside this span on either side.
+				for (let row = Math.floor(baseline - rise - ratio) + 1; row < baseline + drop + ratio; row += 1) {
+					if (rows.has(row)) {
+						return false;
+					}
+				}
+				return true;
+			};
+			// Above its line, or else under it.
+			const baseline = [heights[index] - 5 * ratio, heights[index] + 14 * ratio].find(clear);
+			const label = baseline === undefined ? "" : fitted(limit.letters, limit.cut);
+			if (baseline !== undefined && label !== "") {
+				ctx.fillStyle = limit.color;
+				ctx.fillText(label, left + width - 6 * ratio, baseline);
+				taken.push(baseline);
+			}
+		});
+		ctx.restore();
 	}
 
 	function showTooltip(target: uPlot): void {
@@ -316,7 +720,8 @@ function drawPanel(view: Extract<View, { kind: "chart" }>, panel: Panel, host: H
 
 		tooltip.replaceChildren();
 		const time = formatTimestamp(panel.times[index], panel.stepSeconds, where);
-		tooltip.append(el("div", "tooltip-time", panel.partial[index] ? `${time} (partial bucket)` : time));
+		const partial = panel.series.some((series) => !hidden.has(series.key) && series.partial[index]);
+		tooltip.append(el("div", "tooltip-time", partial ? `${time} (partial bucket)` : time));
 		if (rows.length === 0) {
 			tooltip.append(el("div", "tooltip-more", "No data in this bucket"));
 		}
@@ -386,12 +791,13 @@ function drawPanel(view: Extract<View, { kind: "chart" }>, panel: Panel, host: H
 			resize.disconnect();
 			host.removeEventListener("keydown", onKey);
 			host.removeEventListener("blur", onBlur);
+			shared.charts.delete(chart);
 			chart.destroy();
 		},
 	};
 }
 
-function legend(view: Extract<View, { kind: "chart" }>, plots: Plot[]): HTMLElement | null {
+function legend(view: Extract<View, { kind: "chart" }>, plots: Plot[], palette: Map<string, string>): HTMLElement | null {
 	const labels = new Map<string, string>();
 	for (const panel of view.panels) {
 		for (const series of panel.series) {
@@ -412,7 +818,7 @@ function legend(view: Extract<View, { kind: "chart" }>, plots: Plot[]): HTMLElem
 		button.type = "button";
 		button.setAttribute("aria-pressed", String(!hidden.has(key)));
 		const swatch = el("span", view.panels.every((panel) => panel.mark === "line") ? "key" : "key block");
-		swatch.style.setProperty("--key-color", `var(${seriesVariable(view, key)})`);
+		swatch.style.setProperty("--key-color", palette.get(key) ?? "var(--series-rest)");
 		button.append(swatch, el("span", "legend-label", labels.get(key) ?? key));
 		button.addEventListener("click", () => {
 			if (hidden.has(key)) {
@@ -467,36 +873,57 @@ function dataTable(panel: Panel, showTitle: boolean): HTMLElement {
 	return scroll;
 }
 
-function disclosure(summary: string, build: () => Node[]): HTMLElement {
-	const details = el("details");
-	details.append(el("summary", undefined, summary));
-	// Built on first open: a wide table costs nothing while it stays closed.
-	const fill = (): void => {
-		if (details.childElementCount === 1) {
-			details.append(...build());
-		}
-	};
-	if (opened.has(summary)) {
-		details.open = true;
-		fill();
-	}
-	details.addEventListener("toggle", () => {
-		if (details.open) {
-			opened.add(summary);
-			fill();
-		} else {
-			opened.delete(summary);
-		}
-	});
-	return details;
+interface Extra {
+	label: string;
+	build: () => Node[];
 }
 
-function queryDetails(details: string[], notes: string[]): HTMLElement | null {
-	const lines = [...details, ...notes];
-	if (lines.length === 0) {
+/**
+ * What a reader can open under a chart, as toggles on one row. Each opens its
+ * own section under the row, and the two can be open together.
+ */
+function extras(entries: (Extra | null)[]): HTMLElement | null {
+	const shown = entries.filter((entry): entry is Extra => entry !== null);
+	if (shown.length === 0) {
 		return null;
 	}
-	return disclosure("Query", () => [el("pre", "query", lines.join("\n\n"))]);
+	const block = el("div", "extras");
+	const row = el("div", "extras-row");
+	block.append(row);
+	shown.forEach((entry, index) => {
+		const toggle = el("button", "extra-toggle", entry.label);
+		toggle.type = "button";
+		const section = el("div", "extra-section");
+		section.id = `extra-${index}`;
+		section.hidden = true;
+		toggle.setAttribute("aria-controls", section.id);
+		const show = (open: boolean): void => {
+			// Built on first open: a wide table costs nothing while it stays closed.
+			if (open && section.childElementCount === 0) {
+				section.append(...entry.build());
+			}
+			section.hidden = !open;
+			toggle.setAttribute("aria-expanded", String(open));
+		};
+		show(opened.has(entry.label));
+		toggle.addEventListener("click", () => {
+			const open = !opened.has(entry.label);
+			if (open) {
+				opened.add(entry.label);
+			} else {
+				opened.delete(entry.label);
+			}
+			show(open);
+		});
+		row.append(toggle);
+		block.append(section);
+	});
+	return block;
+}
+
+function queryExtra(details: string[], notes: string[]): Extra | null {
+	const lines = [...details, ...notes];
+	return lines.length === 0 ? null : { label: "Query", build: () => [el("pre", "query", lines.join("\n\n"))] };
 }
 
 function seriesSummary(series: Series[], panel: Panel): string {
@@ -527,7 +954,7 @@ function scalarTable(section: Section, showTitle: boolean): HTMLElement {
 
 	const tbody = el("tbody");
 	const rowHeader = section.columns.findIndex((column) => column.role === "group");
-	for (const cells of section.rows) {
+	section.rows.forEach((cells, at) => {
 		const row = el("tr");
 		cells.forEach((cell, position) => {
 			const column = section.columns[position];
@@ -538,31 +965,60 @@ function scalarTable(section: Section, showTitle: boolean): HTMLElement {
 				}
 				row.append(name);
 			} else {
-				row.append(el("td", undefined, formatTableValue(cell as number | null, column.unit, where.locale, column.decimals)));
+				const value = el("td", undefined, formatTableValue(cell as number | null, column.unit, where.locale, column.decimals));
+				const slice = savedColor(section.colors[at][position]);
+				if (slice !== null) {
+					value.prepend(swatch(slice));
+				}
+				const paint = section.paints[at][position];
+				if (applyPaint(paint, value, value)) {
+					// For a pointer, and for a reader who gets the cell without its color.
+					const rule = verdictText(paint as Paint, where.locale);
+					value.title = rule;
+					value.append(el("span", "unseen", `, ${rule}`));
+				}
+				row.append(value);
 			}
 		});
 		tbody.append(row);
-	}
+	});
 	table.append(thead, tbody);
 	scroll.append(table);
-	return scroll;
+	const block = el("div");
+	block.append(scroll);
+	// In words too: a color alone tells a reader nothing they can look up.
+	const note = paintNote(section);
+	if (note) {
+		block.append(note);
+	}
+	return block;
 }
 
 /** The headline numbers of a one-row result. heading is the title already on screen above them. */
 function stats(section: Section, heading: string): HTMLElement {
-	const values = section.columns.map((column, position) => ({ column, value: section.rows[0][position] as number | null }));
+	const values = section.columns.map((column, position) => ({ column, value: section.rows[0][position] as number | null, paint: section.paints[0][position], color: section.colors[0][position] }));
 	const list = el("div", values.length === 1 ? "stats hero" : "stats");
-	for (const { column, value } of values) {
+	for (const { column, value, paint, color } of values) {
 		const item = el("div", "stat");
-		if (values.length > 1 || column.label !== heading) {
-			item.append(el("div", "stat-label", column.label));
+		const slice = savedColor(color);
+		if (values.length > 1 || column.label !== heading || slice !== null) {
+			const label = el("div", "stat-label", column.label);
+			if (slice !== null) {
+				label.prepend(swatch(slice));
+			}
+			item.append(label);
 		}
 		const short = formatValue(value, column.unit, where.locale, column.decimals);
-		item.append(el("div", "stat-value", short));
+		const number = el("div", "stat-value", short);
+		item.append(number);
 		// The short form rounds; the full number sits under it for whoever needs it.
 		const full = value !== null && isPlainUnit(column.unit) ? formatFull(value, where.locale) : short;
 		if (full !== short) {
 			item.append(el("div", "stat-exact", full));
+		}
+		if (applyPaint(paint, number, item, 3)) {
+			item.classList.toggle("filled", (paint as Paint).on === "background");
+			item.append(el("div", "stat-rule", verdictText(paint as Paint, where.locale)));
 		}
 		list.append(item);
 	}
@@ -578,10 +1034,12 @@ function bars(section: Section): { node: HTMLElement; destroy(): void } {
 	const valueAt = section.columns.findIndex((column) => column.role === "value");
 	const column = section.columns[valueAt];
 	const groups = section.columns.map((entry, position) => ({ entry, position })).filter(({ entry }) => entry.role === "group");
-	const rows = section.rows.slice(0, BAR_ROWS).map((cells) => ({
+	const rows = section.rows.slice(0, BAR_ROWS).map((cells, at) => ({
 		label: groups.map(({ position }) => String(cells[position])).join(", "),
 		cells,
 		value: cells[valueAt] as number | null,
+		paint: section.paints[at][valueAt],
+		color: section.colors[at][valueAt],
 	}));
 	const max = Math.max(0, ...rows.map((row) => row.value ?? 0));
 
@@ -604,7 +1062,14 @@ function bars(section: Section): { node: HTMLElement; destroy(): void } {
 		const track = el("span", "bar-track");
 		const bar = el("span", "bar");
 		bar.style.setProperty("--share", String(max > 0 && row.value !== null ? row.value / max : 0));
-		track.append(bar, el("span", "bar-value", formatValue(row.value, column.unit, where.locale, column.decimals)));
+		const own = savedColor(row.color);
+		if (own !== null) {
+			bar.style.background = own;
+		}
+		const value = el("span", "bar-value", formatValue(row.value, column.unit, where.locale, column.decimals));
+		// A threshold a row meets recolors its bar or its value, as it does in a SigNoz top list.
+		applyPaint(row.paint, value, bar);
+		track.append(bar, value);
 		node.append(el("span", "bar-label", row.label), track);
 		host.append(node);
 		return node;
@@ -631,6 +1096,9 @@ function bars(section: Section): { node: HTMLElement; destroy(): void } {
 		const line = el("div", "tooltip-pair");
 		line.append(el("span", "tooltip-label", column.label), el("span", "tooltip-value", full));
 		tooltip.append(line);
+		if (row.paint && savedColor(row.paint.color) !== null) {
+			tooltip.append(el("div", "tooltip-more", verdictText(row.paint, where.locale)));
+		}
 		tooltip.hidden = false;
 		// Under the row, at the baseline the bars grow from.
 		const track = nodes[index].lastElementChild as HTMLElement;
@@ -694,11 +1162,19 @@ function renderScalar(view: Extract<View, { kind: "scalar" }>): () => void {
 				if (section.totalRows > BAR_ROWS) {
 					block.append(el("p", "panel-note", `Showing the first ${BAR_ROWS} of ${section.totalRows} rows. The data table has ${section.totalRows > section.rows.length ? "more" : "the rest"}.`));
 				}
+				// In words too: a color alone tells a reader nothing they can look up.
+				const met = paintNote(section, BAR_ROWS);
+				if (met) {
+					block.append(met);
+				}
 				break;
 			}
 			case "table":
 				block.append(scalarTable(section, false));
 				break;
+		}
+		for (const remark of section.remarks) {
+			block.append(el("p", "panel-note", remark));
 		}
 		root.append(block);
 	}
@@ -707,12 +1183,12 @@ function renderScalar(view: Extract<View, { kind: "scalar" }>): () => void {
 	}
 
 	const charted = view.sections.filter((section) => section.form === "bars");
-	if (charted.length > 0) {
-		root.append(disclosure("Data table", () => charted.map((section) => scalarTable(section, charted.length > 1))));
-	}
-	const query = queryDetails(view.details, view.notes);
-	if (query) {
-		root.append(query);
+	const footer = extras([
+		charted.length > 0 ? { label: "Data table", build: () => charted.map((section) => scalarTable(section, charted.length > 1)) } : null,
+		queryExtra(view.details, view.notes),
+	]);
+	if (footer) {
+		root.append(footer);
 	}
 
 	return () => {
@@ -729,28 +1205,31 @@ function renderChart(view: Extract<View, { kind: "chart" }>): () => void {
 	}
 
 	const stacked = view.panels.length > 1;
+	const palette = seriesColors(view);
+	const axis: SharedAxis = { width: 64, charts: new Set() };
 	const plots: Plot[] = [];
 	for (const panel of view.panels) {
 		const section = el("section", "panel");
 		if (stacked) {
 			section.append(el("h2", "panel-title", panel.title));
 		}
+		const limits = thresholdNote(panel);
 		const host = el("div", "plot");
 		host.tabIndex = 0;
 		host.setAttribute("role", "img");
 		const form = `${panel.stack === "none" ? "" : "Stacked "}${panel.mark === "bars" ? "bar" : panel.mark === "area" ? "area" : "line"} chart`;
 		host.setAttribute(
 			"aria-label",
-			`${form[0].toUpperCase()}${form.slice(1).toLowerCase()} of ${panel.title}, ${panel.times.length} buckets, ${panel.series.length} series. ${seriesSummary(panel.series, panel)}. Use the left and right arrow keys to read each bucket. The data table below shows up to ${TABLE_COLUMNS} series.`,
+			`${form[0].toUpperCase()}${form.slice(1).toLowerCase()} of ${panel.title}, ${panel.times.length} buckets, ${panel.series.length} series. ${seriesSummary(panel.series, panel)}. ${limits === null ? "" : `${limits} `}Use the left and right arrow keys to read each bucket. The data table below shows up to ${TABLE_COLUMNS} series.`,
 		);
 		section.append(host);
 		root.append(section);
-		plots.push(drawPanel(view, panel, host, stacked ? PANEL_HEIGHT_STACKED : PANEL_HEIGHT));
+		plots.push(drawPanel(panel, host, stacked ? PANEL_HEIGHT_STACKED : PANEL_HEIGHT, palette.colors, axis));
 
 		const footnotes = [
 			...panel.remarks,
 			panel.stack === "percent" ? "Each bucket is drawn as shares of its total. The tooltip and the data table have the values." : null,
-			partialNote(panel),
+			limits,
 		].filter((note): note is string => note !== null);
 		if (panel.totalSeries > panel.series.length) {
 			footnotes.push(
@@ -762,23 +1241,35 @@ function renderChart(view: Extract<View, { kind: "chart" }>): () => void {
 		for (const note of footnotes) {
 			section.append(el("p", "panel-note", note));
 		}
+		// Hiding a series in the legend can take the last partial mark off the chart.
+		const partial = el("p", "panel-note");
+		const plot = plots[plots.length - 1];
+		const sync = plot.syncHidden;
+		plot.syncHidden = () => {
+			sync();
+			const text = partialNote(panel);
+			partial.hidden = text === null;
+			partial.textContent = text ?? "";
+		};
+		plot.syncHidden();
+		section.append(partial);
 	}
 	if (view.omittedPanels > 0) {
 		root.append(el("p", "panel-note", `Showing ${MAX_PANELS} of ${MAX_PANELS + view.omittedPanels} charts. The result holds the rest.`));
 	}
 
-	const list = legend(view, plots);
+	const list = legend(view, plots, palette.colors);
 	if (list) {
 		root.append(list);
-		if (view.colorOrder.length > SERIES_SLOTS) {
-			root.append(el("p", "legend-caption", `The ${SERIES_SLOTS} series with the highest average have their own color. The rest are gray; hover the chart to read them.`));
+		if (palette.gray > 0) {
+			const colored = palette.saved > 0 ? `Series with a saved color keep it. Of the others, the ${SERIES_SLOTS}` : `The ${SERIES_SLOTS} series`;
+			root.append(el("p", "legend-caption", `${colored} with the highest average have their own color. The rest are gray; hover the chart to read them.`));
 		}
 	}
 
-	root.append(disclosure("Data table", () => view.panels.map((panel) => dataTable(panel, stacked))));
-	const query = queryDetails(view.details, view.notes);
-	if (query) {
-		root.append(query);
+	const footer = extras([{ label: "Data table", build: () => view.panels.map((panel) => dataTable(panel, stacked)) }, queryExtra(view.details, view.notes)]);
+	if (footer) {
+		root.append(footer);
 	}
 
 	return () => {
@@ -817,9 +1308,9 @@ function render(): void {
 				root.append(callout("warning", "SigNoz warning", warning));
 			}
 			root.append(el("p", "message", "The query returned no data for this window."));
-			const query = queryDetails(view.details, view.notes);
-			if (query) {
-				root.append(query);
+			const footer = extras([queryExtra(view.details, view.notes)]);
+			if (footer) {
+				root.append(footer);
 			}
 			return;
 		}

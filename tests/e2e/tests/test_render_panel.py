@@ -41,6 +41,14 @@ def _panel(title: str, kind: str, options: dict, request_type: str, plugin: dict
     }
 
 
+# Not #4E74F8, which SigNoz writes for a top list that saves no bar color.
+TOP_LIST_BAR_COLOR = "#9C27B0"
+
+
+def _series_name(service: str) -> str:
+    return f'{{service.name="{service}"}}'
+
+
 def _builder(spec: dict) -> dict:
     return {"kind": "signoz/BuilderQuery", "spec": spec}
 
@@ -56,7 +64,14 @@ def _dashboard(title: str, small: str, large: str) -> dict:
         "by-service": _panel(
             "Spans by service",
             "signoz/TimeSeriesPanel",
-            {"visualization": {"timePreference": "global_time", "fillSpans": False}, "formatting": {"unit": "none"}},
+            {
+                "visualization": {"timePreference": "global_time", "fillSpans": False},
+                "formatting": {"unit": "none"},
+                # SigNoz names a grouped series {key="value"}, and saves its color under that name.
+                "legend": {"position": "bottom", "customColors": {_series_name(small): "#eccd03"}},
+                # A unit SigNoz would not write by itself, so a server that reset it would fail this test.
+                "thresholds": [{"value": 4, "color": "#F1575F", "label": "Busy", "unit": "ms"}],
+            },
             "time_series",
             _builder(_query("A", ["count()"], f"service.name IN $service AND {both}", grouped=True)),
         ),
@@ -67,6 +82,7 @@ def _dashboard(title: str, small: str, large: str) -> dict:
             {
                 "visualization": {"timePreference": "global_time"},
                 "formatting": {"unit": "none", "decimalPrecision": "0"},
+                "thresholds": [{"value": 4, "color": "#F1575F", "operator": "above_or_equal", "format": "background"}],
             },
             "scalar",
             _builder(_query("A", ["count()"], "service.name = $pinned", grouped=False)),
@@ -82,7 +98,20 @@ def _dashboard(title: str, small: str, large: str) -> dict:
         "summary": _panel(
             "Service summary",
             "signoz/TablePanel",
-            {"visualization": {"timePreference": "global_time"}, "formatting": {"columnUnits": {"B": "ns"}}},
+            {
+                "visualization": {"timePreference": "global_time"},
+                "formatting": {"columnUnits": {"B": "ns"}},
+                "thresholds": [
+                    {
+                        "columnName": "B",
+                        "value": 1,
+                        "unit": "s",
+                        "color": "#F1575F",
+                        "operator": "above",
+                        "format": "text",
+                    }
+                ],
+            },
             "scalar",
             {
                 "kind": "signoz/CompositeQuery",
@@ -107,7 +136,7 @@ def _dashboard(title: str, small: str, large: str) -> dict:
         "top": _panel(
             "Busiest services",
             "signoz/TopListPanel",
-            {"visualization": {"timePreference": "global_time"}},
+            {"visualization": {"timePreference": "global_time"}, "appearance": {"barColor": TOP_LIST_BAR_COLOR}},
             "scalar",
             _builder(
                 _query("A", ["count()"], both, grouped=True, order=[{"key": {"name": "count()"}, "direction": "desc"}])
@@ -224,6 +253,13 @@ def test_saved_panels_run_with_the_dashboards_variables(mcp_client: MCPClient, t
         assert by_title["panel"]["options"]["formatting"] == {"unit": "none", "decimalPrecision": "0"}, (
             f"the panel's saved display options moved: {by_title['panel']}"
         )
+        # The chart view colors a number by the thresholds its panel saves.
+        number_rules = [
+            (t["value"], t["color"], t["operator"], t["format"]) for t in by_title["panel"]["options"]["thresholds"]
+        ]
+        assert number_rules == [(4, "#F1575F", "above_or_equal", "background")], (
+            f"the number panel's thresholds: {by_title}"
+        )
         assert by_title["dashboard"]["title"] == title
         assert by_title["query"]["requestType"] == "scalar"
         assert by_title["query"]["variables"]["pinned"] == {"type": "custom", "value": small}
@@ -233,6 +269,11 @@ def test_saved_panels_run_with_the_dashboards_variables(mcp_client: MCPClient, t
         everything = assert_tool_ok(_render(mcp_client, dashboard_id, "by-service"))
         assert first_block_json(everything)["query"]["variables"]["service"] == {"type": "dynamic", "value": "__all__"}
         assert _series_services(everything) == {small, large}, f"every value did not return both services: {everything}"
+        # The chart view draws the colors and the threshold lines a panel saves, from these fields.
+        drawn = first_block_json(everything)["panel"]["options"]
+        assert drawn["legend"]["customColors"] == {_series_name(small): "#eccd03"}, f"the saved series colors: {drawn}"
+        lines = [(t["value"], t["color"], t["label"], t["unit"]) for t in drawn["thresholds"]]
+        assert lines == [(4, "#F1575F", "Busy", "ms")], f"the saved threshold lines: {drawn}"
         one = assert_tool_ok(_render(mcp_client, dashboard_id, "by-service", variables={"service": large}))
         assert _series_services(one) == {large}
         several = assert_tool_ok(_render(mcp_client, dashboard_id, "by-service", variables={"service": [small, large]}))
@@ -248,6 +289,11 @@ def test_saved_panels_run_with_the_dashboards_variables(mcp_client: MCPClient, t
         table = first_block_json(assert_tool_ok(_render(mcp_client, dashboard_id, "summary")))
         assert table["query"]["formatOptions"] == {"formatTableResultForUI": True, "fillGaps": False}
         assert table["panel"]["options"]["formatting"]["columnUnits"] == {"B": "ns"}
+        column_rules = [
+            (t["columnName"], t["value"], t["unit"], t["color"], t["operator"], t["format"])
+            for t in table["panel"]["options"]["thresholds"]
+        ]
+        assert column_rules == [("B", 1, "s", "#F1575F", "above", "text")], f"the table's thresholds: {table['panel']}"
         assert table["result"]["data"]["type"] == "scalar"
         (merged,) = table["result"]["data"]["data"]["results"]
         kinds = [column["columnType"] for column in merged["columns"]]
@@ -278,6 +324,9 @@ def test_saved_panels_run_with_the_dashboards_variables(mcp_client: MCPClient, t
         assert top["query"]["compositeQuery"]["queries"][0]["spec"]["limit"] == 10
         (top_query,) = top["result"]["data"]["data"]["results"]
         assert [row[0] for row in top_query["data"]] == [large, small], f"the top list is not ranked: {top_query}"
+        assert top["panel"]["options"]["appearance"]["barColor"] == TOP_LIST_BAR_COLOR, (
+            f"the saved bar color: {top['panel']}"
+        )
 
         # A panel the dashboard does not have is rejected with the ones it does.
         unknown = _render(mcp_client, dashboard_id, "no such panel")

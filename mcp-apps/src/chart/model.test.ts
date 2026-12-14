@@ -11,8 +11,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { MAX_PANELS, MAX_ROWS, MAX_SERIES_PER_PANEL, buildView, unitForExpression } from "./model.ts";
-import type { ToolInput, ToolResult, View } from "./model.ts";
+import { MAX_PANELS, MAX_ROWS, MAX_SERIES_PER_PANEL, buildView, ruleText, unitForExpression, verdictText } from "./model.ts";
+import type { Paint, ToolInput, ToolResult, View } from "./model.ts";
 
 interface Fixture {
 	tool: string;
@@ -641,6 +641,529 @@ test("a saved SQL table uses each result alias, even when its query has a legend
 	payload.panel.options.formatting.columnUnits = { A: "s", latency: "ns" };
 	const [section] = scalar(buildView(input, { structuredContent: payload })).sections;
 	assert.deepEqual(section.columns.slice(1).map(({ label, unit }) => [label, unit]), [["requests", ""], ["latency", "ns"]]);
+});
+
+// What a panel saves beyond its query: colors and thresholds.
+
+// The payload with its queries open to change, for the cases where the name SigNoz gives a series depends on them.
+type Queries = { query: { compositeQuery: { queries: { spec: Record<string, unknown> }[] } } };
+
+function saved(name: string): View {
+	const { input, result } = load(name);
+	return buildView(input, result);
+}
+
+test("a series takes the color its panel saved under the name SigNoz shows for it", () => {
+	// One grouped query with no legend: SigNoz names the series {key="value"}.
+	const grouped = chart(saved("13-panel-time-series-grouped"));
+	assert.deepEqual(
+		grouped.panels[0].series.map((series) => [series.label, series.color]),
+		[
+			["checkout-svc", null],
+			["cart-svc", "#eccd03"],
+			["payment-svc", null],
+		],
+	);
+
+	// Several queries with no grouping: SigNoz names each series by its query's legend.
+	const queries = chart(saved("14-panel-time-series-three-queries"));
+	assert.deepEqual(Object.fromEntries(queries.panels[0].series.map((series) => [series.label, series.color])), { p50: null, p90: null, p99: "#b44be1" });
+
+	// A legend with a placeholder: SigNoz fills it in, and the color is saved under the result.
+	const legend = chart(
+		withPanel("13-panel-time-series-grouped", (payload) => {
+			(payload as unknown as Queries).query.compositeQuery.queries[0].spec.legend = "{{service.name}}";
+			payload.panel.options.legend = { customColors: { "payment-svc": "teal", '{service.name="cart-svc"}': "#eccd03" } };
+		}),
+	);
+	assert.deepEqual(Object.fromEntries(legend.panels[0].series.map((series) => [series.label, series.color])), { "checkout-svc": null, "cart-svc": null, "payment-svc": "teal" });
+
+	// SigNoz fills a placeholder with a replacement string, so "$$" in a value names the series "$".
+	const dollars = chart(
+		withPanel("13-panel-time-series-grouped", (payload) => {
+			const data = payload as unknown as Queries & { result: { data: { data: { results: { aggregations: { series: { labels: { value: string }[] }[] }[] }[] } } } };
+			data.query.compositeQuery.queries[0].spec.legend = "{{service.name}}";
+			data.result.data.data.results[0].aggregations[0].series[1].labels[0].value = "$$";
+			payload.panel.options.legend = { customColors: { $: "#445566" } };
+		}),
+	);
+	assert.equal(dollars.panels[0].series.find((series) => series.label === "$$")?.color, "#445566");
+
+	// A grouped query with two aggregations: SigNoz puts the aggregation before the name.
+	const two = chart(
+		withPanel("13-panel-time-series-grouped", (payload) => {
+			(payload as unknown as Queries).query.compositeQuery.queries[0].spec.aggregations = [{ expression: "rate()" }, { expression: "count()" }];
+			payload.panel.options.legend = { customColors: { 'rate()-{service.name="cart-svc"}': "#112233" } };
+		}),
+	);
+	assert.equal(two.panels[0].series.find((series) => series.label === "cart-svc")?.color, "#112233");
+
+	type Labels = { result: { data: { data: { results: { aggregations: { series: { labels: { key: { name: string }; value: string }[] }[] }[] }[] } } } };
+
+	// An empty label value and the text "(empty)" read alike here, and are two series with a color each.
+	const alike = chart(
+		withPanel("13-panel-time-series-grouped", (payload) => {
+			const { series } = (payload as unknown as Labels).result.data.data.results[0].aggregations[0];
+			series[0].labels[0].value = "";
+			series[1].labels[0].value = "(empty)";
+			payload.panel.options.legend = { customColors: { '{service.name=""}': "#111111", '{service.name="(empty)"}': "#222222" } };
+		}),
+	);
+	const twins = alike.panels[0].series.filter((series) => series.label === "(empty)");
+	assert.notEqual(twins[0].key, twins[1].key);
+	assert.deepEqual(twins.map((series) => series.color).sort(), ["#111111", "#222222"]);
+
+	// SigNoz reads the labels off an object, which lists a whole-number name before the others.
+	const numbered = chart(
+		withPanel("13-panel-time-series-grouped", (payload) => {
+			const { series } = (payload as unknown as Labels).result.data.data.results[0].aggregations[0];
+			series[1].labels = [
+				{ key: { name: "zone" }, value: "west" },
+				{ key: { name: "1" }, value: "x" },
+			];
+			payload.panel.options.legend = { customColors: { '{1="x",zone="west"}': "#333333" } };
+		}),
+	);
+	assert.equal(numbered.panels[0].series.find((series) => series.label === "west, x")?.color, "#333333");
+
+	// With no __name__ label, SigNoz puts the label named "undefined" before the braces, and it keeps none named "__proto__".
+	const quirks = chart(
+		withPanel("13-panel-time-series-grouped", (payload) => {
+			const { series } = (payload as unknown as Labels).result.data.data.results[0].aggregations[0];
+			series[0].labels.push({ key: { name: "undefined" }, value: "x" });
+			series[1].labels.unshift({ key: { name: "__proto__" }, value: "y" });
+			payload.panel.options.legend = { customColors: { 'x{service.name="checkout-svc",undefined="x"}': "#444444", '{service.name="cart-svc"}': "#555555" } };
+		}),
+	);
+	assert.deepEqual(
+		quirks.panels[0].series.map((series) => series.color),
+		["#444444", "#555555", null],
+	);
+
+	// "$'" in a value is the rest of the name, as SigNoz's own replace has it.
+	const rest = chart(
+		withPanel("13-panel-time-series-grouped", (payload) => {
+			const data = payload as unknown as Queries & Labels;
+			data.query.compositeQuery.queries[0].spec.legend = "{{service.name}} here";
+			data.result.data.data.results[0].aggregations[0].series[1].labels[0].value = "$'";
+			payload.panel.options.legend = { customColors: { " here here": "#666666" } };
+		}),
+	);
+	assert.equal(rest.panels[0].series.find((series) => series.label === "$' here")?.color, "#666666");
+
+	// The color of the series whose label value is `value`, on a panel with this legend and these saved colors.
+	const named = (legend: string, value: string, customColors: Record<string, string>): string | null | undefined =>
+		chart(
+			withPanel("13-panel-time-series-grouped", (payload) => {
+				const data = payload as unknown as Queries & Labels;
+				data.query.compositeQuery.queries[0].spec.legend = legend;
+				data.result.data.data.results[0].aggregations[0].series[1].labels[0].value = value;
+				payload.panel.options.legend = { customColors };
+			}),
+		).panels[0].series[1].color;
+
+	// A name of 1,024 characters is looked up, and one of 1,025 is given up, though a color is saved under it.
+	assert.equal(named("{{service.name}}", "x".repeat(1024), { ["x".repeat(1024)]: "#777777" }), "#777777");
+	assert.equal(named("ab{{service.name}}", "x".repeat(1023), { [`ab${"x".repeat(1023)}`]: "#777777" }), null);
+	// "$'" 61 times over fills in nothing 61 times: the name is "cart", well inside the limit.
+	assert.equal(named("{{service.name}}", `${"$'".repeat(61)}cart`, { cart: "#888888" }), "#888888");
+	// "$&" is the placeholder itself and "$`" the name before it.
+	assert.equal(named("a-{{service.name}}", "$&|$`", { "a-{{service.name}}|a-": "#999999" }), "#999999");
+	// Forty placeholders, each tripling the name, would make one of a quintillion characters: given up at once.
+	assert.equal(named("{{service.name}}".repeat(40), "$'$'", { anything: "#aaaaaa" }), null);
+	// A key the series lacks reads "undefined", or what every object has under that name.
+	assert.equal(named("{{missing}} {{__proto__}} {{service.name}}", "cart-svc", { "undefined [object Object] cart-svc": "#bbbbbb" }), "#bbbbbb");
+});
+
+test("a saved threshold is a line at its value in the panel's unit", () => {
+	const [rate] = chart(saved("13-panel-time-series-grouped")).panels;
+	assert.deepEqual(rate.thresholds, [{ value: 2500, label: "Capacity", color: "#F1575F" }]);
+
+	// Saved as 300 ms on a panel in nanoseconds.
+	const [latency] = chart(saved("14-panel-time-series-three-queries")).panels;
+	assert.deepEqual(latency.thresholds, [{ value: 300_000_000, label: "SLO", color: "#F1575F" }]);
+
+	// The panel saves no unit and its queries imply nanoseconds: 300 ms is still 300 ms on that axis.
+	const [inferred] = chart(withPanel("14-panel-time-series-three-queries", (payload) => (payload.panel.options.formatting = {}))).panels;
+	assert.equal(inferred.unit, "ns");
+	assert.deepEqual(inferred.thresholds, [{ value: 300_000_000, label: "SLO", color: "#F1575F" }]);
+
+	// The panel editor saves "none" when nobody chose a unit: the value is in the panel's unit.
+	const [unitless] = chart(withPanel("14-panel-time-series-three-queries", (payload) => (payload.panel.options.thresholds = [{ value: 250_000_000, unit: "none", color: "Red", label: "" }]))).panels;
+	assert.deepEqual(unitless.thresholds, [{ value: 250_000_000, label: "", color: "Red" }]);
+	assert.deepEqual(unitless.remarks, []);
+
+	// 60 a minute is 1 a second. SigNoz's own table has it the other way round, at 3,600 a second.
+	const [minute] = chart(
+		withPanel("13-panel-time-series-grouped", (payload) => {
+			payload.panel.options.formatting = { unit: "{count}/s" };
+			payload.panel.options.thresholds = [{ value: 60, unit: "{count}/min", color: "red", label: "" }];
+		}),
+	).panels;
+	assert.deepEqual(minute.thresholds, [{ value: 1, label: "", color: "red" }]);
+
+	// 10 MB a second on an axis of bytes a second. SigNoz has no factor for MBy/s and draws this line at zero.
+	const [mega] = chart(
+		withPanel("13-panel-time-series-grouped", (payload) => {
+			payload.panel.options.formatting = { unit: "By/s" };
+			payload.panel.options.thresholds = [{ value: 10, unit: "MBy/s", color: "red", label: "" }];
+		}),
+	).panels;
+	assert.deepEqual(mega.thresholds, [{ value: 10_000_000, label: "", color: "red" }]);
+});
+
+test("a threshold the chart cannot place is left out, and the chart says so", () => {
+	// Bytes on a panel of durations.
+	const [bytes] = chart(withPanel("14-panel-time-series-three-queries", (payload) => (payload.panel.options.thresholds = [{ value: 5, unit: "By", color: "red", label: "Size" }]))).panels;
+	assert.deepEqual(bytes.thresholds, []);
+	assert.match(bytes.remarks.join(" "), /One threshold is left out/);
+
+	// A panel saved as shares has thresholds in shares, which have no place on the chart's own scale.
+	const [shares] = chart(withPanel("16-panel-area-chart-percent", (payload) => (payload.panel.options.thresholds = [{ value: 80, color: "red", label: "Peak" }]))).panels;
+	assert.equal(shares.stack, "percent");
+	assert.deepEqual(shares.thresholds, []);
+	assert.match(shares.remarks.join(" "), /threshold is not drawn/);
+
+	// The same panel filtered down to one series is still drawn as shares, and still draws no threshold.
+	const [alone] = chart(
+		withPanel("16-panel-area-chart-percent", (payload) => {
+			payload.panel.options.thresholds = [{ value: 80, color: "red", label: "Peak" }];
+			const [aggregation] = payload.result.data.data.results[0].aggregations;
+			aggregation.series = aggregation.series.slice(0, 1);
+		}),
+	).panels;
+	assert.equal(alone.stack, "percent");
+	assert.deepEqual(alone.thresholds, []);
+
+	// A count is not a duration: a threshold in ms has no place on an axis of {count}.
+	const [counts] = chart(
+		withPanel("13-panel-time-series-grouped", (payload) => {
+			payload.panel.options.formatting = { unit: "{count}" };
+			payload.panel.options.thresholds = [{ value: 5, unit: "ms", color: "red", label: "Slow" }];
+		}),
+	).panels;
+	assert.deepEqual(counts.thresholds, []);
+	assert.match(counts.remarks.join(" "), /One threshold is left out/);
+
+	// 1e300 hours in nanoseconds is more than a number holds: no line, where an infinite one would break the axis.
+	const [huge] = chart(withPanel("14-panel-time-series-three-queries", (payload) => (payload.panel.options.thresholds = [{ value: 1e300, unit: "h", color: "red", label: "" }]))).panels;
+	assert.deepEqual(huge.thresholds, []);
+	assert.match(huge.remarks.join(" "), /One threshold is left out/);
+
+	// The same threshold on an axis of days is a number, and is drawn.
+	const [days] = chart(
+		withPanel("14-panel-time-series-three-queries", (payload) => {
+			payload.panel.options.formatting = { unit: "d" };
+			payload.panel.options.thresholds = [{ value: 1e300, unit: "h", color: "red", label: "" }];
+		}),
+	).panels;
+	assert.deepEqual(days.thresholds, [{ value: 1e300 * (3_600_000_000_000 / 86_400_000_000_000), label: "", color: "red" }]);
+});
+
+test("the first saved threshold a number meets colors it", () => {
+	const { input, result } = load("17-panel-number");
+	const [section] = scalar(buildView(input, result)).sections;
+
+	// 50,495 is above both saved thresholds; the one saved first applies.
+	assert.deepEqual(section.paints, [[{ color: "#F1575F", on: "background", comparison: "above", limit: 10000, unit: "", compared: 50_495, plain: false }]]);
+
+	const quiet = scalar(withPanel("17-panel-number", (payload) => (payload.panel.options.thresholds = [{ value: 60000, color: "red", operator: "above", format: "text" }])));
+	assert.deepEqual(quiet.sections[0].paints, [[null]]);
+});
+
+test("a number is compared in the threshold's unit when the panel's unit converts to it", () => {
+	// The panel's value is 50,495 ms, which is 50.495 s: under a threshold of 60 s, though 50,495 is over 60.
+	const under = scalar(
+		withPanel("17-panel-number", (payload) => {
+			payload.panel.options.formatting = { unit: "ms" };
+			payload.panel.options.thresholds = [{ value: 60, unit: "s", color: "red", operator: "above", format: "text" }];
+		}),
+	);
+	assert.deepEqual(under.sections[0].paints, [[null]]);
+
+	const over = scalar(
+		withPanel("17-panel-number", (payload) => {
+			payload.panel.options.formatting = { unit: "ms" };
+			payload.panel.options.thresholds = [{ value: 40, unit: "s", color: "red", operator: "above", format: "text" }];
+		}),
+	);
+	assert.deepEqual(over.sections[0].paints[0][0], { color: "red", on: "text", comparison: "above", limit: 40, unit: "s", compared: 50.495, plain: false });
+});
+
+test("a threshold whose unit does not convert is compared number to number, and says so", () => {
+	// Bytes are not a duration. SigNoz then compares 50,495 with 5 as they are.
+	const mixed = scalar(
+		withPanel("17-panel-number", (payload) => {
+			payload.panel.options.formatting = { unit: "ms" };
+			payload.panel.options.thresholds = [{ value: 5, unit: "By", color: "red", operator: "above", format: "text" }];
+		}),
+	);
+	assert.deepEqual(mixed.sections[0].paints[0][0], { color: "red", on: "text", comparison: "above", limit: 5, unit: "By", compared: 50_495, plain: true });
+
+	// The panel editor saves "none" where nobody chose a unit: the limit is then in the value's unit, 40,000 ms.
+	const bare = scalar(
+		withPanel("17-panel-number", (payload) => {
+			payload.panel.options.formatting = { unit: "ms" };
+			payload.panel.options.thresholds = [{ value: 40_000, unit: "none", color: "red", operator: "above", format: "text" }];
+		}),
+	);
+	assert.deepEqual(bare.sections[0].paints[0][0], { color: "red", on: "text", comparison: "above", limit: 40_000, unit: "ms", compared: 50_495, plain: false });
+
+	// A value with no unit against a limit in ms: SigNoz compares 50,495 with 60,000, not with 60 s.
+	const unitless = scalar(withPanel("17-panel-number", (payload) => (payload.panel.options.thresholds = [{ value: 60_000, unit: "ms", color: "red", operator: "below", format: "text" }])));
+	assert.deepEqual(unitless.sections[0].paints[0][0], { color: "red", on: "text", comparison: "below", limit: 60_000, unit: "ms", compared: 50_495, plain: true });
+});
+
+test("a converted value is compared as SigNoz's arithmetic gives it, and the paint carries that number", () => {
+	const at = (value: number, unit: string, threshold: Record<string, unknown>): { compared: number; plain: boolean } | null =>
+		scalar(
+			withPanel("17-panel-number", (payload) => {
+				(payload as unknown as { result: { data: { data: { results: { data: number[][] }[] } } } }).result.data.data.results[0].data = [[value]];
+				payload.panel.options.formatting = { unit };
+				payload.panel.options.thresholds = [{ color: "red", format: "text", ...threshold }];
+			}),
+		).sections[0].paints[0][0];
+
+	// 0.07 as a ratio is 7.000000000000001 percent in floating point, which SigNoz colors as above 7 and not as equal to it.
+	assert.equal(at(0.07, "percentunit", { value: 7, unit: "percent", operator: "above" })?.compared, 7.000000000000001);
+	assert.equal(at(0.07, "percentunit", { value: 7, unit: "percent", operator: "equal" }), null);
+	// Two ids of one unit: the value is not scaled, so it is not below itself.
+	assert.equal(at(0.03, "{req}/s", { value: 0.03, unit: "reqps", operator: "below" }), null);
+	// One byte above 2 PiB is above 2 PiB.
+	assert.equal(at(2 ** 51 + 1, "By", { value: 2, unit: "PiBy", operator: "above" })?.compared, 2 + 2 ** -50);
+	// 1e300 PiB is 1.024e303 TiB, above 1e301 TiB, though as plain numbers 1e300 is below 1e301.
+	assert.deepEqual(at(1e300, "PiBy", { value: 1e301, unit: "TiBy", operator: "above" }), { color: "red", on: "text", comparison: "above", limit: 1e301, unit: "TiBy", compared: 1.024e303, plain: false });
+	assert.equal(at(1e300, "PiBy", { value: 1e301, unit: "TiBy", operator: "below" }), null);
+});
+
+test("the words for a colored value give the two numbers as they were compared", () => {
+	const paint = (comparison: Paint["comparison"], compared: number, limit: number, unit: string, plain = false): Paint => ({ color: "red", on: "text", comparison, limit, unit, compared, plain });
+	const says = (...parts: Parameters<typeof paint>): string => verdictText(paint(...parts), "en-US");
+
+	assert.equal(says("above", 50_495, 10_000, ""), "50,495 is above the saved threshold of 10,000");
+	// 50,495 ms against a limit of 40 s: the value as it was compared, in the limit's unit.
+	assert.equal(says("above", 50.495, 40, "s"), "50.495 s is above the saved threshold of 40 s");
+	assert.equal(says("below_or_equal", 0.25, 0.25, "s"), "250 ms is at or below the saved threshold of 250 ms");
+	assert.equal(says("not_equal", 3, 7, "percent"), "3% is not equal to the saved threshold of 7%");
+	// Bytes against a value in ms: plain numbers, and the limit keeps the unit it was saved in.
+	assert.equal(says("above", 50_495, 500, "By", true), "As plain numbers, 50,495 is above the saved threshold of 500 By");
+
+	// 0.07 as a ratio is 7.000000000000001 percent in floating point. At fifteen digits both read 7%.
+	assert.equal(says("above", 7.000000000000001, 7, "percent"), "7.000000000000001 percent is above the saved threshold of 7 percent");
+	// Scaled to their units these read "1,000 ms" and "1 s", the wrong way round for "below".
+	assert.equal(says("below", 0.9999999999999999, 1, "s"), "0.9999999999999999 s is below the saved threshold of 1 s");
+	assert.equal(says("above", 0.1 + 0.2, 0.3, "s", true), "As plain numbers, 0.30000000000000004 is above the saved threshold of 0.3 s");
+	// Numbers that read apart at fifteen digits are left as they read.
+	assert.equal(says("above", 7.00000000001, 7, "percent"), "7.00000000001% is above the saved threshold of 7%");
+
+	// What a column is colored for, with no one value to give.
+	assert.equal(ruleText(paint("above", 231_660_000, 220_000_000, "ns"), "en-US"), "above the saved threshold of 220 ms");
+	assert.equal(ruleText(paint("below", 3, 500, "By", true), "en-US"), "below the saved threshold of 500 By, compared as plain numbers");
+
+	// Through a panel: the number panel's 50,495 against its first saved threshold.
+	const { input, result } = load("17-panel-number");
+	const [first] = scalar(buildView(input, result)).sections[0].paints[0];
+	assert.equal(verdictText(first as Paint, "en-US"), "50,495 is above the saved threshold of 10,000");
+});
+
+test("a threshold with a comparison this view does not know colors nothing, and the panel says so", () => {
+	const view = scalar(withPanel("17-panel-number", (payload) => (payload.panel.options.thresholds = [{ value: 5, color: "red", operator: "between", format: "text" }])));
+	assert.deepEqual(view.sections[0].paints, [[null]]);
+	assert.match(view.sections[0].remarks.join(" "), /One saved threshold uses a comparison this view does not know/);
+
+	// A threshold that names no comparison is "above", the default of the saved-panel schema.
+	const unnamed = scalar(withPanel("17-panel-number", (payload) => (payload.panel.options.thresholds = [{ value: 5, color: "red" }])));
+	assert.equal(unnamed.sections[0].paints[0][0]?.comparison, "above");
+	assert.deepEqual(unnamed.sections[0].remarks, []);
+});
+
+test("a value is compared in the unit it is shown in", () => {
+	// 5,120 bytes a second is 5 KiB a second, which is not above 10.
+	const rate = scalar(
+		withPanel("17-panel-number", (payload) => {
+			(payload as unknown as { result: { data: { data: { results: { data: number[][] }[] } } } }).result.data.data.results[0].data = [[5120]];
+			payload.panel.options.formatting = { unit: "By/s" };
+			payload.panel.options.thresholds = [{ value: 10, unit: "KiBy/s", color: "red", operator: "above", format: "text" }];
+		}),
+	);
+	assert.deepEqual(rate.sections[0].paints, [[null]]);
+
+	// SigNoz lists binBps in no unit category and compares it unconverted, which colors this value.
+	// Here it is 5 KiB a second like the value above, and is not colored.
+	const legacy = scalar(
+		withPanel("17-panel-number", (payload) => {
+			(payload as unknown as { result: { data: { data: { results: { data: number[][] }[] } } } }).result.data.data.results[0].data = [[5120]];
+			payload.panel.options.formatting = { unit: "binBps" };
+			payload.panel.options.thresholds = [{ value: 10, unit: "KiBy/s", color: "red", operator: "above", format: "text" }];
+		}),
+	);
+	assert.deepEqual(legacy.sections[0].paints, [[null]]);
+
+	// 2 a second is 120 a minute, which is above 60. SigNoz's own table makes it a thirtieth of one.
+	const minute = scalar(
+		withPanel("17-panel-number", (payload) => {
+			(payload as unknown as { result: { data: { data: { results: { data: number[][] }[] } } } }).result.data.data.results[0].data = [[2]];
+			payload.panel.options.formatting = { unit: "cps" };
+			payload.panel.options.thresholds = [{ value: 60, unit: "cpm", color: "red", operator: "above", format: "text" }];
+		}),
+	);
+	assert.equal(minute.sections[0].paints[0][0]?.limit, 60);
+
+	// 5,000,000 bytes a second is 5 MB a second, which is not above 10. SigNoz has no factor for
+	// MBy/s, compares 5,000,000 with 10, and colors the value.
+	const mega = scalar(
+		withPanel("17-panel-number", (payload) => {
+			(payload as unknown as { result: { data: { data: { results: { data: number[][] }[] } } } }).result.data.data.results[0].data = [[5_000_000]];
+			payload.panel.options.formatting = { unit: "By/s" };
+			payload.panel.options.thresholds = [{ value: 10, unit: "MBy/s", color: "red", operator: "above", format: "text" }];
+		}),
+	);
+	assert.deepEqual(mega.sections[0].paints, [[null]]);
+
+	// A table column with no saved unit is shown as the duration its expression implies, and compared as one.
+	const [table] = scalar(withPanel("19-panel-table-merged", (payload) => (payload.panel.options.formatting = {}))).sections;
+	assert.equal(table.columns[2].unit, "ns");
+	assert.deepEqual(
+		table.paints.map((row) => row[2]?.on ?? null),
+		[null, "background", null],
+	);
+});
+
+test("a table column's own unit wins over its query's", () => {
+	const view = scalar(
+		withPanel("19-panel-table-merged", (payload) => {
+			const spec = (payload as unknown as Queries).query.compositeQuery.queries[1].spec;
+			spec.aggregations = [{ expression: "p99(duration_nano)" }, { expression: "count()" }];
+			payload.panel.options.formatting = { columnUnits: { B: "s", "B.p99(duration_nano)": "ms" } };
+			payload.panel.options.thresholds = [{ columnName: "B.p99(duration_nano)", value: 220_000_000, unit: "ms", color: "red", operator: "above", format: "text" }];
+		}),
+	);
+	const [section] = view.sections;
+	// The cell is shown in ms and compared in ms: 231,660,000 is above 220,000,000.
+	assert.equal(section.columns[2].unit, "ms");
+	assert.deepEqual(
+		section.paints.map((row) => row[2]?.on ?? null),
+		[null, "text", null],
+	);
+});
+
+test("a SQL column takes only the unit saved under its own alias", () => {
+	// One SQL query returns the columns "A" and "value"; the panel saves seconds for "A".
+	const view = scalar(
+		withPanel("19-panel-table-merged", (payload) => {
+			const data = payload as unknown as Queries & { query: { compositeQuery: { queries: { type: string }[] } }; result: { data: { data: { results: { columns: { name: string; queryName: string }[]; data: unknown[][] }[] } } } };
+			data.query.compositeQuery.queries = [{ type: "clickhouse_sql", spec: { name: "A", query: "SELECT 1" } }];
+			const [table] = data.result.data.data.results;
+			Object.assign(table.columns[1], { name: "A", queryName: "A" });
+			Object.assign(table.columns[2], { name: "value", queryName: "A" });
+			table.data = [
+				["checkout-svc", 3, 10],
+				["cart-svc", 3, 80],
+			];
+			payload.panel.options.formatting = { columnUnits: { A: "s" } };
+			payload.panel.options.thresholds = [{ columnName: "value", value: 50, unit: "ms", color: "red", operator: "above", format: "text" }];
+		}),
+	);
+	const [section] = view.sections;
+	assert.deepEqual(
+		section.columns.map((column) => column.unit),
+		["", "s", ""],
+	);
+	// 10 with no unit of its own is compared as it is, and is not above 50. As seconds it would be.
+	assert.equal(section.paints[0][2], null);
+	// 80 is above 50, and the threshold names the column by its alias: only that column is colored.
+	assert.deepEqual(
+		section.paints[1].map((paint) => paint?.on ?? null),
+		[null, null, "text"],
+	);
+});
+
+test("a top list keeps its saved bar color, and a threshold recolors the bar or the value", () => {
+	const { input, result } = load("18-panel-top-list");
+	const [section] = scalar(buildView(input, result)).sections;
+
+	// Not the blue SigNoz gives a top list by default, which a view could have built in.
+	assert.deepEqual(section.colors, [
+		[null, "#9C27B0"],
+		[null, "#9C27B0"],
+		[null, "#9C27B0"],
+	]);
+	assert.deepEqual(
+		section.paints.map((row) => row[1] && `${row[1].on} ${row[1].color} ${row[1].comparison}`),
+		["background #F1575F above", null, "text #FFD778 below"],
+	);
+});
+
+test("a table threshold colors only the column it names, compared in that column's unit", () => {
+	const { input, result } = load("19-panel-table-merged");
+	const [section] = scalar(buildView(input, result)).sections;
+
+	// Column B is in nanoseconds and the threshold is 220 ms: only 231.66 ms is above it.
+	assert.deepEqual(
+		section.paints.map((row) => row.map((paint) => paint && paint.on)),
+		[
+			[null, null, null],
+			[null, null, "background"],
+			[null, null, null],
+		],
+	);
+});
+
+test("a pie chart panel's rows take the colors saved for its slices", () => {
+	const view = scalar(
+		withPanel("18-panel-top-list", (payload) => {
+			payload.panel.kind = "signoz/PieChartPanel";
+			payload.panel.options = { legend: { customColors: { '{service.name="cart-svc"}': "#eccd03" } } };
+		}),
+	);
+	assert.deepEqual(
+		view.sections[0].colors.map((row) => row[1]),
+		[null, "#eccd03", null],
+	);
+	assert.deepEqual(view.sections[0].paints.flat(), [null, null, null, null, null, null]);
+
+	// A pie with two value columns is a table here, and SigNoz names each slice after its group and its column.
+	const [two] = scalar(
+		withPanel("19-panel-table-merged", (payload) => {
+			payload.panel.kind = "signoz/PieChartPanel";
+			payload.panel.options = { legend: { customColors: { "cart-svc · Requests": "#112233", "cart-svc · p99": "#445566" } } };
+		}),
+	).sections;
+	assert.equal(two.form, "table");
+	assert.deepEqual(two.colors, [
+		[null, null, null],
+		[null, "#112233", "#445566"],
+		[null, null, null],
+	]);
+});
+
+test("only the series SigNoz marked partial is marked in a bucket", () => {
+	const view = chart(
+		withPanel("13-panel-time-series-grouped", (payload) => {
+			const [first] = payload.result.data.data.results[0].aggregations[0].series;
+			(first.values[first.values.length - 1] as { partial?: boolean }).partial = true;
+		}),
+	);
+	const [panel] = view.panels;
+	const last = panel.times.length - 1;
+	assert.equal(panel.partial[last], true);
+	assert.deepEqual(
+		panel.series.map((series) => series.partial[last]),
+		[true, false, false],
+	);
+
+	// A bucket SigNoz marked partial and gave no value has no point to mark.
+	const [empty] = chart(
+		withPanel("13-panel-time-series-grouped", (payload) => {
+			const [first] = payload.result.data.data.results[0].aggregations[0].series;
+			Object.assign(first.values[first.values.length - 1], { value: null, partial: true });
+		}),
+	).panels;
+	assert.equal(empty.partial[last], false);
+	assert.deepEqual(
+		empty.series.map((series) => series.partial[last]),
+		[false, false, false],
+	);
 });
 
 test("a host that hands over only structured content still gets the panel and its notes", () => {

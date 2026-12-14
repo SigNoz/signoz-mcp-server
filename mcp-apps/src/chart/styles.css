@@ -43,6 +43,7 @@
 	 * mechanism: adjacent slots stay apart under protan, deutan, and tritan
 	 * simulation on both surfaces. Reorder or restep only with a palette
 	 * validator. A ninth series is never a ninth hue; it takes --series-rest.
+	 * No slot is red: SigNoz keeps red for thresholds and errors.
 	 */
 	--series-1: light-dark(#257de0, #338ced);
 	--series-2: light-dark(#f47230, #e76624);
@@ -51,8 +52,11 @@
 	--series-5: light-dark(#ee7fac, #e24d8b);
 	--series-6: light-dark(#008a17, #0aac23);
 	--series-7: light-dark(#6a4ce2, #9887ef);
-	--series-8: light-dark(#ec4647, #eb6263);
+	--series-8: light-dark(#8c197c, #a148b4);
 	--series-rest: light-dark(#9a9ca3, #6b7080);
+
+	/* The grid of a SigNoz chart, light then dark. Drawn a fifth of a pixel wide. */
+	--chart-grid: light-dark(rgb(0 0 0 / 0.5), rgb(231 233 237 / 0.3));
 }
 
 * {
@@ -152,6 +156,17 @@ body {
 	color: var(--color-text-secondary);
 	font-size: var(--font-text-xs-size);
 	line-height: var(--font-text-xs-line-height);
+	overflow-wrap: anywhere;
+}
+
+/* Text for a reader who gets a cell without its color. */
+.unseen {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
 }
 
 /* Headline numbers. Proportional figures: tabular ones look loose at this size. */
@@ -184,6 +199,26 @@ body {
 	font-size: var(--font-text-xs-size);
 	line-height: var(--font-text-xs-line-height);
 	font-variant-numeric: tabular-nums;
+}
+
+/* The saved threshold a number meets, in words under it. */
+.stat-rule {
+	margin-top: 2px;
+	color: var(--color-text-secondary);
+	font-size: var(--font-text-xs-size);
+	line-height: var(--font-text-xs-line-height);
+}
+
+/* A number whose threshold colors what is behind it. */
+.stat.filled {
+	padding: 8px 12px;
+	border-radius: var(--border-radius-md);
+}
+
+.stat.filled .stat-label,
+.stat.filled .stat-exact,
+.stat.filled .stat-rule {
+	color: inherit;
 }
 
 /* One bar per row. Labels share a column so every bar starts on one baseline. */
@@ -341,6 +376,11 @@ body {
 	border-radius: 2px;
 }
 
+/* A block that sits in a line of text, before the value it colors. */
+.key.inline {
+	margin-right: 6px;
+}
+
 .tooltip-row.total {
 	margin-top: 4px;
 	padding-top: 4px;
@@ -405,20 +445,50 @@ body {
 	white-space: nowrap;
 }
 
-details {
+/* The toggles under a chart share one row; what each opens goes under the row. */
+.extras {
 	margin-top: 12px;
 	font-size: var(--font-text-xs-size);
 	line-height: var(--font-text-xs-line-height);
 }
 
-summary {
-	width: fit-content;
+.extras-row {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px 20px;
+}
+
+.extra-toggle {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 0;
+	border: 0;
 	border-radius: var(--border-radius-sm);
+	background: transparent;
 	color: var(--color-text-secondary);
+	font: inherit;
 	cursor: pointer;
 }
 
-summary:focus-visible {
+.extra-toggle::before {
+	width: 0;
+	height: 0;
+	border-top: 4px solid transparent;
+	border-bottom: 4px solid transparent;
+	border-left: 6px solid currentcolor;
+	content: "";
+}
+
+.extra-toggle[aria-expanded="true"]::before {
+	transform: rotate(90deg);
+}
+
+.extra-toggle:hover {
+	color: var(--color-text-primary);
+}
+
+.extra-toggle:focus-visible {
 	outline: 2px solid var(--color-ring-primary);
 	outline-offset: 2px;
 }

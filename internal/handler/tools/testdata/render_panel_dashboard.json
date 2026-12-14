@@ -104,7 +104,20 @@
                 "formatting": {
                   "unit": "reqps",
                   "decimalPrecision": "1"
-                }
+                },
+                "legend": {
+                  "customColors": {
+                    "{service.name=\"cart-svc\"}": "#eccd03"
+                  },
+                  "position": "bottom"
+                },
+                "thresholds": [
+                  {
+                    "color": "#F1575F",
+                    "label": "Capacity",
+                    "value": 2500
+                  }
+                ]
               }
             },
             "queries": [
@@ -157,7 +170,21 @@
                 },
                 "formatting": {
                   "unit": "ns"
-                }
+                },
+                "legend": {
+                  "customColors": {
+                    "p99": "#b44be1"
+                  },
+                  "position": "bottom"
+                },
+                "thresholds": [
+                  {
+                    "color": "#F1575F",
+                    "label": "SLO",
+                    "unit": "ms",
+                    "value": 300
+                  }
+                ]
               }
             },
             "queries": [
@@ -352,7 +379,21 @@
                 "formatting": {
                   "unit": "",
                   "decimalPrecision": "0"
-                }
+                },
+                "thresholds": [
+                  {
+                    "color": "#F1575F",
+                    "format": "background",
+                    "operator": "above",
+                    "value": 10000
+                  },
+                  {
+                    "color": "#FFD778",
+                    "format": "text",
+                    "operator": "above",
+                    "value": 1000
+                  }
+                ]
               }
             },
             "queries": [
@@ -396,7 +437,26 @@
                 },
                 "formatting": {
                   "unit": ""
-                }
+                },
+                "appearance": {
+                  "barColor": "#9C27B0",
+                  "showRank": false,
+                  "showShare": false
+                },
+                "thresholds": [
+                  {
+                    "color": "#F1575F",
+                    "format": "background",
+                    "operator": "above",
+                    "value": 10000000
+                  },
+                  {
+                    "color": "#FFD778",
+                    "format": "text",
+                    "operator": "below",
+                    "value": 1000000
+                  }
+                ]
               }
             },
             "queries": [
@@ -520,7 +580,17 @@
                     "B": "ns"
                   },
                   "decimalPrecision": "2"
-                }
+                },
+                "thresholds": [
+                  {
+                    "color": "#F1575F",
+                    "columnName": "B",
+                    "format": "background",
+                    "operator": "above",
+                    "unit": "ms",
+                    "value": 220
+                  }
+                ]
               }
             },
             "queries": [

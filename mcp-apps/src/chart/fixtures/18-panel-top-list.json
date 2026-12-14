@@ -17,9 +17,28 @@
       "id": "busiest-services",
       "kind": "signoz/TopListPanel",
       "options": {
+        "appearance": {
+          "barColor": "#9C27B0",
+          "showRank": false,
+          "showShare": false
+        },
         "formatting": {
           "unit": ""
         },
+        "thresholds": [
+          {
+            "color": "#F1575F",
+            "format": "background",
+            "operator": "above",
+            "value": 10000000
+          },
+          {
+            "color": "#FFD778",
+            "format": "text",
+            "operator": "below",
+            "value": 1000000
+          }
+        ],
         "visualization": {
           "timePreference": "global_time"
         }

@@ -4,7 +4,7 @@ Sources of the HTML views the SigNoz MCP server ships for [MCP Apps](https://mod
 
 | View | Resource | Drawn for |
 |---|---|---|
-| Chart | `ui://signoz/chart-v3.3.html` | `signoz_render_chart`, `signoz_render_panel` |
+| Chart | `ui://signoz/chart-v4.html` | `signoz_render_chart`, `signoz_render_panel` |
 
 ## Build
 
@@ -19,17 +19,17 @@ The built file is committed because `go build` embeds it. After `make apps` chan
 
 ## Layout
 
-- `src/chart/model.ts` turns the call's arguments and result into what the page draws: panels and series for a time series, sections of rows for a scalar result. For a `signoz_render_panel` result it also reads the saved panel: its title, unit, stacking, and legends. No DOM, so `node --test` runs it.
+- `src/chart/model.ts` turns the call's arguments and result into what the page draws: panels and series for a time series, sections of rows for a scalar result. For a `signoz_render_panel` result it also reads the saved panel: its title, unit, stacking, legends, colors, and thresholds. A panel saves a series' color under the name the SigNoz UI shows for it, so `signozBaseLabel` and `signozSeriesLabel` follow `getLabelName` and `resolveSeriesLabelV5` of the SigNoz frontend; change them only with those. No DOM, so `node --test` runs it.
 - `src/chart/format.ts` formats numbers, times, and values in the units a panel saves.
 - `src/chart/main.ts` talks to the host through the `App` client of `@modelcontextprotocol/ext-apps`. It draws a time series with uPlot, as lines, areas, or bars, and a scalar result as plain HTML: headline numbers, bars, or a table.
-- `src/chart/styles.css` reads the host's style variables for surface, text, and type, with SigNoz fallbacks. The eight series colors are the view's own; their order keeps adjacent series apart for colorblind readers on both the light and the dark surface, so check a change with a palette validator.
+- `src/chart/styles.css` reads the host's style variables for surface, text, and type, with SigNoz fallbacks. The eight series colors are the view's own; their order keeps adjacent series apart for colorblind readers on both the light and the dark surface, so check a change with a palette validator. None is red, which SigNoz keeps for thresholds and errors. The grid, the mark on a partial bucket, and the threshold line follow the SigNoz UI (`lib/uPlotV2` in the SigNoz frontend).
 - `src/chart/fixtures/` holds results captured from SigNoz through the query tools, with names replaced by synthetic ones. The `panel-*` files are `signoz_render_panel` results for the dashboard in `internal/handler/tools/testdata/render_panel_dashboard.json`, with a synthetic SigNoz answer in the captured shape.
 
 ## Changing a view
 
 - A view draws only what the tool result holds. It does not call the server.
 - Text from arguments and results goes into the page with `textContent`, never as markup.
-- A host may cache a view by its URI. Every change to the page ships under the next version (`chart-v4.html` after `chart-v3.3.html`): raise `ChartResourceURI` in `internal/mcpapps/apps.go` in the same change.
+- A host may cache a view by its URI. Every change to the page ships under the next version (`chart-v5.html` after `chart-v4.html`): raise `ChartResourceURI` in `internal/mcpapps/apps.go` in the same change.
 - When the view reads a new field of the result, add it to `tests/e2e/tests/test_render_chart.py`, or to `test_render_panel.py` for a field of a saved panel. The view cannot report a field SigNoz renamed; those suites are what fail.
 
 ## Preview in a host
