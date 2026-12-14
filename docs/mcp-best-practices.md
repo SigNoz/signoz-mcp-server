@@ -137,6 +137,18 @@ evolution.
   parameters like `filter`, `limit`, `start`/`end`), not mirror the backend
   payload structure, except for deliberate body-carrying tools (dashboard/alert
   create and update) where the resource definition *is* the domain object.
+- **[SCH-7] One name per meaning.** A parameter MUST reuse the name the
+  server's other tools give the same meaning: `filter` for a filter
+  expression, `searchText` for plain text, `limit` with `offset` or `cursor`
+  for paging, `start`, `end`, and `timeRange` for the time window, `id` for
+  the one record a tool reads. A new name is for a new meaning. An agent
+  carries a name from one tool to the next, so a second name for the same
+  meaning costs a failed call or an ignored argument. `guardrails/policy.go`
+  lists every top-level parameter name of the read-only tools with its
+  meaning, and `TestGuardrail_ReadToolParametersUseTheVocabulary` fails on a
+  name that is not listed. The test only forces the question: whether a new
+  name repeats a listed meaning is a review judgment, and write tools are
+  outside it.
 
 ## 5. Tool descriptions and examples
 
@@ -422,6 +434,7 @@ For any PR touching a client-visible MCP surface, review the applicable items:
 - [ ] Schema, validation, defaults, examples, required-list agree (SCH-3)
 - [ ] Enums only for server-owned stable values; evolving vocab → discovery (SCH-4)
 - [ ] Top-level `searchContext`, not required, not described optional (SCH-5)
+- [ ] Each parameter reuses the name other tools give its meaning; a new name carries a new meaning and is added to the vocabulary (SCH-7)
 
 **Descriptions & examples**
 - [ ] Description leads with intent/result; caveats and discovery pointers present; field detail on params (DSC-2, DSC-3)

@@ -66,6 +66,10 @@ the PR. Budgets and CI mechanics live in `guardrails/README.md`. In the same PR:
   question (SCH-5). Don't list it in `required` or describe it as optional. With
   `mcp.WithInputSchema[T]()`, put `SearchContext` on `T`, because typed schemas replace earlier
   `mcp.WithString("searchContext", ...)` options.
+- A parameter reuses the name other tools give its meaning (SCH-7): `filter` for an expression,
+  `searchText` for plain text, `limit` for a page size. Add a name to `ParameterVocabulary` in
+  `guardrails/policy.go` only for a new meaning. The guardrail rejects an unlisted name on a
+  read-only tool; it cannot tell a synonym from a new meaning, so check that yourself.
 - Handler tests cover the happy path and the most important failure path.
 - `manifest.json` tool metadata matches the registered handlers. Tool names are checked by
   `internal/mcp-server/integration_test.go`.
