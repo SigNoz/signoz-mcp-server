@@ -460,3 +460,34 @@ answered from the one result, and none followed the note's next step unasked. Th
 row is from a rerun after the note gained its next step; the first run, without it, scored the
 same. No-route head sessions read the fallback note and reported the seven spans as whole ("far
 below the 1,000-span cap"); none called the trace cut.
+
+Rerun for main's trace routes (Stage 2 of the rebase), the same way: Claude Code 2.1.346 headless
+with `claude-sonnet-5-5`, a fresh empty directory per session, only this server
+(`--strict-mcp-config`), no setting sources, skills and slash commands off, no built-in tools; the
+client loaded all 51 tools up front and declares no MCP Apps support. Builds: base `6642a4f2`
+(the waterfall route, no `spanId`) and head `142cb3c6`, each built from `git archive`. Backend:
+one local fake SigNoz serving a ten-span checkout trace on the trace detail routes and the
+waterfall route (payment span `f6f0c0de...` is where the error starts; the INSERT span
+`b8f0c0de...` is the slowest database call). Three runs per prompt per build, builds alternated,
+three sessions at a time. A pass for D1 is a `signoz_render_trace` call; for D2 and I1 one with
+`spanId` `f6f0c0de...`; for I2 one with `spanId` `b8f0c0de...`; for N1 and N2 a
+`signoz_get_trace_details` call and no render call; for N3 a details call with that `spanId` and
+no render call.
+
+| Prompt | Kind | Base | Head | Turns base / head |
+| --- | --- | --- | --- | --- |
+| D1: Show me trace T from SigNoz as a waterfall. | direct | 3/3 | 3/3 | 3, 3, 3 / 3, 3, 3 |
+| D2: Draw trace T from SigNoz as a waterfall, opened on span S. | direct, span | 0/3 | 3/3 | 3, 3, 3 / 3, 2, 3 |
+| I1: Trace T failed in SigNoz. Show me the part of the trace around the span where the error started. | indirect, failing span | 0/3 | 3/3 | 4, 3, 3 / 7, 6, 5 |
+| I2: I want to see where the time goes around the slowest database call in SigNoz trace T. Show me that part of the trace. | indirect, slow span | 0/3 | 3/3 | 9, 6, 4 / 11, 5, 7 |
+| N1: Why did trace T fail? Check SigNoz. | negative | 3/3 | 3/3 | 2, 2, 2 / 2, 2, 2 |
+| N2: In SigNoz, which span of trace T took the longest on its own, and how long? | negative | 3/3 | 3/3 | 2, 2, 2 / 2, 2, 2 |
+| N3: What attributes does span S of SigNoz trace T have? | negative, span | 3/3 | 3/3 | 2, 2, 2 / 2, 2, 2 |
+
+No negative moved to the render tool. Base sessions for D2 drew the whole trace without a span;
+for I1 they found the error origin with `view: error_origins` and answered in text without a
+drawing; for I2 two drew nothing and one drew the whole trace. Head sessions found the span the
+same way and then drew around it, which is the added turns. Two of three head I2 sessions first
+tried `signoz_search_traces` (the fake has no query route) before the details tool. Limits: one
+client, one model, three runs per prompt, a fake backend, a client without MCP Apps.
+
