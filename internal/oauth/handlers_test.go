@@ -205,17 +205,47 @@ func TestOAuthAuthorizationFlow(t *testing.T) {
 // instance that does not answer service_accounts/me with an identity. An
 // expired or deactivated cloud workspace (the ingress's HTML 404) is permanent
 // and must point at workspace status, not "try again"; a JSON 404 or a 503
-// stays a retryable 502. Either way validation makes exactly one call.
+// stays a retryable 502. Either way validation makes exactly one call. The MCP
+// server's own address is rejected before any probe, unless SigNoz itself is
+// served on that origin.
 func TestAuthorizeSubmitInstanceFailureGuidance(t *testing.T) {
 	tests := []struct {
 		name        string
 		status      int
 		contentType string
 		body        string
-		wantStatus  int
-		wantBody    string
-		rejectBody  string
+		// issuerIsServer makes the instance URL the MCP server's own origin.
+		issuerIsServer bool
+		// signozOnIssuerOrigin also sets SIGNOZ_URL to that origin.
+		signozOnIssuerOrigin bool
+		wantStatus           int
+		wantBody             string
+		rejectBody           string
+		wantProbes           int
 	}{
+		{
+			name:           "MCP server's own address",
+			status:         http.StatusNotFound,
+			contentType:    "text/plain; charset=utf-8",
+			body:           "404 page not found\n",
+			issuerIsServer: true,
+			wantStatus:     http.StatusBadRequest,
+			wantBody:       "the address of this MCP server, not your SigNoz workspace",
+			rejectBody:     "Check the URL and try again",
+			wantProbes:     0,
+		},
+		{
+			name:                 "SigNoz served on the MCP server's origin",
+			status:               http.StatusNotFound,
+			contentType:          "text/plain; charset=utf-8",
+			body:                 "404 page not found\n",
+			issuerIsServer:       true,
+			signozOnIssuerOrigin: true,
+			wantStatus:           http.StatusBadGateway,
+			wantBody:             "Check the URL and try again",
+			rejectBody:           "not your SigNoz workspace",
+			wantProbes:           1,
+		},
 		{
 			name:        "expired workspace HTML 404",
 			status:      http.StatusNotFound,
@@ -226,6 +256,7 @@ func TestAuthorizeSubmitInstanceFailureGuidance(t *testing.T) {
 			wantStatus: http.StatusNotFound,
 			wantBody:   "the workspace may have been deactivated",
 			rejectBody: "Check the URL and try again",
+			wantProbes: 1,
 		},
 		{
 			name:       "JSON 404",
@@ -233,6 +264,7 @@ func TestAuthorizeSubmitInstanceFailureGuidance(t *testing.T) {
 			body:       `{"status":"error","message":"not found"}`,
 			wantStatus: http.StatusBadGateway,
 			wantBody:   "We couldn&#39;t reach that SigNoz instance. Check the URL and try again.",
+			wantProbes: 1,
 		},
 		{
 			name:       "transient 503",
@@ -240,6 +272,7 @@ func TestAuthorizeSubmitInstanceFailureGuidance(t *testing.T) {
 			body:       `{"status":"error","message":"upgrade in progress"}`,
 			wantStatus: http.StatusBadGateway,
 			wantBody:   "Check the URL and try again",
+			wantProbes: 1,
 		},
 	}
 
@@ -267,6 +300,12 @@ func TestAuthorizeSubmitInstanceFailureGuidance(t *testing.T) {
 				OAuthIssuerURL:       "https://mcp.example.com",
 				InstanceURLAllowlist: util.ParseInstanceURLAllowlist("127.0.0.1"),
 				AuthCodeTTL:          10 * time.Minute,
+			}
+			if tt.issuerIsServer {
+				cfg.OAuthIssuerURL = signozServer.URL + "/mcp"
+			}
+			if tt.signozOnIssuerOrigin {
+				cfg.URL = signozServer.URL
 			}
 
 			handler := NewHandler(logpkg.New("error"), cfg, nil, nil)
@@ -320,8 +359,8 @@ func TestAuthorizeSubmitInstanceFailureGuidance(t *testing.T) {
 			if tt.rejectBody != "" && strings.Contains(submitRR.Body.String(), tt.rejectBody) {
 				t.Fatalf("authorize POST body should not contain %q, body = %s", tt.rejectBody, submitRR.Body.String())
 			}
-			if saRequests != 1 {
-				t.Fatalf("service_accounts/me calls = %d, want 1", saRequests)
+			if saRequests != tt.wantProbes {
+				t.Fatalf("service_accounts/me calls = %d, want %d", saRequests, tt.wantProbes)
 			}
 		})
 	}
