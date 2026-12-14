@@ -6,7 +6,7 @@ access to unexported retry, registration, middleware, and server-composition hel
 
 ## Review-sensitive files
 
-- `policy.go` contains shared limits, official aliases, and explicitly grandfathered exceptions.
+- `policy.go` contains shared limits, official aliases, the parameter vocabulary, and explicitly grandfathered exceptions.
 - `tests.txt` is the exact inventory executed by the `guardrails / contract` GitHub check.
 - `internal/mcp-server/testdata/wire-catalog/` records what the server sends over JSON-RPC. Update only the entries a change intends to alter, so each diff is reviewed.
 - `.github/workflows/guardrails.yaml` runs `make check-guardrails`, which verifies the inventory and runs the guarded tests.
@@ -17,6 +17,7 @@ access to unexported retry, registration, middleware, and server-composition hel
 ## Invariants covered
 
 - MCP names and descriptions stay within reviewed byte budgets; schema shape is constrained by reviewed property inventories and nesting depth.
+- Read-only tools take their top-level parameter names from one reviewed vocabulary, so a new name is an explicit entry with its meaning.
 - Advertised `signoz://` pointers resolve to non-empty resources with matching metadata.
 - Tools, resources, templates, and prompts cannot silently overwrite duplicate registrations.
 - Mutating POST requests are not replayed after ambiguous failures; audited read-only POSTs may retry.

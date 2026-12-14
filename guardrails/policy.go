@@ -155,3 +155,94 @@ var GrandfatheredWideSchemaProperties = map[string][]string{
 		"searchContext",
 	},
 }
+
+// ParameterVocabulary is every top-level parameter name a read-only tool may
+// declare, with what the name means (SCH-7). A parameter reuses the name that
+// already carries its meaning; add a name only for a new meaning. An entry
+// marked Grandfathered is a released name that breaks the rule and is not a
+// precedent. Adding or changing an entry requires explicit guardrail review.
+var ParameterVocabulary = map[string]string{
+	// Every tool.
+	"searchContext": "the user's original request, verbatim (SCH-5)",
+
+	// Paging and order.
+	"limit":   "the most rows, groups, or entries to return",
+	"offset":  "how many results to skip before the page starts",
+	"cursor":  "the continuation value a previous result returned",
+	"sort":    "the field a list is sorted by",
+	"order":   "the sort direction, asc or desc, beside sort",
+	"orderBy": "result order as '<key> <direction>' on query tools",
+
+	// Time window.
+	"start":     "the start of a fixed time window",
+	"end":       "the end of a fixed time window",
+	"timeRange": "a window ending now, as a duration such as 30m",
+
+	// Matching.
+	"filter":      "a filter expression of keys, operators, and values",
+	"searchText":  "plain text or a substring to match, with no operators",
+	"searchScope": "which fields searchText matches",
+	"query":       "the complete query_range request on signoz_execute_builder_query. Grandfathered on signoz_list_notification_channels as a display-name match, which is searchText elsewhere",
+	"name":        "the exact name of the field whose values signoz_get_field_values returns. Grandfathered on signoz_list_views as a partial match, which is searchText elsewhere",
+
+	// The record or page a tool reads.
+	"id":           "the ID of the one record the tool reads",
+	"traceId":      "the ID of the trace to open",
+	"metricName":   "the name of one metric",
+	"metricNames":  "the names of several metrics",
+	"url":          "a SigNoz docs page URL or path",
+	"heading":      "a heading within a docs page",
+	"section_slug": "a top-level docs section to search within. Grandfathered casing: parameter names are camelCase",
+
+	// A value matched against one well-known field.
+	"service":     "a service name to match",
+	"severity":    "a log severity to match",
+	"operation":   "a span name to match",
+	"error":       "whether to match error spans",
+	"minDuration": "the shortest span duration to match",
+	"maxDuration": "the longest span duration to match",
+	"cluster":     "a k8s.cluster.name value to match",
+	"namespace":   "a k8s.namespace.name value to match",
+	"environment": "a deployment.environment value to match",
+	"kind":        "a notification channel provider to match",
+	"receiver":    "an Alertmanager receiver name pattern to match",
+	"state":       "one alert state to match",
+	"states":      "the alert states to match",
+	"active":      "whether to include firing alerts",
+	"silenced":    "whether to include silenced alerts",
+	"inhibited":   "whether to include inhibited alerts",
+	"direction":   "which of a service's edges to keep: upstream, downstream, or both",
+	"tags":        "a JSON-encoded tag filter on signoz_get_service_top_operations",
+
+	// What to query and the shape of the result.
+	"signal":        "the telemetry signal: metrics, traces, or logs",
+	"source":        "the data source within a signal or Explorer, such as audit or meter",
+	"queryType":     "builder_query, or builder_ai_query for AI traces",
+	"requestType":   "the result shape, such as raw, scalar, or time_series",
+	"view":          "which of a tool's lists to return",
+	"selectFields":  "the fields to return on each row",
+	"aggregations":  "the aggregation expressions to compute",
+	"groupBy":       "the fields to group results by",
+	"having":        "a condition on aggregated values, applied after grouping",
+	"functions":     "post-query transforms applied to each series",
+	"stepInterval":  "the time bucket width in seconds",
+	"fieldContext":  "the one field context to list: resource, attribute, and so on",
+	"fieldDataType": "the one field data type to list",
+
+	// Metric queries.
+	"formula":          "an expression over named metric queries",
+	"formulaQueries":   "the extra named metric queries a formula references",
+	"metricType":       "the metric type, such as gauge or sum",
+	"temporality":      "the metric temporality: cumulative, delta, or unspecified",
+	"isMonotonic":      "whether a sum metric only increases",
+	"timeAggregation":  "how one series is aggregated within a time bucket",
+	"spaceAggregation": "how series are aggregated together",
+	"reduceTo":         "how a series is reduced to one value for a scalar result",
+
+	// AI attribute mapping test.
+	"groups": "the mapping groups to test in place of the saved ones",
+	"spans":  "the sample spans a mapping test runs against",
+
+	// Grandfathered: accepted and ignored so released calls keep working.
+	"includeSpans": "has no effect on signoz_get_trace_details",
+}
