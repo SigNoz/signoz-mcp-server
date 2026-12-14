@@ -411,6 +411,7 @@ func TestQueryMetrics_SaysWhatAScalarReductionMeasured(t *testing.T) {
 			want:     []string{"p99(duration_nano)"},
 			absent:   []string{"grouped by", "span fields"},
 		},
+		{name: "span metrics for a service given as a dashboard variable", metadata: deltaCounter, args: map[string]any{"metricName": "signoz_calls_total", "filter": "service.name IN $service.name", "timeAggregation": "increase", "reduceTo": "sum"}},
 		{name: "span latency sum", metadata: deltaCounter, args: map[string]any{"metricName": "signoz_latency.sum", "filter": "service.name = 'frontend'", "timeAggregation": "increase", "reduceTo": "sum"}},
 		{name: "span metrics per operation", metadata: deltaCounter, args: map[string]any{"metricName": "signoz_calls_total", "filter": "service.name = 'frontend'", "groupBy": "operation", "timeAggregation": "increase", "reduceTo": "sum"}},
 		{name: "a formula", metadata: cumulativeCounter, args: map[string]any{"metricName": "http.requests", "reduceTo": "sum", "formula": "A / B", "formulaQueries": []any{map[string]any{"name": "B", "metricName": "http.requests", "metricType": "sum", "isMonotonic": true, "temporality": "cumulative", "reduceTo": "sum"}}}},

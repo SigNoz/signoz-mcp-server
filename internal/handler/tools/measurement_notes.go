@@ -278,7 +278,8 @@ func filterService(filter string, contexts []string) string {
 		}
 		found++
 		service = ""
-		if values, _, ok := comparedValues(key.rest); ok && len(values) == 1 {
+		// A saved panel's filter can compare with a dashboard variable, which names no service.
+		if values, _, ok := comparedValues(key.rest); ok && len(values) == 1 && !isVariableReference(values[0]) {
 			service = values[0]
 		}
 	}
@@ -286,6 +287,11 @@ func filterService(filter string, contexts []string) string {
 		return ""
 	}
 	return service
+}
+
+// isVariableReference reports a dashboard variable in place of a value: $name, {{name}}, or [[name]].
+func isVariableReference(value string) bool {
+	return strings.HasPrefix(value, "$") || strings.HasPrefix(value, "{{") || strings.HasPrefix(value, "[[")
 }
 
 // filterIsOnlyService reports whether a filter is nothing but one service
