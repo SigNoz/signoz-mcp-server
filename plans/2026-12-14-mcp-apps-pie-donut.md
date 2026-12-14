@@ -66,6 +66,22 @@ Sources: `pages/DashboardPage/DashboardContainer/Panels/kinds/PieChartPanel/prep
 - No pinned tooltip or drilldown: a slice's SVG title gives its value and share.
 - No value above zero: the view keeps the data table and says so; the UI shows "No data".
 
+### 2026-12-15 — second review round
+
+- No slice and every slice hidden are two cases (`donut(...).empty`, "no slices" or "all
+  hidden"). A pie of 0 and -1 said every slice was hidden and told the reader to select one in
+  the legend, which it did not have. With no slice the view draws no donut and no legend, and the
+  section's remark says no value is above zero; only a legend that hides every slice gets "Every
+  slice is hidden. Select one in the legend to show it." Test: "a hidden slice leaves the donut,
+  its total, and the shares of the others", and "a value of zero, below zero, or not a number is no
+  slice, and the panel says so".
+- The donut follows the display mode: its height (280 px inline, 480 px in full screen) was read
+  only when the donut was drawn, so entering full screen kept 280 px until a legend click. The
+  scalar view now registers each donut's redraw where a chart view registers its plots' new
+  height, and clears it when it is torn down. Drawing code only, checked in headless Chromium.
+- Not changing (owner decision): the positional palette, and the outside labels' 12-character
+  cut, because the legend carries each full name.
+
 ## Reference Links
 
 - SigNoz/signoz at `3c09545476989bfc03d2f68ade1e2d15995802b5`: the files named above

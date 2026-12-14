@@ -1192,6 +1192,12 @@ export interface Donut {
 	inner: number;
 	/** Each slice in the UI's order: its share of the shown total, null when hidden, and whether it is folded into Other. */
 	legend: { slice: PieSlice; share: number | null; hidden: boolean; folded: boolean }[];
+	/**
+	 * Why no arc is drawn, or null when one is: the result has no slice (no
+	 * value above zero, which the section's remark says, and no legend), or the
+	 * legend hides every slice, which the legend can undo.
+	 */
+	empty: "no slices" | "all hidden" | null;
 }
 
 /**
@@ -1266,7 +1272,8 @@ export function donut(slices: PieSlice[], hidden: ReadonlySet<string>, width: nu
 	}
 
 	const legend = slices.map((slice) => ({ slice, share: hidden.has(slice.label) || total <= 0 ? null : slice.value / total, hidden: hidden.has(slice.label), folded: folded.includes(slice) }));
-	return { arcs, total, radius, inner, legend };
+	const empty = slices.length === 0 ? "no slices" : arcs.length === 0 ? "all hidden" : null;
+	return { arcs, total, radius, inner, legend, empty };
 }
 
 /** The size of the total in the donut's hole: smaller as the text grows, never past the hole (getScaledFontSize). */

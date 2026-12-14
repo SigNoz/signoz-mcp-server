@@ -1607,6 +1607,7 @@ test("a value of zero, below zero, or not a number is no slice, and the panel sa
 
 	const none = scalar(withPanel("18-panel-top-list", change([0, null, "n/a"])));
 	assert.deepEqual(none.sections[0].pie?.slices, []);
+	assert.equal(donut(none.sections[0].pie?.slices ?? [], new Set(), 700, 280).empty, "no slices");
 	assert.deepEqual(none.sections[0].remarks, ["No value of the result is above zero, so there is no pie to draw, as in SigNoz. The data table has the values."]);
 	assert.equal(none.tables[0].rows.length, 3);
 });
@@ -1716,8 +1717,12 @@ test("a hidden slice leaves the donut, its total, and the shares of the others",
 			["s2", 0.4, false],
 		],
 	);
+	assert.equal(shown.empty, null);
 	const none = donut(all, new Set(["s0", "s1", "s2"]), 700, 280);
 	assert.deepEqual([none.arcs, none.total], [[], 0]);
+	// Every slice hidden is the legend's doing, and the legend undoes it; no slice at all has no legend to select in.
+	assert.equal(none.empty, "all hidden");
+	assert.equal(donut([], new Set(), 700, 280).empty, "no slices");
 });
 
 test("the total in the hole shrinks as it grows, and a share reads to a tenth of a percent", () => {

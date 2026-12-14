@@ -1355,7 +1355,7 @@ function svg<K extends keyof SVGElementTagNameMap>(tag: K, attributes: Record<st
  * entries hide and show slices. The legend also gives each slice's value and
  * share in words, so neither color nor hover is needed to read it.
  */
-function donutChart(section: Section): { node: HTMLElement; destroy(): void } {
+function donutChart(section: Section): { node: HTMLElement; redraw(): void; destroy(): void } {
 	const pie = section.pie as NonNullable<Section["pie"]>;
 	const host = el("div", "donut");
 	const figure = el("div", "donut-figure");
@@ -1370,9 +1370,15 @@ function donutChart(section: Section): { node: HTMLElement; destroy(): void } {
 		const width = Math.max(host.clientWidth, 200);
 		const height = displayMode === "fullscreen" ? DONUT_HEIGHT_FULL : DONUT_HEIGHT;
 		const shape = donut(pie.slices, hidden, width, height);
+		if (shape.empty === "no slices") {
+			// Nothing to draw and no legend; the section's remark says why.
+			figure.replaceChildren();
+			list.replaceChildren();
+			return;
+		}
 		const chart = svg("svg", { width, height, viewBox: `0 0 ${width} ${height}`, role: "img", class: "donut-svg" });
 		const words = shape.arcs.slice(0, 6).map((arc) => `${arc.name} ${value(arc.value)}, ${shareText(arc.share, where.locale)}`);
-		chart.setAttribute("aria-label", shape.arcs.length === 0 ? `Donut chart of ${section.title}: every slice is hidden.` : `Donut chart of ${section.title}, ${shape.arcs.length} ${shape.arcs.length === 1 ? "slice" : "slices"}, ${value(shape.total)} in all. ${words.join("; ")}.${shape.arcs.length > 6 ? " The legend lists the rest." : ""}`);
+		chart.setAttribute("aria-label", shape.empty === "all hidden" ? `Donut chart of ${section.title}: every slice is hidden.` : `Donut chart of ${section.title}, ${shape.arcs.length} ${shape.arcs.length === 1 ? "slice" : "slices"}, ${value(shape.total)} in all. ${words.join("; ")}.${shape.arcs.length > 6 ? " The legend lists the rest." : ""}`);
 		const group = svg("g", { transform: `translate(${width / 2},${height / 2})` });
 		for (const arc of shape.arcs) {
 			const slice = svg("g", { class: active !== null && active !== arc.key ? "arc dimmed" : "arc", "data-key": arc.key });
@@ -1396,7 +1402,7 @@ function donutChart(section: Section): { node: HTMLElement; destroy(): void } {
 		}
 		chart.append(group);
 		figure.replaceChildren(chart);
-		if (shape.arcs.length === 0) {
+		if (shape.empty === "all hidden") {
 			figure.append(el("p", "message", "Every slice is hidden. Select one in the legend to show it."));
 		}
 
@@ -1449,7 +1455,7 @@ function donutChart(section: Section): { node: HTMLElement; destroy(): void } {
 	});
 	resize.observe(host);
 	draw();
-	return { node: host, destroy: () => resize.disconnect() };
+	return { node: host, redraw: draw, destroy: () => resize.disconnect() };
 }
 
 function renderScalar(view: Extract<View, { kind: "scalar" }>): () => void {
@@ -1464,6 +1470,8 @@ function renderScalar(view: Extract<View, { kind: "scalar" }>): () => void {
 
 	const stacked = view.sections.length > 1;
 	const charts: { destroy(): void }[] = [];
+	// A donut's height follows the display mode, so entering or leaving full screen draws it again.
+	const donuts: { redraw(): void }[] = [];
 	for (const section of view.sections) {
 		const block = el("section", "panel");
 		if (stacked && section.title !== "") {
@@ -1493,6 +1501,7 @@ function renderScalar(view: Extract<View, { kind: "scalar" }>): () => void {
 			case "donut": {
 				const chart = donutChart(section);
 				charts.push(chart);
+				donuts.push(chart);
 				block.append(chart.node);
 				break;
 			}
@@ -1516,7 +1525,16 @@ function renderScalar(view: Extract<View, { kind: "scalar" }>): () => void {
 		root.append(footer);
 	}
 
+	fitPlots =
+		donuts.length === 0
+			? undefined
+			: () => {
+					for (const chart of donuts) {
+						chart.redraw();
+					}
+				};
 	return () => {
+		fitPlots = undefined;
 		for (const chart of charts) {
 			chart.destroy();
 		}
