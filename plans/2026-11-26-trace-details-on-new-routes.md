@@ -17,9 +17,6 @@ SigNoz is adding routes that return a trace in bounded pieces: `/summary` and `/
 
 Open questions:
 
-- A span in a list prints empty `attributes` and `events` unless `selectFields` asks. In the eval
-  agents read that as "this span has none" in about 27 answers. The `selectFields` description says
-  what the empty fields mean; whether to drop them from the result is not decided.
 - On a small trace the old tool answered better where the answer sat in a span attribute, because it
   returned every span whole. Returning a trace of up to 50 spans whole on the first call is not
   built and was not evaluated.
@@ -27,9 +24,9 @@ Open questions:
 ## Approach
 
 One tool, the same name. The inputs choose the result: `traceId` alone for the overview, `spanId`
-for one span, and `scope`, `view` or `search` for a paged list. `view: thread` returns the AI
+for one span, and `scope` or `search` for a paged list. A non-thread view alone narrows the overview. `view: thread` returns the AI
 conversation. The MCP server owns the envelope and three things the routes leave to it: one opaque
-`cursor` for every paged result, the 50,000-character limit, and cutting long values.
+`cursor` for every paged result, the 40,000-character target, and character windows for large results.
 
 Constraints:
 
@@ -50,13 +47,36 @@ Constraints:
 - `internal/apiclient/`, `internal/handler/tools/schemas/` — regenerated
 - `internal/client/trace_details.go` — the five route calls, on the generated client
 - `internal/client/client.go`, `interface.go` — remove `GetTraceDetails`
-- `internal/handler/tools/trace_details.go` — the handler
+- `internal/handler/tools/trace_details.go`, `trace_window.go` and `trace_details_test.go` — handler, recovery and coverage
+- `tests/e2e/tests/test_trace_fields.py` and `test_ai_traces.py` — live route and cursor coverage
+- `internal/handler/tools/alerts.go`, `views.go`, `pkg/views/instructions.go` and `pkg/querybuilder/ai_guide.go` — align guidance with the spec
 - `internal/handler/tools/traces.go`, `query_param_descriptions.go` — registration and descriptions
 - `internal/mcp-server/testdata/wire-catalog/` — this tool's entry in `tools-list.json`, and the
   dashboard and saved view entries and the two examples resources the regenerated spec changed
 - `README.md`, `manifest.json` — the tool reference
 
 ## Key Decisions
+
+### 2026-12-14 — Recover long values by character offset
+
+Claude Code 2.1.346 retrieved a random marker at the end of a synthetic 100,000-character
+attribute but missed it at 300,000. Each probe used a fresh session with a mock stdio tool
+returning both structured content and text, with Read available. A single run per size cannot
+establish a universal client cutoff. Cursor and the SigNoz AI assistant were unavailable.
+Keep the normal response small. Allow offset and limit on one selected attribute or the JSON
+of the original span, including events, links and resource attributes. Thread windows read
+the formatted span from the same page. Page cursors and character offsets are independent.
+This supersedes the list-only selection decision below. Each window re-fetches the upstream
+data. It assumes stable results across calls. Offsets count Unicode code points. JSON escaping
+and notes count against the response budget. Preview markers count toward their field limit.
+Lists keep the empty fields from SigNoz and explain selection in a note, since agents read
+them as absent in about 27 earlier answers.
+
+The spec bump replaces the alert sort option severity with thresholds (severity still works
+in filters). Audit saved views use logs queries with builder source audit. Both changes are
+reflected in the registered descriptions, resources, README and wire catalog. The existing
+companion [skills change](https://github.com/SigNoz/agent-skills/pull/131) covers the span ID.
+The added character reads require no changes to existing calls.
 
 ### 2026-11-26 — One tool, with inputs that choose the result
 
@@ -122,6 +142,32 @@ Constraints:
 
 ## Verification
 
+### Review follow-up on 2026-12-14
+
+- `GOTOOLCHAIN=go1.26.11 make ci` and `make check-repo-docs READY=1` passed. Handler tests
+  cover full recovery across UTF-8 and JSON escape boundaries, the 500-character preview
+  boundary, the 100-character floor, the size of notes and malformed pagination.
+- Three live trace tests passed on a fresh SigNoz v0.154.0 and collector v0.144.17 cast.
+  The tests exercised search with and without matches, children, error origins, the attached
+  overview, a selected attribute window, two thread pages and a non-AI trace. The last returned
+  an empty array. Teardown removed the ephemeral resources.
+- EVL-1 used Claude Code 2.1.346 with Sonnet 5.5 and the tools loaded up front. Fresh stdio
+  sessions alternated between `148af78` and the working tree with character reads. A local
+  stub returned the same 300,000-character gen_ai.input.messages value with a random final
+  code and a separate root service. Each pass required the requested answer from the tool.
+  A setup attempt with all built-in tools disabled did not reach the stub and was excluded.
+  The scored runs enabled Read on both builds. The final adjustments to preview marker length
+  and metadata sizing came after this evaluation. The audit and alert wording was checked
+  against the pinned examples and validation code without a separate prompt evaluation.
+
+| Prompt (trace and span IDs abbreviated) | Before | With windows | Turns before / after |
+|---|---|---|---|
+| What is the root service of trace T? | 3/3 | 3/3 | 2 / 2 |
+| For trace T, span S, read gen_ai.input.messages at character offset 299976 with limit 24. Reply with the final code only. | 0/3 | 3/3 | 2 / 2 |
+| In trace T, span S, what final code appears at the very end of the input prompt? | 0/3 | 3/3 | 3 / 3 |
+
+### Original implementation
+
 - `go test ./...` passes, with handler tests for each kind of call, the cursor, the size limit and
   the rejected input combinations.
 - Eval, 40 questions, 2 runs each, Sonnet, on a Python prototype of this contract against a SigNoz
@@ -143,13 +189,22 @@ Constraints:
   on main). The three e2e tests that called this tool now check the overview for `traceId` alone,
   the span list with and without `selectFields`, the whole span for `spanId`, and `NOT_FOUND` for an
   unknown trace. The e2e fixture reads the paged service account list SigNoz v0.154.0 returns.
-- Review: the tool description now says `view` alone narrows the overview. That wording was not
-  evaluated; it matches what the handler already does. A thread span still over the limit after
-  its input messages are dropped is left as is; the result logs a WARN, and a fallback waits on
-  real use.
 
 ## Outcome
 
-`signoz_get_trace_details` reads the new trace routes through the generated client and returns a
-trace in bounded pieces: an overview, one span, a paged list, or the AI thread, each within 50,000
-characters. Open questions above stay open.
+The tool targets 40,000 characters. A shortened result explains how to continue.
+
+| What exceeds the budget | What the tool returns | How to continue |
+|---|---|---|
+| Overview view | Fewer items and the total | Use scope all with that view |
+| Summary and services alone | First JSON window | Repeat with window.nextOffset |
+| Overview beside a span | Span and overviewOmitted | Use traceId alone |
+| List or thread page | Fewer whole items and a cursor | Use pagination.nextCursor |
+| Long list or overview value | Preview and original length | Open spanId |
+| Single span | Preview with recovery metadata | Use offset 0 for span JSON or selectFields with one name and offset 0 for its value |
+| Formatted thread messages | Complete messages until the page fills | Use the next page cursor |
+| Single oversized thread span | First formatted JSON window, including the oldest messages | Keep the current cursor, read window.nextOffset, then advance the cursor |
+
+A span JSON window includes events, links and resource attributes. The client can concatenate
+the window text before parsing it. A malformed page produces a warning and coded error,
+or an explicit incomplete page when the upstream count contradicts an empty list.

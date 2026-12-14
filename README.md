@@ -472,7 +472,7 @@ HTTP mode exposes unauthenticated probe endpoints. New Kubernetes deployments sh
 | `signoz_list_services` | A service's request rate, error rate, and latency; APM services with trace activity in a time range |
 | `signoz_get_service_top_operations` | Get ranked operations for one traced service |
 | `signoz_get_service_map` | Get the service dependency graph: callers, callees, and each call edge's rate, errors, and latency |
-| `signoz_list_views` | List saved Explorer views for traces/logs/metrics/Cost Meter and discover UUIDs |
+| `signoz_list_views` | List saved Explorer views for traces/logs/metrics/audit/Cost Meter and discover UUIDs |
 | `signoz_get_view` | Get one saved Explorer view's complete definition by `id` |
 | `signoz_search_docs` | Find ranked official-doc matches when no exact page is selected |
 | `signoz_fetch_doc` | Fetch one known official-doc page or heading as Markdown |
@@ -483,7 +483,7 @@ HTTP mode exposes unauthenticated probe endpoints. New Kubernetes deployments sh
 | `signoz_search_logs` | Return individual log records matching filters; `source="audit"` for SigNoz audit events |
 | `signoz_aggregate_traces` | Aggregate span or per-AI-trace statistics and grouped or top-N breakdowns |
 | `signoz_search_traces` | Return span rows or one row per trace (including AI traces), or discover trace IDs |
-| `signoz_get_trace_details` | Open one known trace: its overview, one span, or a paged list of its spans |
+| `signoz_get_trace_details` | Open a known trace, a span, or an AI conversation and read large values in parts |
 | `signoz_get_ai_pricing` | List AI model prices, or models seen in the last hour with no price |
 | `signoz_list_ai_attribute_mappings` | List the mapping groups that turn vendor AI span attributes into `gen_ai.*` keys |
 | `signoz_test_ai_attribute_mapping` | Run sample spans through the AI attribute mappings without saving anything |
@@ -536,7 +536,7 @@ Docs tools use the same authentication path as other MCP tools.
 | `signoz://query-builder/examples` | `query_range` requests from the SigNoz OpenAPI spec, per query type and request type for `signoz_execute_builder_query` |
 | `signoz://notification-channel/examples` | Every notification channel kind, its `config.spec` fields, and a worked payload per kind |
 | `signoz://view/instructions` | Saved view fields, the v2 typed spec, and read-before-replace workflow |
-| `signoz://view/examples` | Saved-view payloads from the SigNoz OpenAPI spec for logs, traces, metrics, and Cost Meter, plus a replacement body |
+| `signoz://view/examples` | Saved-view payloads from the SigNoz OpenAPI spec for logs, traces, metrics, audit, and Cost Meter, plus a replacement body |
 | `signoz://docs/sitemap` | Indexed official-doc catalog and page URLs |
 
 ### Resource Template Migration
@@ -647,7 +647,7 @@ Lists configured alert-rule summaries from `GET /api/v3/rules`, including inacti
 - **Parameters**:
   - `filter` (optional) - Filter expression, at most 1024 characters. Keys: `name` (the rule title), `severity`, `alert_type`, `rule_type`, `created_by`, `updated_by`, and `created_at` or `updated_at` with RFC 3339 times. Any other key is a rule label, matched case-sensitively (`cluster = 'prod'`); `labels.<key>` matches only the label. A bare word matches the name, description, or labels, ignoring case. Example: `name CONTAINS 'High Response Time' AND severity IN ('critical', 'error')`
   - `states` (optional) - Only rules in these states: `firing`, `pending`, `recovering`, `inactive`, `nodata`, or `disabled`, as an array or a comma-separated string
-  - `sort` (optional) - Field to sort by: `updated_at` (default), `created_at`, `name`, `state`, or `severity`
+  - `sort` (optional) - Field to sort by: `updated_at` (default), `created_at`, `name`, `state`, or `thresholds` (the first threshold name)
   - `order` (optional) - `asc` or `desc` (default)
   - `limit` (optional) - Maximum number of rules to return per page (default: 50, max: 1000; higher values are clamped)
   - `offset` (optional) - Number of rules to skip for pagination (default: 0)
@@ -791,10 +791,10 @@ The response is `{ "status": "success", "data": { "items": [...], "total": <n>, 
 
 #### `signoz_list_views`
 
-List saved Explorer views or discover a view UUID for one Logs, Traces, Metrics, or Cost Meter page. A view stores one reusable Explorer query spec; it is not a multi-panel dashboard. Apply name filters before pagination and follow `pagination.nextOffset` while `pagination.hasMore` is true.
+List saved Explorer views or discover a view UUID for one Logs, Traces, Metrics, Audit, or Cost Meter page. A view stores one reusable Explorer query spec; it is not a multi-panel dashboard. Apply name filters before pagination and follow `pagination.nextOffset` while `pagination.hasMore` is true.
 
 - **Parameters**:
-  - `source` (optional) - Explorer to filter by, for example `traces`, `logs`, `metrics`, or `meter` (Cost Meter, a distinct Explorer page); SigNoz validates the value. Omit to list views from every Explorer
+  - `source` (optional) - Explorer to filter by, for example `traces`, `logs`, `metrics`, `audit`, or `meter` (Cost Meter, a distinct Explorer page); SigNoz validates the value. Omit to list views from every Explorer
   - `name` (optional) - Partial-match filter on view name (server-side)
   - `limit` (optional) - Page size (default: 50, max: 1000; higher values are clamped)
   - `offset` (optional) - Number of results to skip (default: 0)
@@ -842,19 +842,19 @@ Fetch one known official SigNoz docs page's full Markdown or a requested heading
 
 #### `signoz_create_view`
 
-Save one reusable Explorer query spec. Use `signoz_create_dashboard` for a multi-panel dashboard. Set every `builder_query` signal to the view's `source`; SigNoz saves a mismatched view without complaint. Cost Meter views use `source="meter"` with `signal="metrics"` and builder-spec `source="meter"`.
+Save one reusable Explorer query spec. Use `signoz_create_dashboard` for a multi-panel dashboard. Match each `builder_query` signal to the view source for logs, traces and metrics. Audit views use `source="audit"` on both the view and builder spec, with `signal="logs"`. Cost Meter views use `source="meter"` with `signal="metrics"` and builder-spec `source="meter"`.
 
 - **Parameters** (v2 typed shape):
   - `name` (optional) - View name (DNS-1123 label). Required unless `generateName` is true
   - `generateName` (optional) - When true, the server generates `name` from `spec.displayName` and `name` must be empty
-  - `source` (required) - Which Explorer this view belongs to, for example `traces`, `logs`, `metrics`, or `meter`; SigNoz validates the value
+  - `source` (required) - Which Explorer this view belongs to, for example `traces`, `logs`, `metrics`, `audit`, or `meter`; SigNoz validates the value
   - `spec` (required) - Typed view content: `displayName`, `panelType`, `requestType`, `queries`, `selectedFields`, `display`
   - `schemaVersion` (optional) - Always `v2`; defaults when omitted
 - **Required**: Read both MCP resources `signoz://view/instructions` and `signoz://view/examples` before composing any payload.
 
 #### `signoz_update_view`
 
-Fully replace an existing saved Explorer view. Fetch it with `signoz_get_view`, modify its returned `data` object, preserve every unrequested field, and pass that full object as `view`. Upstream keeps `name` immutable on update; the display label lives in `spec.displayName`. When changing source or queries, keep every `builder_query` signal equal to `source` (metrics for a Cost Meter view); SigNoz saves a mismatch.
+Fully replace an existing saved Explorer view. Fetch it with `signoz_get_view`, modify its returned `data` object, preserve every unrequested field, and pass that full object as `view`. Upstream keeps `name` immutable on update; the display label lives in `spec.displayName`. When changing source or queries, keep every `builder_query` signal equal to `source` for logs, traces and metrics. Audit and Cost Meter views keep the builder source set to `audit` or `meter` and use `signal="logs"` or `signal="metrics"`, respectively.
 
 - **Parameters**:
   - `id` (required) - UUID of the view to replace
@@ -1009,7 +1009,7 @@ For a known trace ID, return the trace in bounded pieces: an overview, one span,
 | You send | You get |
 |---|---|
 | `traceId` | Overview: the trace's totals, its services, and the first spans of each view |
-| `traceId` + `spanId` | That span, with every attribute, event, and link. With `includeOverview`, the trace's overview beside it |
+| `traceId` + `spanId` | That span, with a preview and recovery instructions if oversized. Add `includeOverview` for context when it fits |
 | `traceId` + `scope: all` | Every span of the trace, in tree order |
 | `traceId` + `spanId` + `scope` | `descendants`: the spans below that span. `children`: its direct children. `ancestors`: its parents up to the root |
 | `traceId` + `view: thread` | The conversation of an AI agent trace |
@@ -1017,16 +1017,20 @@ For a known trace ID, return the trace in bounded pieces: an overview, one span,
 - **Parameters**:
   - `traceId` (required) - 32 hex characters, a dashed UUID, or a whole `traceparent` header
   - `spanId` (optional) - A span ID of the trace. Alone it returns that span; with `scope`, `view`, or `search` it narrows the list to the spans around it
-  - `includeOverview` (optional) - With `spanId` alone: also return the trace's overview beside the span, with 5 spans in each view. Boolean (or the strings `"true"`/`"false"`)
+  - `includeOverview` (optional) - With `spanId`, include the overview when it fits, with up to 5 spans per view. Omit for character windows. Boolean (or the strings `"true"`/`"false"`)
   - `scope` (optional) - `all` (the whole trace), or with a `spanId`: `descendants`, `children`, or `ancestors`. Left out, it is `all`, or `descendants` when `spanId` is sent with a `view` or `search`
   - `view` (optional) - One or more of `error_origins`, `unmarked_failures`, `time_spent`, `ai_usage`, `links`, or `thread` alone. With `traceId` alone the views narrow the overview; a list takes exactly one. Array, or a single string
   - `search` (optional) - A filter expression over span keys, where `search('text')` finds text, ignoring case, in the span name, status message, attributes, resource attributes, and events, for example `search('worldpay') AND has_error = true`. Returns only the spans that match, as a list
-  - `selectFields` (optional) - Attribute names to return on each span of a list; discover names with `signoz_get_field_keys` (`signal="traces"`). A single span already has every field. Array, or a comma-separated string
+  - `selectFields` (optional) - Attribute names to keep on a single span or on each span of a list. Send an array or a comma-separated string. Discover names with `signoz_get_field_keys` (`signal="traces"`). Empty list attributes and events may be unselected
   - `pageSize` (optional) - Spans in each view of the overview (default: 10), in a page of a list (default: 50, max: 1000), or in a page of the thread (default: 20, max: 100)
-  - `cursor` (optional) - The cursor a note of the previous result gave, sent with the same other inputs
-- **Response**: SigNoz's own objects, under SigNoz's keys. Overview: `summary`, `services`, and one object per view (`errorOrigins`, `unmarkedFailures`, `timeSpent`, `aiUsage`, `links`), each with `total` and `items`. Span: `span`, and `traceOverview` with `includeOverview`. List: `total`, `items` (each a `span` with its `treeStats`), and `pagination` (`hasMore`, `nextCursor`). Thread: `spans`, each with its `formattedInput` and `formattedOutput` messages and without attributes, and `pagination`. Every result carries `webUrl` and `notes`
+  - `cursor` (optional) - Use `pagination.nextCursor` for the next page of spans or thread messages. Keep the same filters
+  - `offset` (optional) - Zero-based Unicode character position in a span, a single selected attribute, an overview, or the first formatted span on the current thread page. Use `window.nextOffset` to continue. Keep the current thread cursor while reading the same span
+  - `limit` (optional) - Positive maximum character count for a window, starting at `offset` (default 0). Both parameters accept integers or decimal strings. Use `pageSize` and `cursor` for lists
+- **Response**: SigNoz's own objects, under SigNoz's keys. Overview: `summary`, `services`, and one object per view (`errorOrigins`, `unmarkedFailures`, `timeSpent`, `aiUsage`, `links`), each with `total` and `items`. Span: `span`, and `traceOverview` with `includeOverview`. List: `total`, `items` (each a `span` with its `treeStats`), and `pagination` (`hasMore`, `nextCursor`). Thread: `spans`, each with its `formattedInput` and `formattedOutput` messages and without attributes, and `pagination`. The tool adds `webUrl` when available and `notes` for recovery and warnings
 - **Validation**: this tool checks only which inputs combine. SigNoz validates view names and page sizes, and its error message comes back as it is
-- **Size**: every result stays within 50,000 characters. A list or thread page ends early and gives a `nextCursor`; an overview shortens its views, `errorOrigins` last; in a list or an overview a value over 500 characters is cut, and opening the span with `spanId` returns its values whole; a single span too long on its own has its longest values cut, then its events and attributes dropped from the end. Each note says what was left out and, where one exists, the call that returns it
+- **Size**: the tool targets 40,000 characters including JSON escaping and notes. Overview views shorten as needed, keeping error origins longest. Lists and overview items preview strings over 500 characters. Open a span with `spanId` for more. A large single span includes `recovery` and can list up to eight shortened fields in `truncatedFields`. An omitted overview is available with `traceId` alone.
+- **Character windows**: send `traceId`, `spanId` and `offset: 0` to read the entire span JSON, including events, resource attributes and links. Add `selectFields: ["gen_ai.input.messages"]` to read that value alone. For example, use `offset: 298000` and `limit: 2000` to read the end of a 300,000-character value. `window.text` contains raw string content or a segment of JSON as identified by `window.format`. Concatenate the segments before parsing JSON. `window.totalLength` counts Unicode code points. When `window.hasMore` is true, continue with `window.nextOffset` even if the window was shorter than requested.
+- **Thread pages**: whole formatted spans stay together. If one span alone is too large, or an overview cannot fit even without view items, the tool returns the first JSON window automatically. Finish the window before advancing to `pagination.nextCursor` without `offset` or `limit`.
 - **Retired**: `includeSpans` returns a validation error that names its replacement
 
 #### `signoz_get_ai_pricing`

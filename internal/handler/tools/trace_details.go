@@ -14,21 +14,20 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"unicode/utf8"
 
 	signozclient "github.com/SigNoz/signoz-mcp-server/internal/client"
 	mcp "github.com/SigNoz/signoz-mcp-server/internal/mcpcontract"
-	logpkg "github.com/SigNoz/signoz-mcp-server/pkg/log"
 	"github.com/SigNoz/signoz-mcp-server/pkg/util"
 )
 
 const (
 	// traceResultLimit is counted on the text as a client counts it: JSON-escaped.
-	traceResultLimit = 50_000
+	traceResultLimit = 40_000
 	// Notes appear twice in a result: in its structured content and as text blocks.
 	traceNoteRoom           = 4_000
 	traceValueCut           = 500
 	traceValueFloor         = 100
-	traceThreadMessageCut   = 1_000
 	traceOverviewBesideSpan = 5
 	traceThreadView         = "thread"
 	traceScopeAll           = "all"
@@ -54,6 +53,8 @@ type traceDetailsCall struct {
 	pageSize        int
 	cursor          string
 	includeOverview bool
+	offset          int
+	limit           int
 }
 
 func (h *Handler) handleGetTraceDetails(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -96,6 +97,9 @@ func parseTraceDetailsCall(args map[string]any) (*traceDetailsCall, *mcp.CallToo
 		return nil, validationError("includeSpans", `is no longer supported: traceId alone returns the trace overview, and scope "all" lists its spans`)
 	}
 	call := &traceDetailsCall{traceID: cleanTraceID(rawTraceID)}
+	if call.traceID == "" {
+		return nil, validationError("traceId", "cannot be empty after removing spaces and dashes")
+	}
 
 	for key, target := range map[string]*string{"spanId": &call.spanID, "scope": &call.scope, "search": &call.search, "cursor": &call.cursor} {
 		value, errResult := optionalStringArg(args, key)
@@ -132,11 +136,38 @@ func parseTraceDetailsCall(args map[string]any) (*traceDetailsCall, *mcp.CallToo
 
 	thread := slices.Contains(call.views, traceThreadView)
 	if thread && (len(call.views) > 1 || call.spanID != "" || call.scope != "" || call.search != "" || len(call.selectFields) > 0) {
-		return nil, validationError("view", `"thread" takes only traceId, pageSize, and cursor`)
+		return nil, validationError("view", `"thread" takes only traceId, pageSize, cursor, offset and limit`)
 	}
 	listed := !thread && (call.scope != "" || call.search != "" || call.spanID != "")
 	if listed && len(call.views) > 1 {
 		return nil, validationErrorf("view", "takes exactly one view in a list, got %d; call once for each view, or send traceId with the views alone for the overview", len(call.views))
+	}
+	offset, hasOffset, valid := looseInt(args["offset"])
+	if !valid || offset < 0 || int64(int(offset)) != offset {
+		return nil, validationError("offset", "must be a non-negative character offset")
+	}
+	limit, hasLimit, valid := looseInt(args["limit"])
+	if !valid || (hasLimit && limit < 1) {
+		return nil, validationError("limit", "must be a positive character count")
+	}
+	if hasOffset || hasLimit {
+		if call.scope != "" || call.search != "" || (call.spanID != "" && len(call.views) > 0) {
+			field := "offset"
+			if !hasOffset {
+				field = "limit"
+			}
+			return nil, validationError(field, "reads characters. For a span list use pageSize and cursor")
+		}
+		if len(call.selectFields) > 1 || (len(call.selectFields) == 1 && call.spanID == "") {
+			return nil, validationError("selectFields", "for a character window, send spanId with one attribute name or omit selectFields")
+		}
+		if call.includeOverview {
+			return nil, validationError("includeOverview", "omit it for a character window. Use traceId alone for the overview")
+		}
+		call.offset, call.limit = int(offset), traceResultLimit
+		if hasLimit {
+			call.limit = int(min(limit, traceResultLimit))
+		}
 	}
 	return call, nil
 }
@@ -154,14 +185,20 @@ func (h *Handler) traceOverview(ctx context.Context, client signozclient.Client,
 	if errResult != nil {
 		return errResult
 	}
-	var cut []string
-	cutLongValues(overview, "", traceValueCut, &cut)
+	if call.limit > 0 {
+		return h.traceWindow(ctx, call, overview, webURL, nil, unusedTraceInputs(call, false))
+	}
+	// Preserve the exact JSON used for subsequent offsets if even summary and services cannot fit.
+	original := encodeJSON(overview)
 	notes := shortenTraceOverview(overview, overview)
+	if clientLen(encodeJSON(overview)) > traceResultLimit-traceNoteRoom {
+		return h.traceWindow(ctx, call, json.RawMessage(original), webURL, nil, unusedTraceInputs(call, false))
+	}
 	if summary, ok := overview["summary"].(map[string]any); ok && summary["ai"] != nil {
 		notes = append(notes, `This trace has AI spans: view "thread" returns the conversation.`)
 	}
 	notes = append(notes, unusedTraceInputs(call, false)...)
-	return h.traceResult(ctx, overview, webURL, append(notes, traceCutNote(cut)))
+	return h.traceResult(ctx, overview, webURL, notes)
 }
 
 func (h *Handler) fetchTraceOverview(ctx context.Context, client signozclient.Client, traceID string, views []string, pageSize int) (map[string]any, *mcp.CallToolResult) {
@@ -198,26 +235,41 @@ func shortenTraceOverview(overview, whole map[string]any) []string {
 	})
 
 	var notes []string
+	itemCuts := make(map[string][]traceCuts)
+	for _, key := range views {
+		list := overview[key].(map[string]any)
+		for i, item := range list["items"].([]any) {
+			var cuts traceCuts
+			cutLongValues(item, fmt.Sprintf("%s.items[%d]", key, i), traceValueCut, &cuts)
+			itemCuts[key] = append(itemCuts[key], cuts)
+		}
+	}
+	var cuts traceCuts
 	size := clientLen(encodeJSON(whole))
 	for _, key := range views {
 		list := overview[key].(map[string]any)
 		items := list["items"].([]any)
 		sent := len(items)
 		for len(items) > 0 && size > traceResultLimit-traceNoteRoom {
-			size -= clientLen(encodeJSON(items[len(items)-1])) - 1
+			size -= clientLen(encodeJSON(items[len(items)-1])) - 2
 			items = items[:len(items)-1]
 			list["items"] = items
 		}
 		view := strings.ToLower(camelBoundary.ReplaceAllString(key, "${1}_${2}"))
 		total, _, _ := looseInt(list["total"])
+		for _, kept := range itemCuts[key][:len(items)] {
+			cuts = append(cuts, kept...)
+		}
 		if len(items) < sent {
+			list["shortened"] = true
 			notes = append(notes, fmt.Sprintf("%s shows %d of %d to fit the size limit.", key, len(items), total))
 		}
 		if total > int64(len(items)) {
 			notes = append(notes, fmt.Sprintf(`More of %s: scope "all" with view %q.`, key, view))
 		}
 	}
-	return notes
+	cuts.record(overview)
+	return append(notes, cuts.note())
 }
 
 func (h *Handler) traceSingleSpan(ctx context.Context, client signozclient.Client, call *traceDetailsCall, webURL string) *mcp.CallToolResult {
@@ -227,57 +279,95 @@ func (h *Handler) traceSingleSpan(ctx context.Context, client signozclient.Clien
 	if errResult != nil {
 		return errResult
 	}
-	notes := fitTraceSpan(span, "", traceResultLimit-traceNoteRoom)
+	var notes []string
+	if call.pageSize > 0 {
+		notes = append(notes, "pageSize does not change a single span or its attached overview.")
+	}
+	if call.cursor != "" {
+		notes = append(notes, "cursor applies to lists and threads. Use offset to read part of this span.")
+	}
+	if call.limit > 0 && len(call.selectFields) == 0 {
+		return h.traceWindow(ctx, call, span, webURL, nil, notes)
+	}
+	original := span
+	if len(call.selectFields) > 0 {
+		attrs, _ := span["attributes"].(map[string]any)
+		selected := make(map[string]any)
+		for _, name := range call.selectFields {
+			if value, ok := attrs[name]; ok {
+				selected[name] = value
+			}
+		}
+		if len(selected) == 0 {
+			return validationError("selectFields", "none of these attributes occur on the span. Omit selectFields to see the span")
+		}
+		if len(selected) < len(call.selectFields) {
+			notes = append(notes, "Only matching attributes are shown. Omit selectFields to see the span.")
+		}
+		if call.limit > 0 {
+			return h.traceWindow(ctx, call, selected[call.selectFields[0]], webURL, nil, notes)
+		}
+		span = maps.Clone(span)
+		span["attributes"] = selected
+	}
 
 	payload := map[string]any{"span": span}
+	preview := encodeJSON(span)
+	if clientLen(preview) > traceResultLimit-traceNoteRoom {
+		fullLength := utf8.RuneCount(preview)
+		if len(call.selectFields) > 0 {
+			fullLength = utf8.RuneCount(encodeJSON(original))
+		}
+		cuts, fitNotes := fitTraceSpan(span, "", preview, traceResultLimit-traceNoteRoom, (traceResultLimit-traceNoteRoom)/2)
+		notes = append(notes, fitNotes...)
+		payload["recovery"] = map[string]any{"traceId": call.traceID, "spanId": call.spanID, "offset": 0, "totalLength": fullLength}
+		if len(cuts) > 0 {
+			cuts.record(payload)
+			notes = append(notes, "The span contains previews of "+cuts.list()+".")
+		}
+		notes = append(notes, "For the full span JSON including events, links and resource attributes, send only traceId, spanId and offset 0. Add selectFields with one attribute name to read just its value.")
+	}
 	if call.includeOverview {
 		overview, errResult := h.fetchTraceOverview(ctx, client, call.traceID, nil, traceOverviewBesideSpan)
 		if errResult != nil {
 			return errResult
 		}
-		var cut []string
-		cutLongValues(overview, "traceOverview", traceValueCut, &cut)
 		payload["traceOverview"] = overview
-		// The span is never shortened for the overview; the overview gives way.
-		notes = append(notes, shortenTraceOverview(overview, payload)...)
-		notes = append(notes, traceCutNote(cut))
-	}
-	if len(call.selectFields) > 0 {
-		notes = append(notes, "selectFields applies to a list; a single span already has every field.")
-	}
-	if call.cursor != "" {
-		notes = append(notes, "cursor applies to a list or the thread; it was not used.")
+		extra := shortenTraceOverview(overview, payload)
+		if clientLen(encodeJSON(payload)) > traceResultLimit-traceNoteRoom || traceNotesSize(extra)+traceNotesSize(notes) > traceNoteRoom-512 {
+			delete(payload, "traceOverview")
+			payload["overviewOmitted"] = true
+			notes = append(notes, "The overview did not fit beside the span. Send traceId alone to get it.")
+		} else {
+			notes = append(notes, extra...)
+		}
 	}
 	return h.traceResult(ctx, payload, webURL, notes)
 }
 
 // fitTraceSpan keeps a span within limit. Values are cut before whole fields
 // are dropped, because a cut value still shows what the field holds.
-func fitTraceSpan(span map[string]any, path string, limit int) []string {
-	original := encodeJSON(span)
-	if clientLen(original) <= limit {
-		return nil
-	}
-	var notes, cut []string
-	for valueLimit := limit / 2; valueLimit >= traceValueFloor; valueLimit /= 2 {
-		// Each pass starts from the span as SigNoz sent it, so a note gives each value's full length.
+func fitTraceSpan(span map[string]any, path string, original []byte, limit, valueLimit int) (traceCuts, []string) {
+	var notes []string
+	var cut traceCuts
+	for ; ; valueLimit = max(traceValueFloor, valueLimit/2) {
 		fresh := decodeTraceObject(original)
 		cut = nil
 		cutLongValues(fresh, path, valueLimit, &cut)
 		clear(span)
 		maps.Copy(span, fresh)
 		if clientLen(encodeJSON(span)) <= limit {
+			return cut, nil
+		}
+		if valueLimit <= traceValueFloor {
 			break
 		}
 	}
-	if len(cut) > 0 {
-		notes = append(notes, fmt.Sprintf("The span is too long for one result, so its longest values were cut: %s.", listTraceCuts(cut)))
-	}
-	if events, ok := span["events"].([]any); ok && clientLen(encodeJSON(span)) > limit {
+	if events, ok := span["events"].([]any); ok && len(events) > 0 {
 		kept := keepFittingPrefix(span, len(events), limit, func(n int) { span["events"] = events[:n] })
 		notes = append(notes, fmt.Sprintf("%s shows the first %d of %d to fit the size limit.", tracePath(path, "events"), kept, len(events)))
 	}
-	if attributes, ok := span["attributes"].(map[string]any); ok && clientLen(encodeJSON(span)) > limit {
+	if attributes, ok := span["attributes"].(map[string]any); ok && len(attributes) > 0 && clientLen(encodeJSON(span)) > limit {
 		names := slices.Sorted(maps.Keys(attributes))
 		kept := keepFittingPrefix(span, len(names), limit, func(n int) {
 			subset := make(map[string]any, n)
@@ -288,7 +378,14 @@ func fitTraceSpan(span map[string]any, path string, limit int) []string {
 		})
 		notes = append(notes, fmt.Sprintf("%s shows the first %d of %d by name to fit the size limit.", tracePath(path, "attributes"), kept, len(names)))
 	}
-	return notes
+	if clientLen(encodeJSON(span)) > limit {
+		id := span["span_id"]
+		clear(span)
+		span["span_id"] = id
+		notes = []string{"Only the span ID fits here."}
+		cut = nil
+	}
+	return cut, notes
 }
 
 // keepFittingPrefix applies the longest prefix, of at most n entries, with
@@ -341,34 +438,54 @@ func (h *Handler) traceSpanList(ctx context.Context, client signozclient.Client,
 		return errResult
 	}
 
-	var cut, notes []string
+	total, _, valid := looseInt(data["total"])
+	if !valid || total < 0 {
+		return h.traceShapeError(ctx, call.traceID, "spans", "data.total must be a non-negative integer")
+	}
+	var cut traceCuts
+	var notes []string
 	items, _ := data["items"].([]any)
 	shown := make([]any, 0, len(items))
-	room := traceResultLimit - traceNoteRoom
+	delete(data, "items")
+	room := traceResultLimit - traceNoteRoom - clientLen(encodeJSON(data))
 	size := 0
 	for i, item := range items {
-		cutLongValues(item, fmt.Sprintf("items[%d]", i), traceValueCut, &cut)
-		itemSize := clientLen(encodeJSON(item)) + 1
-		// A page always shows its first item, so that item alone must fit.
-		if object, ok := item.(map[string]any); ok && len(shown) == 0 && itemSize > room {
-			if span, ok := object["span"].(map[string]any); ok {
-				notes = append(notes, fitTraceSpan(span, fmt.Sprintf("items[%d].span", i), room-(itemSize-clientLen(encodeJSON(span))))...)
-				itemSize = clientLen(encodeJSON(item)) + 1
+		var itemCuts traceCuts
+		path := fmt.Sprintf("items[%d]", i)
+		obj, _ := item.(map[string]any)
+		span, _ := obj["span"].(map[string]any)
+		if i == 0 && span != nil && clientLen(encodeJSON(item)) >= room {
+			original := encodeJSON(span)
+			overhead := clientLen(encodeJSON(item)) - clientLen(original) + 1
+			itemCuts, notes = fitTraceSpan(span, path+".span", original, room-overhead, traceValueCut)
+			if len(notes) > 0 {
+				data["firstSpanShortened"] = true
+				if len(itemCuts) == 0 {
+					notes = append(notes, "Open the span with spanId to read more.")
+				}
 			}
+		} else {
+			cutLongValues(item, path, traceValueCut, &itemCuts)
 		}
+		itemSize := clientLen(encodeJSON(item)) + 1
 		size += itemSize
 		if len(shown) > 0 && size > room {
 			break
 		}
+		cut = append(cut, itemCuts...)
 		shown = append(shown, item)
 	}
 	data["items"] = shown
 
-	total, _, _ := looseInt(data["total"])
 	last := position.Offset + len(shown)
-	pagination := map[string]any{"hasMore": int64(last) < total}
+	pagination := map[string]any{"hasMore": len(shown) > 0 && int64(last) < total}
 	switch {
 	case len(shown) == 0:
+		if int64(last) < total {
+			pagination["incomplete"] = true
+			h.logger.WarnContext(ctx, "Empty trace page before the reported total", slog.Int("offset", last), slog.Int64("total", total))
+			notes = append(notes, "SigNoz reported more spans but returned an empty page. Retry without cursor.")
+		}
 		notes = append(notes, fmt.Sprintf("No spans on this page; %d match in all.", total))
 	case int64(last) < total:
 		next := encodeTraceCursor(traceCursor{Kind: kind, Offset: last})
@@ -384,7 +501,25 @@ func (h *Handler) traceSpanList(ctx context.Context, client signozclient.Client,
 	}
 	data["pagination"] = pagination
 	notes = append(notes, unusedTraceInputs(call, true)...)
-	return h.traceResult(ctx, data, webURL, append(notes, traceCutNote(cut)))
+	if len(shown) > 0 && len(call.selectFields) == 0 {
+		notes = append(notes, "Empty attributes and events can mean they were not selected. Use selectFields for list attributes or spanId for one span and its events.")
+	}
+	if len(cut) > 0 {
+		cut.record(data)
+		notes = append(notes, cut.note())
+	}
+	if warnings, ok := data["warnings"].([]any); ok {
+		if clientLen(encodeJSON(warnings)) <= 512 {
+			for _, warning := range warnings {
+				if message, ok := warning.(string); ok {
+					notes = append(notes, message)
+				}
+			}
+		} else {
+			notes = append(notes, "Check warnings for the fields SigNoz could not find.")
+		}
+	}
+	return h.traceResult(ctx, data, webURL, notes)
 }
 
 func (h *Handler) traceThread(ctx context.Context, client signozclient.Client, call *traceDetailsCall, webURL string) *mcp.CallToolResult {
@@ -398,7 +533,11 @@ func (h *Handler) traceThread(ctx context.Context, client signozclient.Client, c
 			return client.GetTraceThread(ctx, call.traceID, limit, position.Thread)
 		})
 	}
-	data, errResult := fetch(call.pageSize)
+	pageSize := call.pageSize
+	if call.limit > 0 {
+		pageSize = 1
+	}
+	data, errResult := fetch(pageSize)
 	if errResult != nil {
 		return errResult
 	}
@@ -414,7 +553,10 @@ func (h *Handler) traceThread(ctx context.Context, client signozclient.Client, c
 		fit = append(fit, span)
 	}
 
-	var notes []string
+	notes := unusedTraceInputs(call, true)
+	if call.limit > 0 && call.pageSize > 1 {
+		notes = append(notes, "A character window reads one thread span regardless of pageSize.")
+	}
 	next, _ := data["nextCursor"].(string)
 	if len(fit) < len(spans) {
 		// SigNoz builds the cursor, so asking again for only the spans that fit
@@ -424,24 +566,26 @@ func (h *Handler) traceThread(ctx context.Context, client signozclient.Client, c
 			return errResult
 		}
 		next, _ = shorter["nextCursor"].(string)
+		if next == "" {
+			return h.traceShapeError(ctx, call.traceID, "thread", "shortened page has no nextCursor")
+		}
 		notes = append(notes, "The page ended early at the size limit.")
 	}
-	if len(fit) == 1 {
-		if span, ok := fit[0].(map[string]any); ok {
-			if dropped := fitTraceThreadSpan(span); dropped > 0 {
-				notes = append(notes, fmt.Sprintf("Span %v does not fit: its %d oldest input messages were left out.", span["span_id"], dropped))
-			}
-		}
-	}
-	notes = append(notes, fmt.Sprintf("%d spans of the conversation in time order, with their messages. Attributes, resource attributes, and events are left out: open a span with spanId for those.", len(fit)))
 	pagination := map[string]any{"hasMore": next != ""}
 	if next != "" {
 		cursor := encodeTraceCursor(traceCursor{Kind: kind, Thread: next})
 		pagination["nextCursor"] = cursor
-		notes = append(notes, fmt.Sprintf(`More exist: call again with view "thread" and cursor %q.`, cursor))
+		notes = append(notes, fmt.Sprintf(`For the next spans, send traceId, view "thread" and cursor %q without offset or limit.`, cursor))
 	} else {
-		notes = append(notes, "This is the last page.")
+		notes = append(notes, "No more spans follow this thread page.")
 	}
+	if call.limit > 0 || (len(fit) == 1 && clientLen(encodeJSON(fit[0])) > traceResultLimit-traceNoteRoom) {
+		if len(fit) == 0 {
+			return validationError("offset", "this thread page has no span. Omit offset and limit")
+		}
+		return h.traceWindow(ctx, call, fit[0], webURL, pagination, notes)
+	}
+	notes = append(notes, fmt.Sprintf("%d spans of the conversation in time order, with their messages. Open a span with spanId for attributes, resource attributes, links and events.", len(fit)))
 	return h.traceResult(ctx, map[string]any{"spans": fit, "pagination": pagination}, webURL, notes)
 }
 
@@ -457,19 +601,7 @@ func trimTraceThreadSpan(raw any) any {
 	for _, key := range []string{"attributes", "resource", "events", "references"} {
 		delete(span, key)
 	}
-	var cut []string
-	return cutLongValues(span, "", traceThreadMessageCut, &cut)
-}
-
-func fitTraceThreadSpan(span map[string]any) int {
-	messages, _ := span["formattedInput"].([]any)
-	dropped := 0
-	for len(messages) > 0 && clientLen(encodeJSON(span)) > traceResultLimit-traceNoteRoom {
-		messages = messages[1:]
-		span["formattedInput"] = messages
-		dropped++
-	}
-	return dropped
+	return span
 }
 
 // fetchTrace decodes the data object of a trace route. A response whose keys
@@ -491,16 +623,32 @@ func (h *Handler) fetchTrace(ctx context.Context, traceID, route string, require
 			decodeErr = fmt.Errorf("data.%s is %s, not %s", key, got, kind)
 		}
 	}
+	if route == "thread" {
+		if v, present := envelope.Data["nextCursor"]; present && jsonKind(v) != "string" {
+			decodeErr = fmt.Errorf("data.nextCursor is %s, expected string", jsonKind(v))
+		}
+	}
 	if decodeErr != nil || envelope.Data == nil {
 		problem := "data is missing"
 		if decodeErr != nil {
 			problem = decodeErr.Error()
 		}
-		h.logger.WarnContext(ctx, "Unexpected response shape from a trace details route; the upstream contract may have changed",
-			slog.String("traceId", traceID), slog.String("route", route), slog.String("problem", problem), slog.String("response", logpkg.TruncBody(body)))
-		return nil, upstreamResponseError(fmt.Sprintf("SigNoz returned the trace %s in a shape this tool does not know; retry, and report it if it persists", route))
+		return nil, h.traceShapeError(ctx, traceID, route, problem)
 	}
 	return envelope.Data, nil
+}
+
+func (h *Handler) traceShapeError(ctx context.Context, traceID, route, problem string) *mcp.CallToolResult {
+	h.logger.WarnContext(ctx, "Unexpected response shape from a trace details route", slog.String("traceId", traceID), slog.String("route", route), slog.String("problem", problem))
+	return upstreamResponseError(fmt.Sprintf("SigNoz returned the trace %s in an unexpected shape. Retry and report it if it persists", route))
+}
+
+func traceNotesSize(notes []string) int {
+	size := clientLen(encodeJSON(notes))
+	for _, note := range notes {
+		size += clientLen([]byte(note))
+	}
+	return size
 }
 
 func (h *Handler) traceResult(ctx context.Context, payload map[string]any, webURL string, notes []string) *mcp.CallToolResult {
@@ -516,6 +664,7 @@ func (h *Handler) traceResult(ctx context.Context, payload map[string]any, webUR
 	}
 	if size > traceResultLimit {
 		h.logger.WarnContext(ctx, "Trace details result is over the size limit", slog.Int("size", size), slog.Int("limit", traceResultLimit))
+		return upstreamResponseError("The trace result metadata exceeds the size limit. Retry with fewer selected fields or open a single span with spanId and offset 0.")
 	}
 	return res
 }
@@ -545,7 +694,7 @@ func unusedTraceInputs(call *traceDetailsCall, list bool) []string {
 		notes = append(notes, "includeOverview applies only to traceId with spanId alone; it was not used.")
 	}
 	if !list && len(call.selectFields) > 0 {
-		notes = append(notes, "selectFields applies to a list; it was not used.")
+		notes = append(notes, "Use selectFields with a list or a single span. It was ignored for this overview.")
 	}
 	if !list && call.cursor != "" {
 		notes = append(notes, "cursor applies to a list or the thread; it was not used.")
@@ -553,31 +702,73 @@ func unusedTraceInputs(call *traceDetailsCall, list bool) []string {
 	return notes
 }
 
-func traceCutNote(cut []string) string {
+type traceCut struct {
+	Path        string `json:"path"`
+	TotalLength int    `json:"totalLength"`
+}
+
+type traceCuts []traceCut
+
+func (cut traceCuts) record(payload map[string]any) {
+	if len(cut) > 0 {
+		payload["truncatedFields"] = cut.sample()
+		payload["truncatedFieldCount"] = len(cut)
+	}
+}
+
+func (cut traceCuts) note() string {
 	if len(cut) == 0 {
 		return ""
 	}
-	return fmt.Sprintf("Values over %d characters were cut: %s. Open a span with spanId for its values whole.", traceValueCut, listTraceCuts(cut))
+	return "Shortened values include " + cut.list() + ". Open a span with spanId to read more."
 }
 
-func listTraceCuts(cut []string) string {
-	if len(cut) <= 8 {
-		return strings.Join(cut, "; ")
+func (cut traceCuts) sample() traceCuts {
+	// Leave half of the reserve for pagination and warnings. Each path
+	// appears in metadata, structured notes and the trailing note.
+	size := 0
+	for i, c := range cut {
+		size += clientLen(encodeJSON(c))
+		if i == 8 || size > traceNoteRoom/6 {
+			return cut[:i]
+		}
 	}
-	return strings.Join(cut[:8], "; ") + fmt.Sprintf("; and %d more", len(cut)-8)
+	return cut
 }
 
-func cutLongValues(value any, path string, limit int, cut *[]string) any {
+func (cut traceCuts) list() string {
+	var names []string
+	sample := cut.sample()
+	if len(sample) == 0 {
+		return fmt.Sprintf("%d values with long field names", len(cut))
+	}
+	for _, c := range sample {
+		names = append(names, fmt.Sprintf("%s (%d characters)", c.Path, c.TotalLength))
+	}
+	if len(cut) > len(sample) {
+		names = append(names, fmt.Sprintf("and %d more", len(cut)-len(sample)))
+	}
+	return strings.Join(names, ", ")
+}
+
+func cutLongValues(value any, path string, limit int, cut *traceCuts) any {
 	switch typed := value.(type) {
 	case string:
-		runes := []rune(typed)
-		if len(runes) <= limit {
+		if len(typed) <= limit {
 			return typed
 		}
-		*cut = append(*cut, fmt.Sprintf("%s (%d characters)", path, len(runes)))
-		return string(runes[:limit]) + fmt.Sprintf("… [cut: %d characters]", len(runes))
+		length := utf8.RuneCountInString(typed)
+		if length <= limit {
+			return typed
+		}
+		*cut = append(*cut, traceCut{path, length})
+		// Count the marker within the preview so shortening cannot enlarge a value.
+		marker := fmt.Sprintf("… [cut: %d characters]", length)
+		end := traceByteOffset(typed, limit-len(marker))
+		return typed[:end] + marker
 	case map[string]any:
-		for key, item := range typed {
+		for _, key := range slices.Sorted(maps.Keys(typed)) {
+			item := typed[key]
 			child := key
 			if path != "" {
 				child = path + "." + key

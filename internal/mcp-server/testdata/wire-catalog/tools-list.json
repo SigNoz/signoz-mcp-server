@@ -5623,7 +5623,7 @@
             "openWorldHint": true,
             "readOnlyHint": false
           },
-          "description": "Use this when the user wants to save one reusable query spec for Logs, Traces, Metrics, or Cost Meter; use signoz_create_dashboard for a multi-widget dashboard. Set every builder_query signal to the view's source (metrics, with source meter, for a Cost Meter view); SigNoz saves a mismatched view without complaint. signoz://view/instructions and signoz://view/examples have the spec fields and complete payloads. Do not send server-populated IDs or timestamps.",
+          "description": "Use this when the user wants to save one reusable query spec for Logs, Traces, Metrics, Audit, or Cost Meter; use signoz_create_dashboard for a multi-widget dashboard. Match each builder_query signal to the view source. For audit use signal logs and builder source audit. For Cost Meter use signal metrics and builder source meter. SigNoz accepts mismatches. signoz://view/instructions and signoz://view/examples have the spec fields and complete payloads. Do not send server-populated IDs or timestamps.",
           "inputSchema": {
             "properties": {
               "generateName": {
@@ -7492,7 +7492,7 @@
             "openWorldHint": true,
             "readOnlyHint": true
           },
-          "description": "Use this when the user has a trace ID and asks what happened in it, where it failed, where the time went, or about one span. traceId alone returns the overview: totals, services, and the first spans of each view. traceId with spanId returns that span in full; add includeOverview for the request around it. scope or search return a paged list of spans, each with its place in the tree; view alone narrows the overview. Pick by question. Where it failed: view error_origins. Failed with no error span: view unmarked_failures, then the trace's logs. Where the time went: view time_spent. A word or an ID inside the trace: search with search('\u003ctext\u003e'). Which call under a span failed: spanId with view error_origins. Who called a span: spanId with scope ancestors. An AI agent's conversation: view thread. Every result stays within the size a client shows, and a note says what was left out. If the trace ID is unknown, find it with signoz_search_traces first. Do not use this to filter spans across traces or for aggregates.",
+          "description": "Use this when the user has a trace ID and asks what happened in it, where it failed, where the time went, or about one span. traceId alone returns the overview: totals, services, and the first spans of each view. Add spanId for one span and includeOverview for its context. scope or search return a paged list of spans, each with its place in the tree; view alone narrows the overview. Pick by question. Where it failed: view error_origins. Failed with no error span: view unmarked_failures, then the trace's logs. Where the time went: view time_spent. A word or an ID inside the trace: search with search('\u003ctext\u003e'). Which call under a span failed: spanId with view error_origins. Who called a span: spanId with scope ancestors. An AI agent's conversation: view thread. For long values follow the notes and use offset and limit to read in parts. If the trace ID is unknown, find it with signoz_search_traces first. Do not use this to filter spans across traces or for aggregates.",
           "inputSchema": {
             "properties": {
               "cursor": {
@@ -7500,9 +7500,23 @@
                 "type": "string"
               },
               "includeOverview": {
-                "description": "With spanId alone: also return the trace's overview beside the span, with 5 spans in each view. Use it when the question is about the span and the request around it. It has no effect on a list.",
+                "description": "With spanId, include the overview when it fits, with up to 5 spans per view. Omit it when using offset or limit. Use it when the question is about the span and the request around it. It has no effect on a list.",
                 "type": [
                   "boolean",
+                  "string"
+                ]
+              },
+              "limit": {
+                "description": "Maximum characters in a window, starting at offset (default 0). A window can be shorter to fit the result. For a span list use pageSize and cursor.",
+                "type": [
+                  "integer",
+                  "string"
+                ]
+              },
+              "offset": {
+                "description": "Zero-based character position for a window of the span JSON, one selected attribute, the overview JSON or the first formatted span on a thread page. Start at 0 or use window.nextOffset with the same inputs. Keep cursor unchanged while reading a thread span.",
+                "type": [
+                  "integer",
                   "string"
                 ]
               },
@@ -7532,7 +7546,7 @@
                 "type": "string"
               },
               "selectFields": {
-                "description": "Attribute names to return on each span of a list, for example http.route or db.statement. Discover names with signoz_get_field_keys (signal=\"traces\"). A list span otherwise has only service.name, and its empty attributes and events mean not selected, not absent. A single span opened with spanId has every field without it.",
+                "description": "Attribute names to keep on a single span or on each span of a list, for example http.route or db.statement. Discover names with signoz_get_field_keys (signal=\"traces\"). Without selection, list spans show service.name. Empty attributes and events may be unselected. For a long attribute, send spanId with one name and offset 0 to read its value in parts.",
                 "items": {
                   "type": "string"
                 },
@@ -7542,7 +7556,7 @@
                 ]
               },
               "spanId": {
-                "description": "A span ID of the trace, such as the span_id on a log line or a span row. Alone it returns that span with every attribute, event, and link. With scope, view, or search it narrows the list to the spans around that span.",
+                "description": "A span ID of the trace, such as the span_id on a log line or a span row. Alone it opens that span, including attributes, events and links. With scope, view, or search it narrows the list to the spans around that span.",
                 "type": "string"
               },
               "traceId": {
@@ -7550,7 +7564,7 @@
                 "type": "string"
               },
               "view": {
-                "description": "Spans of one kind. error_origins: where an error started (an error span with no failing child). unmarked_failures: not marked as errors, but a 4xx or 5xx response, a gRPC status other than OK, or an exception event. time_spent: where the time went, with same-name siblings as one entry. ai_usage: spans with token or cost usage. links: spans that link to other traces. thread: the AI conversation; send it alone with traceId. With traceId alone, any number of views narrow the overview. In a list, send exactly one.",
+                "description": "Spans of one kind. error_origins: where an error started (an error span with no failing child). unmarked_failures: not marked as errors, but a 4xx or 5xx response, a gRPC status other than OK, or an exception event. time_spent: where the time went, with same-name siblings as one entry. ai_usage: spans with token or cost usage. links: spans that link to other spans. thread: the AI conversation; send it alone with traceId. With traceId alone, any number of views narrow the overview. In a list, send exactly one.",
                 "items": {
                   "type": "string"
                 },
@@ -7680,7 +7694,7 @@
                 "type": "string"
               },
               "sort": {
-                "description": "Field to sort by: updated_at (default), created_at, name, state, or severity.",
+                "description": "Field to sort by: updated_at (default), created_at, name, state, or thresholds (the first threshold name).",
                 "type": "string"
               },
               "states": {
@@ -8215,7 +8229,7 @@
             "openWorldHint": true,
             "readOnlyHint": true
           },
-          "description": "Use this when the user wants to discover saved views or find a view UUID for the Logs, Traces, Metrics, or Cost Meter explorer pages. A view stores one query spec; it is not a multi-widget dashboard. Apply name filters before pagination, and follow pagination.nextOffset while pagination.hasMore is true before concluding a view is absent. Use signoz_get_view for one full definition.",
+          "description": "Use this when the user wants to discover saved views or find a view UUID for the Logs, Traces, Metrics, Audit, or Cost Meter explorer pages. A view stores one query spec; it is not a multi-widget dashboard. Apply name filters before pagination, and follow pagination.nextOffset while pagination.hasMore is true before concluding a view is absent. Use signoz_get_view for one full definition.",
           "inputSchema": {
             "properties": {
               "limit": {
@@ -8243,7 +8257,7 @@
                 "type": "string"
               },
               "source": {
-                "description": "Explorer whose views to list, for example \"traces\", \"logs\", \"metrics\", or \"meter\" (Cost Meter). SigNoz validates the value. Omit to list views from every Explorer.",
+                "description": "Explorer whose views to list, for example \"traces\", \"logs\", \"metrics\", \"audit\", or \"meter\" (Cost Meter). SigNoz validates the value. Omit to list views from every Explorer.",
                 "type": "string"
               }
             },
@@ -14265,7 +14279,7 @@
             "openWorldHint": true,
             "readOnlyHint": false
           },
-          "description": "Use this when the user wants to change an existing saved view. This is a full replacement: call signoz_get_view first, modify its data object, preserve every unrequested field, and pass that full object as view. Upstream keeps name immutable on update; the display name lives in spec.displayName. Read signoz://view/instructions and signoz://view/examples when changing source or spec. When changing source or queries, keep every builder_query signal equal to source (metrics for a Cost Meter view); SigNoz saves a mismatch. Keep the UUID only in id; omit server-populated IDs and timestamps from view.",
+          "description": "Use this when the user wants to change an existing saved view. This is a full replacement: call signoz_get_view first, modify its data object, preserve every unrequested field, and pass that full object as view. Upstream keeps name immutable on update; the display name lives in spec.displayName. Read signoz://view/instructions and signoz://view/examples when changing source or spec. Match each builder_query signal to the view source. For audit use signal logs and builder source audit. For Cost Meter use signal metrics and builder source meter. SigNoz accepts mismatches. Keep the UUID only in id; omit server-populated IDs and timestamps from view.",
           "inputSchema": {
             "properties": {
               "id": {

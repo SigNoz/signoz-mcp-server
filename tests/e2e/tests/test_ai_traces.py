@@ -117,6 +117,28 @@ def test_trace_details_show_model_tokens_and_tool_per_span(mcp_client: MCPClient
     assert {span.get("gen_ai.tool.name") for span in spans} >= {"search_docs", "read_file"}, spans
 
 
+def test_trace_thread_continues_in_time_order_and_excludes_plain_spans(mcp_client: MCPClient, seeded: Seeded) -> None:
+    def thread(trace_id: str, **args: str) -> dict:
+        result = mcp_client.call_tool(
+            "signoz_get_trace_details",
+            {"searchContext": "agent conversation", "traceId": trace_id, "view": "thread", "pageSize": 2, **args},
+        )
+        return first_block_json(assert_tool_ok(result))
+
+    first = thread(seeded.cheap)
+    assert first["pagination"]["hasMore"], first
+    last = thread(seeded.cheap, cursor=first["pagination"]["nextCursor"])
+    assert not last["pagination"]["hasMore"], last
+    assert [span["name"] for span in first["spans"] + last["spans"]] == [
+        "invoke_agent e2e-agent",
+        "chat gpt-4o-mini",
+        "execute_tool search_docs",
+        "execute_tool read_file",
+    ]
+    plain = thread(seeded.plain)
+    assert plain["spans"] == [] and not plain["pagination"]["hasMore"], plain
+
+
 def test_ai_span_rows_filter_on_per_trace_counts(mcp_client: MCPClient, seeded: Seeded) -> None:
     looping = ai_rows(mcp_client, seeded, "raw", filter="trace.tool_call_count > 10 AND trace.distinct_tool_count < 3")
     assert {r["trace_id"] for r in looping} == {seeded.looping}, looping

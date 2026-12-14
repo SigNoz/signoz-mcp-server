@@ -216,7 +216,7 @@ def test_trace_details_finds_a_trace_by_id_alone(mcp_client: MCPClient, test_id:
     overview, a list span has only service.name unless selected, spanId returns the span whole, and an unknown
     trace is NOT_FOUND."""
     service = f"mcp-e2e-{test_id}"
-    trace_id = seed_traces(service, count=1)[0]
+    trace_id = seed_traces(service, with_child=True)[0]
 
     def call(arguments: dict) -> dict:
         return mcp_client.call_tool(
@@ -228,21 +228,37 @@ def test_trace_details_finds_a_trace_by_id_alone(mcp_client: MCPClient, test_id:
         return {} if result.get("isError", False) else first_block_json(result)
 
     summary = wait_for(overview, f"trace {trace_id} found by ID")["summary"]
-    assert summary.get("totalSpansCount") == 1, f"the overview counts other spans: {summary}"
+    assert summary.get("totalSpansCount") == 2, f"the overview counts other spans: {summary}"
     assert summary.get("rootServiceName") == service, f"the overview names another root service: {summary}"
 
     listed = first_block_json(assert_tool_ok(call({"scope": "all"})))
     spans = [item["span"] for item in listed["items"]]
-    assert [s.get("trace_id") for s in spans] == [trace_id], f"the span list returned other spans: {spans}"
+    assert [s.get("trace_id") for s in spans] == [trace_id, trace_id], f"the span list returned other spans: {spans}"
     assert spans[0].get("resource", {}).get("service.name") == service, f"list span missing service.name: {spans[0]}"
     assert not spans[0].get("attributes"), f"an unselected list span carried attributes: {spans[0]}"
     assert listed["pagination"]["hasMore"] is False, listed["pagination"]
 
+    children = first_block_json(assert_tool_ok(call({"spanId": spans[0]["span_id"], "scope": "children"})))
+    found = first_block_json(assert_tool_ok(call({"search": "search('e2e-operation-child')"})))
+    for result in (children, found):
+        assert [item["span"]["span_id"] for item in result["items"]] == [spans[1]["span_id"]], result
+    missing = first_block_json(assert_tool_ok(call({"search": "search('no-such-operation')"})))
+    assert missing["items"] == [] and missing["total"] == 0, missing
+    failures = first_block_json(assert_tool_ok(call({"view": "error_origins"})))
+    assert failures["errorOrigins"]["items"][0]["span"]["span_id"] == spans[0]["span_id"], failures
+
     # Opened by spanId, the span is its complete record: the seeding sets
     # e2e.marker as a span attribute and service.name as a resource attribute.
-    span = first_block_json(assert_tool_ok(call({"spanId": spans[0]["span_id"]})))["span"]
+    detail = first_block_json(assert_tool_ok(call({"spanId": spans[0]["span_id"], "includeOverview": True})))
+    assert detail["traceOverview"]["summary"]["rootServiceName"] == service, detail
+    span = detail["span"]
     assert span.get("attributes", {}).get("e2e.marker") == service, f"span attributes missing: {span}"
     assert span.get("resource", {}).get("service.name") == service, f"span resource missing: {span}"
+
+    part = first_block_json(
+        assert_tool_ok(call({"spanId": span["span_id"], "selectFields": ["e2e.marker"], "offset": 4, "limit": 3}))
+    )
+    assert part["window"]["text"] == service[4:7] and part["window"]["totalLength"] == len(service), part
 
     unknown = mcp_client.call_tool(
         "signoz_get_trace_details", {"searchContext": "trace that never existed", "traceId": "0" * 32}

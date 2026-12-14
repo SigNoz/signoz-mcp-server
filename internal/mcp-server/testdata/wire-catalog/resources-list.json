@@ -20,7 +20,7 @@
           "description": "Read this before AI observability queries: LLM cost, tokens, models, or tool calls, per call or per trace. It covers queryType builder_ai_query on signoz_search_traces and signoz_aggregate_traces, the trace-level fields and where they work, how cost and token totals are computed (including cache tokens), examples for both tools, and saving a builder_ai_query as an alert. Full requests are in signoz://query-builder/examples.",
           "mimeType": "text/markdown",
           "name": "AI Query Builder Guide",
-          "size": 9040,
+          "size": 9110,
           "uri": "signoz://ai/query-builder-guide"
         },
         {
@@ -164,17 +164,17 @@
           "uri": "signoz://query-builder/examples"
         },
         {
-          "description": "Read this after signoz://view/instructions when composing a saved view. It provides complete typed spec payloads for traces, logs, metrics, and Cost Meter sources.",
+          "description": "Read this after signoz://view/instructions when composing a saved view. It provides complete typed spec payloads for traces, logs, metrics, audit, and Cost Meter sources.",
           "mimeType": "text/markdown",
           "name": "Saved View Examples",
           "size": 8053,
           "uri": "signoz://view/examples"
         },
         {
-          "description": "Read this before creating or updating a saved view. It explains view fields, source, the typed spec (schemaVersion v2), Cost Meter views, and how to read a view before replacing it. It does not describe dashboards.",
+          "description": "Read this before creating or updating a saved view. It explains view fields, source, the typed spec (schemaVersion v2), audit and Cost Meter views, and how to read a view before replacing it. It does not describe dashboards.",
           "mimeType": "text/markdown",
           "name": "Saved View Instructions",
-          "size": 5605,
+          "size": 5795,
           "uri": "signoz://view/instructions"
         },
         {
