@@ -660,6 +660,43 @@ func TestRenderPanel_ListPanelRowsStayWithinTheSizeLimit(t *testing.T) {
 	require.Equal(t, []any{rendered["start"], rendered["end"]}, []any{(*bodies)[0]["start"], (*bodies)[0]["end"]})
 }
 
+// The rows are fitted against the finished result, notes included, which a
+// client reads twice (in structured content and as text). A note that repeats
+// long input, here the panel's column names, costs rows, never the limit.
+func TestRenderPanel_ListPanelStaysWithinTheSizeLimitWithItsNotes(t *testing.T) {
+	dashboard, err := os.ReadFile("testdata/render_panel_dashboard.json")
+	require.NoError(t, err)
+	dashboard = bytes.Replace(dashboard, []byte(recentErrorsFilter), []byte(recentErrorsFilter+`
+                      "limit": 100,`), 1)
+	var columns []map[string]any
+	for i := range 8 {
+		columns = append(columns, map[string]any{"name": fmt.Sprintf("app.%d.%s", i, strings.Repeat("k", 500)), "fieldContext": "attribute", "signal": "logs"})
+	}
+	columns = append(columns, map[string]any{"name": "body", "fieldContext": "log", "signal": "logs"})
+	start := bytes.Index(dashboard, []byte(`"kind": "signoz/ListPanel",`))
+	end := bytes.Index(dashboard[start:], []byte(`"queries"`))
+	require.Positive(t, end, "the test dashboard's logs list moved")
+	longColumns := slices.Concat(dashboard[:start], []byte(`"kind": "signoz/ListPanel", "spec": {"selectFields": `+mustJSON(t, columns)+`}}, `), dashboard[start+end:])
+	var rows []string
+	for i := range 100 {
+		rows = append(rows, fmt.Sprintf(`{"timestamp":"2026-12-06T16:58:00Z","data":{"id":"%03d","body":%q}}`, i, strings.Repeat("payment declined by issuer ", 30)))
+	}
+	raw := `{"status":"success","data":{"type":"raw","meta":{},"data":{"results":[{"queryName":"A","nextCursor":"","rows":[` + strings.Join(rows, ",") + `]}]}}}`
+	_, server, _ := panelCatalogAnswering(t, longColumns, raw)
+
+	result := renderPanel(t, server, panelArguments("recent-errors", ""))
+
+	require.False(t, result.IsError, allTextBlocks(result))
+	require.LessOrEqual(t, traceResultSize(result), traceResultLimit, "the notes pushed the result over the limit")
+	require.Contains(t, allTextBlocks(result), "Each row holds the panel's columns (app.0.")
+	var payload struct {
+		Pagination struct{ RowsShown, NextOffset int }
+	}
+	require.NoError(t, json.Unmarshal([]byte(textContent(t, result)), &payload))
+	require.Positive(t, payload.Pagination.RowsShown)
+	require.Equal(t, payload.Pagination.RowsShown, payload.Pagination.NextOffset)
+}
+
 // A row holds the panel's saved columns, as the SigNoz UI shows them after it
 // lifts each map of the record one level, with the fields that name the record
 // and say when it happened. The request SigNoz receives is the panel's query

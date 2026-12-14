@@ -149,6 +149,12 @@ Sources: `Panels/kinds/ListPanel/Renderer.tsx` and `columns.tsx`, `queryV5/prepa
   Chromium, light at 700 px and dark at 360 px: a panel with no saved columns whose one record has
   400 attributes ("Row 1 is a preview: 115 of its fields did not fit the result"), and the
   four-column panel with the same record (columns Timestamp, service.name, severity_text, body).
+  Mutation run, each undone once and a named test failed: the first row admitted whole, SigNoz's
+  cursor kept, rows not projected, and the measured loop dropped
+  (`TestRenderPanel_ListPanelStaysWithinTheSizeLimitWithItsNotes`, 46,377 characters without
+  it; added after the loop survived the first run: SigNoz's warnings stay in the result, which
+  the room already counts, so only a note that repeats long input, here the column names,
+  overflows the room kept for notes).
   With Go 1.26.11, each passed before every commit of the round: `check-fmt`, `lint`,
   `check-build`, `test-race`, `check-guardrails`, `check-conformance`, `check-apps`,
   `check-e2e-style`, `check-repo-docs`, and in `mcp-apps/` `npm test` and `npx tsc --noEmit`.
