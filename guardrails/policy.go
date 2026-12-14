@@ -243,6 +243,8 @@ var ParameterVocabulary = map[string]string{
 	"groups": "the mapping groups to test in place of the saved ones",
 	"spans":  "the sample spans a mapping test runs against",
 
-	// Grandfathered: accepted and ignored so released calls keep working.
-	"includeSpans": "has no effect on signoz_get_trace_details",
+	// Trace details.
+	"spanId":          "the span within a trace to open or use as the starting point for a list",
+	"scope":           "which spans in the trace tree to list relative to the selected span, or all spans",
+	"includeOverview": "whether to include the trace overview alongside a single span",
 }

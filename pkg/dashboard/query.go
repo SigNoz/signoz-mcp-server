@@ -870,11 +870,11 @@ Regular Expression (REGEXP):
   Note: RE2 doesn't support lookahead/lookbehind or backreferences.
 
 ================================================================================
-FULL-TEXT SEARCH (LOGS ONLY)
+FULL-TEXT SEARCH (LOGS AND TRACES)
 ================================================================================
 
-Traces have no full-text search. Every trace condition needs a key and an operator, for example
-name CONTAINS 'checkout'.
+For traces, use search('checkout') to match text across span fields or name CONTAINS 'checkout'
+to match the span name. Combine search with field predicates such as has_error = true.
 
 For logs, name the field instead of writing a bare word or quoted phrase:
   body CONTAINS 'failed to connect'          // literal text in the message
@@ -882,8 +882,8 @@ For logs, name the field instead of writing a bare word or quoted phrase:
   body REGEXP '^\\[SnapshotGenerator id=\\d+\\]'  // RE2 regex on the message
   search('timeout')                          // every searchable field, when no single field holds the term
 
-search() scans every column in its scopes and is slow over wide time ranges; see
-signoz://logs/query-builder-guide for its scopes.
+search() can be slow over wide time ranges. See signoz://logs/query-builder-guide for
+log scopes and signoz://traces/query-builder-guide for trace filters.
 
 Escaping:
   Only escape these two:

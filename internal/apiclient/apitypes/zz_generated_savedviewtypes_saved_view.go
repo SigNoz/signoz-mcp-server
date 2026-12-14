@@ -19,8 +19,8 @@ type SavedviewtypesSavedView struct {
 	// SchemaVersion The version of the spec shape. The only accepted value is v2.
 	SchemaVersion SavedviewtypesSchemaVersion `json:"schemaVersion" jsonschema:"The version of the spec shape. The only accepted value is v2."`
 
-	// Source The explorer page the view belongs to: traces, logs, metrics, meter or ai_observability.
-	Source *SavedviewtypesSource `json:"source,omitempty" jsonschema:"The explorer page the view belongs to: traces, logs, metrics, meter or ai_observability."`
+	// Source The explorer page the view belongs to: traces, logs, metrics, meter, ai_observability or audit.
+	Source *SavedviewtypesSource `json:"source,omitempty" jsonschema:"The explorer page the view belongs to: traces, logs, metrics, meter, ai_observability or audit."`
 
 	// Spec The display name, panel type, request type, queries and column selection of the view.
 	Spec      SavedviewtypesSavedViewSpec `json:"spec" jsonschema:"The display name, panel type, request type, queries and column selection of the view."`

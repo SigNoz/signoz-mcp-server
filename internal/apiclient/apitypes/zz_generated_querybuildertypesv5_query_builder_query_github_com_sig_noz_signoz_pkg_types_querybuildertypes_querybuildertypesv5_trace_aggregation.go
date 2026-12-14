@@ -71,8 +71,8 @@ type Querybuildertypesv5QueryBuilderQueryGithubComSigNozSignozPkgTypesQuerybuild
 	// Signal The telemetry signal to query: traces, logs or metrics. It selects the aggregation shape and is required for builder_query.
 	Signal Querybuildertypesv5QueryBuilderQueryGithubComSigNozSignozPkgTypesQuerybuildertypesQuerybuildertypesv5TraceAggregationSignal `json:"signal" jsonschema:"The telemetry signal to query: traces, logs or metrics. It selects the aggregation shape and is required for builder_query."`
 
-	// Source The data source within the signal. Set to meter for Cost Meter metrics; leave empty for regular telemetry.
-	Source *TelemetrytypesSource `json:"source,omitempty" jsonschema:"The data source within the signal. Set to meter for Cost Meter metrics; leave empty for regular telemetry."`
+	// Source The data source within the signal. Set to meter for Cost Meter metrics or audit for audit logs; leave empty for regular telemetry.
+	Source *TelemetrytypesSource `json:"source,omitempty" jsonschema:"The data source within the signal. Set to meter for Cost Meter metrics or audit for audit logs; leave empty for regular telemetry."`
 
 	// StepInterval The time bucket for time_series aggregation: seconds as a number or a Go duration string such as 60s or 1m. Derived from the time range when omitted.
 	StepInterval *Querybuildertypesv5Step `json:"stepInterval,omitempty" jsonschema:"The time bucket for time_series aggregation: seconds as a number or a Go duration string such as 60s or 1m. Derived from the time range when omitted."`

@@ -62,8 +62,8 @@ Source: the request examples published by the SigNoz OpenAPI spec.
 ### msteams
 
 - `sendResolved` boolean: Also notify when the alert resolves. Defaults to true.
-- `text` string: Alertmanager template for the card body; defaults to the Alertmanager Teams default.
-- `title` string: Alertmanager template for the card title; defaults to the Alertmanager Teams default.
+- `text` string: Alertmanager template for the card body, rendered as Teams markdown; defaults to the SigNoz Teams default.
+- `title` string: Alertmanager template for the card title; defaults to the SigNoz Teams default.
 - `webhookUrl` string (secret) (required): The Teams incoming webhook URL. A secret; returned by create, update and fetch by ID, never by list.
 
 ### opsgenie

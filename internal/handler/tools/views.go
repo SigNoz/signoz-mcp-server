@@ -22,8 +22,8 @@ func (h *Handler) RegisterViewHandlers(s *mcp.Server) {
 	listTool := mcp.NewTool("signoz_list_views",
 		withReadOnlyToolAnnotations(),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
-		mcp.WithDescription("Use this when the user wants to discover saved views or find a view UUID for the Logs, Traces, Metrics, or Cost Meter explorer pages. A view stores one query spec; it is not a multi-widget dashboard. Apply name filters before pagination, and follow pagination.nextOffset while pagination.hasMore is true before concluding a view is absent. Use signoz_get_view for one full definition."),
-		mcp.WithString("source", mcp.Description(`Explorer whose views to list, for example "traces", "logs", "metrics", or "meter" (Cost Meter). SigNoz validates the value. Omit to list views from every Explorer.`)),
+		mcp.WithDescription("Use this when the user wants to discover saved views or find a view UUID for the Logs, Traces, Metrics, Audit, or Cost Meter explorer pages. A view stores one query spec; it is not a multi-widget dashboard. Apply name filters before pagination, and follow pagination.nextOffset while pagination.hasMore is true before concluding a view is absent. Use signoz_get_view for one full definition."),
+		mcp.WithString("source", mcp.Description(`Explorer whose views to list, for example "traces", "logs", "metrics", "audit", or "meter" (Cost Meter). SigNoz validates the value. Omit to list views from every Explorer.`)),
 		mcp.WithString("name", mcp.Description("Partial, server-side match on the saved-view name. Omit to include every name.")),
 		mcp.WithString("limit", mcp.DefaultString("50"), intOrStringType(), mcp.Description("Maximum number of views to return per page. Default: 50, max: 1000 (higher values are clamped).")),
 		mcp.WithString("offset", mcp.DefaultString("0"), intOrStringType(), mcp.Description("Number of results to skip before returning results. Use 'pagination.nextOffset' from the previous page. Default: 0.")),
@@ -43,7 +43,7 @@ func (h *Handler) RegisterViewHandlers(s *mcp.Server) {
 	createTool := mcp.NewTool("signoz_create_view",
 		withCreateToolAnnotations(),
 		mcp.WithDescription(
-			"Use this when the user wants to save one reusable query spec for Logs, Traces, Metrics, or Cost Meter; use signoz_create_dashboard for a multi-widget dashboard. Set every builder_query signal to the view's source (metrics, with source meter, for a Cost Meter view); SigNoz saves a mismatched view without complaint. signoz://view/instructions and signoz://view/examples have the spec fields and complete payloads. Do not send server-populated IDs or timestamps.",
+			"Use this when the user wants to save one reusable query spec for Logs, Traces, Metrics, Audit, or Cost Meter; use signoz_create_dashboard for a multi-widget dashboard. Match each builder_query signal to the view source. For audit use signal logs and builder source audit. For Cost Meter use signal metrics and builder source meter. SigNoz accepts mismatches. signoz://view/instructions and signoz://view/examples have the spec fields and complete payloads. Do not send server-populated IDs or timestamps.",
 		),
 		mcp.WithInputSchema[types.CreateViewInput](),
 	)
@@ -52,7 +52,7 @@ func (h *Handler) RegisterViewHandlers(s *mcp.Server) {
 	updateTool := mcp.NewTool("signoz_update_view",
 		withUpdateToolAnnotations(),
 		mcp.WithDescription(
-			"Use this when the user wants to change an existing saved view. This is a full replacement: call signoz_get_view first, modify its data object, preserve every unrequested field, and pass that full object as view. Upstream keeps name immutable on update; the display name lives in spec.displayName. Read signoz://view/instructions and signoz://view/examples when changing source or spec. When changing source or queries, keep every builder_query signal equal to source (metrics for a Cost Meter view); SigNoz saves a mismatch. Keep the UUID only in id; omit server-populated IDs and timestamps from view.",
+			"Use this when the user wants to change an existing saved view. This is a full replacement: call signoz_get_view first, modify its data object, preserve every unrequested field, and pass that full object as view. Upstream keeps name immutable on update; the display name lives in spec.displayName. Read signoz://view/instructions and signoz://view/examples when changing source or spec. Match each builder_query signal to the view source. For audit use signal logs and builder source audit. For Cost Meter use signal metrics and builder source meter. SigNoz accepts mismatches. Keep the UUID only in id; omit server-populated IDs and timestamps from view.",
 		),
 		mcp.WithInputSchema[types.UpdateViewInput](),
 	)
@@ -69,7 +69,7 @@ func (h *Handler) RegisterViewHandlers(s *mcp.Server) {
 	viewInstructions := mcp.NewResource(
 		"signoz://view/instructions",
 		"Saved View Instructions",
-		mcp.WithResourceDescription("Read this before creating or updating a saved view. It explains view fields, source, the typed spec (schemaVersion v2), Cost Meter views, and how to read a view before replacing it. It does not describe dashboards."),
+		mcp.WithResourceDescription("Read this before creating or updating a saved view. It explains view fields, source, the typed spec (schemaVersion v2), audit and Cost Meter views, and how to read a view before replacing it. It does not describe dashboards."),
 		mcp.WithMIMEType("text/markdown"),
 		mcp.WithResourceSize(int64(len(views.Instructions))),
 	)
@@ -86,7 +86,7 @@ func (h *Handler) RegisterViewHandlers(s *mcp.Server) {
 	viewExamples := mcp.NewResource(
 		"signoz://view/examples",
 		"Saved View Examples",
-		mcp.WithResourceDescription("Read this after signoz://view/instructions when composing a saved view. It provides complete typed spec payloads for traces, logs, metrics, and Cost Meter sources."),
+		mcp.WithResourceDescription("Read this after signoz://view/instructions when composing a saved view. It provides complete typed spec payloads for traces, logs, metrics, audit, and Cost Meter sources."),
 		mcp.WithMIMEType("text/markdown"),
 		mcp.WithResourceSize(int64(len(views.Examples))),
 	)

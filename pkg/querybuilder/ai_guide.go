@@ -97,8 +97,8 @@ AI trace rows also carry trace_id, service.name, root_span_name, span_count, tra
 start_time, end_time, last_activity_time, error_count, input, and output (the input and output
 message JSON). Per-trace columns come back without the trace. prefix, such as llm_call_count.
 error_count, input, and output are display only: they cannot be filtered or ordered. For failing
-traces filter on the span-level has_error = true. Pass a trace_id to signoz_get_trace_details for
-its spans.
+traces filter on the span-level has_error = true. Pass trace_id as traceId to signoz_get_trace_details for
+the overview. Add scope "all" to list spans or spanId to open one span.
 
 == EXAMPLES ==
 

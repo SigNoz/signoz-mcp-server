@@ -132,9 +132,9 @@ docs-index:
 ##@ Generated SigNoz API client
 
 # Bump SIGNOZ_SPEC_REF with each SigNoz release, then run `make gen` and commit the result.
-# Pinned to the v0.151.0 release commit.
+# Pinned to the v0.154.0 release commit.
 SKAFF_VERSION ?= v0.0.9
-SIGNOZ_SPEC_REF ?= 9d5c5871cb56d139a0c4006a30e0d026f706ab07
+SIGNOZ_SPEC_REF ?= 9a3653e19e7acd6c6ed9a2281560e078f86a2ea7
 SIGNOZ_SPEC_URL := https://raw.githubusercontent.com/SigNoz/signoz/$(SIGNOZ_SPEC_REF)/docs/api/openapi.yml
 SKAFF := bin/skaff-$(SKAFF_VERSION)
 APICLIENT_DIR := internal/apiclient
