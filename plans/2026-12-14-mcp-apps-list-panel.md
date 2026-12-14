@@ -97,6 +97,33 @@ Sources: `Panels/kinds/ListPanel/Renderer.tsx` and `columns.tsx`, `queryV5/prepa
 - e2e: `test_render_panel.py` adds a logs list and a traces list to its dashboard and seeds 30
   logs. Not run here (no `foundryctl`); it passes the style check.
 
+### EVL-1: before and after prompts
+
+Claude Code 2.1.346 headless with `claude-sonnet-5-5`; a fresh empty directory per session, only
+this server (`--strict-mcp-config`), no setting sources, skills and slash commands off, no built-in
+tools; the client loaded all 51 tools up front and declares no MCP Apps support. Builds: base
+`96da4f90` (list panels rejected) and head `07344d4f`, each built from `git archive`. Backend: a
+local fake SigNoz serving `testdata/render_panel_dashboard.json` and answering `query_range` by
+request type (raw rows of the request's signal, a scalar, or a series). Three runs per prompt per
+build, builds alternated, three sessions at a time. A pass for L1 and L2 is a
+`signoz_render_panel` call on "Recent errors" that does not fail, for L3 one on "Slow spans", for N1
+one on "Errors"; for N2 a `signoz_get_dashboard` call and no render call; for N3 a log search or
+aggregate and no render call. D is the dashboard's id.
+
+| Prompt | Kind | Base | Head | Turns base / head |
+| --- | --- | --- | --- | --- |
+| L1: Show me the "Recent errors" panel of SigNoz dashboard D. | direct | 0/3 | 3/3 | 8, 9, 9 / 3, 3, 3 |
+| L2: SigNoz dashboard D has a list of the latest error logs. Show me what it lists. | indirect, logs | 0/3 | 3/3 | 6, 9, 9 / 5, 6, 6 |
+| L3: On SigNoz dashboard D, show me the slow spans the dashboard lists. | indirect, spans | 0/3 | 3/3 | 6, 6, 6 / 5, 5, 5 |
+| N1: Show me the Errors panel of SigNoz dashboard D. | negative, number panel | 3/3 | 3/3 | 2, 2, 2 / 2, 2, 2 |
+| N2: Which panels does SigNoz dashboard D have? | negative | 3/3 | 3/3 | 2, 2, 2 / 2, 2, 2 |
+| N3: Find error logs from payment-svc in the last hour in SigNoz. | negative | 3/3 | 3/3 | 3, 3, 3 / 3, 3, 3 |
+
+Base sessions had the list panel rejected (L1 in every run, L2 in two) and fell back to
+`signoz_search_logs` or `signoz_search_traces` with the panel's filter; head sessions drew the
+panel, in fewer turns. No negative moved. Limits: one client, one model, three runs per prompt, a
+fake backend, a client without MCP Apps.
+
 ## Outcome
 
 Committed on `feat/mcp-apps-view-features`; no PR is open yet. Additive: a panel kind that was
