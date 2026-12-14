@@ -693,6 +693,12 @@ func (h *Handler) traceResult(ctx context.Context, payload map[string]any, webUR
 		payload["webUrl"] = webURL
 	}
 	res := structuredResultWithNotes(ctx, h.logger, encodeJSON(payload), notes...)
+	h.checkTraceResultSize(ctx, res)
+	return res
+}
+
+// checkTraceResultSize logs and notes a result over traceResultLimit, as a client counts it.
+func (h *Handler) checkTraceResultSize(ctx context.Context, res *mcp.CallToolResult) {
 	size := 0
 	for _, block := range res.Content {
 		if text, ok := mcp.AsTextContent(block); ok {
@@ -703,7 +709,6 @@ func (h *Handler) traceResult(ctx context.Context, payload map[string]any, webUR
 		h.logger.WarnContext(ctx, "Trace details result is over the size limit", slog.Int("size", size), slog.Int("limit", traceResultLimit))
 		appendNotes(ctx, h.logger, res, "This result exceeds the size target. Your client may shorten it.")
 	}
-	return res
 }
 
 func jsonKind(value any) string {

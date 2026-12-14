@@ -37,6 +37,9 @@ const (
 
 	panelUnknownReferenceMarker = "panel filter refers to a variable with no value in the request"
 
+	// panelRowsDriftMarker logs a list panel's result whose rows this tool cannot find.
+	panelRowsDriftMarker = "list panel result has no rows array where SigNoz's raw result keeps one"
+
 	// panelListLimit caps the panels and values an error text lists.
 	panelListLimit = 40
 
@@ -303,6 +306,7 @@ func (h *Handler) handleRenderPanel(ctx context.Context, req mcp.CallToolRequest
 	if errResult != nil {
 		return errResult, nil
 	}
+	rowPage.variables = len(variables) > 0
 
 	request := map[string]any{
 		"schemaVersion":  "v1",
@@ -358,7 +362,11 @@ func (h *Handler) handleRenderPanel(ctx context.Context, req mcp.CallToolRequest
 	}
 	if drawing.rows {
 		var rowNotes []string
-		result, rowNotes = fitListRows(result, rowPage)
+		var readable bool
+		result, rowNotes, readable = fitListRows(result, rowPage)
+		if !readable {
+			h.logger.WarnContext(ctx, panelRowsDriftMarker, slog.String("dashboardId", dashboardID), slog.String("panel", panelID))
+		}
 		notes = append(notes, rowNotes...)
 	}
 	payload, err := json.Marshal(result)
@@ -372,7 +380,11 @@ func (h *Handler) handleRenderPanel(ctx context.Context, req mcp.CallToolRequest
 	if mcpapps.SupportOf(ctx) == mcpapps.SupportAbsent {
 		notes = append(notes, chartNotShownNote)
 	}
-	return structuredResultWithNotes(ctx, h.logger, payload, notes...), nil
+	res := structuredResultWithNotes(ctx, h.logger, payload, notes...)
+	if drawing.rows {
+		h.checkTraceResultSize(ctx, res)
+	}
+	return res, nil
 }
 
 // decodeSavedDashboard reads the dashboard out of SigNoz's response, with or
@@ -1001,7 +1013,9 @@ type panelRowPage struct {
 	signal string
 	limit  int
 	offset int
-	notes  []string
+	// variables is set when the request carries dashboard variables, which the search tools cannot.
+	variables bool
+	notes     []string
 }
 
 // pageListPanel sends a list panel's request as the SigNoz UI does
@@ -1068,7 +1082,10 @@ func orderListByID(spec map[string]any) {
 // fitListRows keeps a list panel's result within the trace details budget:
 // each value cut to panelRowValueCut characters, then the leading rows that fit.
 // The result says how many rows came back and where the next ones start.
-func fitListRows(result panelResult, page panelRowPage) (panelResult, []string) {
+func fitListRows(result panelResult, page panelRowPage) (panelResult, []string, bool) {
+	if _, known := countQueryRangeRows(result.Result); !known {
+		return result, []string{"This list panel's result does not hold its rows where SigNoz's raw result keeps them, so this tool cannot say how many came back."}, false
+	}
 	envelope := decodeTraceObject(result.Result)
 	data, _ := envelope["data"].(map[string]any)
 	inner, _ := data["data"].(map[string]any)
@@ -1095,7 +1112,8 @@ func fitListRows(result panelResult, page panelRowPage) (panelResult, []string) 
 	result.Result = encodeJSON(envelope)
 	// Room for the rows: the budget less the rest of the result and its pagination.
 	result.Pagination = &panelRowPagination{HasMore: true, RowsReturned: returned, RowsShown: returned, Limit: page.limit, NextOffset: page.offset + returned}
-	room := traceResultLimit - traceNoteRoom - clientLen(encodeJSON(result))
+	// The sample of cut values is added after the rows are fitted; it takes at most a sixth of the note room.
+	room := traceResultLimit - traceNoteRoom - traceNoteRoom/6 - clientLen(encodeJSON(result))
 	var cut traceCuts
 	shown := 0
 	size := 0
@@ -1137,11 +1155,16 @@ func fitListRows(result panelResult, page panelRowPage) (panelResult, []string) 
 		if page.signal == "logs" {
 			search = "signoz_search_logs"
 		}
-		notes = append(notes, fmt.Sprintf("More rows may exist. To read them, call signoz_execute_builder_query with this result's query and the query's offset set to %d, or %s with the panel's filter over the same window; dashboard.webUrl opens the dashboard in SigNoz.", result.Pagination.NextOffset, search))
+		// The search tools take no variables, and SigNoz answers a filter that names one with no rows.
+		other := fmt.Sprintf(", or %s with the panel's filter over the same window", search)
+		if page.variables {
+			other = ", which carries the dashboard's variables"
+		}
+		notes = append(notes, fmt.Sprintf("More rows may exist. To read them, call signoz_execute_builder_query with this result's query and the query's offset set to %d%s; dashboard.webUrl opens the dashboard in SigNoz.", result.Pagination.NextOffset, other))
 	}
 	if len(cut) > 0 {
 		result.TruncatedFields, result.TruncatedCount = cut.sample(), len(cut)
 		notes = append(notes, fmt.Sprintf("Values over %d characters are cut, ending in a marker with their length: %s. signoz_execute_builder_query with this result's query returns them whole.", panelRowValueCut, cut.list()))
 	}
-	return result, notes
+	return result, notes, true
 }

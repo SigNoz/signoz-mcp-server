@@ -1010,13 +1010,13 @@ test("a number panel and a top list draw and color their first value only", () =
 	assert.deepEqual(table.remarks, []);
 });
 
-test("a chart with one bucket spans that bucket, also when a zoom shows one bucket", () => {
+test("a chart with one bucket spans that bucket, and a zoomed chart spans the zoom", () => {
 	const one = { times: [1_800_000_000] };
 	const two = { times: [1_800_000_000, 1_800_000_060] };
 	assert.deepEqual(timeAxisRange(one, null, 60, false), [1_799_999_970, 1_800_000_030]);
 	assert.deepEqual(timeAxisRange(two, null, 60, false), [1_800_000_000, 1_800_000_060]);
-	// A zoom to one bucket, beside a chart with two buckets in the range.
-	assert.deepEqual(timeAxisRange(two, { from: 1_800_000_060, to: 1_800_000_060 }, 60, false), [1_800_000_030, 1_800_000_090]);
+	// A zoom's range, never the whole one: a chart with coarser buckets can show one bucket of it.
+	assert.deepEqual(timeAxisRange({ times: [1_800_000_000, 1_800_000_060, 1_800_000_120] }, { from: 1_800_000_060, to: 1_800_000_120 }, 60, false), [1_800_000_060, 1_800_000_120]);
 	// A bar is centered on its bucket, so a bar chart always leaves half a bucket at each end.
 	assert.deepEqual(timeAxisRange(two, null, 60, true), [1_799_999_970, 1_800_000_090]);
 	assert.deepEqual(timeAxisRange(one, null, 60, true), [1_799_999_970, 1_800_000_030]);

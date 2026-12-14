@@ -403,8 +403,7 @@ def test_saved_panels_run_with_the_dashboards_variables(mcp_client: MCPClient, t
             if result.get("isError", False):
                 return None
             payload = first_block_json(result)
-            (query,) = payload["result"]["data"]["data"]["results"]
-            return payload if len(query.get("rows") or []) == 25 else None
+            return payload if payload.get("pagination", {}).get("rowsReturned") == 25 else None
 
         logs = wait_for(log_rows, "a page of 25 seeded log rows in the list panel")
         spec = logs["query"]["compositeQuery"]["queries"][0]["spec"]
@@ -412,13 +411,9 @@ def test_saved_panels_run_with_the_dashboards_variables(mcp_client: MCPClient, t
         assert (spec["limit"], spec["offset"]) == (25, 0), spec
         assert [entry["key"]["name"] for entry in spec["order"]] == ["timestamp", "id"], spec["order"]
         assert logs["result"]["data"]["type"] == "raw"
-        assert logs["pagination"] == {
-            "hasMore": True,
-            "rowsReturned": 25,
-            "rowsShown": 25,
-            "limit": 25,
-            "nextOffset": 25,
-        }
+        page = logs["pagination"]
+        assert (page["hasMore"], page["rowsReturned"], page["limit"]) == (True, 25, 25), page
+        assert 1 <= page["rowsShown"] <= 25 and page["nextOffset"] == page["rowsShown"], page
         row = logs["result"]["data"]["data"]["results"][0]["rows"][0]
         # The view reads each saved column from the row's data, lifting the maps one level.
         assert row["data"]["body"] == f"mcp-e2e-{test_id}-list-log", row

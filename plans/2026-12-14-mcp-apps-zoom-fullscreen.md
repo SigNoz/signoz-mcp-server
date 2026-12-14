@@ -107,9 +107,10 @@ change before this one).
 
 - The chart PR gave a chart of one bucket an axis one bucket wide (`singleBucketRange`) as a
   constant range. uPlot calls a scale's range on every `setScale`, so a constant would undo a zoom.
-  It became `timeAxisRange(min, max, step, bars)`, the x range of every chart: half a bucket each
-  side when the shown buckets are one (a one-bucket chart or a zoom to one bucket, which `zoomTo`
-  allows on a chart beside one with two) or when the chart is bars. One test covers both.
+  It became `timeAxisRange`, the x range of every chart: the zoom's range when zoomed, else the
+  chart's first to last bucket, with half a bucket each side for a chart of one bucket or of bars.
+  `zoomTo` needs two buckets inside the drag on some chart, so a zoom never spans one bucket; a
+  chart with coarser buckets can show one bucket of a zoom, and it spans the zoom's range.
 - Corrected after drawing it: the first version read the shown range from uPlot's `min` and
   `max`, but uPlot widens a lone time by 86,400 / 0.001 seconds (about 2.7 years) before it calls
   the range, so a one-bucket chart still had an axis years wide (drawn in headless Chromium).

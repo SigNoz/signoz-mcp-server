@@ -360,10 +360,12 @@
 	font-weight: var(--font-weight-semibold);
 }
 
+/* Every slice stays in view: the legend is the one place each share reads without hover. */
 .pie-legend {
 	flex-direction: column;
 	flex-wrap: nowrap;
-	max-height: 240px;
+	max-height: none;
+	overflow: visible;
 }
 
 .pie-item {

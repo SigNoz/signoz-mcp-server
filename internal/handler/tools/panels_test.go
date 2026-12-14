@@ -624,7 +624,9 @@ func TestRenderPanel_ListPanelRowsStayWithinTheSizeLimit(t *testing.T) {
 	require.Equal(t, 4*shown, payload.TruncatedFieldCount)
 	notes := strings.Join(structuredNotes(t, result), "\n")
 	require.Contains(t, notes, fmt.Sprintf("SigNoz returned 25 rows; the first %d fit this result's size limit.", shown))
-	require.Contains(t, notes, fmt.Sprintf("call signoz_execute_builder_query with this result's query and the query's offset set to %d, or signoz_search_logs", shown))
+	// The panel's filter names a variable, which the search tools cannot carry: the next call is the query's own.
+	require.Contains(t, notes, fmt.Sprintf("call signoz_execute_builder_query with this result's query and the query's offset set to %d, which carries the dashboard's variables;", shown))
+	require.NotContains(t, notes, "signoz_search_logs")
 	require.Contains(t, notes, "Values over 500 characters are cut")
 	require.Contains(t, notes, traceNotShownNote[:40])
 
@@ -675,4 +677,14 @@ func TestRenderPanel_ListPanelSaysHowManyRowsCameBack(t *testing.T) {
 	require.False(t, result.IsError, allTextBlocks(result))
 	order := (*sent)[0]["compositeQuery"].(map[string]any)["queries"].([]any)[0].(map[string]any)["spec"].(map[string]any)["order"]
 	requireJSONEqual(t, `[{"key":{"name":"severity_text"},"direction":"asc"},{"key":{"name":"id"},"direction":"asc"}]`, order)
+
+	// Rows SigNoz keeps under another key are not an empty list: the result says so, and the server logs it.
+	h, moved, _ := panelCatalogAnswering(t, dashboard, `{"status":"success","data":{"type":"raw","meta":{},"data":{"results":[{"queryName":"A","items":[]}]}}}`)
+	var logs bytes.Buffer
+	h.logger = slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelWarn}))
+	result = renderPanel(t, moved, panelArguments("slow-spans", ""))
+	require.False(t, result.IsError, allTextBlocks(result))
+	require.NotContains(t, allTextBlocks(result), "SigNoz returned no rows")
+	require.Contains(t, structuredNotes(t, result), "This list panel's result does not hold its rows where SigNoz's raw result keeps them, so this tool cannot say how many came back.")
+	require.Contains(t, logs.String(), panelRowsDriftMarker)
 }

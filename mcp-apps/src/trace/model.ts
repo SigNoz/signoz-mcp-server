@@ -353,7 +353,7 @@ function buildTrace(envelope: Json, inputTraceId: string): View {
 	if (focus !== null) {
 		const shown = spans[focus];
 		notes.push(
-			`The waterfall opens on ${shown.service}: ${shown.name}, with ${plural(ancestors.length, "parent", "parents")} above it and ${formatNumber(items.length, undefined, "exact")} of the ${formatNumber(below ?? items.length, undefined, "exact")} spans below it. ` +
+			`The waterfall opens on ${shown.service}: ${shown.name}, with ${plural(ancestors.length, "parent", "parents")} above it and ${(below ?? items.length) === 0 ? "no spans below it" : `${formatNumber(items.length, undefined, "exact")} of the ${formatNumber(below ?? items.length, undefined, "exact")} spans below it`}. ` +
 				`The trace has ${plural(totalSpans, "span", "spans")}; the other ${formatNumber(missing, undefined, "exact")} are not loaded, and this view cannot load them.`,
 		);
 	} else if (missing > 0) {

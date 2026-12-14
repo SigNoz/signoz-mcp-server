@@ -58,8 +58,12 @@ with a saved limit gets no pager), `queryV5/buildQueryRangeRequest.ts` (`withLis
   (`hasMore`, `rowsReturned`, `rowsShown`, `limit`, `nextOffset`) says what came back. `hasMore`
   is set when rows were dropped, when SigNoz returned a `nextCursor`, or when it returned as many
   rows as the limit. A note names the next call: `signoz_execute_builder_query` with the result's
-  `query` and its offset set to `nextOffset` (a test runs it), `signoz_search_logs` or
-  `signoz_search_traces` with the panel's filter, or the dashboard's `webUrl`.
+  `query` and its offset set to `nextOffset` (a test runs it), or the dashboard's `webUrl`; and only
+  when the request carries no dashboard variables, `signoz_search_logs` or `signoz_search_traces`
+  with the panel's filter, because those tools take no variables and SigNoz answers a filter that
+  names one with no rows (changed in review). A result whose rows are not where SigNoz's raw result
+  keeps them logs a WARN (`panelRowsDriftMarker`) and says so instead of reading as no rows, and a
+  list result over the budget is logged and noted as a trace details result is.
 - Rows are not cut down to the panel's columns: the model gets SigNoz's rows, bounded, and the
   view picks the columns.
 

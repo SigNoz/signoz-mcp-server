@@ -223,7 +223,11 @@ func (h *Handler) renderTraceAroundSpan(ctx context.Context, client signozclient
 
 	more := int64(len(shown)) < total
 	payload["pagination"] = traceRenderPagination(more, map[string]any{"traceId": traceID, "spanId": spanID, "scope": "descendants"}, len(shown))
-	words := fmt.Sprintf("span holds span %s with its attributes and events, ancestors its parents from the root down, and items %d of the %d spans below it, in tree order. Spans beside this path are not loaded; the trace has %v spans.", spanID, len(shown), total, summary["totalSpansCount"])
+	holds := fmt.Sprintf("items %d of the %d spans below it, in tree order", len(shown), total)
+	if total == 0 {
+		holds = "items is empty: no span is below it"
+	}
+	words := fmt.Sprintf("span holds span %s with its attributes and events, ancestors its parents from the root down, and %s. Spans beside this path are not loaded; the trace has %v spans.", spanID, holds, summary["totalSpansCount"])
 	if int64(len(parents)) < ancestorTotal {
 		words += fmt.Sprintf(" ancestors holds the nearest %d of its %d parents; the ones above them are not loaded.", len(parents), ancestorTotal)
 	}

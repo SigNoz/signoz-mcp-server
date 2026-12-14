@@ -262,6 +262,7 @@ test("a parent list cut below the root starts the waterfall there and says the s
 	assert.equal(view.spans[0].missingParent, false);
 	assert.match(rowLabel(view.spans[0], "en-US"), /its parent span is not loaded/);
 	assert.ok(view.notes.includes("The waterfall starts below the root: the spans above its first span are not loaded."));
+	assert.match(view.notes[0], /with 1 parent above it and no spans below it\. /);
 	assert.equal(Object.fromEntries(spanDetails(view.spans[0], view, "en-US"))["Parent span ID"], "q (not loaded)");
 });
 
