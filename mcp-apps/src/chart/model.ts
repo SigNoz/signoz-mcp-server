@@ -188,7 +188,7 @@ export type Cell = string | number | null;
  * How the rows of a scalar result read best: headline numbers, one bar per
  * row, or a table.
  */
-export type Form = "stat" | "bars" | "table";
+export type Form = "stat" | "bars" | "table" | "donut";
 
 /** The rows one query returned, or every query's rows when SigNoz merged them. */
 export interface Section {
@@ -209,6 +209,25 @@ export interface Section {
 	colors: (string | null)[][];
 	/** What the reader should know about how the section is drawn. */
 	remarks: string[];
+	/** A saved pie chart panel's slices, for a donut section. */
+	pie?: PieChart;
+}
+
+/** One slice of a saved pie chart panel, as the SigNoz UI makes it (preparePieData). */
+export interface PieSlice {
+	/** The name the SigNoz UI gives the slice: what its legend shows, and the key of its saved color. */
+	label: string;
+	value: number;
+	/** The color the panel saves for the slice, or null for the view's own. */
+	color: string | null;
+	/** Place in the order the UI lists slices: the legend's order, and the view's color slot. */
+	index: number;
+}
+
+export interface PieChart {
+	slices: PieSlice[];
+	unit: Unit;
+	decimals: Decimals;
 }
 
 /** The time a call covered, as far as its arguments say. */
@@ -1030,6 +1049,21 @@ function buildScalarView(call: ToolInput, requestedTitle: string, data: Json, wa
 	sections.sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
 
 	const savedTitle = saved?.title ?? "";
+	if (saved?.kind === PIE_PANEL) {
+		// The donut is drawn from every row, in the order SigNoz returned the results; the data table lists them.
+		const { slices, dropped } = pieSlices(entries, saved);
+		const remarks: string[] = [];
+		if (slices.length === 0) {
+			remarks.push("No value of the result is above zero, so there is no pie to draw, as in SigNoz. The data table has the values.");
+		} else if (dropped > 0) {
+			remarks.push(`${dropped === 1 ? "One value of the result is" : `${dropped} values of the result are`} zero, below zero, or not a number, so ${dropped === 1 ? "it is" : "they are"} not a slice, as in SigNoz. The data table has ${dropped === 1 ? "it" : "them"}.`);
+		}
+		if (sections.length === 0 && slices.length === 0) {
+			return { kind: "empty", title: requestedTitle || savedTitle || defaultTitle(call, []), context, details, warnings, notes };
+		}
+		const pie: Section = { id: "pie", title: requestedTitle || savedTitle, form: "donut", columns: [], rows: [], totalRows: slices.length, paints: [], colors: [], remarks, pie: { slices, unit: saved.unit ?? "", decimals: saved.decimals } };
+		return { kind: "scalar", title: requestedTitle || savedTitle || defaultTitle(call, []), sections: [pie], tables: sections, context, details, omittedSections: 0, window: windowOf(source, notes), warnings, notes };
+	}
 	const number = saved?.kind === NUMBER_PANEL ? numberSection(built, saved) : null;
 	if (sections.length === 0 || (saved?.kind === NUMBER_PANEL && number === null)) {
 		return { kind: "empty", title: requestedTitle || savedTitle || defaultTitle(call, []), context, details, warnings, notes };
@@ -1047,6 +1081,189 @@ function buildScalarView(call: ToolInput, requestedTitle: string, data: Json, wa
 		warnings,
 		notes,
 	};
+}
+
+/**
+ * The slices of a saved pie chart panel, as the SigNoz UI makes them
+ * (PieChartPanel/prepareData.ts): in the order SigNoz returned the results,
+ * one per row and value column, named after the row's groups (after the
+ * column too when the query has several), with the color the panel saves
+ * under that name. A value that is not a number above zero is no slice;
+ * dropped counts them.
+ */
+export function pieSlices(entries: Json[], saved: Saved): { slices: PieSlice[]; dropped: number } {
+	const slices: PieSlice[] = [];
+	let dropped = 0;
+	for (const entry of entries) {
+		const columns = asArray(entry.columns).filter(isObject);
+		const values = columns.map((column, position) => ({ column, position })).filter(({ column }) => column.columnType === "aggregation");
+		if (values.length === 0) {
+			continue;
+		}
+		const table = asString(entry.queryName);
+		const legend = asString(saved.queries.get(table)?.legend);
+		for (const row of asArray(entry.data).filter(Array.isArray) as unknown[][]) {
+			const labels: [string, string][] = [];
+			columns.forEach((column, position) => {
+				if (column.columnType !== "aggregation" && row[position] !== null && row[position] !== undefined) {
+					labels.push([asString(column.name), String(row[position])]);
+				}
+			});
+			const group = labels.map(([, value]) => value).join(", ");
+			for (const { column, position } of values) {
+				const name = signozColumnName(column, saved);
+				const label = values.length > 1 ? (group === "" ? name : `${group} · ${name}`) : (signozBaseLabel(labels, table, legend) ?? (group || table));
+				const value = Number(row[position]);
+				if (!Number.isFinite(value) || value <= 0) {
+					dropped += 1;
+					continue;
+				}
+				slices.push({ label, value, color: saved.colors.get(label) ?? null, index: slices.length });
+			}
+		}
+	}
+	return { slices, dropped };
+}
+
+/** The share at or under which a slice folds into Other, the most slices drawn, and Other's fewest members (groupPieSlices). */
+const PIE_MIN_SHARE = 0.01;
+const PIE_MAX_SLICES = 15;
+const PIE_MIN_OTHER = 2;
+/** A slice's label is drawn outside it above this share, cut past this many characters (PieArc). */
+const PIE_LABEL_SHARE = 0.03;
+const PIE_LABEL_LENGTH = 15;
+/** The gap between slices, in radians, and the hole's share of the radius (Pie, geometry.ts). */
+const PIE_PAD = 0.01;
+const PIE_HOLE = 0.6;
+/** Labels sit at 1.3 radii, with 22 px kept for their two lines (geometry.ts), and here 76 px for their width. */
+const PIE_LABEL_RADIUS = 1.3;
+const PIE_LABEL_HEIGHT = 22;
+const PIE_LABEL_WIDTH = 76;
+/** About how wide a character of a 10 px label is, to keep labels from overlapping. */
+const PIE_LABEL_CHAR = 5.5;
+
+export interface DonutArc {
+	/** The slice's label, or "Other" for the slices folded into it. */
+	key: string;
+	/** What the arc's label reads: "Other (n)" for the folded slices. */
+	name: string;
+	value: number;
+	/** Of the shown slices' total. */
+	share: number;
+	color: string | null;
+	/** The slice's place in the UI's order, for the view's color slot; null for Other. */
+	index: number | null;
+	/** The slices folded into Other, largest first. */
+	members: PieSlice[];
+	/** Radians clockwise from 12 o'clock, before the gap between slices. */
+	start: number;
+	end: number;
+	/** The SVG path of the arc, around the donut's center. */
+	path: string;
+	/** The label drawn outside the arc, cut as the UI cuts it, or null for a slice too thin for one. */
+	label: { text: string; x: number; y: number; line: [number, number, number, number, number, number]; anchor: "start" | "end" } | null;
+}
+
+export interface Donut {
+	arcs: DonutArc[];
+	/** The shown slices' total, which the center shows. */
+	total: number;
+	radius: number;
+	inner: number;
+	/** Each slice in the UI's order: its share of the shown total, null when hidden, and whether it is folded into Other. */
+	legend: { slice: PieSlice; share: number | null; hidden: boolean; folded: boolean }[];
+}
+
+/**
+ * The donut of a pie chart panel in a width × height box, as the SigNoz UI
+ * draws it: hidden slices left out first, then slices at or under 1% of the
+ * rest, or past the 14th largest, folded into one Other when that folds two
+ * or more (groupPieSlices); arcs largest first with Other last (compareSlices),
+ * clockwise from 12 o'clock; a hole of 0.6 radii; a label outside each slice
+ * over 3%. The radius leaves room for the labels, as getDonutGeometry does,
+ * and for their width too.
+ */
+export function donut(slices: PieSlice[], hidden: ReadonlySet<string>, width: number, height: number): Donut {
+	const shown = slices.filter((slice) => !hidden.has(slice.label));
+	const total = shown.reduce((sum, slice) => sum + slice.value, 0);
+	const sorted = [...shown].sort((a, b) => b.value - a.value);
+	const above = sorted.filter((slice) => slice.value / total > PIE_MIN_SHARE).length;
+	const kept = Math.min(above || PIE_MAX_SLICES - 1, PIE_MAX_SLICES - 1);
+	const folded = sorted.slice(kept).length >= PIE_MIN_OTHER ? sorted.slice(kept) : [];
+	const groups: Omit<DonutArc, "start" | "end" | "path" | "label">[] = shown
+		.filter((slice) => !folded.includes(slice))
+		.map((slice) => ({ key: slice.label, name: slice.label, value: slice.value, share: total > 0 ? slice.value / total : 0, color: slice.color, index: slice.index, members: [] }));
+	if (folded.length > 0) {
+		const value = folded.reduce((sum, slice) => sum + slice.value, 0);
+		groups.push({ key: "Other", name: `Other (${folded.length})`, value, share: total > 0 ? value / total : 0, color: null, index: null, members: folded });
+	}
+	groups.sort((a, b) => Number(a.index === null) - Number(b.index === null) || b.value - a.value);
+
+	const radius = Math.max(0, Math.min((height / 2 - PIE_LABEL_HEIGHT) / PIE_LABEL_RADIUS, (width / 2 - PIE_LABEL_WIDTH) / PIE_LABEL_RADIUS));
+	const inner = radius * PIE_HOLE;
+	// As d3's pie: each slice gets its share of the circle less the gaps, and a gap after it.
+	const pad = Math.min((2 * Math.PI) / Math.max(1, groups.length), PIE_PAD);
+	const scale = total > 0 ? (2 * Math.PI - groups.length * pad) / total : 0;
+	let at = 0;
+	const point = (angle: number, r: number): [number, number] => [Math.sin(angle) * r, -Math.cos(angle) * r];
+	const round = (value: number): number => Math.round(value * 100) / 100;
+	const arcs = groups.map((group): DonutArc => {
+		const start = at;
+		const end = at + group.value * scale + pad;
+		at = end;
+		const [a0, a1] = [start + pad / 2, end - pad / 2];
+		const large = a1 - a0 > Math.PI ? 1 : 0;
+		const [ox0, oy0] = point(a0, radius);
+		const [ox1, oy1] = point(a1, radius);
+		const [ix1, iy1] = point(a1, inner);
+		const [ix0, iy0] = point(a0, inner);
+		const path = `M${round(ox0)},${round(oy0)}A${round(radius)},${round(radius)},0,${large},1,${round(ox1)},${round(oy1)}L${round(ix1)},${round(iy1)}A${round(inner)},${round(inner)},0,${large},0,${round(ix0)},${round(iy0)}Z`;
+		let label: DonutArc["label"] = null;
+		if (group.share > PIE_LABEL_SHARE) {
+			const middle = (start + end) / 2;
+			const [cx, cy] = point(middle, (radius + inner) / 2);
+			const [lx, ly] = point(middle, radius * 1.1);
+			const [tx, ty] = point(middle, radius * PIE_LABEL_RADIUS);
+			const text = group.name.length > PIE_LABEL_LENGTH ? `${group.name.slice(0, 12)}...` : group.name;
+			label = { text, x: round(tx), y: round(ty), line: [round(cx), round(cy), round(lx), round(ly), round(tx), round(ty)], anchor: Math.sin(middle) > 0 ? "start" : "end" };
+		}
+		return { ...group, start, end, path, label };
+	});
+
+	// Here, unlike the SigNoz UI, a label that would overlap a larger slice's is left out: the legend has every value.
+	const placed: [number, number, number, number][] = [];
+	for (const arc of arcs) {
+		if (!arc.label) {
+			continue;
+		}
+		const wide = Math.min(arc.label.text.length, PIE_LABEL_LENGTH) * PIE_LABEL_CHAR;
+		const box: [number, number, number, number] = [arc.label.anchor === "start" ? arc.label.x : arc.label.x - wide, arc.label.y - 13, wide, 26];
+		if (placed.some(([x, y, w, h]) => box[0] < x + w && x < box[0] + box[2] && box[1] < y + h && y < box[1] + box[3])) {
+			arc.label = null;
+			continue;
+		}
+		placed.push(box);
+	}
+
+	const legend = slices.map((slice) => ({ slice, share: hidden.has(slice.label) || total <= 0 ? null : slice.value / total, hidden: hidden.has(slice.label), folded: folded.includes(slice) }));
+	return { arcs, total, radius, inner, legend };
+}
+
+/** The size of the total in the donut's hole: smaller as the text grows, never past the hole (getScaledFontSize). */
+export function donutTotalSize(text: string, radius: number, inner: number): number {
+	const base = radius * 0.3;
+	if (text === "") {
+		return base;
+	}
+	return Math.min(base * Math.max(0.3, 1 - (text.length - 3) * 0.09), inner * 0.9);
+}
+
+/** A share of a pie's total as the legend reads it. */
+export function shareText(share: number, locale?: string): string {
+	if (share > 0 && share < 0.001) {
+		return "<0.1%";
+	}
+	return new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 1 }).format(share);
 }
 
 /**

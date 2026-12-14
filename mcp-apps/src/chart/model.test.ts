@@ -11,8 +11,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { DEFAULT_FILL_OPACITY, MAX_PANELS, MAX_ROWS, MAX_SERIES_PER_PANEL, bridgeNote, bucketsWithin, buildView, chartLabel, cursorBucket, durationSeconds, emptyNote, modeAfterChange, modeAnswered, nextBucket, partialNote, plotPanel, ruleText, screenControl, timeAxisRange, unitForExpression, verdictText, zoomText, zoomTo } from "./model.ts";
-import type { Paint, Panel, ToolInput, ToolResult, View } from "./model.ts";
+import { DEFAULT_FILL_OPACITY, MAX_PANELS, MAX_ROWS, MAX_SERIES_PER_PANEL, bridgeNote, bucketsWithin, buildView, chartLabel, cursorBucket, donut, donutTotalSize, durationSeconds, emptyNote, modeAfterChange, modeAnswered, nextBucket, partialNote, plotPanel, ruleText, screenControl, shareText, timeAxisRange, unitForExpression, verdictText, zoomText, zoomTo } from "./model.ts";
+import type { DonutArc, Paint, Panel, PieSlice, ToolInput, ToolResult, View } from "./model.ts";
 
 interface Fixture {
 	tool: string;
@@ -1537,32 +1537,188 @@ test("a table threshold colors only the column it names, compared in that column
 	);
 });
 
-test("a pie chart panel's rows take the colors saved for its slices", () => {
+test("a saved pie chart panel is a donut of its slices, named and ordered as SigNoz lists them, with their saved colors", () => {
 	const view = scalar(
 		withPanel("18-panel-top-list", (payload) => {
 			payload.panel.kind = "signoz/PieChartPanel";
 			payload.panel.options = { legend: { customColors: { '{service.name="cart-svc"}': "#eccd03" } } };
 		}),
 	);
+	const [section] = view.sections;
+	assert.equal(section.form, "donut");
+	assert.deepEqual(section.pie?.slices, [
+		{ label: '{service.name="checkout-svc"}', value: 19_090_528, color: null, index: 0 },
+		{ label: '{service.name="cart-svc"}', value: 5_923_249, color: "#eccd03", index: 1 },
+		{ label: '{service.name="payment-svc"}', value: 234_110, color: null, index: 2 },
+	]);
+	assert.deepEqual(section.remarks, []);
+	// The data table keeps every row, colored as before.
 	assert.deepEqual(
-		view.sections[0].colors.map((row) => row[1]),
+		view.tables[0].colors.map((row) => row[1]),
 		[null, "#eccd03", null],
 	);
-	assert.deepEqual(view.sections[0].paints.flat(), [null, null, null, null, null, null]);
 
-	// A pie with two value columns is a table here, and SigNoz names each slice after its group and its column.
+	// A query with two value columns names each slice after its group and its column, as SigNoz does.
 	const [two] = scalar(
 		withPanel("19-panel-table-merged", (payload) => {
 			payload.panel.kind = "signoz/PieChartPanel";
 			payload.panel.options = { legend: { customColors: { "cart-svc · Requests": "#112233", "cart-svc · p99": "#445566" } } };
 		}),
 	).sections;
-	assert.equal(two.form, "table");
-	assert.deepEqual(two.colors, [
-		[null, null, null],
-		[null, "#112233", "#445566"],
-		[null, null, null],
-	]);
+	assert.equal(two.form, "donut");
+	assert.deepEqual(
+		two.pie?.slices.map((slice) => [slice.label, slice.color]),
+		[
+			["checkout-svc · Requests", null],
+			["checkout-svc · p99", null],
+			["cart-svc · Requests", "#112233"],
+			["cart-svc · p99", "#445566"],
+			["payment-svc · Requests", null],
+			["payment-svc · p99", null],
+		],
+	);
+});
+
+test("a value of zero, below zero, or not a number is no slice, and the panel says so", () => {
+	const change =
+		(values: unknown[]) =>
+		(payload: Parameters<Parameters<typeof withPanel>[1]>[0]): void => {
+			payload.panel.kind = "signoz/PieChartPanel";
+			const table = payload.result.data.data.results[0] as unknown as { data: unknown[][] };
+			table.data = table.data.map((row, at) => [row[0], values[at]]);
+		};
+	const [some] = scalar(withPanel("18-panel-top-list", change([10, 0, -5]))).sections;
+	assert.deepEqual(
+		some.pie?.slices.map((slice) => slice.value),
+		[10],
+	);
+	assert.deepEqual(some.remarks, ["2 values of the result are zero, below zero, or not a number, so they are not a slice, as in SigNoz. The data table has them."]);
+
+	const none = scalar(withPanel("18-panel-top-list", change([0, null, "n/a"])));
+	assert.deepEqual(none.sections[0].pie?.slices, []);
+	assert.deepEqual(none.sections[0].remarks, ["No value of the result is above zero, so there is no pie to draw, as in SigNoz. The data table has the values."]);
+	assert.equal(none.tables[0].rows.length, 3);
+});
+
+/** Slices as pieSlices makes them, for the donut's geometry. */
+function slices(values: number[]): PieSlice[] {
+	return values.map((value, index) => ({ label: `s${index}`, value, color: null, index }));
+}
+
+test("slices at or under 1% of the total, or past the 14th largest, fold into Other, which closes the circle", () => {
+	// 20 slices: 16 of 6% and up, and 4 under 1%.
+	const many = donut(slices([...Array.from({ length: 16 }, (_, at) => 100 + at), 1, 1, 1, 1]), new Set(), 700, 280);
+	assert.equal(many.arcs.length, 15);
+	const other = many.arcs.at(-1) as DonutArc;
+	assert.equal(other.name, "Other (6)");
+	assert.equal(other.index, null);
+	// The two smallest of the 16 fold in too: no more than 14 slices are drawn beside Other.
+	assert.deepEqual(
+		other.members.map((member) => member.label),
+		["s1", "s0", "s16", "s17", "s18", "s19"],
+	);
+	assert.equal(other.value, 101 + 100 + 4);
+	assert.deepEqual(
+		many.legend.filter((entry) => entry.folded).map((entry) => entry.slice.label),
+		["s0", "s1", "s16", "s17", "s18", "s19"],
+	);
+
+	// Two slices at or under 1% fold, however few slices there are.
+	assert.deepEqual(
+		donut(slices([100, 100, 1, 1]), new Set(), 700, 280).arcs.map((arc) => arc.name),
+		["s0", "s1", "Other (2)"],
+	);
+	// One small slice alone does not make an Other.
+	assert.deepEqual(
+		donut(slices([100, 100, 1]), new Set(), 700, 280).arcs.map((arc) => arc.name),
+		["s0", "s1", "s2"],
+	);
+	// When no slice is over 1%, the 14 largest stay, so the donut is never one Other.
+	const flat = donut(slices(Array.from({ length: 200 }, () => 1)), new Set(), 700, 280);
+	assert.equal(flat.arcs.length, 15);
+	assert.equal(flat.arcs.at(-1)?.name, "Other (186)");
+});
+
+test("arcs run largest first, clockwise from 12 o'clock, with a label outside each slice over 3%", () => {
+	const shape = donut(
+		[
+			{ label: "small", value: 2, color: null, index: 0 },
+			{ label: "a very long service name", value: 60, color: "#123456", index: 1 },
+			{ label: "mid", value: 38, color: null, index: 2 },
+		],
+		new Set(),
+		700,
+		280,
+	);
+	assert.deepEqual(
+		shape.arcs.map((arc) => [arc.name, arc.share]),
+		[
+			["a very long service name", 0.6],
+			["mid", 0.38],
+			["small", 0.02],
+		],
+	);
+	assert.equal(shape.arcs[0].start, 0);
+	assert.ok(Math.abs((shape.arcs.at(-1) as DonutArc).end - 2 * Math.PI) < 1e-9);
+	assert.equal(shape.total, 100);
+	// A long name is cut as the SigNoz UI cuts it; a slice of 2% has no label.
+	assert.equal(shape.arcs[0].label?.text, "a very long ...");
+	assert.equal(shape.arcs[0].label?.anchor, "start");
+	assert.equal(shape.arcs[1].label?.anchor, "end");
+	assert.equal(shape.arcs[2].label, null);
+	// The hole is 0.6 of the radius, and the radius leaves room for the labels.
+	assert.equal(shape.inner, shape.radius * 0.6);
+	assert.equal(shape.radius, (140 - 22) / 1.3);
+	const narrow = donut(slices([1, 2]), new Set(), 320, 280);
+	assert.equal(narrow.radius, (160 - 76) / 1.3);
+	assert.ok(narrow.radius * 1.3 + 76 <= 160, "a label leaves a 320 px box");
+	// Labels never overlap: a smaller slice's label that would is left out, as the SigNoz UI does not.
+	const named = slices(Array.from({ length: 14 }, (_, at) => 1000 - at)).map((slice) => ({ ...slice, label: `{service.name="svc-${slice.index}"}` }));
+	const crowded = donut(named, new Set(), 360, 280);
+	const boxes = crowded.arcs.flatMap((arc) => (arc.label ? [[arc.label.anchor === "start" ? arc.label.x : arc.label.x - arc.label.text.length * 5.5, arc.label.y - 13, arc.label.text.length * 5.5, 26]] : []));
+	assert.ok(boxes.length > 0 && boxes.length < 14, String(boxes.length));
+	for (const [index, [x, y, w, h]] of boxes.entries()) {
+		for (const [ox, oy, ow, oh] of boxes.slice(0, index)) {
+			assert.ok(!(x < ox + ow && ox < x + w && y < oy + oh && oy < y + h), "two labels overlap");
+		}
+	}
+	// One slice is a whole ring, less the gap.
+	assert.match(donut(slices([5]), new Set(), 700, 280).arcs[0].path, /^M[\d.-]+,[\d.-]+A[\d.]+,[\d.]+,0,1,1,/);
+});
+
+test("a hidden slice leaves the donut, its total, and the shares of the others", () => {
+	const all = slices([50, 30, 20]);
+	const shown = donut(all, new Set(["s0"]), 700, 280);
+	assert.equal(shown.total, 50);
+	assert.deepEqual(
+		shown.arcs.map((arc) => [arc.key, arc.share]),
+		[
+			["s1", 0.6],
+			["s2", 0.4],
+		],
+	);
+	assert.deepEqual(
+		shown.legend.map((entry) => [entry.slice.label, entry.share, entry.hidden]),
+		[
+			["s0", null, true],
+			["s1", 0.6, false],
+			["s2", 0.4, false],
+		],
+	);
+	const none = donut(all, new Set(["s0", "s1", "s2"]), 700, 280);
+	assert.deepEqual([none.arcs, none.total], [[], 0]);
+});
+
+test("the total in the hole shrinks as it grows, and a share reads to a tenth of a percent", () => {
+	// Short text grows a little past the base size, as getScaledFontSize scales it.
+	assert.equal(donutTotalSize("123", 100, 60), 30);
+	assert.ok(Math.abs(donutTotalSize("42", 100, 60) - 32.7) < 1e-9);
+	assert.equal(donutTotalSize("19.09M", 100, 60), 30 * (1 - 3 * 0.09));
+	assert.equal(donutTotalSize("1234567890123456", 100, 60), 9);
+	assert.equal(donutTotalSize("12", 100, 20), 18);
+	assert.equal(shareText(0.6, "en-US"), "60%");
+	assert.equal(shareText(0.12345, "en-US"), "12.3%");
+	assert.equal(shareText(0.0004, "en-US"), "<0.1%");
 });
 
 test("only the series SigNoz marked partial is marked in a bucket", () => {

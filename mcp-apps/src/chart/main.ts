@@ -16,7 +16,7 @@ import uPlot from "uplot";
 
 import { formatFull, formatExact, formatNumber, formatStep, formatTableValue, formatTick, formatTimestamp, formatValue, formatWindow, isPlainUnit, isWrittenOut, unitLabel } from "./format.ts";
 import type { Locale } from "./format.ts";
-import { MAX_PANELS, TABLE_COLUMNS, bridgeNote, buildView, chartLabel, cursorBucket, emptyNote, modeAfterChange, modeAnswered, nextBucket, partialNote, pendingTitle, plotPanel, ruleText, screenControl, timeAxisRange, verdictText, zoomText, zoomTo } from "./model.ts";
+import { MAX_PANELS, TABLE_COLUMNS, bridgeNote, buildView, chartLabel, cursorBucket, donut, donutTotalSize, emptyNote, modeAfterChange, modeAnswered, nextBucket, partialNote, pendingTitle, plotPanel, ruleText, screenControl, shareText, timeAxisRange, verdictText, zoomText, zoomTo } from "./model.ts";
 import type { DisplayMode, LineStyle, Paint, Panel, PanelState, PlotFill, Section, ToolInput, ToolResult, View, Zoom } from "./model.ts";
 
 /** Categorical color slots defined in styles.css. Later series share one gray. */
@@ -1270,6 +1270,125 @@ function bars(section: Section): { node: HTMLElement; destroy(): void } {
 	};
 }
 
+/** The donut's height inline and full screen; its width is the view's. */
+const DONUT_HEIGHT = 280;
+const DONUT_HEIGHT_FULL = 480;
+const SVG = "http://www.w3.org/2000/svg";
+
+function svg<K extends keyof SVGElementTagNameMap>(tag: K, attributes: Record<string, string | number>, text?: string): SVGElementTagNameMap[K] {
+	const node = document.createElementNS(SVG, tag);
+	for (const [name, value] of Object.entries(attributes)) {
+		node.setAttribute(name, String(value));
+	}
+	if (text !== undefined) {
+		node.textContent = text;
+	}
+	return node;
+}
+
+/**
+ * A saved pie chart panel as the SigNoz UI draws it: a donut with the shown
+ * total in its hole, a label outside each slice over 3%, and a legend whose
+ * entries hide and show slices. The legend also gives each slice's value and
+ * share in words, so neither color nor hover is needed to read it.
+ */
+function donutChart(section: Section): { node: HTMLElement; destroy(): void } {
+	const pie = section.pie as NonNullable<Section["pie"]>;
+	const host = el("div", "donut");
+	const figure = el("div", "donut-figure");
+	const list = el("ul", "legend pie-legend");
+	list.setAttribute("aria-label", "Slices, with each value and its share of the shown total. Select one to hide or show it.");
+	host.append(figure, list);
+	const value = (amount: number): string => formatValue(amount, pie.unit, where.locale, pie.decimals);
+	const colorOf = (index: number | null, saved: string | null): string => savedColor(saved) ?? (index === null ? "var(--color-border-primary)" : index < SERIES_SLOTS ? `var(--series-${index + 1})` : "var(--series-rest)");
+	let active: string | null = null;
+
+	function draw(): void {
+		const width = Math.max(host.clientWidth, 200);
+		const height = displayMode === "fullscreen" ? DONUT_HEIGHT_FULL : DONUT_HEIGHT;
+		const shape = donut(pie.slices, hidden, width, height);
+		const chart = svg("svg", { width, height, viewBox: `0 0 ${width} ${height}`, role: "img", class: "donut-svg" });
+		const words = shape.arcs.slice(0, 6).map((arc) => `${arc.name} ${value(arc.value)}, ${shareText(arc.share, where.locale)}`);
+		chart.setAttribute("aria-label", shape.arcs.length === 0 ? `Donut chart of ${section.title}: every slice is hidden.` : `Donut chart of ${section.title}, ${shape.arcs.length} ${shape.arcs.length === 1 ? "slice" : "slices"}, ${value(shape.total)} in all. ${words.join("; ")}.${shape.arcs.length > 6 ? " The legend lists the rest." : ""}`);
+		const group = svg("g", { transform: `translate(${width / 2},${height / 2})` });
+		for (const arc of shape.arcs) {
+			const slice = svg("g", { class: active !== null && active !== arc.key ? "arc dimmed" : "arc", "data-key": arc.key });
+			const path = svg("path", { d: arc.path });
+			path.style.fill = colorOf(arc.index, arc.color);
+			path.append(svg("title", {}, `${arc.name}: ${value(arc.value)}, ${shareText(arc.share, where.locale)}${arc.members.length > 0 ? `. ${arc.members.map((member) => member.label).join(", ")}` : ""}`));
+			slice.append(path);
+			if (arc.label) {
+				const [x1, y1, x2, y2, x3, y3] = arc.label.line;
+				slice.append(svg("polyline", { points: `${x1},${y1} ${x2},${y2} ${x3},${y3}`, class: "donut-leader" }));
+				slice.append(svg("text", { x: arc.label.x, y: arc.label.y - 8, dy: ".33em", "text-anchor": arc.label.anchor, class: "donut-label" }, arc.label.text));
+				slice.append(svg("text", { x: arc.label.x, y: arc.label.y + 8, dy: ".33em", "text-anchor": arc.label.anchor, class: "donut-label strong" }, value(arc.value)));
+			}
+			slice.addEventListener("mouseenter", () => focus(arc.key));
+			slice.addEventListener("mouseleave", () => focus(null));
+			group.append(slice);
+		}
+		if (shape.arcs.length > 0) {
+			const total = value(shape.total);
+			group.append(svg("text", { "text-anchor": "middle", "dominant-baseline": "central", class: "donut-total", "font-size": donutTotalSize(total, shape.radius, shape.inner).toFixed(1) }, total));
+		}
+		chart.append(group);
+		figure.replaceChildren(chart);
+		if (shape.arcs.length === 0) {
+			figure.append(el("p", "message", "Every slice is hidden. Select one in the legend to show it."));
+		}
+
+		list.replaceChildren(
+			...shape.legend.map(({ slice, share, hidden: off, folded }) => {
+				const item = el("li");
+				const button = el("button", "legend-item pie-item");
+				button.type = "button";
+				button.setAttribute("aria-pressed", String(!off));
+				const swatch = el("span", "key block");
+				swatch.style.setProperty("--key-color", folded ? colorOf(null, null) : colorOf(slice.index, slice.color));
+				const facts = off ? "hidden" : `${value(slice.value)} · ${shareText(share ?? 0, where.locale)}${folded ? " · in Other" : ""}`;
+				button.append(swatch, el("span", "legend-label", slice.label), el("span", "pie-facts", facts));
+				button.addEventListener("click", () => {
+					if (hidden.has(slice.label)) {
+						hidden.delete(slice.label);
+					} else {
+						hidden.add(slice.label);
+					}
+					draw();
+					const after = donut(pie.slices, hidden, width, height);
+					readout.textContent = `${slice.label} ${hidden.has(slice.label) ? "hidden" : "shown"}. The shown slices total ${value(after.total)}.`;
+					(list.querySelectorAll("button")[slice.index] as HTMLElement | undefined)?.focus();
+				});
+				const lead = folded ? "Other" : slice.label;
+				button.addEventListener("mouseenter", () => focus(off ? null : lead));
+				button.addEventListener("mouseleave", () => focus(null));
+				button.addEventListener("focus", () => focus(off ? null : lead));
+				button.addEventListener("blur", () => focus(null));
+				item.append(button);
+				return item;
+			}),
+		);
+	}
+
+	/** Dims every slice but one, as the SigNoz UI does on hover. */
+	function focus(key: string | null): void {
+		active = key;
+		for (const node of figure.querySelectorAll<SVGGElement>(".arc")) {
+			node.classList.toggle("dimmed", key !== null && node.getAttribute("data-key") !== key);
+		}
+	}
+
+	let width = -1;
+	const resize = new ResizeObserver(() => {
+		if (host.clientWidth !== width) {
+			width = host.clientWidth;
+			draw();
+		}
+	});
+	resize.observe(host);
+	draw();
+	return { node: host, destroy: () => resize.disconnect() };
+}
+
 function renderScalar(view: Extract<View, { kind: "scalar" }>): () => void {
 	const parts = view.context === "" ? [] : [view.context];
 	if (view.window) {
@@ -1308,6 +1427,12 @@ function renderScalar(view: Extract<View, { kind: "scalar" }>): () => void {
 			case "table":
 				block.append(scalarTable(section, false));
 				break;
+			case "donut": {
+				const chart = donutChart(section);
+				charts.push(chart);
+				block.append(chart.node);
+				break;
+			}
 		}
 		for (const remark of section.remarks) {
 			block.append(el("p", "panel-note", remark));

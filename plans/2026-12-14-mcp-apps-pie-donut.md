@@ -1,0 +1,89 @@
+# Plan: A Saved Pie Chart Panel Is a Donut
+
+Status: In Progress
+Issue:
+PR:
+
+## Context
+
+`signoz_render_panel` drew a pie chart panel as one horizontal bar per slice, or as headline
+numbers or a table when its result had no groups or several value columns. The SigNoz dashboard
+draws every pie chart panel as a donut. The reference is SigNoz/signoz at
+`3c09545476989bfc03d2f68ade1e2d15995802b5`, `frontend/src`.
+
+## Approach
+
+All in the chart view, still `chart-v5` (unreleased). The model decides the slices, what folds
+into Other, the arcs, their paths and labels, and the legend's words; `main.ts` draws an SVG and a
+legend of buttons. No library. The server and `signoz_render_chart` are unchanged: a query tool's
+result is never a pie.
+
+## Files to Modify
+
+- `mcp-apps/src/chart/model.ts` — `pieSlices`, `donut`, `donutTotalSize`, `shareText`; a pie
+  chart panel's view is one `donut` section with every table in the data table
+- `mcp-apps/src/chart/main.ts`, `styles.css` — the SVG donut and its legend
+- `mcp-apps/src/chart/model.test.ts` — the tests below
+- `README.md`, `mcp-apps/README.md` — the sentences that said a pie is drawn as bars
+- `internal/mcpapps/assets/chart.html` and the wire catalog's size and hash of the page
+
+## Key Decisions
+
+### 2026-12-14 — what the donut follows
+
+Sources: `pages/DashboardPage/DashboardContainer/Panels/kinds/PieChartPanel/prepareData.ts` and
+`Renderer.tsx`; `lib/visualization/charts/Pie/Pie.tsx`, `utils/groupPieSlices.ts`,
+`utils/slices.ts`, `utils/geometry.ts`, `utils/colors.ts`, `components/PieArc/PieArc.tsx`,
+`components/PieCenterLabel/PieCenterLabel.tsx`; `lib/visualization/charts/utils/otherGroup.ts`;
+`lib/getLabelName.ts`.
+
+- Slices (`preparePieData`): every table in response order, one slice per row and value column.
+  With one value column a slice is named as `getLabelName` names it (the legend filled in, the
+  query name with no groups, else `{key="value"}`), with several "group · column". The color is
+  the one saved under that name. A value that `Number()` does not read as above zero is no slice.
+- Hidden slices leave first, then `groupPieSlices`: slices at or under 1% of the rest, or past
+  the 14th largest, fold into one Other when two or more would; when none is over 1% the 14
+  largest stay. The arcs run largest first with Other last (`compareSlices`), clockwise from 12
+  o'clock, with a 0.01 radian gap; the hole is 0.6 of the radius (`getDonutGeometry`); a slice over
+  3% gets a label at 1.3 radii with a leader line, cut to 12 characters and "..." past 15
+  (`PieArc`); the hole shows the shown slices' total in the panel's unit, sized by
+  `getScaledFontSize`. Hovering a slice or its legend entry dims the others to 40% (`getFillColor`).
+- A pie chart panel with no groups or several value columns is a donut too, because the UI draws
+  it so; the brief kept today's drawing only where the UI agreed with it.
+- Every value is readable without color or hover: the legend lists each slice in the UI's order
+  with its name, value, and share of the shown total ("hidden", "in Other"), each entry is a
+  button that hides or shows the slice (`aria-pressed`), the SVG's accessible name lists the
+  largest slices, and the data table keeps every row.
+
+### 2026-12-14 — where it departs from the UI
+
+- Colors: the view's eight series colors in the UI's slice order, then one gray, and Other a
+  neutral border color; the UI hashes each slice's name into its palette.
+- Labels: one that would overlap a larger slice's label is left out (the legend has every value),
+  and the radius also leaves 76 px for a label's width, so labels stay inside a 360 px frame. The
+  UI draws every label over 3% and at 360 px they overlap (drawn).
+- Arcs: square corners and gaps of one angle at both radii; the UI rounds corners by 3 px.
+- No pinned tooltip or drilldown: a slice's SVG title gives its value and share.
+- No value above zero: the view keeps the data table and says so; the UI shows "No data".
+
+## Reference Links
+
+- SigNoz/signoz at `3c09545476989bfc03d2f68ade1e2d15995802b5`: the files named above
+
+## Verification
+
+- View tests (`npm test`, `npx tsc --noEmit`): a pie chart panel is a donut of its slices named
+  and ordered as SigNoz lists them with their saved colors, also with two value columns; zero,
+  negative, and unreadable values; the fold into Other (1% share, 14 largest, two or more, never
+  one Other); arc order, angles, label threshold and cut, hole, radius, non-overlapping labels; a
+  hidden slice; the hole's font size and the share's words. Each of eleven behaviors was undone
+  once and a named test failed.
+- Drawn in the local host (`AppBridge` of ext-apps 2.1.0, headless Chromium), light at 700 px and
+  dark at 360 px: the top list fixture as a pie (three slices, a saved color, hover, a hidden
+  slice, the data table), twenty services (Other of six, keyboard toggles), and two value columns
+  (Other of two). No page error, no outside request, no horizontal scroll at 360 px.
+
+## Outcome
+
+Committed on `feat/mcp-apps-view-features`; no PR is open yet. No server, tool, or schema change;
+SigNoz/agent-skills needs no companion change.

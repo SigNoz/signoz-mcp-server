@@ -328,6 +328,62 @@
 	white-space: nowrap;
 }
 
+/* A pie chart panel: the donut, then one legend row per slice with its value and share. */
+.donut-svg {
+	display: block;
+	overflow: visible;
+}
+
+.donut .arc {
+	transition: opacity 120ms ease;
+}
+
+/* Every slice but the one under the pointer or focus, as in the SigNoz UI. */
+.donut .arc.dimmed {
+	opacity: 0.4;
+}
+
+.donut-leader {
+	fill: none;
+	stroke: var(--color-text-secondary);
+	stroke-width: 1;
+}
+
+.donut-label {
+	fill: var(--color-text-primary);
+	font-size: 10px;
+}
+
+.donut-label.strong,
+.donut-total {
+	fill: var(--color-text-primary);
+	font-weight: var(--font-weight-semibold);
+}
+
+.pie-legend {
+	flex-direction: column;
+	flex-wrap: nowrap;
+	max-height: 240px;
+}
+
+.pie-item {
+	align-items: baseline;
+	text-align: left;
+}
+
+/* A slice's whole name, so it reads without hover. */
+.pie-item .legend-label {
+	overflow: visible;
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
+.pie-facts {
+	flex: none;
+	color: var(--color-text-secondary);
+	font-variant-numeric: tabular-nums;
+}
+
 /* The toggles under a chart share one row; what each opens goes under the row. */
 .extras {
 	margin-top: 12px;
