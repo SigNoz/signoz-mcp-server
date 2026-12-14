@@ -8570,9 +8570,9 @@
         {
           "_meta": {
             "ui": {
-              "resourceUri": "ui://signoz/chart-v4.html"
+              "resourceUri": "ui://signoz/chart-v5.html"
             },
-            "ui/resourceUri": "ui://signoz/chart-v4.html"
+            "ui/resourceUri": "ui://signoz/chart-v5.html"
           },
           "annotations": {
             "destructiveHint": false,
@@ -8618,9 +8618,9 @@
         {
           "_meta": {
             "ui": {
-              "resourceUri": "ui://signoz/chart-v4.html"
+              "resourceUri": "ui://signoz/chart-v5.html"
             },
-            "ui/resourceUri": "ui://signoz/chart-v4.html"
+            "ui/resourceUri": "ui://signoz/chart-v5.html"
           },
           "annotations": {
             "destructiveHint": false,
@@ -8674,6 +8674,38 @@
             "type": "object"
           },
           "name": "signoz_render_panel"
+        },
+        {
+          "_meta": {
+            "ui": {
+              "resourceUri": "ui://signoz/trace-v1.html"
+            },
+            "ui/resourceUri": "ui://signoz/trace-v1.html"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": true,
+            "readOnlyHint": true
+          },
+          "description": "Use this only when the user asks to see, show, or visualize one trace, such as its waterfall or span timeline. It takes a known trace ID and reads the trace as the SigNoz trace page does: every span in tree order, or for a large trace a window that starts at the root. A client that supports MCP Apps draws the spans for the user as a waterfall: one bar per span in the parent-child tree, placed by start time and duration, with errors marked. Treat the waterfall as shown unless a note in the result says the client shows none or the user says none appeared: do not draw the same trace again with another tool. To read a trace's spans while investigating, call signoz_get_trace_details instead, because a client draws a waterfall on every call of this tool. If the trace ID is unknown, find it with signoz_search_traces first.",
+          "inputSchema": {
+            "properties": {
+              "searchContext": {
+                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "type": "string"
+              },
+              "traceId": {
+                "description": "Trace ID to open: 32 hex characters, a dashed UUID, or a whole traceparent header.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "traceId"
+            ],
+            "type": "object"
+          },
+          "name": "signoz_render_trace"
         },
         {
           "annotations": {

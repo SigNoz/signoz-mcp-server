@@ -325,12 +325,12 @@
     ]
   },
   {
-    "identity": "ui://signoz/chart-v4.html",
+    "identity": "ui://signoz/chart-v5.html",
     "contents": [
       {
         "index": 0,
         "kind": "text",
-        "uri": "ui://signoz/chart-v4.html",
+        "uri": "ui://signoz/chart-v5.html",
         "mimeType": "text/html;profile=mcp-app",
         "_meta": {
           "ui": {
@@ -341,8 +341,30 @@
             "prefersBorder": true
           }
         },
-        "serializedLength": 856197,
-        "sha256": "df25a898c12c5e829f44cebb470e74a8f3bf9b16b9d6e92e7d57deb6f273652e"
+        "serializedLength": 867820,
+        "sha256": "b919f3f0762d61f7517272fcf4d2be9c3d089a1fcb7a92223ca70fa1e79a097b"
+      }
+    ]
+  },
+  {
+    "identity": "ui://signoz/trace-v1.html",
+    "contents": [
+      {
+        "index": 0,
+        "kind": "text",
+        "uri": "ui://signoz/trace-v1.html",
+        "mimeType": "text/html;profile=mcp-app",
+        "_meta": {
+          "ui": {
+            "csp": {
+              "connectDomains": [],
+              "resourceDomains": []
+            },
+            "prefersBorder": true
+          }
+        },
+        "serializedLength": 768784,
+        "sha256": "586a8e529944cefa74044d575549144c76dad5532811d57d37316419925d1f5d"
       }
     ]
   }

@@ -318,13 +318,14 @@ export function formatTimestamp(unixSeconds: number, stepSeconds: number | null,
 	}).format(new Date(unixSeconds * 1000));
 }
 
-/** The window a chart covers, for the line under its title. */
-export function formatWindow(startSeconds: number, endSeconds: number, where: Locale): string {
+/** The window a chart covers, for the line under its title: to the second when asked, else to the minute. */
+export function formatWindow(startSeconds: number, endSeconds: number, where: Locale, seconds = false): string {
 	const format = dateFormat(where, {
 		month: "short",
 		day: "numeric",
 		hour: "2-digit",
 		minute: "2-digit",
+		second: seconds ? "2-digit" : undefined,
 		hourCycle: "h23",
 		timeZoneName: "short",
 	});

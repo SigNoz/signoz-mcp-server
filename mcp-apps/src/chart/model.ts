@@ -40,11 +40,14 @@
 //     .legend.customColors                      a color per series, by the name SigNoz gives it
 //     .thresholds[]                             value, color, unit, and a label or a comparison
 //     .appearance.barColor                      the bars of a top list
+//     .chartAppearance                          how a time series or area chart panel draws its lines:
+//       .lineInterpolation, .lineStyle, .showPoints, .fillMode, .fillOpacity,
+//       .spanGaps.fillOnlyBelow, .spanGaps.fillLessThan
 //   query                                       the query_range request
 //   result                                      the envelope above
 
-import { convertUnit, formatExact } from "./format.ts";
-import type { Decimals, Unit } from "./format.ts";
+import { convertUnit, formatExact, formatValue, formatWindow } from "./format.ts";
+import type { Decimals, Locale, Unit } from "./format.ts";
 
 export interface ToolInput {
 	queryTool?: unknown;
@@ -65,6 +68,32 @@ export type Mark = "line" | "area" | "bars";
 
 /** Whether series share one baseline, stack on each other, or stack as shares of the bucket's total. */
 export type Stack = "none" | "normal" | "percent";
+
+/** How a line goes from one value to the next. */
+export type Interpolation = "linear" | "spline" | "step_before" | "step_after";
+
+/** What is under a line: nothing, one color, or a color that fades toward the bottom of the plot. */
+export type Fill = "none" | "solid" | "gradient";
+
+/**
+ * How a saved time series or area chart panel draws its lines, as the SigNoz
+ * UI reads its chartAppearance (kinds/TimeSeriesPanel and kinds/AreaChartPanel,
+ * utils/buildConfig.ts).
+ */
+export interface LineStyle {
+	interpolation: Interpolation;
+	dashed: boolean;
+	/** A dot on every value. */
+	points: boolean;
+	fill: Fill;
+	/** Of the fill, from 0 to 1. */
+	opacity: number;
+	/**
+	 * The missing values a line is drawn across: all of them, or those in a gap
+	 * of at most this many seconds.
+	 */
+	spans: "all" | number;
+}
 
 export interface Series {
 	/** Identity across panels: the same group has the same key in each. */
@@ -128,12 +157,19 @@ export interface Panel {
 	times: number[];
 	/** Buckets SigNoz marked, for any series, as covering only part of their interval. */
 	partial: boolean[];
+	/**
+	 * Buckets any series of the result has a point in, drawn or not. The SigNoz
+	 * UI's time axis has only these; the others fill the query's grid.
+	 */
+	occupied: boolean[];
 	/** Ranked by mean, highest first. Capped percent charts combine the rest in the last band. */
 	series: Series[];
 	/** Series the query returned for this panel before the cut. */
 	totalSeries: number;
 	/** The saved panel's threshold lines. */
 	thresholds: Threshold[];
+	/** How a saved panel draws its lines, or null for straight lines that break where a value is missing. */
+	line: LineStyle | null;
 }
 
 export interface Column {
@@ -198,6 +234,8 @@ export type View =
 			kind: "scalar";
 			title: string;
 			sections: Section[];
+			/** Sections shown only in the data table: the values a number panel's one number leaves out. */
+			tables: Section[];
 			context: string;
 			details: string[];
 			/** Sections the result held beyond MAX_PANELS. */
@@ -464,9 +502,213 @@ interface Drawing {
 	stack: Stack;
 	remarks: string[];
 	thresholds: Threshold[];
+	line: LineStyle | null;
 }
 
-const PLAIN_DRAWING: Drawing = { decimals: null, mark: "line", stack: "none", remarks: [], thresholds: [] };
+const PLAIN_DRAWING: Drawing = { decimals: null, mark: "line", stack: "none", remarks: [], thresholds: [], line: null };
+
+/** What is under a drawn series: nothing, one color, or a color that fades toward the bottom of the plot. */
+export type PlotFill = { kind: "none" } | { kind: "solid" | "gradient"; opacity: number; opaque: boolean };
+
+/** How uPlot draws one series of a panel. */
+export interface PlotSeries {
+	/** The series' index in Panel.series. */
+	index: number;
+	/** At each x of the plot: the height drawn, null where the line breaks, undefined where it is drawn across. */
+	values: (number | null | undefined)[];
+	/** Buckets where the series has no value and its line is drawn across anyway. */
+	crossed: number[];
+	/** The x indexes of values no line reaches, so the chart marks each with a dot. */
+	isolated: number[];
+	path: Interpolation | "bars";
+	dashed: boolean;
+	/** A dot on every value. */
+	points: boolean;
+	fill: PlotFill;
+}
+
+/** What uPlot draws for one panel. */
+export interface Plot {
+	/** The x values: each bucket's time, and a break point between two buckets no line may join. */
+	times: number[];
+	/** For each x value, the bucket it is, or -1 for a break point. */
+	buckets: number[];
+	/** For each bucket, its x index. */
+	at: number[];
+	/** In the order uPlot paints them: a stack from its top band down, so each band is painted over the taller one behind it. */
+	series: PlotSeries[];
+}
+
+/** For each value: whether a line reaches it from either side. Undefined is drawn across, null breaks. */
+function reached(values: (number | null | undefined)[]): { crossed: boolean[]; isolated: number[] } {
+	const crossed = values.map(() => false);
+	const isolated: number[] = [];
+	let last = -1;
+	let segment: number[] = [];
+	const close = (): void => {
+		if (segment.length === 1) {
+			isolated.push(segment[0]);
+		}
+		segment = [];
+	};
+	values.forEach((value, index) => {
+		if (value === null) {
+			close();
+			last = -1;
+		} else if (typeof value === "number") {
+			if (last !== -1) {
+				for (let between = last + 1; between < index; between += 1) {
+					crossed[between] = true;
+				}
+			}
+			segment.push(index);
+			last = index;
+		}
+	});
+	close();
+	return { crossed, isolated };
+}
+
+/**
+ * What uPlot draws for a panel, with the series the legend hides left out. The
+ * tooltip, the data table, and the averages read Panel.series instead, where a
+ * missing value stays null.
+ *
+ * The SigNoz UI lines every series up on the times any of them has
+ * (prepareAlignedData), stacks them counting a missing value as 0
+ * (stackSeries), and then spans gaps (applySpanGapsToAlignedData). The buckets
+ * this view adds to fill the query's grid are not on that axis, so a line is
+ * drawn across them unless a saved duration breaks it there.
+ */
+export function plotPanel(panel: Panel, hidden: ReadonlySet<string> = new Set()): Plot {
+	const stacked = panel.stack !== "none";
+	const bars = panel.mark === "bars";
+	const line = panel.line;
+	const spans = line?.spans ?? "all";
+	// uPlot paints series in order. A stack is painted from its top band down,
+	// so the series with the highest average ends at the bottom, on the baseline.
+	const order = panel.series.map((_series, index) => (stacked ? panel.series.length - 1 - index : index));
+
+	// With a duration, every line breaks between two times of the UI's axis further
+	// apart: over the empty buckets between them, or at a point put in between.
+	const breaksAfter = panel.times.map(() => false);
+	const broken = panel.times.map(() => false);
+	if (line && spans !== "all") {
+		let previous = -1;
+		panel.occupied.forEach((occupied, bucket) => {
+			if (!occupied) {
+				return;
+			}
+			if (previous !== -1 && panel.times[bucket] - panel.times[previous] > spans) {
+				breaksAfter[previous] = bucket === previous + 1;
+				for (let empty = previous + 1; empty < bucket; empty += 1) {
+					broken[empty] = true;
+				}
+			}
+			previous = bucket;
+		});
+	}
+	const times: number[] = [];
+	const buckets: number[] = [];
+	const at: number[] = [];
+	panel.times.forEach((time, bucket) => {
+		at.push(times.length);
+		times.push(time);
+		buckets.push(bucket);
+		if (breaksAfter[bucket]) {
+			times.push((time + panel.times[bucket + 1]) / 2);
+			buckets.push(-1);
+		}
+	});
+
+	const rows: (number | null | undefined)[][] = order.map(() => []);
+	for (let bucket = 0; bucket < panel.times.length; bucket += 1) {
+		let total = 0;
+		for (const index of order) {
+			if (!hidden.has(panel.series[index].key)) {
+				total += panel.series[index].values[bucket] ?? 0;
+			}
+		}
+		let running = 0;
+		for (let position = order.length - 1; position >= 0; position -= 1) {
+			const series = panel.series[order[position]];
+			const value = series.values[bucket];
+			let drawn: number | null | undefined;
+			if (hidden.has(series.key)) {
+				drawn = null;
+			} else if (!line) {
+				// Straight lines and bars break wherever a value is missing.
+				if (stacked) {
+					running += panel.stack === "percent" ? (total === 0 ? 0 : ((value ?? 0) / total) * 100) : (value ?? 0);
+				}
+				drawn = value === null ? null : stacked ? running : value;
+			} else if (!panel.occupied[bucket]) {
+				drawn = broken[bucket] ? null : undefined;
+			} else if (stacked) {
+				running += panel.stack === "percent" ? (total === 0 ? 0 : ((value ?? 0) / total) * 100) : (value ?? 0);
+				drawn = running;
+			} else {
+				// With a duration, the UI keeps uPlot's own gap spanning off, so a value
+				// missing where another series has one breaks the line.
+				drawn = value ?? (spans === "all" ? undefined : null);
+			}
+			rows[position].push(drawn);
+			if (breaksAfter[bucket]) {
+				rows[position].push(null);
+			}
+		}
+	}
+
+	let fill: PlotFill = { kind: "none" };
+	if (line && line.fill !== "none") {
+		// An area chart panel always has line options. Areas that are not stacked overlap, so
+		// each is see-through and hides no other line; a stacked band is opaque.
+		fill = { kind: line.fill, opacity: line.opacity, opaque: stacked };
+	} else if (bars) {
+		fill = { kind: "solid", opacity: 1, opaque: true };
+	}
+	return {
+		times,
+		buckets,
+		at,
+		series: order.map((index, position) => {
+			const { crossed, isolated } = reached(rows[position]);
+			return {
+				index,
+				values: rows[position],
+				crossed: crossed.flatMap((flag, x) => (flag && buckets[x] !== -1 ? [buckets[x]] : [])),
+				isolated: bars ? [] : isolated,
+				path: bars ? "bars" : (line?.interpolation ?? "linear"),
+				dashed: line?.dashed === true,
+				points: line?.points === true,
+				fill,
+			};
+		}),
+	};
+}
+
+/** What a chart shows now: the series the legend hides, and the zoom. */
+export interface PanelState {
+	hidden: ReadonlySet<string>;
+	zoom: Zoom | null;
+}
+
+const WHOLE: PanelState = { hidden: new Set(), zoom: null };
+
+/** Says that the lines shown cross buckets with no value, among the buckets shown, or null when none does. */
+export function bridgeNote(panel: Panel, state: PanelState = WHOLE): string | null {
+	const shown = shownBuckets(panel, state.zoom);
+	if (shown === null) {
+		return null;
+	}
+	const inside = (bucket: number): boolean => bucket >= shown.first && bucket <= shown.last;
+	const crossed = new Set(plotPanel(panel, state.hidden).series.flatMap((series) => series.crossed.filter(inside))).size;
+	if (crossed === 0) {
+		return null;
+	}
+	return `As the panel is saved, lines are drawn across ${crossed === 1 ? "a bucket" : `${crossed} buckets`} with no value. The tooltip and the data table leave ${crossed === 1 ? "it" : "them"} empty.`;
+}
+
 
 function buildPanel(id: string, title: string, stepSeconds: number | null, rawSeries: RawSeries[], drawing: Drawing = PLAIN_DRAWING): Panel {
 	const timestamps = new Set<number>();
@@ -512,6 +754,17 @@ function buildPanel(id: string, title: string, stepSeconds: number | null, rawSe
 		shown[shown.length - 1] = { key: "other", label: `Other (${rest.length} series)`, points, mean: mean(points), color: undefined };
 	}
 	const partial = ordered.map((timestamp) => shown.some((series) => series.points.get(timestamp)?.partial === true));
+	const times = ordered.map((timestamp) => timestamp / 1000);
+	// Every series the query returned, drawn or not, is on the SigNoz UI's time axis.
+	const occupied = ordered.map((timestamp) => timestamps.has(timestamp));
+
+	const series = shown.map(({ points, color, ...entry }): Series => ({
+		...entry,
+		values: ordered.map((timestamp) => points.get(timestamp)?.value ?? null),
+		partial: ordered.map((timestamp) => points.get(timestamp)?.partial === true),
+		// A saved color is looked up only for a series that is drawn.
+		color: color?.() ?? null,
+	}));
 
 	return {
 		id,
@@ -523,17 +776,13 @@ function buildPanel(id: string, title: string, stepSeconds: number | null, rawSe
 		remarks: drawing.remarks,
 		stepSeconds,
 		groupKeys,
-		times: ordered.map((timestamp) => timestamp / 1000),
+		times,
 		partial,
-		series: shown.map(({ points, color, ...series }) => ({
-			...series,
-			values: ordered.map((timestamp) => points.get(timestamp)?.value ?? null),
-			partial: ordered.map((timestamp) => points.get(timestamp)?.partial === true),
-			// A saved color is looked up only for a series that is drawn.
-			color: color?.() ?? null,
-		})),
+		occupied,
+		series,
 		totalSeries: all.length,
 		thresholds: drawing.thresholds,
+		line: drawing.line,
 	};
 }
 
@@ -624,10 +873,10 @@ function buildSection(entry: Json, expressions: Map<string, string[]>, saved?: S
 		return null;
 	}
 	let all = asArray(entry.data).filter(Array.isArray) as unknown[][];
-	// A number panel and a top list show one value, the first value column, as in the
-	// SigNoz UI. Another aggregation of the query is not theirs to draw or to color.
+	// A top list ranks its first value column, as in the SigNoz UI. Another aggregation
+	// of the query is not its to draw or to color. A number panel picks its one value later.
 	let undrawn = 0;
-	if (saved?.kind === NUMBER_PANEL || saved?.kind === TOP_LIST_PANEL) {
+	if (saved?.kind === TOP_LIST_PANEL) {
 		const first = rawColumns.findIndex((column) => column.columnType === "aggregation");
 		const keep = rawColumns.map((column, index) => column.columnType !== "aggregation" || index === first);
 		undrawn = keep.filter((kept) => !kept).length;
@@ -774,38 +1023,167 @@ function buildScalarView(call: ToolInput, requestedTitle: string, data: Json, wa
 	const expressions = expressionsByQuery(source);
 	const context = saved?.dashboardTitle ?? "";
 	const details = saved ? savedDetails(saved) : callDetails(call);
-	const sections: Section[] = [];
-	for (const entry of asArray(isObject(data.data) ? data.data.results : undefined)) {
-		const section = isObject(entry) ? buildSection(entry, expressions, saved) : null;
-		if (section) {
-			sections.push(section);
-		}
-	}
+	const entries = asArray(isObject(data.data) ? data.data.results : undefined).filter(isObject);
+	const built = entries.map((entry) => ({ entry, section: buildSection(entry, expressions, saved) }));
+	const sections = built.flatMap(({ section }) => (section ? [section] : []));
 	// Results come back in no fixed order (a formula's inputs can follow it).
 	sections.sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
 
 	const savedTitle = saved?.title ?? "";
-	if (sections.length === 0) {
+	const number = saved?.kind === NUMBER_PANEL ? numberSection(built, saved) : null;
+	if (sections.length === 0 || (saved?.kind === NUMBER_PANEL && number === null)) {
 		return { kind: "empty", title: requestedTitle || savedTitle || defaultTitle(call, []), context, details, warnings, notes };
 	}
-	const shown = sections.slice(0, MAX_PANELS);
+	const shown = number ? [number.section] : sections.slice(0, MAX_PANELS);
 	return {
 		kind: "scalar",
 		title: requestedTitle || savedTitle || (shown.length === 1 && shown[0].title !== "" ? shown[0].title : defaultTitle(call, [])),
 		sections: shown,
+		tables: number && number.values > 1 ? sections : [],
 		context,
 		details,
-		omittedSections: sections.length - shown.length,
+		omittedSections: number ? 0 : sections.length - shown.length,
 		window: windowOf(source, notes),
 		warnings,
 		notes,
 	};
 }
 
+/**
+ * The one number a saved number panel shows, as the SigNoz UI picks it
+ * (kinds/NumberPanel/prepareData.ts): in the order SigNoz returned the
+ * results, the first that has rows, its first row, and that row's first value
+ * column (or its first cell when it has none), read with Number(). A null cell
+ * is 0 there, so it is 0 here; only a cell Number() cannot read passes the
+ * choice to the next result. values counts every value the result holds, so
+ * the view can say the others are in the data table.
+ */
+function numberSection(built: { entry: Json; section: Section | null }[], saved: Saved): { section: Section; values: number } | null {
+	let values = 0;
+	let cut = false;
+	for (const { entry, section } of built) {
+		const columns = asArray(entry.columns).filter(isObject);
+		const width = Math.max(1, columns.filter((column) => column.columnType === "aggregation").length);
+		values += asArray(entry.data).filter(Array.isArray).length * width;
+		cut ||= section !== null && section.totalRows > section.rows.length;
+	}
+	for (const { entry, section } of built) {
+		const rows = asArray(entry.data);
+		if (rows.length === 0) {
+			continue;
+		}
+		const row = Array.isArray(rows[0]) ? rows[0] : [];
+		const at = Math.max(0, asArray(entry.columns).findIndex((column) => isObject(column) && column.columnType === "aggregation"));
+		const raw = row[at];
+		const value = Number(raw);
+		if (!section || !Number.isFinite(value)) {
+			continue;
+		}
+		const shown = section.columns[at];
+		const groups = section.columns.flatMap((column, position) => (column.role === "group" ? [String(section.rows[0][position])] : []));
+		const column: Column = {
+			...shown,
+			role: "value",
+			label: groups.length > 0 ? `${shown.label} (${groups.join(", ")})` : shown.label,
+			unit: shown.role === "value" ? shown.unit : (saved.unit ?? ""),
+		};
+		const remarks: string[] = [];
+		// The section already says when a saved comparison is unknown.
+		const paint = paintFor(value, column.unit, comparisonRules(saved, shown.role === "value" ? [] : remarks));
+		if (raw === null || (typeof raw === "string" && raw.trim() === "")) {
+			remarks.push("The first value of the result is empty, which the SigNoz dashboard shows as 0.");
+		}
+		if (values > 1) {
+			const table = cut ? `the first ${MAX_ROWS} rows of each query` : "the others";
+			remarks.push(`The result holds ${values} values. A number panel shows only the first, as in SigNoz; the data table has ${table}.`);
+		}
+		return {
+			section: { id: section.id, title: column.label, form: "stat", columns: [column], rows: [[value]], totalRows: 1, paints: [[paint]], colors: [[null]], remarks: [...section.remarks, ...remarks] },
+			values,
+		};
+	}
+	return null;
+}
+
 const TABLE_PANEL = "signoz/TablePanel";
 const NUMBER_PANEL = "signoz/NumberPanel";
 const TOP_LIST_PANEL = "signoz/TopListPanel";
 const PIE_PANEL = "signoz/PieChartPanel";
+const TIME_SERIES_PANEL = "signoz/TimeSeriesPanel";
+const AREA_PANEL = "signoz/AreaChartPanel";
+
+const INTERPOLATIONS: readonly Interpolation[] = ["linear", "spline", "step_before", "step_after"];
+
+/** The fill opacity of the SigNoz UI when a panel saves none (lib/uPlotV2/utils/fillOpacity.ts). */
+export const DEFAULT_FILL_OPACITY = 0x70 / 255;
+
+const SECONDS_PER: Record<string, number> = { y: 31_536_000, M: 2_592_000, w: 604_800, d: 86_400, h: 3_600, m: 60, s: 1, ms: 0.001 };
+
+/**
+ * A saved gap duration in seconds, or null when the SigNoz UI crosses every
+ * gap for it. It follows resolveSpanGaps (Panels/utils/chartAppearance), which
+ * reads the duration with isValidTimeSpan and intervalToSeconds of Grafana's
+ * rangeUtil (@grafana/data 11.6.15), else as a number of seconds. Those read
+ * only the first part of a duration, so 1h30m is an hour, and the whole part
+ * of a plain number that starts like one, so 15.5 is 15 seconds. Where they
+ * throw ("5x"), the UI shows no chart and this view crosses every gap.
+ */
+export function durationSeconds(text: string): number | null {
+	const isLast = !text.startsWith("+");
+	const range = text.includes("now") ? text : `${isLast ? "now-" : "now"}${text}`;
+	const timeSpan = text.startsWith("$") || text.startsWith("+$") || /^now([-+])(\d+)(\w)/.test(range);
+	let seconds = Number(text);
+	if (timeSpan) {
+		if (Number(text)) {
+			seconds = Number.parseInt(text, 10);
+		} else {
+			const match = /(-?\d+(?:\.\d+)?)(ms|[Mwdhmsy])/.exec(text);
+			seconds = match ? SECONDS_PER[match[2]] * Number.parseInt(match[1], 10) : Number.NaN;
+		}
+	}
+	return Number.isFinite(seconds) && seconds > 0 ? seconds : null;
+}
+
+/**
+ * How a saved time series or area chart panel draws its lines, with the SigNoz
+ * UI's default for each option the panel does not save (resolvers.ts and
+ * enumMaps.ts under Panels/utils/chartAppearance): a solid spline with no
+ * points, no fill for a time series and a solid one for an area chart, drawn
+ * across every missing value. null for any other kind of panel. remarks says
+ * when a saved gap duration cannot be read.
+ */
+function readLineStyle(kind: string, options: Json, remarks: string[]): LineStyle | null {
+	if (kind !== TIME_SERIES_PANEL && kind !== AREA_PANEL) {
+		return null;
+	}
+	const appearance = isObject(options.chartAppearance) ? options.chartAppearance : {};
+	const interpolation = INTERPOLATIONS.find((candidate) => candidate === appearance.lineInterpolation) ?? "spline";
+	let fill: Fill = appearance.fillMode === "solid" || appearance.fillMode === "gradient" ? appearance.fillMode : "none";
+	if (kind === AREA_PANEL && fill === "none") {
+		// An area panel is always filled: it has no "none" (AREA_FILL_MODE_MAP).
+		fill = "solid";
+	}
+	const saved = kind === AREA_PANEL ? toFiniteNumber(appearance.fillOpacity) : null;
+	let spans: LineStyle["spans"] = "all";
+	const gaps = isObject(appearance.spanGaps) ? appearance.spanGaps : {};
+	const limit = asString(gaps.fillLessThan);
+	if (gaps.fillOnlyBelow !== false && limit !== "") {
+		const seconds = durationSeconds(limit);
+		if (seconds === null) {
+			remarks.push(`The panel saves "${limit.slice(0, 40)}" as its longest gap to draw a line across, which is not a duration, so lines are drawn across every gap.`);
+		} else {
+			spans = seconds;
+		}
+	}
+	return {
+		interpolation,
+		dashed: appearance.lineStyle === "dashed",
+		points: appearance.showPoints === true,
+		fill,
+		opacity: saved === null ? DEFAULT_FILL_OPACITY : Math.min(1, Math.max(0, saved)),
+		spans,
+	};
+}
 
 /** What a saved panel adds to how its result is named and drawn. */
 interface Saved {
@@ -829,6 +1207,10 @@ interface Saved {
 	thresholds: Json[];
 	/** The color a top list saves for its bars, or "". */
 	barColor: string;
+	/** How a time series or area chart panel draws its lines, or null for other kinds. */
+	line: LineStyle | null;
+	/** What a reader should know about how the saved line options were read. */
+	lineRemarks: string[];
 	/** The request that ran. */
 	query: Json;
 	/** That request as a signoz_execute_builder_query call, which names its series the same way. */
@@ -869,11 +1251,15 @@ function readSaved(first: Json | null): { saved: Saved; envelope: Json } | null 
 		}
 	}
 	const digits = toFiniteNumber(formatting.decimalPrecision);
+	const lineRemarks: string[] = [];
+	const line = readLineStyle(asString(panel.kind), options, lineRemarks);
 	return {
 		saved: {
 			dashboardTitle: isObject(first.dashboard) ? asString(first.dashboard.title) : "",
 			title: asString(panel.title).trim(),
 			kind: asString(panel.kind),
+			line,
+			lineRemarks,
 			unit: typeof formatting.unit === "string" ? formatting.unit : undefined,
 			decimals: formatting.decimalPrecision === "full" ? "full" : digits !== null && Number.isInteger(digits) && digits >= 0 && digits <= 15 ? digits : null,
 			columnUnits: isObject(formatting.columnUnits) ? formatting.columnUnits : {},
@@ -1247,6 +1633,10 @@ function buildSavedChart(saved: Saved, data: Json, warnings: string[], notes: st
 	const details = savedDetails(saved);
 	const title = saved.title || streams[0]?.name || DEFAULT_TITLE;
 	const all: RawSeries[] = [];
+	// A gap duration shorter than a bucket would break the line at every value,
+	// so the SigNoz UI raises it to the smallest step of any query (minStepInterval).
+	const steps = Object.values(stepIntervals).map(toFiniteNumber).filter((value): value is number => value !== null);
+	const line = saved.line && typeof saved.line.spans === "number" && steps.length > 0 ? { ...saved.line, spans: Math.max(Math.min(...steps), saved.line.spans) } : saved.line;
 	let step: number | null = null;
 	for (const stream of streams) {
 		if (stream.step !== null) {
@@ -1266,10 +1656,10 @@ function buildSavedChart(saved: Saved, data: Json, warnings: string[], notes: st
 		}
 	}
 
-	const remarks: string[] = [];
+	const remarks: string[] = [...saved.lineRemarks];
 	let mark: Mark = "line";
 	let stack: Stack = "none";
-	if (saved.kind === "signoz/AreaChartPanel") {
+	if (saved.kind === AREA_PANEL) {
 		mark = "area";
 		stack = all.length > 1 || saved.stack === "percent" ? saved.stack : "none";
 	} else if (saved.kind === "signoz/BarChartPanel") {
@@ -1294,24 +1684,226 @@ function buildSavedChart(saved: Saved, data: Json, warnings: string[], notes: st
 	// is placed in that unit, so a line saved as 300 ms sits at 300 ms on either.
 	const unit = saved.unit ?? (streams.every((stream) => unitForExpression(stream.name) === "ns") ? "ns" : "");
 	let thresholds = thresholdLines(saved, unit, remarks);
-	if (saved.kind === "signoz/AreaChartPanel" && saved.stack === "percent" && thresholds.length > 0) {
+	if (saved.kind === AREA_PANEL && saved.stack === "percent" && thresholds.length > 0) {
 		// The panel is saved as shares, so its thresholds are shares. They have no
 		// place on this chart's scale.
 		remarks.push(`The panel's ${thresholds.length === 1 ? "threshold is" : `${thresholds.length} thresholds are`} not drawn, because the panel is saved as shares of each bucket's total.`);
 		thresholds = [];
 	}
 
-	const panel = buildPanel("panel", title, step, all, { unit, decimals: saved.decimals, mark, stack, remarks, thresholds });
+	const panel = buildPanel("panel", title, step, all, { unit, decimals: saved.decimals, mark, stack, remarks, thresholds, line });
 	return { kind: "chart", title, panels: [panel], colorOrder: panel.series.map((series) => series.key), omittedPanels: 0, context, details, warnings, notes };
 }
 
 /**
- * The time axis of a chart with one bucket: half a bucket each side of it.
- * Left to itself, uPlot pads a lone time by a share of its value, which for a
- * Unix time is years. null when the chart has more buckets.
+ * The time axis from min to max, the first and last bucket a chart shows
+ * (Unix seconds): the whole result, or the buckets a zoom shows. A bar is
+ * centered on its bucket's time, so the axis leaves half a bucket at each end.
+ * So does an axis over one bucket: left to itself, uPlot pads a lone time by a
+ * share of its value, which for a Unix time is years.
  */
-export function singleBucketRange(times: number[], stepSeconds: number): [number, number] | null {
-	return times.length === 1 ? [times[0] - stepSeconds / 2, times[0] + stepSeconds / 2] : null;
+export function timeAxisRange(min: number, max: number, stepSeconds: number, bars: boolean): [number, number] {
+	return bars || min === max ? [min - stepSeconds / 2, max + stepSeconds / 2] : [min, max];
+}
+
+/** The first and last bucket of times (Unix seconds, ascending) inside [from, to], or null when none is. */
+export function bucketsWithin(times: number[], from: number, to: number): { first: number; last: number } | null {
+	const first = times.findIndex((time) => time >= from);
+	if (first === -1 || times[first] > to) {
+		return null;
+	}
+	let last = first;
+	while (last + 1 < times.length && times[last + 1] <= to) {
+		last += 1;
+	}
+	return { first, last };
+}
+
+/** A time range a reader zoomed every chart of a view to, in Unix seconds, from one bucket to another. */
+export interface Zoom {
+	from: number;
+	to: number;
+}
+
+/**
+ * The range a drag from one time to another zooms the view's charts to: from
+ * the first bucket inside it to the last, over every panel, also one that has
+ * a single bucket inside. null when no panel would show two buckets, or when
+ * the range already shows every bucket: a zoom must leave something to compare
+ * and something out.
+ */
+export function zoomTo(panels: Pick<Panel, "times">[], from: number, to: number): Zoom | null {
+	const [low, high] = from <= to ? [from, to] : [to, from];
+	let start = Infinity;
+	let end = -Infinity;
+	let pair = false;
+	let narrower = false;
+	for (const { times } of panels) {
+		const inside = bucketsWithin(times, low, high);
+		if (!inside) {
+			continue;
+		}
+		pair ||= inside.last > inside.first;
+		narrower ||= inside.first > 0 || inside.last < times.length - 1;
+		start = Math.min(start, times[inside.first]);
+		end = Math.max(end, times[inside.last]);
+	}
+	return pair && narrower ? { from: start, to: end } : null;
+}
+
+/** The buckets of a panel a zoom shows: every bucket without a zoom, and null when it shows none. */
+export function shownBuckets(panel: Pick<Panel, "times">, zoom: Zoom | null): { first: number; last: number } | null {
+	if (panel.times.length === 0) {
+		return null;
+	}
+	return zoom ? bucketsWithin(panel.times, zoom.from, zoom.to) : { first: 0, last: panel.times.length - 1 };
+}
+
+/**
+ * The bucket the cursor reads at x index x of a plot, with the pointer at time
+ * `at`: a break point reads as the nearer bucket. null when that bucket is
+ * outside the zoom, so nothing off the plot is read out.
+ */
+export function cursorBucket(panel: Pick<Panel, "times">, plot: Pick<Plot, "buckets">, x: number, at: number, zoom: Zoom | null): number | null {
+	let bucket = plot.buckets[x];
+	if (bucket === undefined) {
+		return null;
+	}
+	if (bucket === -1) {
+		const [before, after] = [plot.buckets[x - 1], plot.buckets[x + 1]];
+		bucket = at - panel.times[before] <= panel.times[after] - at ? before : after;
+	}
+	const shown = shownBuckets(panel, zoom);
+	return shown !== null && bucket >= shown.first && bucket <= shown.last ? bucket : null;
+}
+
+/** The bucket an arrow key moves to from the one read now, or from an end when none is; null when the zoom shows none. */
+export function nextBucket(panel: Pick<Panel, "times">, zoom: Zoom | null, current: number | null, step: 1 | -1): number | null {
+	const shown = shownBuckets(panel, zoom);
+	if (!shown) {
+		return null;
+	}
+	const { first, last } = shown;
+	const from = current === null || current < first || current > last ? (step === 1 ? first - 1 : last + 1) : current;
+	return Math.min(Math.max(from + step, first), last);
+}
+
+/** Says that a zoom shows none of a chart's buckets, or null when it shows some. */
+export function emptyNote(panel: Pick<Panel, "times">, zoom: Zoom | null): string | null {
+	return zoom !== null && shownBuckets(panel, zoom) === null ? "None of this chart's buckets is in the zoomed range." : null;
+}
+
+/** What the mark on a partial bucket means, for the series and buckets a chart shows now. */
+export function partialNote(panel: Panel, state: PanelState = WHOLE): string | null {
+	const shown = shownBuckets(panel, state.zoom);
+	if (shown === null) {
+		return null;
+	}
+	const flagged = (bucket: number): boolean => panel.series.some((series) => !state.hidden.has(series.key) && series.partial[bucket]);
+	const first = flagged(shown.first);
+	const final = shown.last > shown.first && flagged(shown.last);
+	let inside = false;
+	for (let bucket = shown.first + 1; bucket < shown.last; bucket += 1) {
+		inside ||= flagged(bucket);
+	}
+	const mark = panel.mark === "bars" ? "Dashed outline" : "Dashed ring";
+	if (inside) {
+		return `${mark}: buckets that cover only part of their interval, so they do not compare with full ones.`;
+	}
+	if (first && final) {
+		return `${mark}: the first and last buckets cover only part of their interval, so they do not compare with full ones.`;
+	}
+	if (first) {
+		return `${mark}: the first bucket covers only part of its interval, so it does not compare with a full one.`;
+	}
+	if (final) {
+		return `${mark}: the last bucket covers only part of its interval, so it does not compare with a full one.`;
+	}
+	return null;
+}
+
+/** Series the data table under a chart lists before it says how many it left out. */
+export const TABLE_COLUMNS = 12;
+
+/**
+ * A chart's accessible name for what it shows now: its buckets and series, the
+ * averages (over the whole result, which a zoom says), its thresholds in words,
+ * and the buckets its lines cross.
+ */
+export function chartLabel(panel: Panel, state: PanelState, where: Locale, thresholds: string | null): string {
+	const form = `${panel.stack === "none" ? "" : "stacked "}${panel.mark === "bars" ? "bar" : panel.mark === "area" ? "area" : "line"} chart`;
+	const shown = shownBuckets(panel, state.zoom);
+	let buckets = `${panel.times.length} buckets`;
+	if (state.zoom) {
+		buckets = shown === null ? `zoomed to a range with none of its ${panel.times.length} buckets` : `zoomed to ${shown.last - shown.first + 1} of ${panel.times.length} buckets`;
+	}
+	const visible = panel.series.filter((series) => !state.hidden.has(series.key));
+	const series = visible.length === panel.series.length ? `${panel.series.length} series` : `${visible.length} of ${panel.series.length} series shown`;
+	const parts = [`${form[0].toUpperCase()}${form.slice(1)} of ${panel.title}, ${buckets}, ${series}.`];
+	const averages = visible
+		.slice(0, 5)
+		.map((entry) => `${entry.label} averages ${formatValue(Number.isFinite(entry.mean) ? entry.mean : null, panel.unit, where.locale, panel.decimals)}`)
+		.join("; ");
+	if (averages !== "") {
+		parts.push(state.zoom ? `Over every bucket of the result, not only the zoomed ones: ${averages}.` : `${averages}.`);
+	}
+	const crossing = bridgeNote(panel, state);
+	parts.push(...[thresholds, crossing].filter((part): part is string => part !== null));
+	parts.push(`Use the left and right arrow keys to read each bucket. The data table below shows up to ${TABLE_COLUMNS} series.`);
+	return parts.join(" ");
+}
+
+/**
+ * The line over a zoomed view and what the view announces: the range, to the
+ * second when its buckets are shorter than a minute or it does not start or end
+ * on one, and how many buckets it shows when every chart shows as many.
+ */
+export function zoomText(panels: Panel[], zoom: Zoom, where: Locale): { bar: string; announcement: string } {
+	const [panel] = panels;
+	const step = panel?.stepSeconds ?? (panel && panel.times.length > 1 ? panel.times[1] - panel.times[0] : 0);
+	const end = zoom.to + step;
+	const range = formatWindow(zoom.from, end, where, step < 60 || zoom.from % 60 !== 0 || end % 60 !== 0);
+	const counts = panels.map((entry) => {
+		const shown = shownBuckets(entry, zoom);
+		return `${shown ? shown.last - shown.first + 1 : 0} of ${entry.times.length} buckets`;
+	});
+	const count = counts.length > 0 && counts.every((entry) => entry === counts[0]) ? `, ${counts[0]}` : "";
+	return {
+		bar: `Zoomed to ${range}. Drag across a chart to zoom further; double-click it to reset.`,
+		announcement: `Zoomed to ${range}${count}. The data table still has every bucket.`,
+	};
+}
+
+/** How a host shows a view, as the MCP Apps specification names the modes. */
+export type DisplayMode = "inline" | "fullscreen" | "pip";
+
+/**
+ * The control that moves the view into full screen or out of it, or null when
+ * there is none to offer: the host does not list the mode it would ask for
+ * (the specification requires that check before each request), or the host
+ * refused that mode before.
+ */
+export function screenControl(mode: DisplayMode, available: readonly string[] | undefined, refused: ReadonlySet<DisplayMode>): { target: DisplayMode; label: string } | null {
+	const target: DisplayMode = mode === "fullscreen" ? "inline" : "fullscreen";
+	if (!available?.includes(target) || refused.has(target)) {
+		return null;
+	}
+	return { target, label: target === "fullscreen" ? "Full screen" : "Exit full screen" };
+}
+
+/** The mode the host's answer to a request leaves the view in (null when the request failed), and whether that refuses the mode asked for. */
+export function modeAnswered(asked: DisplayMode, current: DisplayMode, answer: DisplayMode | null): { mode: DisplayMode; refused: boolean } {
+	const mode = answer ?? current;
+	return { mode, refused: mode !== asked };
+}
+
+/**
+ * The mode after a host context change. Only a change that names a mode moves
+ * the view: a host can grant full screen in its answer alone, and the SDK's
+ * merged context keeps the mode from before.
+ */
+export function modeAfterChange(mode: DisplayMode, change: { displayMode?: DisplayMode; [field: string]: unknown }): DisplayMode {
+	return change.displayMode ?? mode;
 }
 
 /** The title to show while the query is still running. */

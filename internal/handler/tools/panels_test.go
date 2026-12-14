@@ -214,6 +214,8 @@ func TestRenderPanel_ReturnsThePanelTheRequestAndSigNozsResult(t *testing.T) {
 	require.False(t, described.IsError, allTextBlocks(described))
 	require.NoError(t, json.Unmarshal([]byte(textContent(t, described)), &payload))
 	require.Equal(t, "Requests per second for each service.", payload.Panel.Description)
+	// Its saved line options come as saved, for the view to draw them as the dashboard does.
+	requireJSONEqual(t, `{"lineInterpolation":"step_after","lineStyle":"dashed","showPoints":true,"fillMode":"gradient","spanGaps":{"fillOnlyBelow":true,"fillLessThan":"5m"}}`, payload.Panel.Options["chartAppearance"])
 }
 
 // A variable takes the caller's value, or else the selection the dashboard

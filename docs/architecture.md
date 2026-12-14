@@ -297,16 +297,19 @@ a dashboard mutation has already committed.
 
 The server implements the [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview)
 extension (`io.modelcontextprotocol/ui`). A host that supports it draws an HTML page in a
-sandboxed iframe beside a tool call. The server's part is three declarations and one resource:
+sandboxed iframe beside a tool call. The server's part is three declarations and a resource for
+each view:
 
 - `initialize` and `server/discover` list the extension in `capabilities.extensions`.
 - A tool with a view carries `_meta.ui.resourceUri`, and the flat `_meta["ui/resourceUri"]` that
   hosts from before the stable specification read.
-- The view is a `ui://` resource with MIME type `text/html;profile=mcp-app`. Its listing and its
-  read contents carry `_meta.ui.csp` with no origins.
+- Each view is a `ui://` resource with MIME type `text/html;profile=mcp-app`: the chart view
+  (`ui://signoz/chart-v5.html`) and the trace view (`ui://signoz/trace-v1.html`). Its listing and
+  its read contents carry `_meta.ui.csp` with no origins.
 
-`internal/mcpapps` holds these values and embeds the page. Only the two render tools link the
-view, because a host mounts a view on every call of a linked tool. `signoz_render_chart`
+`internal/mcpapps` holds these values and embeds the pages: a chart view and a trace waterfall
+view. Only the three render tools link a view, because a host mounts a view on every call of a
+linked tool. `signoz_render_chart`
 (`internal/handler/tools/charts.go`) takes the name of a query tool and that tool's arguments,
 checks that the request is a time series or a scalar, and calls the query tool's own handler from
 behind its schema validation. The result is the query tool's result, so a client without MCP Apps
@@ -314,13 +317,29 @@ loses nothing and the view reads one envelope. The view runs in the user's brows
 report a result it failed to read, so the tool logs a WARN when a successful result is not the
 envelope of its request type.
 
-The page is built from `mcp-apps/` by `make apps` into `internal/mcpapps/assets/`, one
+Each page is built from `mcp-apps/` by `make apps` into `internal/mcpapps/assets/`, one
 self-contained file with script and styles inlined. It gets the call's arguments and result
-from the host over `postMessage` and makes no request of its own. The model that turns a result
-into what the page draws is plain TypeScript tested with `node --test` against results captured
-from SigNoz; `tests/e2e/tests/test_render_chart.py` checks the same fields against the pinned
-release. A host may cache the page by its URI, so each change to it ships under the next
-`chart-vN.html`.
+from the host over `postMessage`, calls no server tool, and loads nothing from the network, the
+host's font CSS included. Beyond the handshake and its size reports, the one thing a page asks
+of the host is the chart view's request to enter or leave full screen, made only when the host
+lists that display mode. The model that turns a result into what the page draws is plain
+TypeScript tested with `node --test`: the chart's against results captured from SigNoz, the
+trace's against synthetic span rows in the shape SigNoz returns. `tests/e2e/tests/` has
+`test_render_chart.py`, `test_render_panel.py`, and `test_render_trace.py`, which check the
+fields the views read against the pinned release. A host may cache a page by its URI, so each
+change to it ships under the next `chart-vN.html` or `trace-vN.html`.
+
+`signoz_render_trace` (`internal/handler/tools/trace_render.go`) reads the trace through SigNoz's
+trace waterfall endpoint (`POST /api/v4/traces/{traceID}/waterfall`, the `GetWaterfallV4`
+operation of the generated client), the one the SigNoz trace page calls. It sends what the page
+sends when it opens a trace, no span selected and none opened. Above SigNoz's span limit that
+returns only the trace's top-level spans, closed, so the tool asks once more as the page does when
+a reader opens the first top-level span with children, which returns a window of the tree from it.
+The result is SigNoz's response with the trace's `webUrl`, and a note when it is a window.
+SigNoz's errors, an unknown trace's 404 and 401 and 403 included, go back through
+`upstreamError`. A successful response the waterfall cannot read is logged as a WARN. The view
+(`mcp-apps/src/trace/model.ts`) draws a waterfall response as SigNoz ordered and leveled it;
+`tests/e2e/tests/test_render_trace.py` checks the fields it reads against the pinned release.
 
 `signoz_render_panel` (`internal/handler/tools/panels.go`) draws one panel of a saved dashboard.
 It reads the dashboard, builds the `query_range` request the SigNoz UI sends for that panel, and
@@ -340,7 +359,7 @@ Over stateless HTTP a request carries the client's capabilities only on protocol
 `2026-07-28` and later. A client on an older version declared them in an `initialize` that later
 requests cannot see, so the server cannot tell whether it renders views. The catalog is therefore
 the same for every client. When a request or a session does declare capabilities without the
-extension, the render tools add a note that no chart is shown.
+extension, the render tools add a note that no chart or waterfall is shown.
 
 No result says that a chart was shown: a declared extension does not prove that the host mounted
 the view. The render tools' descriptions carry the rule instead. They tell the model to treat the

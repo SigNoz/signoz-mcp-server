@@ -44,9 +44,28 @@ def _panel(title: str, kind: str, options: dict, request_type: str, plugin: dict
 # Not #4E74F8, which SigNoz writes for a top list that saves no bar color.
 TOP_LIST_BAR_COLOR = "#9C27B0"
 
+# The line options the chart view reads from a time series and an area chart panel.
+TIME_SERIES_LINES = {
+    "lineInterpolation": "step_after",
+    "lineStyle": "dashed",
+    "showPoints": True,
+    "fillMode": "gradient",
+    "spanGaps": {"fillOnlyBelow": True, "fillLessThan": "5m"},
+}
+AREA_LINES = {"lineInterpolation": "linear", "fillMode": "gradient", "fillOpacity": 0.25}
+
 
 def _series_name(service: str) -> str:
     return f'{{service.name="{service}"}}'
+
+
+def _saved(sent: dict, got: object) -> bool:
+    """Whether every option sent comes back as sent; SigNoz may add its own defaults beside them."""
+    if not isinstance(got, dict):
+        return False
+    return all(
+        _saved(value, got.get(key)) if isinstance(value, dict) else got.get(key) == value for key, value in sent.items()
+    )
 
 
 def _builder(spec: dict) -> dict:
@@ -71,6 +90,8 @@ def _dashboard(title: str, small: str, large: str) -> dict:
                 "legend": {"position": "bottom", "customColors": {_series_name(small): "#eccd03"}},
                 # A unit SigNoz would not write by itself, so a server that reset it would fail this test.
                 "thresholds": [{"value": 4, "color": "#F1575F", "label": "Busy", "unit": "ms"}],
+                # Every option differs from the default, so a server that dropped one would fail this test.
+                "chartAppearance": TIME_SERIES_LINES,
             },
             "time_series",
             _builder(_query("A", ["count()"], f"service.name IN $service AND {both}", grouped=True)),
@@ -130,6 +151,16 @@ def _dashboard(title: str, small: str, large: str) -> dict:
             "Spans per minute",
             "signoz/BarChartPanel",
             {"visualization": {"timePreference": "global_time", "fillSpans": True, "stackedBarChart": True}},
+            "time_series",
+            _builder(_query("A", ["count()"], both, grouped=True)),
+        ),
+        "share": _panel(
+            "Span share",
+            "signoz/AreaChartPanel",
+            {
+                "visualization": {"timePreference": "global_time", "fillSpans": False, "stack": "normal"},
+                "chartAppearance": AREA_LINES,
+            },
             "time_series",
             _builder(_query("A", ["count()"], both, grouped=True)),
         ),
@@ -274,6 +305,7 @@ def test_saved_panels_run_with_the_dashboards_variables(mcp_client: MCPClient, t
         assert drawn["legend"]["customColors"] == {_series_name(small): "#eccd03"}, f"the saved series colors: {drawn}"
         lines = [(t["value"], t["color"], t["label"], t["unit"]) for t in drawn["thresholds"]]
         assert lines == [(4, "#F1575F", "Busy", "ms")], f"the saved threshold lines: {drawn}"
+        assert _saved(TIME_SERIES_LINES, drawn.get("chartAppearance")), f"the saved line options: {drawn}"
         one = assert_tool_ok(_render(mcp_client, dashboard_id, "by-service", variables={"service": large}))
         assert _series_services(one) == {large}
         several = assert_tool_ok(_render(mcp_client, dashboard_id, "by-service", variables={"service": [small, large]}))
@@ -318,6 +350,14 @@ def test_saved_panels_run_with_the_dashboards_variables(mcp_client: MCPClient, t
             for series in bar_query["aggregations"][0]["series"]
         }
         assert totals == {small: 3, large: 5}, f"the bars do not add up to the seeded spans: {totals}"
+
+        # An area chart: its line options, with the fill opacity only an area chart saves.
+        share = first_block_json(assert_tool_ok(_render(mcp_client, dashboard_id, "share")))
+        assert share["query"]["requestType"] == "time_series"
+        assert _saved(AREA_LINES, share["panel"]["options"].get("chartAppearance")), (
+            f"the area chart's line options: {share['panel']}"
+        )
+        assert share["panel"]["options"]["visualization"]["stack"] == "normal"
 
         # A top list: ranked rows, ten at most when the panel saves no limit.
         top = first_block_json(assert_tool_ok(_render(mcp_client, dashboard_id, "top")))

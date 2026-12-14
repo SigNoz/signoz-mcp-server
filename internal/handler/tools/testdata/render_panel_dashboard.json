@@ -105,6 +105,16 @@
                   "unit": "reqps",
                   "decimalPrecision": "1"
                 },
+                "chartAppearance": {
+                  "lineInterpolation": "step_after",
+                  "lineStyle": "dashed",
+                  "showPoints": true,
+                  "fillMode": "gradient",
+                  "spanGaps": {
+                    "fillOnlyBelow": true,
+                    "fillLessThan": "5m"
+                  }
+                },
                 "legend": {
                   "customColors": {
                     "{service.name=\"cart-svc\"}": "#eccd03"

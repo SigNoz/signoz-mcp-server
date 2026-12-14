@@ -16,17 +16,20 @@ import uPlot from "uplot";
 
 import { formatFull, formatExact, formatNumber, formatStep, formatTableValue, formatTick, formatTimestamp, formatValue, formatWindow, isPlainUnit, isWrittenOut, unitLabel } from "./format.ts";
 import type { Locale } from "./format.ts";
-import { MAX_PANELS, buildView, pendingTitle, ruleText, singleBucketRange, verdictText } from "./model.ts";
-import type { Paint, Panel, Section, Series, ToolInput, ToolResult, View } from "./model.ts";
+import { MAX_PANELS, TABLE_COLUMNS, bridgeNote, buildView, chartLabel, cursorBucket, emptyNote, modeAfterChange, modeAnswered, nextBucket, partialNote, pendingTitle, plotPanel, ruleText, screenControl, timeAxisRange, verdictText, zoomText, zoomTo } from "./model.ts";
+import type { DisplayMode, LineStyle, Paint, Panel, PanelState, PlotFill, Section, ToolInput, ToolResult, View, Zoom } from "./model.ts";
 
 /** Categorical color slots defined in styles.css. Later series share one gray. */
 const SERIES_SLOTS = 8;
 const PANEL_HEIGHT = 240;
 const PANEL_HEIGHT_STACKED = 180;
+/** In full screen the plots get the room the host gives the view. */
+const PANEL_HEIGHT_FULL = 480;
+const PANEL_HEIGHT_STACKED_FULL = 320;
+/** A drag shorter than this many pixels is a click, not a zoom. */
+const ZOOM_MIN_DRAG = 6;
 /** Rows a tooltip lists before it says how many it left out. */
 const TOOLTIP_ROWS = 10;
-/** Columns the data table shows before it says how many it left out. */
-const TABLE_COLUMNS = 12;
 /**
  * The marks below follow the SigNoz UI, so a chart here reads like the same
  * chart there: its grid, its ring around a point of a partial bucket, and its
@@ -75,6 +78,16 @@ let where: Locale = {};
 const hidden = new Set<string>();
 /** Sections the reader opened under the chart, so a redraw does not close them. */
 const opened = new Set<string>();
+/** The time range the reader zoomed the charts to, or null for the whole range. A redraw keeps it. */
+let zoom: Zoom | null = null;
+/** How the host shows the view. */
+let displayMode: DisplayMode = "inline";
+/** Gives the plots of the current render the height of the display mode. */
+let fitPlots: (() => void) | undefined;
+/** The full screen control of the current render, if the host offers full screen. */
+let screenToggle: HTMLButtonElement | undefined;
+/** Modes the host refused: the control never asks for one again in the life of the page. */
+const refused = new Set<DisplayMode>();
 /** Tears down the charts of the current render. */
 let dispose: (() => void) | undefined;
 
@@ -276,13 +289,80 @@ function callout(kind: "warning" | "danger", label: string, text: string): HTMLE
 	return box;
 }
 
-function header(title: string, subtitle?: string): HTMLElement {
+function header(title: string, subtitle?: string, controls = false): HTMLElement {
 	const block = el("header", "header");
-	block.append(el("h1", "title", title));
+	const heading = el("div", "header-text");
+	heading.append(el("h1", "title", title));
 	if (subtitle) {
-		block.append(el("p", "subtitle", subtitle));
+		heading.append(el("p", "subtitle", subtitle));
+	}
+	block.append(heading);
+	screenToggle = undefined;
+	if (controls) {
+		screenToggle = el("button", "control screen-toggle");
+		screenToggle.type = "button";
+		screenToggle.addEventListener("click", () => toggleFullscreen());
+		syncScreenToggle();
+		block.append(screenToggle);
 	}
 	return block;
+}
+
+/** The full screen control the host offers now, if any. */
+function currentScreenControl(): ReturnType<typeof screenControl> {
+	return screenControl(displayMode, app.getHostContext()?.availableDisplayModes, refused);
+}
+
+function syncScreenToggle(): void {
+	if (!screenToggle) {
+		return;
+	}
+	const control = currentScreenControl();
+	screenToggle.hidden = control === null;
+	screenToggle.textContent = control?.label ?? "";
+}
+
+/** Follows the mode the host reports, whether the view asked for it or the host changed it. */
+function setDisplayMode(mode: DisplayMode | undefined): void {
+	const next = mode ?? "inline";
+	if (next === displayMode) {
+		return;
+	}
+	displayMode = next;
+	root.classList.toggle("fullscreen", displayMode === "fullscreen");
+	syncScreenToggle();
+	fitPlots?.();
+}
+
+function toggleFullscreen(): void {
+	const control = currentScreenControl();
+	if (control === null) {
+		syncScreenToggle();
+		return;
+	}
+	const asked = control.target;
+	const answered = (answer: DisplayMode | null): void => {
+		const { mode, refused: declined } = modeAnswered(asked, displayMode, answer);
+		setDisplayMode(mode);
+		if (declined) {
+			// A host that will not change the mode gets no control that does nothing,
+			// also after the context changes it sends on every resize.
+			refused.add(asked);
+			readout.textContent = asked === "fullscreen" ? "The host did not show the chart in full screen." : "The host kept the chart in full screen.";
+		}
+		syncScreenToggle();
+	};
+	app.requestDisplayMode({ mode: asked }).then(
+		(result) => answered(result.mode),
+		() => answered(null),
+	);
+}
+
+function plotHeight(stacked: boolean): number {
+	if (displayMode === "fullscreen") {
+		return stacked ? PANEL_HEIGHT_STACKED_FULL : PANEL_HEIGHT_FULL;
+	}
+	return stacked ? PANEL_HEIGHT_STACKED : PANEL_HEIGHT;
 }
 
 function subtitleFor(panels: Panel[], context: string): string {
@@ -302,39 +382,6 @@ function subtitleFor(panels: Panel[], context: string): string {
 	return parts.join(" · ");
 }
 
-/** Indices of points with no neighbor on either side: a line has nothing to join them to. */
-function isolatedPoints(values: (number | null)[]): number[] {
-	const isolated: number[] = [];
-	for (let index = 0; index < values.length; index += 1) {
-		if (values[index] !== null && (values[index - 1] ?? null) === null && (values[index + 1] ?? null) === null) {
-			isolated.push(index);
-		}
-	}
-	return isolated;
-}
-
-/** What the mark on a partial bucket means, for the series the legend shows now. */
-function partialNote(panel: Panel): string | null {
-	const flags = panel.times.map((_time, bucket) => panel.series.some((series) => !hidden.has(series.key) && series.partial[bucket]));
-	const last = flags.length - 1;
-	const first = flags[0];
-	const final = last > 0 && flags[last];
-	const inside = flags.some((flag, index) => flag && index !== 0 && index !== last);
-	const mark = panel.mark === "bars" ? "Dashed outline" : "Dashed ring";
-	if (inside) {
-		return `${mark}: buckets that cover only part of their interval, so they do not compare with full ones.`;
-	}
-	if (first && final) {
-		return `${mark}: the first and last buckets cover only part of their interval, so they do not compare with full ones.`;
-	}
-	if (first) {
-		return `${mark}: the first bucket covers only part of its interval, so it does not compare with a full one.`;
-	}
-	if (final) {
-		return `${mark}: the last bucket covers only part of its interval, so it does not compare with a full one.`;
-	}
-	return null;
-}
 
 function thresholdNote(panel: Panel): string | null {
 	if (panel.thresholds.length === 0) {
@@ -352,8 +399,61 @@ interface Plot {
 	chart: uPlot;
 	/** Applies the legend's hidden set to this chart. */
 	syncHidden(): void;
+	/** Shows the zoomed range, or the whole one. */
+	syncZoom(): void;
+	setHeight(height: number): void;
 	destroy(): void;
 }
+
+/** What a chart asks of the view it belongs to: every chart zooms together. */
+interface ZoomControl {
+	zoom(from: number, to: number): void;
+	reset(): void;
+}
+
+/** A color at a share of its own opacity, so what is under it shows through. */
+function fade(color: string, share: number): string {
+	const paint = rgba(color);
+	return paint ? `rgba(${paint[0]}, ${paint[1]}, ${paint[2]}, ${paint[3] * share})` : color;
+}
+
+/** The share of the fill's opacity at the middle stop of a gradient, as in the SigNoz UI (GRADIENT_MID_STOP_RATIO). */
+const GRADIENT_MIDDLE = 0x40 / 0x70;
+
+/**
+ * The paint of a fill the model chose. A stacked band is painted down to the
+ * axis over the band under it, so its colors are mixed with the surface and
+ * opaque; a lone fill is translucent, as in the SigNoz UI.
+ */
+function paintFill(fill: PlotFill, color: string, surface: string): uPlot.Series.Fill | undefined {
+	if (fill.kind === "none") {
+		return undefined;
+	}
+	const at = (share: number): string => (fill.opaque ? tint(color, surface, fill.opacity * share) : fade(color, fill.opacity * share));
+	if (fill.kind === "solid") {
+		return at(1);
+	}
+	// From the top of the plot to its bottom, the stops of the SigNoz UI's gradient (generateGradientFill).
+	return (self: uPlot) => {
+		const gradient = self.ctx.createLinearGradient(0, self.bbox.top, 0, self.bbox.top + self.bbox.height);
+		gradient.addColorStop(0, at(1));
+		gradient.addColorStop(0.6, at(GRADIENT_MIDDLE));
+		gradient.addColorStop(1, fill.opaque ? surface : fade(color, 0));
+		return gradient;
+	};
+}
+
+const LINE_PATHS: Record<LineStyle["interpolation"], () => uPlot.Series.PathBuilder | undefined> = {
+	linear: () => uPlot.paths.linear?.(),
+	spline: () => uPlot.paths.spline?.(),
+	step_before: () => uPlot.paths.stepped?.({ align: -1 }),
+	step_after: () => uPlot.paths.stepped?.({ align: 1 }),
+};
+
+/** A dashed series line: 8px dashes on every display. The SigNoz UI's are 10 canvas pixels, so they halve on a 2x display. */
+const LINE_DASH = 8;
+/** The dot on every value of a saved line that shows its points, as in the SigNoz UI. */
+const POINT_SIZE = 5;
 
 /** A color between a series color and the surface, for a fill that must not let the layer under it show. */
 function tint(color: string, surface: string, share: number): string {
@@ -367,48 +467,14 @@ function tint(color: string, surface: string, share: number): string {
 	return `rgb(${[0, 1, 2].map((index) => Math.round(from[index] * share + to[index] * (1 - share))).join(", ")})`;
 }
 
-/** color at a share of its own opacity, for a fill other marks show through. */
-function wash(color: string, share: number): string {
-	const paint = rgba(color);
-	return paint ? `rgba(${Math.round(paint[0])}, ${Math.round(paint[1])}, ${Math.round(paint[2])}, ${paint[3] * share})` : color;
-}
-
-/**
- * What uPlot draws for a stacked panel: each series' value plus those of the
- * series under it, so painting the tallest first leaves every series its own
- * band. order lists panel.series from the top of the stack to the bottom. A
- * hidden series adds nothing. With shares, each bucket's values are scaled to
- * a total of 100.
- */
-function stackedValues(panel: Panel, order: number[]): (number | null)[][] {
-	const drawn: (number | null)[][] = order.map(() => new Array<number | null>(panel.times.length).fill(null));
-	for (let bucket = 0; bucket < panel.times.length; bucket += 1) {
-		let total = 0;
-		for (const index of order) {
-			if (!hidden.has(panel.series[index].key)) {
-				total += panel.series[index].values[bucket] ?? 0;
-			}
-		}
-		let running: number | null = null;
-		for (let position = order.length - 1; position >= 0; position -= 1) {
-			const series = panel.series[order[position]];
-			const value = hidden.has(series.key) ? null : series.values[bucket];
-			if (value !== null) {
-				running = (running ?? 0) + (panel.stack === "percent" ? (total === 0 ? 0 : (value / total) * 100) : value);
-			}
-			drawn[position][bucket] = hidden.has(series.key) ? null : running;
-		}
-	}
-	return drawn;
-}
-
 /** The width the value axes of one view share, so its charts' time axes line up. */
 interface SharedAxis {
 	width: number;
 	charts: Set<uPlot>;
 }
 
-function drawPanel(panel: Panel, host: HTMLElement, height: number, palette: Map<string, string>, shared: SharedAxis): Plot {
+function drawPanel(panel: Panel, host: HTMLElement, initialHeight: number, palette: Map<string, string>, shared: SharedAxis, zooming: ZoomControl): Plot {
+	let height = initialHeight;
 	const tooltip = el("div", "tooltip");
 	tooltip.hidden = true;
 	host.append(tooltip);
@@ -420,15 +486,23 @@ function drawPanel(panel: Panel, host: HTMLElement, height: number, palette: Map
 	const font = `12px ${family}`;
 	const stacked = panel.stack !== "none";
 	const bars = panel.mark === "bars";
-	// uPlot paints series in order. A stack is painted from its top band down,
-	// so the series with the highest average ends at the bottom, on the baseline.
-	const order = panel.series.map((_series, index) => (stacked ? panel.series.length - 1 - index : index));
+	// The model decides every height, break, path, and fill; this hands them to uPlot.
+	let plan = plotPanel(panel, hidden);
+	const order = plan.series.map((series) => series.index);
 	const colors = order.map((index) => paintable(palette.get(panel.series[index].key) ?? "var(--series-rest)"));
 	const limits = panel.thresholds.map((threshold) => ({ value: threshold.value, color: savedColor(threshold.color) ?? paintable(THRESHOLD_COLOR), ...labelLetters(threshold.label, THRESHOLD_LABEL_LETTERS) }));
-	// Where uPlot drew each bar, by series position then bucket, in canvas pixels.
+	// Where uPlot drew each bar, by series position then x index, in canvas pixels.
 	const barRects = order.map(() => new Map<number, { left: number; top: number; width: number; height: number }>());
 	const step = panel.stepSeconds ?? (panel.times.length > 1 ? panel.times[1] - panel.times[0] : 60);
-	const values = (): (number | null)[][] => (stacked ? stackedValues(panel, order) : order.map((index) => panel.series[index].values));
+	const bucketTimes = new Set(panel.times);
+	/** The bucket the cursor is on, or null when it is on nothing the zoom shows. */
+	const bucketAt = (target: uPlot): number | null => {
+		const x = target.cursor.idx;
+		if (x === null || x === undefined || target.cursor.left === undefined || target.cursor.left < 0) {
+			return null;
+		}
+		return cursorBucket(panel, plan, x, target.posToVal(target.cursor.left, "x"), zoom);
+	};
 	const axisValue = (tick: number): string => (panel.stack === "percent" ? `${tick}%` : formatValue(tick, panel.unit, where.locale));
 	// Non-negative data starts at zero so a small wobble does not read as a cliff.
 	const fit: uPlot.Range.Config = { min: { pad: 0.1, soft: 0, mode: 1 }, max: { pad: 0.1, soft: 0, mode: 1 } };
@@ -476,16 +550,21 @@ function drawPanel(panel: Panel, host: HTMLElement, height: number, palette: Map
 		return fits ? labels : ticks.map((tick) => formatNumber(tick, where.locale));
 	};
 
-	const lone = singleBucketRange(panel.times, step);
 	const options: uPlot.Options = {
 		width: Math.max(host.clientWidth, 200),
 		height,
 		legend: { show: false },
-		cursor: { y: false, drag: { x: false, y: false }, points: { show: !bars, size: 8, width: 2, stroke: surface, fill: (_u, index) => colors[index - 1] } },
+		cursor: {
+			y: false,
+			// A drag selects a time range, which the view zooms every chart to; double-click is the view's reset.
+			drag: { x: true, y: false, setScale: false, dist: ZOOM_MIN_DRAG },
+			bind: { dblclick: () => null },
+			points: { show: !bars, size: 8, width: 2, stroke: surface, fill: (_u, index) => colors[index - 1] },
+		},
 		tzDate: where.timeZone ? (timestamp) => uPlot.tzDate(new Date(timestamp * 1000), where.timeZone as string) : undefined,
 		scales: {
-			// A bar is centered on its bucket's time, so the axis leaves half a bucket at each end.
-			x: lone ? { time: true, range: () => lone } : bars ? { time: true, range: (_u, min, max) => [min - step / 2, max + step / 2] } : { time: true },
+			// min and max are the first and last bucket shown: the whole result, or a zoom's.
+			x: { time: true, range: (_u, min, max) => timeAxisRange(min, max, step, bars) },
 			y:
 				panel.stack === "percent"
 					? { range: [0, 100] }
@@ -507,7 +586,10 @@ function drawPanel(panel: Panel, host: HTMLElement, height: number, palette: Map
 				grid: lines,
 				border: lines,
 				ticks: { stroke: grid, width: TICK_WIDTH },
-				values: (_u, ticks, _axis, _space, spacing) => ticks.map((tick) => formatTick(tick, spacing, where)),
+				// A zoom can ask for ticks finer than a bucket; only bucket times have a value to point at.
+				filter: (_u, splits, _axis, _space, spacing) => (spacing >= step ? splits : splits.map((split) => (bucketTimes.has(split) ? split : null))),
+				// A tick the filter dropped arrives as null; a kept one is written to the bucket's precision.
+				values: (_u, ticks, _axis, _space, spacing) => ticks.map((tick) => (tick === null ? "" : formatTick(tick, Math.max(spacing, step), where))),
 			},
 			{
 				stroke: text,
@@ -521,37 +603,55 @@ function drawPanel(panel: Panel, host: HTMLElement, height: number, palette: Map
 		],
 		series: [
 			{},
-			...order.map((index, position): uPlot.Series => {
-				const series = panel.series[index];
+			...plan.series.map((drawn, position): uPlot.Series => {
+				const series = panel.series[drawn.index];
 				const show = !hidden.has(series.key);
-				if (bars) {
-					const each = (_u: uPlot, _series: number, bucket: number, left: number, top: number, width: number, height: number): void => {
-						barRects[position].set(bucket, { left, top, width, height });
+				if (drawn.path === "bars") {
+					const each = (_u: uPlot, _series: number, x: number, left: number, top: number, width: number, height: number): void => {
+						barRects[position].set(x, { left, top, width, height });
 					};
 					// A stack paints each band over the taller one behind it, which a translucent
 					// saved color would let through: the fill is what the color shows as on the surface.
-					const fill = tint(colors[position], surface, 1);
+					const fill = paintFill(drawn.fill, colors[position], surface) as string;
 					// The surface-colored outline is the gap between neighboring bars and bands.
 					// The colors go in per bar: given one color for the series, uPlot fills a bar
 					// too narrow for its outline with the outline's color, and the bars vanish.
-					const whole = (color: string): uPlot.Series.BarsPathBuilderFacet => ({ unit: 3, values: () => panel.times.map(() => color) });
+					const whole = (color: string): uPlot.Series.BarsPathBuilderFacet => ({ unit: 3, values: () => plan.times.map(() => color) });
 					return { label: series.label, stroke: surface, width: 1, fill, show, paths: uPlot.paths.bars?.({ size: [0.85, 96], align: 0, each, disp: { fill: whole(fill), stroke: whole(surface) } }), points: { show: false } };
 				}
-				const isolated = isolatedPoints(series.values);
 				return {
 					label: series.label,
 					stroke: colors[position],
 					width: 2,
-					// A stacked band is filled solid so the band under it does not show through. Areas that
-					// are not stacked overlap, so each is a see-through wash that hides no other line.
-					fill: panel.mark !== "area" ? undefined : stacked ? tint(colors[position], surface, 0.45) : wash(colors[position], 0.12),
+					dash: drawn.dashed ? [LINE_DASH * uPlot.pxRatio, LINE_DASH * uPlot.pxRatio] : undefined,
+					paths: LINE_PATHS[drawn.path](),
+					fill: paintFill(drawn.fill, colors[position], surface),
 					show,
-					points: { show: isolated.length > 0, size: 6, fill: colors[position], filter: () => isolated },
+					points: drawn.points
+						? { show: true, size: POINT_SIZE, fill: colors[position] }
+						: {
+								show: false,
+								size: 6,
+								fill: colors[position],
+								filter: () => {
+									const { isolated } = plan.series[position];
+									return isolated.length > 0 ? isolated : null;
+								},
+							},
 				};
 			}),
 		],
 		hooks: {
 			setCursor: [(chart) => showTooltip(chart)],
+			setSelect: [
+				(chart) => {
+					const { left, width } = chart.select;
+					chart.setSelect({ left: 0, top: 0, width: 0, height: 0 }, false);
+					if (width >= ZOOM_MIN_DRAG) {
+						zooming.zoom(chart.posToVal(left, "x"), chart.posToVal(left + width, "x"));
+					}
+				},
+			],
 			// After the series, so the marks sit on top of them.
 			draw: [
 				(chart) => {
@@ -562,7 +662,7 @@ function drawPanel(panel: Panel, host: HTMLElement, height: number, palette: Map
 		},
 	};
 
-	const data = (): uPlot.AlignedData => [panel.times, ...values()] as uPlot.AlignedData;
+	const data = (): uPlot.AlignedData => [plan.times, ...plan.series.map((series) => series.values)] as uPlot.AlignedData;
 	const chart = new uPlot(options, data(), host);
 	shared.charts.add(chart);
 
@@ -585,8 +685,11 @@ function drawPanel(panel: Panel, host: HTMLElement, height: number, palette: Map
 		ctx.clip();
 		ctx.lineWidth = PARTIAL_WIDTH * ratio;
 		const dash = PARTIAL_DASH.map((segment) => segment * ratio);
+		const shownFrom = target.scales.x.min ?? -Infinity;
+		const shownTo = target.scales.x.max ?? Infinity;
 		panel.partial.forEach((flag, bucket) => {
-			if (!flag) {
+			// A bucket outside a zoom is off the plot; its mark would sit in the margin.
+			if (!flag || panel.times[bucket] < shownFrom || panel.times[bucket] > shownTo) {
 				return;
 			}
 			if (bars) {
@@ -594,9 +697,9 @@ function drawPanel(panel: Panel, host: HTMLElement, height: number, palette: Map
 				// column. It takes a lone series' color, and the axis color around a stack.
 				const drawn = order
 					.map((index, position) => ({
-						rect: barRects[position].get(bucket),
+						rect: barRects[position].get(plan.at[bucket]),
 						color: colors[position],
-						shown: !hidden.has(panel.series[index].key) && target.data[position + 1][bucket] != null,
+						shown: !hidden.has(panel.series[index].key) && target.data[position + 1][plan.at[bucket]] != null,
 						partial: panel.series[index].partial[bucket],
 					}))
 					.filter((bar) => bar.shown && bar.rect !== undefined);
@@ -614,7 +717,7 @@ function drawPanel(panel: Panel, host: HTMLElement, height: number, palette: Map
 			const x = target.valToPos(panel.times[bucket], "x", true);
 			order.forEach((index, position) => {
 				// The height uPlot drew: in a stack, the top of the series' band.
-				const value = target.data[position + 1][bucket];
+				const value = target.data[position + 1][plan.at[bucket]];
 				if (hidden.has(panel.series[index].key) || value == null || !panel.series[index].partial[bucket]) {
 					return;
 				}
@@ -715,8 +818,8 @@ function drawPanel(panel: Panel, host: HTMLElement, height: number, palette: Map
 	}
 
 	function showTooltip(target: uPlot): void {
-		const index = target.cursor.idx;
-		if (index === null || index === undefined || target.cursor.left === undefined || target.cursor.left < 0) {
+		const index = bucketAt(target);
+		if (index === null) {
 			tooltip.hidden = true;
 			return;
 		}
@@ -735,7 +838,7 @@ function drawPanel(panel: Panel, host: HTMLElement, height: number, palette: Map
 		}
 		for (const row of rows.slice(0, TOOLTIP_ROWS)) {
 			const line = el("div", "tooltip-row");
-			const key = el("span", panel.mark === "line" ? "key" : "key block");
+			const key = el("span", panel.mark !== "line" ? "key block" : panel.line?.dashed ? "key dashed" : "key");
 			key.style.setProperty("--key-color", row.color);
 			line.append(key, el("span", "tooltip-value", formatValue(row.value, panel.unit, where.locale, panel.decimals)), el("span", "tooltip-label", row.series.label));
 			tooltip.append(line);
@@ -753,9 +856,9 @@ function drawPanel(panel: Panel, host: HTMLElement, height: number, palette: Map
 
 		// Beside the crosshair, on whichever side has room.
 		const plotLeft = target.over.offsetLeft;
-		const x = plotLeft + target.cursor.left;
+		const pointer = plotLeft + (target.cursor.left ?? 0);
 		const width = tooltip.offsetWidth;
-		const left = x + 12 + width <= host.clientWidth ? x + 12 : Math.max(x - 12 - width, 0);
+		const left = pointer + 12 + width <= host.clientWidth ? pointer + 12 : Math.max(pointer - 12 - width, 0);
 		tooltip.style.transform = `translate(${left}px, ${target.over.offsetTop + 8}px)`;
 	}
 
@@ -765,9 +868,12 @@ function drawPanel(panel: Panel, host: HTMLElement, height: number, palette: Map
 			return;
 		}
 		event.preventDefault();
-		const last = panel.times.length - 1;
-		const current = chart.cursor.idx ?? (event.key === "ArrowRight" ? -1 : last + 1);
-		const next = Math.min(Math.max(current + (event.key === "ArrowRight" ? 1 : -1), 0), last);
+		// Only the buckets a zoom shows.
+		const next = nextBucket(panel, zoom, bucketAt(chart), event.key === "ArrowRight" ? 1 : -1);
+		if (next === null) {
+			readout.textContent = emptyNote(panel, zoom) ?? "";
+			return;
+		}
 		chart.setCursor({ left: chart.valToPos(panel.times[next], "x"), top: chart.over.clientHeight / 2 });
 		announceTooltip(tooltip);
 	}
@@ -775,8 +881,24 @@ function drawPanel(panel: Panel, host: HTMLElement, height: number, palette: Map
 		chart.setCursor({ left: -10, top: -10 });
 		readout.textContent = "";
 	}
+	function onDoubleClick(): void {
+		zooming.reset();
+	}
 	host.addEventListener("keydown", onKey);
 	host.addEventListener("blur", onBlur);
+	chart.over.addEventListener("dblclick", onDoubleClick);
+
+	/** The zoomed range, or the whole one. A bar chart's range adds half a bucket at each end itself. */
+	function showRange(): void {
+		if (panel.times.length === 0) {
+			return;
+		}
+		const [from, to] = zoom ? [zoom.from, zoom.to] : [panel.times[0], panel.times[panel.times.length - 1]];
+		chart.setScale("x", { min: from, max: to });
+	}
+	if (zoom) {
+		showRange();
+	}
 
 	const resize = new ResizeObserver(() => {
 		const width = Math.max(host.clientWidth, 200);
@@ -789,16 +911,27 @@ function drawPanel(panel: Panel, host: HTMLElement, height: number, palette: Map
 	return {
 		chart,
 		syncHidden() {
+			plan = plotPanel(panel, hidden);
 			if (stacked) {
-				// The bands above a hidden series come down by its height.
-				chart.setData(data());
+				// The bands above a hidden series come down by its height. New data resets
+				// uPlot's range to the whole one, so a zoom is put back.
+				chart.setData(data(), zoom === null);
+				if (zoom) {
+					showRange();
+				}
 			}
 			order.forEach((index, position) => chart.setSeries(position + 1, { show: !hidden.has(panel.series[index].key) }));
+		},
+		syncZoom: showRange,
+		setHeight(next) {
+			height = next;
+			chart.setSize({ width: chart.width, height });
 		},
 		destroy() {
 			resize.disconnect();
 			host.removeEventListener("keydown", onKey);
 			host.removeEventListener("blur", onBlur);
+			chart.over.removeEventListener("dblclick", onDoubleClick);
 			shared.charts.delete(chart);
 			chart.destroy();
 		},
@@ -825,7 +958,8 @@ function legend(view: Extract<View, { kind: "chart" }>, plots: Plot[], palette: 
 		const button = el("button", "legend-item");
 		button.type = "button";
 		button.setAttribute("aria-pressed", String(!hidden.has(key)));
-		const swatch = el("span", view.panels.every((panel) => panel.mark === "line") ? "key" : "key block");
+		const lines = view.panels.every((panel) => panel.mark === "line");
+		const swatch = el("span", !lines ? "key block" : view.panels.every((panel) => panel.line?.dashed) ? "key dashed" : "key");
 		swatch.style.setProperty("--key-color", palette.get(key) ?? "var(--series-rest)");
 		button.append(swatch, el("span", "legend-label", labels.get(key) ?? key));
 		button.addEventListener("click", () => {
@@ -934,12 +1068,6 @@ function queryExtra(details: string[], notes: string[]): Extra | null {
 	return lines.length === 0 ? null : { label: "Query", build: () => [el("pre", "query", lines.join("\n\n"))] };
 }
 
-function seriesSummary(series: Series[], panel: Panel): string {
-	return series
-		.slice(0, 5)
-		.map((entry) => `${entry.label} averages ${formatValue(Number.isFinite(entry.mean) ? entry.mean : null, panel.unit, where.locale, panel.decimals)}`)
-		.join("; ");
-}
 
 /** Every row of a scalar result, with plain numbers shown in full. */
 function scalarTable(section: Section, showTitle: boolean): HTMLElement {
@@ -1147,7 +1275,7 @@ function renderScalar(view: Extract<View, { kind: "scalar" }>): () => void {
 	if (view.window) {
 		parts.push("last" in view.window ? `Last ${view.window.last}` : formatWindow(view.window.startMs / 1000, view.window.endMs / 1000, where));
 	}
-	root.append(header(view.title, parts.length > 0 ? parts.join(" · ") : undefined));
+	root.append(header(view.title, parts.length > 0 ? parts.join(" · ") : undefined, true));
 	for (const warning of view.warnings) {
 		root.append(callout("warning", "SigNoz warning", warning));
 	}
@@ -1190,7 +1318,8 @@ function renderScalar(view: Extract<View, { kind: "scalar" }>): () => void {
 		root.append(el("p", "panel-note", `Showing ${MAX_PANELS} of ${MAX_PANELS + view.omittedSections} queries. The result holds the rest.`));
 	}
 
-	const charted = view.sections.filter((section) => section.form === "bars");
+	// Bars show the first rows only, and a number panel one value: the data table has the rest.
+	const charted = [...view.sections.filter((section) => section.form === "bars"), ...view.tables];
 	const footer = extras([
 		charted.length > 0 ? { label: "Data table", build: () => charted.map((section) => scalarTable(section, charted.length > 1)) } : null,
 		queryExtra(view.details, view.notes),
@@ -1207,7 +1336,7 @@ function renderScalar(view: Extract<View, { kind: "scalar" }>): () => void {
 }
 
 function renderChart(view: Extract<View, { kind: "chart" }>): () => void {
-	root.append(header(view.title, subtitleFor(view.panels, view.context)));
+	root.append(header(view.title, subtitleFor(view.panels, view.context), true));
 	for (const warning of view.warnings) {
 		root.append(callout("warning", "SigNoz warning", warning));
 	}
@@ -1216,6 +1345,55 @@ function renderChart(view: Extract<View, { kind: "chart" }>): () => void {
 	const palette = seriesColors(view);
 	const axis: SharedAxis = { width: 64, charts: new Set() };
 	const plots: Plot[] = [];
+	const hosts: HTMLElement[] = [];
+
+	// While zoomed, a line says to what, with a control that shows the whole range again.
+	const zoomBar = el("div", "zoom-bar");
+	const zoomRange = el("span", "zoom-range");
+	const zoomReset = el("button", "control zoom-reset", "Reset zoom");
+	zoomReset.type = "button";
+	zoomBar.append(zoomRange, zoomReset);
+	root.append(zoomBar);
+	// Each chart's name and notes say what it shows now, after a zoom or a legend change.
+	const describers: (() => void)[] = [];
+	const syncZoomBar = (): void => {
+		zoomBar.hidden = zoom === null;
+		zoomRange.textContent = zoom === null ? "" : zoomText(view.panels, zoom, where).bar;
+		for (const describe of describers) {
+			describe();
+		}
+	};
+	const zooming: ZoomControl = {
+		zoom(from, to) {
+			const next = zoomTo(view.panels, from, to);
+			if (next === null) {
+				return;
+			}
+			zoom = next;
+			for (const plot of plots) {
+				plot.syncZoom();
+			}
+			syncZoomBar();
+			readout.textContent = zoomText(view.panels, zoom, where).announcement;
+		},
+		reset() {
+			if (zoom === null) {
+				return;
+			}
+			const hadFocus = document.activeElement === zoomReset;
+			zoom = null;
+			for (const plot of plots) {
+				plot.syncZoom();
+			}
+			syncZoomBar();
+			readout.textContent = "Zoom reset: every bucket is shown.";
+			// The control is gone, so focus goes to the chart it zoomed.
+			if (hadFocus) {
+				hosts[0]?.focus();
+			}
+		},
+	};
+	zoomReset.addEventListener("click", () => zooming.reset());
 	for (const panel of view.panels) {
 		const section = el("section", "panel");
 		if (stacked) {
@@ -1225,20 +1403,14 @@ function renderChart(view: Extract<View, { kind: "chart" }>): () => void {
 		const host = el("div", "plot");
 		host.tabIndex = 0;
 		host.setAttribute("role", "img");
-		const form = `${panel.stack === "none" ? "" : "Stacked "}${panel.mark === "bars" ? "bar" : panel.mark === "area" ? "area" : "line"} chart`;
-		host.setAttribute(
-			"aria-label",
-			`${form[0].toUpperCase()}${form.slice(1).toLowerCase()} of ${panel.title}, ${panel.times.length} buckets, ${panel.series.length} series. ${seriesSummary(panel.series, panel)}. ${limits === null ? "" : `${limits} `}Use the left and right arrow keys to read each bucket. The data table below shows up to ${TABLE_COLUMNS} series.`,
-		);
 		section.append(host);
 		root.append(section);
-		plots.push(drawPanel(panel, host, stacked ? PANEL_HEIGHT_STACKED : PANEL_HEIGHT, palette.colors, axis));
+		hosts.push(host);
+		plots.push(drawPanel(panel, host, plotHeight(stacked), palette.colors, axis, zooming));
 
-		const footnotes = [
-			...panel.remarks,
-			panel.stack === "percent" ? "Each bucket is drawn as shares of its total. The tooltip and the data table have the values." : null,
-			limits,
-		].filter((note): note is string => note !== null);
+		const footnotes = [...panel.remarks, panel.stack === "percent" ? "Each bucket is drawn as shares of its total. The tooltip and the data table have the values." : null, limits].filter(
+			(note): note is string => note !== null,
+		);
 		if (panel.totalSeries > panel.series.length) {
 			footnotes.push(
 				panel.stack === "percent"
@@ -1249,19 +1421,28 @@ function renderChart(view: Extract<View, { kind: "chart" }>): () => void {
 		for (const note of footnotes) {
 			section.append(el("p", "panel-note", note));
 		}
-		// Hiding a series in the legend can take the last partial mark off the chart.
-		const partial = el("p", "panel-note");
+		// A zoom or a legend change can take the crossed buckets and partial marks off the chart, or every bucket.
+		const changing = [bridgeNote, partialNote, (entry: Panel, state: PanelState) => emptyNote(entry, state.zoom)].map((note) => ({ note, node: el("p", "panel-note") }));
+		section.append(...changing.map(({ node }) => node));
+		const describe = (): void => {
+			const state: PanelState = { hidden, zoom };
+			host.setAttribute("aria-label", chartLabel(panel, state, where, limits));
+			for (const { note, node } of changing) {
+				const text = note(panel, state);
+				node.hidden = text === null;
+				node.textContent = text ?? "";
+			}
+		};
+		describers.push(describe);
 		const plot = plots[plots.length - 1];
 		const sync = plot.syncHidden;
 		plot.syncHidden = () => {
 			sync();
-			const text = partialNote(panel);
-			partial.hidden = text === null;
-			partial.textContent = text ?? "";
+			describe();
 		};
-		plot.syncHidden();
-		section.append(partial);
+		describe();
 	}
+	syncZoomBar();
 	if (view.omittedPanels > 0) {
 		root.append(el("p", "panel-note", `Showing ${MAX_PANELS} of ${MAX_PANELS + view.omittedPanels} charts. The result holds the rest.`));
 	}
@@ -1280,7 +1461,13 @@ function renderChart(view: Extract<View, { kind: "chart" }>): () => void {
 		root.append(footer);
 	}
 
+	fitPlots = () => {
+		for (const plot of plots) {
+			plot.setHeight(plotHeight(stacked));
+		}
+	};
 	return () => {
+		fitPlots = undefined;
 		for (const plot of plots) {
 			plot.destroy();
 		}
@@ -1351,7 +1538,7 @@ function applyHostContext(context: McpUiHostContext | undefined): boolean {
 		applyHostStyleVariables(context.styles.variables);
 	}
 	// Not the host's font CSS: it can load fonts from the network, which this page never does.
-	// The host's --font-sans still names its family, with local fallbacks in styles.css.
+	// The host's --font-sans still names its family, with local fallbacks in theme.css.
 	if (context.locale) {
 		where = { ...where, locale: context.locale };
 	}
@@ -1362,13 +1549,15 @@ function applyHostContext(context: McpUiHostContext | undefined): boolean {
 		const { top, right, bottom, left } = context.safeAreaInsets;
 		root.style.padding = `${16 + top}px ${16 + right}px ${16 + bottom}px ${16 + left}px`;
 	}
-	const now = JSON.stringify([document.documentElement.getAttribute("data-theme"), context.styles ?? null, where]);
+	// The SDK has merged the change by now, so a change that sends no styles keeps the ones in use.
+	const now = JSON.stringify([document.documentElement.getAttribute("data-theme"), app.getHostContext()?.styles?.variables ?? null, where]);
 	const changed = now !== painted;
 	painted = now;
 	return changed;
 }
 
-const app = new App({ name: "SigNoz Chart", version: "1.0.0" }, {}, { autoResize: true });
+// The view declares the modes it can be shown in; a host offers full screen only to a view that declares it.
+const app = new App({ name: "SigNoz Chart", version: "1.0.0" }, { availableDisplayModes: ["inline", "fullscreen"] }, { autoResize: true });
 
 // Handlers go on before connect(): a host may send the arguments and the
 // result as soon as the handshake completes.
@@ -1378,6 +1567,7 @@ app.ontoolinput = (params) => {
 	cancelled = undefined;
 	hidden.clear();
 	opened.clear();
+	zoom = null;
 	render();
 };
 app.ontoolresult = (params) => {
@@ -1394,6 +1584,9 @@ app.onhostcontextchanged = (context) => {
 	if (applyHostContext(context)) {
 		render();
 	}
+	// The host can enter or leave full screen by itself, but only a change that names a mode moves the view.
+	setDisplayMode(modeAfterChange(displayMode, context));
+	syncScreenToggle();
 };
 app.onteardown = () => {
 	dispose?.();
@@ -1407,6 +1600,8 @@ app.connect().then(
 		if (applyHostContext(app.getHostContext())) {
 			render();
 		}
+		setDisplayMode(app.getHostContext()?.displayMode);
+		syncScreenToggle();
 	},
 	(error: unknown) => {
 		root.replaceChildren(header("SigNoz chart"), callout("danger", "Could not reach the host", error instanceof Error ? error.message : String(error)));

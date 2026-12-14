@@ -65,3 +65,4 @@ data_sources:
   trace_span_descendants: {read: {path: "/api/v1/traces/{traceID}/spans/{spanID}/descendants", method: GET}}
   trace_span_ancestors: {read: {path: "/api/v1/traces/{traceID}/spans/{spanID}/ancestors", method: GET}}
   trace_thread: {read: {path: "/api/v1/traces/{traceID}/thread", method: GET}}
+  trace_waterfall: {read: {path: "/api/v4/traces/{traceID}/waterfall", method: POST}}

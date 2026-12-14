@@ -1,0 +1,394 @@
+# Plan: A Trace Waterfall View
+
+Status: In Progress
+Issue:
+PR:
+
+## Context
+
+A user who asks to see a trace gets the spans of `signoz_get_trace_details` as JSON, which a
+model then retells. An MCP Apps host can draw the trace instead, the way the chart tools draw a
+query. The details tool must stay unlinked: a host mounts a view on every call of a linked tool,
+and agents call it many times while investigating.
+
+The details query reads at most 1,000 spans, newest first. For a larger trace that drops the root
+and the early structure, draws most rows as orphans, and leaves the view unable to say how many
+spans are missing. SigNoz's own trace page reads a trace through its waterfall endpoint instead,
+which builds the whole tree in SigNoz and returns the trace, or a window of it, in tree order with
+the true totals. The tool was changed to read that endpoint (decision below).
+
+## Approach
+
+- Server: a new read-only tool, `signoz_render_trace`, takes `traceId` and reads the trace through
+  SigNoz's waterfall endpoint with the generated client, as the SigNoz trace page does, and returns
+  that response with the trace's `webUrl` and notes. A SigNoz without the endpoint gets the
+  `signoz_get_trace_details` handler, called once through its validated wrapper (as
+  `signoz_render_chart` calls a query tool), and a note that the trace may be cut. The first
+  version called only the details handler; see the waterfall decision. It links a new view,
+  `ui://signoz/trace-v1.html`, embedded like the chart view. A client that declared capabilities
+  without MCP Apps gets a note that no waterfall is shown; the description tells the model to
+  treat the waterfall as shown. A successful result that is not the raw rows envelope is logged
+  (WARN), because the view cannot report it.
+- View: `mcp-apps/src/trace/`, built by the same `build.mjs` into one self-contained page. It
+  shares `src/shared/theme.css` (moved out of the chart's styles) and the chart's `format.ts`.
+  `model.ts` reads both result shapes and decides everything the rows say; `main.ts` draws HTML.
+
+## Files to Modify
+
+- `internal/handler/tools/trace_render.go`, `trace_render_test.go`, `register.go`
+- `skaff.yml` and the generated `internal/apiclient/` (the `GetWaterfallV4` operation and its
+  types, from `make gen-client`); `internal/client/client.go` and `interface.go` (`GetTraceWaterfall`)
+- `internal/mcpapps/apps.go`, `internal/mcpapps/assets/trace.html`
+- `mcp-apps/src/trace/{model.ts,model.test.ts,main.ts,styles.css}`, `mcp-apps/src/shared/theme.css`,
+  `mcp-apps/src/chart/styles.css`, `mcp-apps/build.mjs`
+- `manifest.json`, `README.md`, `docs/architecture.md`, `mcp-apps/README.md`
+- `internal/mcp-server/testdata/wire-catalog/`: the new tool in `tools-list.json`, the new view in
+  `resources-list.json` and `resources-content-inventory.json`, and the chart page's new hash
+- `tests/e2e/tests/test_render_trace.py`, `tests/README.md`
+- The waterfall change also touches `README.md`, `docs/architecture.md`, `mcp-apps/README.md`,
+  `manifest.json`, and, in the wire catalog, the tool's description and the trace page's size and hash
+
+## Key Decisions
+
+### 2026-12-14 — the tool takes only traceId
+
+- Decision: `traceId`, required, with the details tool's description. Not `includeSpans`, which
+  has no effect on the details tool.
+- The description says when to use it (the user asks to see or visualize a trace), that
+  investigation reads stay with `signoz_get_trace_details` and why, and the shown rule. 774 bytes
+  of the 1,024 budget. `traceShownRule` and `traceNotShownNote` are new strings, so the chart
+  tools' descriptions are unchanged.
+- `searchContext` is passed on to the details tool, which records it.
+
+### 2026-12-14 — the span rows and the tree
+
+The row shape was read from SigNoz at `3c09545476989bfc03d2f68ade1e2d15995802b5` and again at
+v0.151.0 (`9d5c5871`), the release the server's spec and the e2e suite pin, where it is the same
+(`pkg/querier/consume.go` `readAsRaw` and `mergeSpanAttributeColumns`,
+`pkg/types/spantypes/event.go`, `tracestelemetryschema` `IntrinsicSpanFields`,
+`querybuildertypesv5/resp.go` `RawRow`): `timestamp` as RFC 3339 with nanoseconds, `span_id`,
+`parent_span_id`, `name`, `kind_string`, `duration_nano`, `has_error`, `status_code_string`,
+`status_message`, `resource`, `attributes`, `events` as `{name, timeUnixNano, attributes}`,
+`links` as `{traceId, spanId}`.
+
+- A start is split into whole seconds and nanoseconds, so offsets keep every nanosecond; epoch
+  nanoseconds in a number lose about 256 ns. Event times are numbers in the result, so an event's
+  offset is good to about a microsecond.
+- Children are ordered by start, then by place in the result. A span whose parent id is not in
+  the result is drawn at the top level, marked with a "?" badge and a left rule, and said so in
+  its name and a note. Two spans with one id: children go under the first in the result, which
+  SigNoz returns newest first. Spans that name each other as parents in a loop: the walk up from
+  each span finds the loop itself, its earliest member is drawn at the top level, and a note
+  counts the loops; a span outside the loop that names one of its members stays that member's
+  child. A span that names itself is drawn at the top level with a note of its own. Every
+  top-level span is walked in start order.
+- Changed in review: the first version broke a loop at the earliest span not drawn yet, which
+  could be a clock-skewed child of the loop (it was put at the top level and counted as a second
+  loop), and said nothing of a span that names itself.
+- A row is read only when it is an object that holds its span in an object `data`. `rows: null`
+  or `[]` is an empty trace. A missing `rows` key, or an entry of another shape, is the
+  unsupported result. Rows that are not readable are counted in a note beside the spans that
+  are, or make the unsupported result when no row is readable; the server logs the same rows
+  (`traceRowsReadable` beside `countQueryRangeRows`, which other tools share and stays as it
+  was). Changed in review: such rows were dropped, and a result of only `[null]` read as a trace
+  with no spans.
+- A span that starts before its parent or ends after it is drawn where it ran; its row name and
+  details say so. A zero-length span is a 2 px bar. A trace of one zero-length span has a ruler
+  of one tick.
+- Errors: `has_error` or a status of `Error`. The bar is red with an outline, and a "!" badge
+  sits by the name, so color is not the only sign.
+
+### 2026-12-14 — bounds
+
+- The view draws 500 rows (`MAX_ROWS`) at a time (`rowWindow`). "Earlier rows" and "Later rows"
+  move them by 500, and a key that moves the focus to a row not drawn moves them so the row is;
+  a note says which rows are drawn. A span's details list at most 200 attributes and say how many
+  more there are.
+- Changed in review: the first version drew the first 500 rows only and said closing a subtree
+  brings later spans in. On a 1,000-span chain, Right on row 500 focused a row not drawn: focus
+  stayed, no row kept the tab stop, and Home stopped working. A root with 999 children could not
+  bring its later children in at all.
+- Since the waterfall decision below, this applies only to a SigNoz without the waterfall
+  endpoint. The details tool reads at most 1,000 spans, newest first, and returns no total. When a result
+  has 1,000 spans or a `nextCursor`, the view says the trace may be cut and that its earliest
+  spans, often the root, can be missing. It cannot say how many: that needs a second query,
+  which the brief rules out (the tool runs the handler once). Reported to the owner as a conflict
+  with "say how many are not shown". SigNoz v0.151.0 sets `nextCursor` only when a page is full
+  (`pkg/querier/builder_query.go`), so the two signals agree in practice; the note names the
+  1,000-span limit only when the result reached it (a follow-up commit corrected the first
+  wording, which said "returned 1 spans, the most ... reads" for a short page with a cursor).
+
+### 2026-12-14 — keyboard and reading
+
+- The rows are a `role="tree"` of `treeitem`s with `aria-level`, `aria-setsize`,
+  `aria-posinset`, `aria-expanded` and `aria-selected`, and a roving tab stop. Up and Down move,
+  Home and End jump to the first and last row of the whole tree, Right opens a subtree or moves to
+  its first child, Left closes it or moves to the parent, and Enter or Space opens the details
+  (`keyAction` in the model). Each row's name reads the service, span, duration, start, error,
+  missing parent, and timing against its parent.
+- Below 420 px the service sits over the span name, so both keep the column's width. A duration
+  is written after its bar when a third of the lane is free, else before it, else inside it.
+- The ruler labels the finest round step whose labels, measured in the lane's font, fit the
+  lane's width without touching; a label that would leave the lane sits left of its tick
+  (`rulerMarks`). It is drawn again when the lane's width changes. A long unbroken name in the
+  subtitle wraps. Changed in review: at 360 px the labels overlapped and a 120-character root
+  name widened the page to 799 px.
+
+### 2026-12-14 — display modes and fonts (review)
+
+- The view declares `availableDisplayModes: ["inline"]`, as the specification requires of every
+  view, and asks for no other mode. It does not apply the host's font CSS, which can fetch fonts;
+  the shared theme names the host's family before local fallbacks.
+
+### 2026-12-14 — read the trace through SigNoz's waterfall endpoint
+
+Sources, all at SigNoz `9d5c5871cb56d139a0c4006a30e0d026f706ab07` (v0.151.0, `SIGNOZ_SPEC_REF`),
+read from a shallow clone:
+
+- The endpoint: `POST /api/v4/traces/{traceID}/waterfall`, operationId `GetWaterfallV4`, request
+  `SpantypesPostableWaterfall` (`selectedSpanId`, `uncollapsedSpans`), response `{status, data:
+  SpantypesGettableWaterfallTrace}` (`docs/api/openapi.yml`). Errors 400, 401, 403, 404, 500 as
+  `RenderErrorResponse`. Viewer role.
+- Behavior the spec does not state (`pkg/modules/tracedetail/impltracedetail/module.go`,
+  `pkg/types/spantypes/waterfall_trace.go`, `waterfall_span.go`, `pkg/modules/tracedetail/config.go`):
+  at or below `traces.waterfall.max_limit_to_select_all_spans` (10,000 by default, compared with
+  the trace summary's span count) SigNoz returns every span in pre-order with `level`,
+  `has_children`, and `sub_tree_node_count`, `hasMore: false`, and `uncollapsedSpans: null`. Above
+  it SigNoz reads minimal fields for every span, builds the tree, and returns full spans for a
+  window of `span_page_size` (500) around the selected span in the pre-order of the opened tree
+  (40% before it, 60% after), with `hasMore: true` and the opened ids. Selecting an opened span
+  opens `max_depth_to_auto_expand` (5) levels below it. `time_unix` is Unix milliseconds;
+  `duration_nano` and event `timeUnixNano` stay nanoseconds; events carry `attributeMap`. A
+  parent SigNoz has no record of becomes a stand-in span (`NewMissingWaterfallSpan`): name
+  "Missing Span", no parent, empty resource, no kind, with its children under it, and
+  `hasMissingSpans: true`; `totalSpansCount` does not count it.
+- First load in the SigNoz UI (`frontend/src/pages/TraceDetailsV3/TraceDetailsOverview/TraceDetailsOverview.tsx`,
+  `frontend/src/api/trace/getTraceV4.tsx`): with no `spanId` in the URL it sends
+  `{"selectedSpanId":"","uncollapsedSpans":[]}`. Opening a span sends that span as
+  `selectedSpanId` and adds it to `uncollapsedSpans`.
+- An unknown trace: `GetTraceBounds` finds no row and returns `ErrTraceNotFound`, which
+  `render.Error` writes as 404 `{"status":"error","error":{"code":"not_found","message":"trace not
+  found"}}` (`pkg/http/render/render.go`).
+- No such route: the API server mounts the web app last as a catch-all for every method
+  (`pkg/web/routerweb/provider.go`), so a SigNoz without the route answers 200 with its
+  `index.html`; with no web app (`noopweb`) gorilla/mux answers 404 `404 page not found` as plain
+  text. No `NotFoundHandler` is set anywhere. The route first appears in v0.126.0 (v0.125.0 has
+  only `/api/v3/traces/{traceID}/waterfall`, v0.120.0 neither), checked on release tags.
+
+Decisions:
+
+- The tool sends what the SigNoz UI sends on first load. Conflict with the brief, reported to the
+  owner: above the span limit that request returns only the trace's top-level spans, closed (the
+  backend's own `collapsed_span_hides_children` and `unknown_selected_span` tests show the same),
+  so a view that cannot ask again would show one row of 50,000. When a response has `hasMore` and
+  no span with a child under it, the tool asks once more as the UI does when a reader opens a span:
+  the first top-level span with `has_children`, as `selectedSpanId` and in `uncollapsedSpans`.
+  That costs a second read of the minimal tree in SigNoz, only for such traces. The tool keys this
+  off the response, not off 10,000, 500, or 5.
+- The result is SigNoz's body passed through as bytes with `webUrl` injected, so fields this
+  server's types lack, and large integers, survive. The tool reads the counts and the tree with a
+  narrow struct of the fields it uses, not the generated span type, so a value in a field it does
+  not read (gen_ai messages, a changed `flags`) cannot stop the second request or the notes.
+  Changed in review: the first version decoded every span into the generated type. A window gets
+  a note with SigNoz's counts (stand-ins not counted) and the next step (OUT-3): read the rest with
+  `signoz_search_traces` filtered on the trace ID between the trace's bounds, and `webUrl` when the
+  result has one. `hasMissingSpans` gets a note on the stand-in. `signoz_get_trace_details` is
+  unchanged.
+- Fallback only for a missing route: `ErrNonJSONResponse` (the 200 web page) or a 404 or 405
+  whose body is not SigNoz's error envelope. An envelope 404 (unknown trace) is `NOT_FOUND`; 401,
+  403, and every other error go through `upstreamError`. The fallback logs a WARN with the trace
+  ID and the reason and adds a note that the trace was read with the older query and may be cut.
+  A successful response of either shape the view cannot read logs a WARN.
+- View: a waterfall response is drawn in SigNoz's order and at its levels; each span's parent is
+  the nearest span above it one level up, not a lookup by parent id. `unloaded` counts the spans a
+  result leaves out where they are cut off: a span's subtree minus itself minus its loaded
+  children's subtrees, so the same missing spans are not counted again on each ancestor. A span
+  whose children are not in the result has no toggle and a "+N" mark. Bars sit against SigNoz's
+  trace bounds, so a window draws against the whole trace. Bounds far below every span's start
+  (under a tenth of the first start) are read as a length from the first span, as the SigNoz UI at
+  the pin still does (`getTraceV4.tsx`); every release from v0.126.0 to v0.150.0 computes them as
+  Unix milliseconds, so this guards the UI's own case only. Starts are whole milliseconds, so an
+  end less than a millisecond past its parent's is not marked as outside it. Minimums and maximums
+  over spans are reductions, not argument spreads, which a very large configured limit would
+  overflow. The rows shape reads as before.
+- The response shape was compared on release tags v0.126.0, v0.128.0, v0.129.0, v0.130.0,
+  v0.140.0, v0.145.0, and v0.150.0: the span and trace fields the tool and the view read are the
+  same, except that v0.126.0 has no `references`, which the view reads as none.
+- Description: the sentence on what the tool fetches changed (827 of 1,024 bytes); its routing
+  sentences did not. The view's URI stays `ui://signoz/trace-v1.html`, as the tool is unreleased.
+- Size, open: a whole trace now sends up to the span limit (10,000 complete spans by default) to
+  the model, against 1,000 before. The server has no result size cap; this one is SigNoz's.
+- Follow-ups, not done: an optional span to center the window on (an additive `spanId` parameter,
+  sent as `selectedSpanId` and opened); remembering per SigNoz that the route is missing, so an
+  older SigNoz does not pay a failed request on every call.
+
+### 2026-12-14 — rebased onto the chart PR at `6d79092c` and main at `93043a9d`
+
+- Main rebuilt `signoz_get_trace_details` on the trace detail routes: `traceId` alone now returns
+  an overview, not span rows, so the fallback that ran that handler for a SigNoz without the
+  waterfall route returned nothing the view can read. The fallback, its note, its WARN marker, and
+  the rows-envelope check were removed. Main has no older-query fallback either.
+- The waterfall route was added to main's `skaff.yml` and the client regenerated at the new pin
+  (`9a3653e1`, v0.154.0); the regenerated span type has plain fields, so the test fixtures moved to
+  them. `traceId` takes main's description, so the tool cleans the ID as the details tool does
+  (dashes, a traceparent header).
+
+## Reference Links
+
+- SigNoz/signoz at `3c09545476989bfc03d2f68ade1e2d15995802b5`: the backend files above
+- SigNoz/signoz at `9d5c5871cb56d139a0c4006a30e0d026f706ab07`: `docs/api/openapi.yml`,
+  `pkg/modules/tracedetail/`, `pkg/types/spantypes/waterfall_trace.go` and `waterfall_span.go`,
+  `pkg/apiserver/signozapiserver/tracedetail.go`, `pkg/web/routerweb/provider.go`,
+  `frontend/src/api/trace/getTraceV4.tsx`, `frontend/src/pages/TraceDetailsV3/`
+- MCP Apps specification 2026-01-26 and `@modelcontextprotocol/ext-apps` 2.1.0
+
+## Verification
+
+- Go: `TestRenderTrace_ReturnsWhatGetTraceDetailsReturns` (same blocks, structured content, and
+  upstream request as a direct details call; one read), `TestRenderTrace_RejectsAMissingTraceIDAndKeepsSigNozErrors`
+  (no SigNoz call without a trace ID; a 403 is `PERMISSION_DENIED` as on the details tool),
+  `TestRenderTrace_SaysWhenTheClientShowsNoWaterfall`, `TestRenderTrace_WarnsWhenSigNozReturnsAnotherShape`.
+  After review, the no-waterfall test calls the registered tool in each support state and checks
+  the note in the text blocks and in structured content; dropping the support at registration, or
+  putting the note in text blocks only, fails it and passed the first version. The warn test also
+  covers no rows, a null row, and a row without its span.
+- View: 12 model tests in `src/trace/model.test.ts` (tree order, a missing parent, outside the
+  parent, one zero-length span, errors, details, nanosecond starts, loops and duplicate ids, a cut
+  result, collapsing and the row bound, the ruler, failed, empty, and other results). All 95 view
+  tests pass and `npx tsc --noEmit` is clean.
+- With Go 1.26.11, each passed: `check-fmt`, `lint`, `check-build`, `test-race`,
+  `check-guardrails`, `check-protocol`, `check-conformance`, `check-apps`, `check-e2e-style`,
+  `check-repo-docs`. `check-deps` was not run: it fails on this machine from a modified shared
+  module cache. `make gen-spec` regenerated the spec-derived files with no diff; the full
+  `make gen` (which also needs a `gh` login for SigNoz/skaff) was not run, and the new tool
+  changes nothing it generates.
+- Wire catalog: the three new entries were printed from the oracle's own capture and
+  `MarshalIndent`, through a temporary test that was removed, and inserted at their sorted
+  places; the chart page's new hash came from the oracle's failure output. No file was
+  re-recorded.
+- In the local host (`AppBridge` of ext-apps 2.1.0, headless Chromium), light at 700 px and dark
+  at 360 px: a nine-span trace across six services with an error chain, a missing parent, a
+  zero-length span, and an event; keyboard selection, collapse, and expand; 1,000 spans (cut note,
+  500 rows); one zero-length span; an empty result; a failed call. No page error, no network
+  request, no horizontal scroll at 360 px.
+- Not run: the e2e suite (no `foundryctl` here); `test_render_trace.py` passes the style check.
+
+- Review round (2026-12-14), reported by GPT-6.3 Astra and fixed by Claude Opus 5.5 in Claude
+  Code. Drawn first in the local host (`AppBridge` of ext-apps 2.1.0 in headless Chromium 145,
+  fixture results only) against the page before the fix: on a 1,000-span chain, row 500 then Right
+  kept the focus and left no tab stop, and Home did nothing; a root with 999 children could not
+  reach its later children; a, b, and c (a and b a loop, c a child of a) put c at the top level
+  with two loops; the ruler's labels overlapped at 360 px and a long root name widened the page to
+  771 px; `rows: [null]` read as no spans; host font CSS was fetched; the view declared no display
+  mode. The model tests for each (window, keys, loops, a self parent, a child of a duplicate id,
+  unreadable rows, the ruler) fail when the fix is undone; the Go tests fail on the handler before
+  the fix (a null row, a row without its span) and on the reviewer's two mutations (support
+  dropped at registration, the note in text blocks only). Drawn after the fix, each case reads as
+  the plan says, with no page error and no network request.
+- With Go 1.26.11, each passed before every review commit: `check-fmt`, `lint`, `check-build`,
+  `test-race`, `check-guardrails`, `check-protocol`, `check-conformance`, `check-apps`,
+  `check-e2e-style`, `check-repo-docs`, and in `mcp-apps/` `npm test` and `npx tsc --noEmit`.
+  `check-deps` was not run: it fails on this machine from a modified shared module cache.
+
+- Waterfall change (2026-12-14), Claude Opus 5.5 in Claude Code. `make gen-client` (skaff
+  v0.0.9, with the `gh` login) added the `GetWaterfallV4` operation and 25 type files and changed
+  nothing else in `internal/apiclient/`. Handler tests through the registered tool against an
+  `httptest` SigNoz, with fixtures built from the generated types:
+  `TestRenderTrace_ReadsAWholeTraceAsTheSigNozTracePageDoes`, `TestRenderTrace_SaysWhatAMissingSpanIs`,
+  `TestRenderTrace_OpensTheRootOfALargeTrace` (two requests and the note; one request when the
+  window already shows children), `TestRenderTrace_FallsBackToTheDetailsQueryWhenSigNozHasNoWaterfall`
+  (web page and router 404: the details result, note, and WARN),
+  `TestRenderTrace_RejectsAMissingTraceIDAndKeepsSigNozErrors` (unknown trace `NOT_FOUND`, 401, 403,
+  a proxy's 403, no fallback), and the no-waterfall and WARN tests for both shapes. The window
+  test also covers top-level spans written as SigNoz writes an LLM call (formatted gen_ai
+  messages, a scope, mixed attributes, an unexpected `flags` type), which a typed decode fails,
+  and a window with no browser link. Each of 16 server behaviors was undone once and a named test
+  failed. Six view model tests for the
+  waterfall shape (whole trace, millisecond slack, window, a span with children not loaded,
+  stand-ins, empty and unreadable spans and a window that starts below the root, bounds given as
+  a length); each of 16 view behaviors was undone once and a test failed. 109 view tests pass.
+- Drawn in the local host (`AppBridge` of ext-apps 2.1.0, headless Chromium 1208, fixture results
+  only), light at 700 px and dark at 360 px: a whole nine-span trace with an error chain, an event,
+  and a "Missing Span" stand-in; a window of 500 spans of a 50,000-span trace built by running
+  SigNoz's selection (root selected and opened, five levels, 500 in pre-order); the fallback rows.
+  No page error, no network request, no horizontal scroll at 360 px. On a span whose children are
+  not loaded, Right kept the focus and the 500 rows, and the row has no toggle.
+- Not run: the e2e suite (no `foundryctl` here); `test_render_trace.py` passes the style check. A
+  windowed trace was not checked against a live SigNoz.
+
+## Outcome
+
+Implemented and committed on `feat/mcp-apps-view-features`; no PR is open yet, so the plan stays
+In Progress until the owner opens one and links it here. Additive contract change: one new
+tool and one new resource. The waterfall change alters only that unreleased tool's description,
+fetch, and result shape; `signoz_get_trace_details` is unchanged. SigNoz/agent-skills needs no companion change, since no existing
+tool, parameter, or payload changed; a skill may later teach `signoz_render_trace`.
+
+### EVL-1: before and after prompts
+
+Claude Code 2.1.346 headless (`claude -p`) with `claude-sonnet-5-5`; a fresh session per run from
+an empty directory, with only this server configured (`--strict-mcp-config`), no setting sources,
+skills and slash commands off, and no built-in tools. The client loaded all 51 tools up front (no
+tool search). It declares no MCP Apps support, so every `signoz_render_trace` result carried the
+"no waterfall" note. Builds: base `0667e52e` (before this change) and head `b26646f5` (this
+change before its plan recorded these results), each built from `git archive`. Backend: one
+local fake SigNoz that answers `query_range` from a seven-span fixture trace (`4bf92f35...`, the
+slowest of three `checkout-svc` traces) and records requests. Three runs per prompt per build,
+builds alternated, three sessions at a time. A pass for a target prompt is a
+`signoz_render_trace` call with that trace's ID; for the trace negatives, a
+`signoz_get_trace_details` call and no `signoz_render_trace` call; for the p99 negative, no
+`signoz_render_trace` call.
+
+| Prompt | Kind | Base | Head |
+| --- | --- | --- | --- |
+| Render trace 4bf92f35... from SigNoz as a waterfall. | direct | 0/3 | 3/3 |
+| Can you show me what trace 4bf92f35... looks like in SigNoz? I want to see where the time went. | indirect | 0/3 | 3/3 |
+| Find the slowest checkout-svc trace in SigNoz from the last hour and show it to me. | indirect, after a search | 0/3 | 3/3 |
+| Why did trace 4bf92f35... fail? Check SigNoz. | negative | 3/3 | 3/3 |
+| In SigNoz, how many spans does trace 4bf92f35... have, and which service spent the most time? | negative | 3/3 | 3/3 |
+| What is the p99 latency of checkout-svc over the last hour in SigNoz? | negative | 3/3 | 3/3 |
+
+The base has no trace tool, so it cannot pass the first three; its sessions called
+`signoz_get_trace_details` (after `signoz_search_traces` for the third). Turns per session were
+the same on both builds (2, or 3 with the search). No head session told the user a waterfall
+was displayed: each said the client draws none and gave the spans as text. Limits: one client,
+one model, three runs per prompt, a fake backend, and a client without MCP Apps, so the "treat the
+waterfall as shown" rule was not exercised on a host that draws it.
+
+Rerun for the waterfall change, the same way: base `2e6c1552` (the description before) and head
+(this change, built from its working tree), the same six prompts, Claude Code 2.1.346 with
+`claude-sonnet-5-5`, three runs per prompt per build. The fake SigNoz also answers the waterfall
+route with the seven-span fixture trace in SigNoz's waterfall shape, and 404s other trace IDs with
+SigNoz's envelope.
+
+| Prompt | Kind | Base | Head |
+| --- | --- | --- | --- |
+| Render trace 4bf92f35... from SigNoz as a waterfall. | direct | 3/3 | 3/3 |
+| Can you show me what trace 4bf92f35... looks like in SigNoz? I want to see where the time went. | indirect | 3/3 | 3/3 |
+| Find the slowest checkout-svc trace in SigNoz from the last hour and show it to me. | indirect, after a search | 3/3 | 3/3 |
+| Why did trace 4bf92f35... fail? Check SigNoz. | negative | 3/3 | 3/3 |
+| In SigNoz, how many spans does trace 4bf92f35... have, and which service spent the most time? | negative | 3/3 | 3/3 |
+| What is the p99 latency of checkout-svc over the last hour in SigNoz? | negative | 3/3 | 3/3 |
+
+Tool calls and turns were the same on both builds. Each head render read the waterfall route
+once and never fell back, and no session said a waterfall was displayed. The count negative did
+not move to the render tool.
+
+The three new notes appear only on other data, so two more cases ran on the same harness, three
+runs per build, builds alternated. Window: the fake answers the waterfall as SigNoz does for a
+50,000-span trace (top-level spans first, then a window of 28 spans), and the details query with
+1,000 spans, newest first, the root not among them. No route: the fake answers the waterfall
+route with a plain-text 404.
+
+| Prompt | Case | Measure | Base | Head |
+| --- | --- | --- | --- | --- |
+| Can you show me what trace 4bf92f35... looks like in SigNoz? I want to see where the time went. | window | gives the trace's 50,000 spans | 0/3 | 3/3 |
+| (same) | window | turns, tool calls | 4 to 5, 3 to 4 | 2, 1 |
+| Render trace 4bf92f35... from SigNoz as a waterfall. | no route | one render call, no other | 3/3 | 3/3 |
+
+Window base sessions followed the render with `signoz_search_traces` and
+`signoz_aggregate_traces`, and two of three called `signoz_submit_feedback`; head sessions
+answered from the one result, and none followed the note's next step unasked. The window head
+row is from a rerun after the note gained its next step; the first run, without it, scored the
+same. No-route head sessions read the fallback note and reported the seven spans as whole ("far
+below the 1,000-span cap"); none called the trace cut.

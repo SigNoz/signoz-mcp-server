@@ -123,11 +123,13 @@ test("times follow the host's zone and show seconds only for sub-minute buckets"
 	assert.equal(formatTimestamp(1_796_575_980, 60, { locale: "en-US", timeZone: "UTC" }), "Dec 6, 16:53");
 });
 
-test("the window names its zone", () => {
+test("the window names its zone, and its seconds when asked", () => {
 	const window = formatWindow(1_796_575_980, 1_796_576_880, { locale: "en-US", timeZone: "UTC" });
 	assert.match(window, /16:53/);
 	assert.match(window, /17:08/);
 	assert.match(window, /UTC/);
+	// Thirty seconds inside one minute would read as one time without them.
+	assert.equal(formatWindow(1_796_575_980, 1_796_576_010, { locale: "en-US", timeZone: "UTC" }, true), "Dec 6, 16:53:00 UTC\u2009–\u200916:53:30 UTC");
 });
 
 test("a locale or zone the runtime rejects falls back instead of throwing", () => {

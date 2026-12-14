@@ -11,8 +11,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { MAX_PANELS, MAX_ROWS, MAX_SERIES_PER_PANEL, buildView, ruleText, singleBucketRange, unitForExpression, verdictText } from "./model.ts";
-import type { Paint, ToolInput, ToolResult, View } from "./model.ts";
+import { DEFAULT_FILL_OPACITY, MAX_PANELS, MAX_ROWS, MAX_SERIES_PER_PANEL, bridgeNote, bucketsWithin, buildView, chartLabel, cursorBucket, durationSeconds, emptyNote, modeAfterChange, modeAnswered, nextBucket, partialNote, plotPanel, ruleText, screenControl, timeAxisRange, unitForExpression, verdictText, zoomText, zoomTo } from "./model.ts";
+import type { Paint, Panel, ToolInput, ToolResult, View } from "./model.ts";
 
 interface Fixture {
 	tool: string;
@@ -399,6 +399,13 @@ test("a bucket SigNoz left out is a gap, not a line drawn across it", () => {
 
 	assert.deepEqual(panel.times, [60, 120, 180, 240, 300, 360]);
 	assert.deepEqual(panel.series[0].values, [1, null, null, null, 1, 1]);
+	// signoz_render_chart keeps straight lines that break at a gap; the first value has no line, so it is a dot.
+	assert.equal(panel.line, null);
+	const [drawn] = plotPanel(panel).series;
+	assert.deepEqual(drawn.values, [1, null, null, null, 1, 1]);
+	assert.deepEqual(drawn.isolated, [0]);
+	assert.deepEqual([drawn.path, drawn.fill, drawn.dashed, drawn.points], ["linear", { kind: "none" }, false, false]);
+	assert.equal(bridgeNote(panel), null);
 });
 
 test("without a reported bucket width the smallest spacing sets the grid", () => {
@@ -559,6 +566,313 @@ test("a stack with a value below zero is drawn unstacked and says so", () => {
 	assert.match(panel.remarks[0], /below zero/);
 });
 
+const MINUTE_ONE = 1796575980000;
+const TIME_SERIES_PANEL = "signoz/TimeSeriesPanel";
+const AREA_PANEL = "signoz/AreaChartPanel";
+
+/**
+ * Fixture 13 as a panel of the given kind, chartAppearance, and stacking, with
+ * one series per entry of series: [seconds after the first bucket, value]
+ * pairs. step null drops the bucket width SigNoz reported.
+ */
+function savedPanel(saved: { kind?: string; appearance?: Record<string, unknown>; stack?: string; step?: number | null }, series: [number, number][][]): Panel {
+	const view = withPanel("13-panel-time-series-grouped", (payload) => {
+		payload.panel.kind = saved.kind ?? TIME_SERIES_PANEL;
+		payload.panel.options.thresholds = [];
+		if (saved.appearance) {
+			payload.panel.options.chartAppearance = saved.appearance;
+		}
+		if (saved.stack) {
+			payload.panel.options.visualization = { stack: saved.stack };
+		}
+		if (saved.step !== undefined) {
+			(payload.result.data as unknown as { meta: Record<string, unknown> }).meta.stepIntervals = saved.step === null ? {} : { A: saved.step };
+		}
+		(payload.result.data.data.results[0].aggregations[0] as { series: unknown[] }).series = series.map((points, index) => ({
+			labels: [{ key: { name: "service.name" }, value: `svc-${index}` }],
+			values: points.map(([seconds, value]) => ({ timestamp: MINUTE_ONE + seconds * 1000, value })),
+		}));
+	});
+	return chart(view).panels[0];
+}
+
+/** A saved panel with one series per entry of buckets: a value at each listed one-minute bucket. */
+function savedLines(appearance: Record<string, unknown> | undefined, buckets: number[][], kind = TIME_SERIES_PANEL): Panel {
+	return savedPanel({ kind, appearance }, buckets.map((at, index) => at.map((bucket): [number, number] => [bucket * 60, 10 - index])));
+}
+
+test("a saved panel that saves no line options is drawn with the SigNoz UI's, across missing values that stay empty", () => {
+	const panel = savedLines(undefined, [[0, 1, 3, 4]]);
+
+	assert.deepEqual(panel.line, { interpolation: "spline", dashed: false, points: false, fill: "none", opacity: DEFAULT_FILL_OPACITY, spans: "all" });
+	// The line crosses bucket 2, and the value there is still missing for the tooltip, the table, and the average.
+	assert.deepEqual(panel.series[0].values, [10, 10, null, 10, 10]);
+	assert.equal(panel.series[0].mean, 10);
+	const [drawn] = plotPanel(panel).series;
+	assert.deepEqual(drawn.values, [10, 10, undefined, 10, 10]);
+	assert.deepEqual(drawn.crossed, [2]);
+	assert.deepEqual(drawn.isolated, []);
+	assert.deepEqual([drawn.path, drawn.fill, drawn.dashed, drawn.points], ["spline", { kind: "none" }, false, false]);
+	assert.equal(bridgeNote(panel), "As the panel is saved, lines are drawn across a bucket with no value. The tooltip and the data table leave it empty.");
+
+	// An area chart panel is filled when it saves nothing.
+	assert.deepEqual(plotPanel(savedLines(undefined, [[0, 1]], AREA_PANEL)).series[0].fill, { kind: "solid", opacity: DEFAULT_FILL_OPACITY, opaque: false });
+	// A bar chart panel has no line options, also when its series are drawn as lines: straight, and broken at a missing value.
+	const bars = savedLines(undefined, [[0, 2], [1]], "signoz/BarChartPanel");
+	assert.equal(bars.line, null);
+	assert.deepEqual(
+		plotPanel(bars).series.map((series) => [series.path, series.values]),
+		[
+			["linear", [10, null, 10]],
+			["linear", [null, 9, null]],
+		],
+	);
+});
+
+test("a saved panel's line options are read as the panel saves them", () => {
+	const time = savedLines({ lineInterpolation: "step_after", lineStyle: "dashed", showPoints: true, fillMode: "gradient", fillOpacity: 0.3 }, [[0, 1]]);
+	// A time series panel saves no fill opacity, so a stray one is not read.
+	assert.deepEqual(time.line, { interpolation: "step_after", dashed: true, points: true, fill: "gradient", opacity: DEFAULT_FILL_OPACITY, spans: "all" });
+	const [stepped] = plotPanel(time).series;
+	assert.deepEqual([stepped.path, stepped.dashed, stepped.points, stepped.fill], ["step_after", true, true, { kind: "gradient", opacity: DEFAULT_FILL_OPACITY, opaque: false }]);
+
+	const area = savedLines({ lineInterpolation: "linear", fillMode: "none", fillOpacity: 0.3 }, [[0, 1]], AREA_PANEL);
+	assert.deepEqual(area.line, { interpolation: "linear", dashed: false, points: false, fill: "solid", opacity: 0.3, spans: "all" });
+	assert.deepEqual([plotPanel(area).series[0].path, plotPanel(area).series[0].fill], ["linear", { kind: "solid", opacity: 0.3, opaque: false }]);
+	assert.equal(savedLines({ fillOpacity: 7 }, [[0, 1]], AREA_PANEL).line?.opacity, 1);
+	// A stacked band is painted over the one under it, so its fill is opaque.
+	const stacked = savedPanel({ kind: AREA_PANEL, stack: "normal", appearance: { fillMode: "gradient" } }, [[[0, 2], [60, 2]], [[0, 1], [60, 1]]]);
+	assert.deepEqual(plotPanel(stacked).series.map((series) => series.fill), [
+		{ kind: "gradient", opacity: DEFAULT_FILL_OPACITY, opaque: true },
+		{ kind: "gradient", opacity: DEFAULT_FILL_OPACITY, opaque: true },
+	]);
+
+	// A value the SigNoz UI does not know draws as its default.
+	const unknown = savedLines({ lineInterpolation: "cubic", lineStyle: "dotted", fillMode: "hatched" }, [[0, 1]]);
+	assert.deepEqual(unknown.line, { interpolation: "spline", dashed: false, points: false, fill: "none", opacity: DEFAULT_FILL_OPACITY, spans: "all" });
+});
+
+test("a stacked series adds nothing where it has no value, and is drawn across only the buckets no series has", () => {
+	// One-minute buckets. Series 0 has no value in bucket 2, which series 1 has; neither has bucket 4.
+	const series: [number, number][][] = [
+		[[0, 90], [60, 90], [180, 90], [300, 90]],
+		[[0, 10], [60, 10], [120, 10], [180, 10], [300, 10]],
+	];
+	const shares = savedPanel({ kind: AREA_PANEL, stack: "percent" }, series);
+	assert.equal(shares.stack, "percent");
+	// The tooltip, the data table, and the averages still read series 0 as missing there.
+	assert.deepEqual(shares.series[0].values, [90, 90, null, 90, null, 90]);
+
+	// Series 0 has the higher average, so it is the bottom band. As the SigNoz UI stacks it
+	// (stackSeries), it is 0 in bucket 2 and series 1 fills the bucket.
+	const [top, bottom] = plotPanel(shares).series;
+	assert.deepEqual([top.index, bottom.index], [1, 0]);
+	assert.deepEqual(bottom.values, [90, 90, 0, 90, undefined, 90]);
+	assert.deepEqual(top.values, [100, 100, 100, 100, undefined, 100]);
+	assert.deepEqual(bottom.crossed, [4]);
+	assert.equal(bridgeNote(shares), "As the panel is saved, lines are drawn across a bucket with no value. The tooltip and the data table leave it empty.");
+
+	const sums = plotPanel(savedPanel({ kind: AREA_PANEL, stack: "normal" }, series)).series;
+	assert.deepEqual(sums[1].values, [90, 90, 0, 90, undefined, 90]);
+	assert.deepEqual(sums[0].values, [100, 100, 10, 100, undefined, 100]);
+
+	// A series the legend hides adds nothing, and the bucket stays where it is.
+	const alone = plotPanel(shares, new Set([shares.series[1].key])).series;
+	assert.deepEqual(alone[0].values, [null, null, null, null, null, null]);
+	assert.deepEqual(alone[1].values, [100, 100, 0, 100, undefined, 100]);
+});
+
+test("a saved gap duration draws lines across shorter gaps only, and never across another series' value", () => {
+	// The step is 60 s. Series 0 has gaps of one bucket (0 to 2), of three (2 to 6), and of one bucket in which series 1 has its only value (7 to 9).
+	const buckets = [[0, 2, 6, 7, 9], [8]];
+	const below = savedLines({ spanGaps: { fillOnlyBelow: true, fillLessThan: "2m" } }, buckets);
+	assert.equal(below.line?.spans, 120);
+	const [first, second] = plotPanel(below).series;
+	assert.deepEqual(first.crossed, [1]);
+	// No line reaches the last value of series 0, or the lone value of series 1.
+	assert.deepEqual(first.isolated, [9]);
+	assert.deepEqual(second.isolated, [8]);
+
+	// A duration under one bucket would break the line at every value, so it is raised to the step.
+	const short = savedLines({ spanGaps: { fillOnlyBelow: true, fillLessThan: "30s" } }, buckets);
+	assert.equal(short.line?.spans, 60);
+	assert.deepEqual(plotPanel(short).series[0].crossed, []);
+	assert.deepEqual(plotPanel(short).series[0].isolated, [0, 2, 9]);
+	assert.equal(bridgeNote(short), null);
+
+	// fillOnlyBelow false keeps a saved duration and crosses every gap.
+	const every = savedLines({ spanGaps: { fillOnlyBelow: false, fillLessThan: "2m" } }, buckets);
+	assert.equal(every.line?.spans, "all");
+	assert.deepEqual(plotPanel(every).series[0].crossed, [1, 3, 4, 5, 8]);
+	assert.match(bridgeNote(every) ?? "", /across 5 buckets with no value/);
+
+	// A duration that is not one crosses every gap, and the chart says why.
+	const unread = savedLines({ spanGaps: { fillOnlyBelow: true, fillLessThan: "5x" } }, buckets);
+	assert.equal(unread.line?.spans, "all");
+	assert.match(unread.remarks[0], /"5x" .* not a duration/);
+});
+
+test("a saved gap duration breaks a line between two values further apart, also with no empty bucket between them", () => {
+	const twoMinutes = { spanGaps: { fillOnlyBelow: true, fillLessThan: "2m" } };
+	// With no bucket width reported, values four minutes apart are each a bucket of their own.
+	// The SigNoz UI breaks the line between every two of them (applySpanGapsToAlignedData).
+	const unstepped = plotPanel(savedPanel({ appearance: twoMinutes, step: null }, [[[0, 5], [240, 5], [480, 5]]]));
+	assert.deepEqual(unstepped.buckets, [0, -1, 1, -1, 2]);
+	assert.deepEqual(unstepped.times.map((time) => time - MINUTE_ONE / 1000), [0, 120, 240, 360, 480]);
+	assert.deepEqual(unstepped.series[0].values, [5, null, 5, null, 5]);
+	assert.deepEqual(unstepped.series[0].isolated, [0, 2, 4]);
+
+	// Times off the reported grid are drawn as returned; the line breaks between the two that are four minutes apart.
+	const irregular = plotPanel(savedPanel({ appearance: twoMinutes }, [[[0, 5], [60, 5], [300, 5], [330, 5]]]));
+	assert.deepEqual(irregular.buckets, [0, 1, -1, 2, 3]);
+	assert.deepEqual(irregular.series[0].values, [5, 5, null, 5, 5]);
+	assert.deepEqual(irregular.series[0].isolated, []);
+
+	// So is a grid too long to fill.
+	const long = plotPanel(savedPanel({ appearance: twoMinutes }, [[[0, 5], [60, 5], [300, 5], [360, 5], [360_000, 5]]]));
+	assert.deepEqual(long.buckets, [0, 1, -1, 2, 3, -1, 4]);
+	assert.deepEqual(long.at, [0, 1, 3, 4, 6]);
+	assert.deepEqual(long.series[0].isolated, [6]);
+});
+
+test("a drag zooms every chart to the buckets inside it, and only when that leaves two or more and some out", () => {
+	const minutes = [0, 60, 120, 180, 240, 300];
+	// Dragged from 50 s to 200 s: the buckets at 60, 120, and 180.
+	assert.deepEqual(zoomTo([{ times: minutes }], 50, 200), { from: 60, to: 180 });
+	// A drag from right to left zooms the same way.
+	assert.deepEqual(zoomTo([{ times: minutes }], 200, 50), { from: 60, to: 180 });
+	// Charts of one view with buckets of their own: the range covers each chart's buckets inside the drag.
+	assert.deepEqual(zoomTo([{ times: minutes }, { times: [30, 90, 150, 210] }], 50, 200), { from: 60, to: 180 });
+	assert.deepEqual(zoomTo([{ times: minutes }, { times: [30, 90, 150, 210] }], 80, 260), { from: 90, to: 240 });
+	// A chart with only one bucket inside the drag keeps it in the range too.
+	assert.deepEqual(zoomTo([{ times: minutes }, { times: [190, 400] }], 50, 200), { from: 60, to: 190 });
+	// One bucket compares nothing, and a range over every bucket hides nothing.
+	assert.equal(zoomTo([{ times: minutes }], 50, 100), null);
+	assert.equal(zoomTo([{ times: minutes }], -10, 400), null);
+	assert.equal(zoomTo([{ times: [] }], 0, 100), null);
+	assert.deepEqual(bucketsWithin(minutes, 60, 180), { first: 1, last: 3 });
+	assert.equal(bucketsWithin(minutes, 301, 400), null);
+});
+
+test("a zoomed chart reads out only the buckets it shows", () => {
+	const ten = { times: [0, 60, 120, 180, 240, 300, 360, 420, 480, 540] };
+	const firstTwo = { times: [0, 60] };
+	const zoom = zoomTo([ten, firstTwo], 170, 430);
+	assert.deepEqual(zoom, { from: 180, to: 420 });
+
+	// The pointer over a chart whose buckets are all outside the zoom reads nothing, not its nearest bucket.
+	const nothing = { buckets: [0, 1] };
+	assert.equal(cursorBucket(firstTwo, nothing, 1, 200, zoom), null);
+	assert.equal(cursorBucket(firstTwo, nothing, 1, 60, null), 1);
+	// A break point between two buckets reads as the nearer one, if the zoom shows it.
+	const broken = { buckets: [0, 1, 2, 3, -1, 4, 5, 6, 7, 8, 9] };
+	assert.equal(cursorBucket(ten, broken, 4, 200, zoom), 3);
+	assert.equal(cursorBucket(ten, broken, 4, 230, zoom), 4);
+	assert.equal(cursorBucket(ten, broken, 9, 480, zoom), null);
+
+	// The arrow keys walk the shown buckets, from the first or the last, and stop at the ends.
+	assert.equal(nextBucket(ten, zoom, null, 1), 3);
+	assert.equal(nextBucket(ten, zoom, null, -1), 7);
+	assert.equal(nextBucket(ten, zoom, 7, 1), 7);
+	assert.equal(nextBucket(ten, zoom, 0, 1), 3);
+	// A chart the zoom shows nothing of has nothing to walk, and says so.
+	assert.equal(nextBucket(firstTwo, zoom, null, 1), null);
+	assert.equal(emptyNote(firstTwo, zoom), "None of this chart's buckets is in the zoomed range.");
+	assert.equal(emptyNote(ten, zoom), null);
+});
+
+test("a chart's notes and accessible name describe what it shows after a zoom or a legend change", () => {
+	// Ten one-minute buckets: the first and last partial, and bucket 1 empty, which the saved line crosses.
+	const panel = savedPanel({}, [[[0, 5], [120, 6], [180, 7], [240, 8], [300, 9], [360, 8], [420, 7], [480, 6], [540, 5]]]);
+	panel.series[0].partial[0] = true;
+	panel.series[0].partial[9] = true;
+	const where = { locale: "en-US", timeZone: "UTC" };
+	const whole = { hidden: new Set<string>(), zoom: null };
+	assert.equal(partialNote(panel, whole), "Dashed ring: the first and last buckets cover only part of their interval, so they do not compare with full ones.");
+	assert.equal(bridgeNote(panel, whole), "As the panel is saved, lines are drawn across a bucket with no value. The tooltip and the data table leave it empty.");
+	assert.equal(
+		chartLabel(panel, whole, where, null),
+		`Line chart of ${panel.title}, 10 buckets, 1 series. svc-0 averages 6.8 req/s. As the panel is saved, lines are drawn across a bucket with no value. The tooltip and the data table leave it empty. Use the left and right arrow keys to read each bucket. The data table below shows up to 12 series.`,
+	);
+
+	// Zoomed to four complete middle buckets: no partial bucket, no crossed bucket, and the average is the whole result's.
+	const start = panel.times[0];
+	const middle = { hidden: new Set<string>(), zoom: { from: start + 240, to: start + 420 } };
+	assert.equal(partialNote(panel, middle), null);
+	assert.equal(bridgeNote(panel, middle), null);
+	assert.equal(
+		chartLabel(panel, middle, where, null),
+		`Line chart of ${panel.title}, zoomed to 4 of 10 buckets, 1 series. Over every bucket of the result, not only the zoomed ones: svc-0 averages 6.8 req/s. Use the left and right arrow keys to read each bucket. The data table below shows up to 12 series.`,
+	);
+	// A zoom that keeps the last bucket keeps its mark.
+	assert.equal(partialNote(panel, { hidden: new Set<string>(), zoom: { from: start + 420, to: start + 540 } }), "Dashed ring: the last bucket covers only part of its interval, so it does not compare with a full one.");
+
+	// Hiding the only series with a crossed bucket takes the note away.
+	const two = savedLines(undefined, [[0, 1, 3, 4], [0, 1, 2, 3, 4]]);
+	const hidden = { hidden: new Set([two.series[0].key]), zoom: null };
+	assert.equal(bridgeNote(two, hidden), null);
+	assert.match(chartLabel(two, hidden, where, null), /, 1 of 2 series shown\. svc-1 averages 9 req\/s\. Use the left/);
+});
+
+test("a zoom is named to the second when its buckets are shorter than a minute", () => {
+	const where = { locale: "en-US", timeZone: "UTC" };
+	const tenSeconds = savedPanel({ step: 10 }, [Array.from({ length: 10 }, (_, at): [number, number] => [at * 10, at])]);
+	const start = tenSeconds.times[0];
+	const text = zoomText([tenSeconds], { from: start + 30, to: start + 50 }, where);
+	assert.equal(text.announcement, "Zoomed to Dec 6, 16:53:30 UTC\u2009–\u200916:54:00 UTC, 3 of 10 buckets. The data table still has every bucket.");
+	assert.equal(text.bar, "Zoomed to Dec 6, 16:53:30 UTC\u2009–\u200916:54:00 UTC. Drag across a chart to zoom further; double-click it to reset.");
+	const minutes = savedLines(undefined, [[0, 1, 2, 3, 4, 5]]);
+	assert.equal(zoomText([minutes], { from: minutes.times[1], to: minutes.times[3] }, where).bar, "Zoomed to Dec 6, 16:54\u2009–\u200916:57 UTC. Drag across a chart to zoom further; double-click it to reset.");
+});
+
+test("full screen is offered only when the host lists the mode it switches to, and only the host's own mode change moves the view", () => {
+	// A control to enter, and one to leave, each when the host lists the mode it asks for.
+	assert.deepEqual(screenControl("inline", ["inline", "fullscreen"], new Set()), { target: "fullscreen", label: "Full screen" });
+	assert.deepEqual(screenControl("fullscreen", ["inline", "fullscreen"], new Set()), { target: "inline", label: "Exit full screen" });
+	// A host that offers only full screen gets no request to leave it, and one that offers none gets no control.
+	assert.equal(screenControl("fullscreen", ["fullscreen"], new Set()), null);
+	assert.equal(screenControl("inline", ["inline"], new Set()), null);
+	assert.equal(screenControl("inline", undefined, new Set()), null);
+	// A mode the host refused is not asked for again.
+	assert.equal(screenControl("inline", ["inline", "fullscreen"], new Set(["fullscreen"])), null);
+	assert.equal(screenControl("fullscreen", ["inline", "fullscreen"], new Set(["inline"])), null);
+
+	// The host's answer is the mode the view is in; another mode than the one asked for is a refusal.
+	assert.deepEqual(modeAnswered("fullscreen", "inline", "fullscreen"), { mode: "fullscreen", refused: false });
+	assert.deepEqual(modeAnswered("inline", "fullscreen", "fullscreen"), { mode: "fullscreen", refused: true });
+	assert.deepEqual(modeAnswered("fullscreen", "inline", null), { mode: "inline", refused: true });
+	// A host context change moves the view only when it names a mode: a size change after a granted request keeps full screen.
+	assert.equal(modeAfterChange("fullscreen", { containerDimensions: { width: 700, maxHeight: 5000 } }), "fullscreen");
+	assert.equal(modeAfterChange("fullscreen", { displayMode: "inline" }), "inline");
+});
+
+test("a saved gap duration is read as the SigNoz UI reads it", () => {
+	// What resolveSpanGaps of the SigNoz frontend returns through rangeUtil of @grafana/data 11.6.15:
+	// the first part of a duration only, or else a number of seconds.
+	const read: [string, number][] = [
+		["30s", 30],
+		["5m", 300],
+		["1d", 86_400],
+		["1w", 604_800],
+		["1M", 2_592_000],
+		["100ms", 0.1],
+		["90", 90],
+		["1.5", 1.5],
+		["1h30m", 3_600],
+		["15.5", 15],
+		["1e3", 1],
+		["+5m", 300],
+		["5m junk", 300],
+	];
+	for (const [text, seconds] of read) {
+		assert.equal(durationSeconds(text), seconds, text);
+	}
+	// The UI crosses every gap for these, or throws for the last three; this view crosses every gap.
+	for (const unread of ["", "0s", "0", "-5m", "now-5m", "1.5h", " 5m", "m", "0x10", "Infinity", "5x", "$gap", "now/d"]) {
+		assert.equal(durationSeconds(unread), null, unread);
+	}
+});
+
 test("a panel with no title is named after what its query computes", () => {
 	const view = chart(withPanel("13-panel-time-series-grouped", (payload) => (payload.panel.title = "")));
 
@@ -575,12 +889,79 @@ test("a saved number panel is a headline number with the panel's decimal places"
 	const [section] = view.sections;
 	assert.equal(section.form, "stat");
 	assert.deepEqual(section.columns, [{ label: "count()", role: "value", unit: "", decimals: 0 }]);
+	// One value is all there is: no note, and nothing else for a data table.
+	assert.deepEqual(section.remarks, []);
+	assert.deepEqual(view.tables, []);
 
 	const payload = JSON.parse((result.content as { text: string }[])[0].text);
 	payload.query.compositeQuery.queries[0].spec.aggregations[0].expression = "p99(duration_nano)";
 	assert.equal(scalar(buildView(input, { structuredContent: payload })).sections[0].columns[0].unit, "");
 	delete payload.panel.options.formatting.unit;
 	assert.equal(scalar(buildView(input, { structuredContent: payload })).sections[0].columns[0].unit, "ns");
+});
+
+test("a saved number panel shows the number the dashboard shows, and the data table has the rest", () => {
+	const { input, result } = load("17-panel-number");
+	const payload = JSON.parse((result.content as { text: string }[])[0].text);
+	// The fixture colors above 10,000 and above 1,000; this one colors only a number below 1.
+	payload.panel.options.thresholds.push({ color: "#3BA55C", format: "text", operator: "below", value: 1 });
+	const value = (queryName: string): Record<string, unknown> => ({ name: "__result_0", queryName, aggregationIndex: 0, columnType: "aggregation" });
+	const grouped = [{ name: "service.name", queryName: "B", aggregationIndex: 0, columnType: "group" }, value("B")];
+	const results = {
+		none: { queryName: "C", columns: [value("C")], data: [] },
+		empty: { queryName: "D", columns: [value("D")], data: [[null], [3]] },
+		grouped: { queryName: "B", columns: grouped, data: [["cart-svc", 12_000], ["checkout-svc", 40]] },
+		single: { queryName: "A", columns: [value("A")], data: [[7]] },
+	};
+	const show = (entries: unknown[]): Extract<View, { kind: "scalar" }> => {
+		payload.result.data.data.results = entries;
+		return scalar(buildView(input, { structuredContent: payload }));
+	};
+
+	// As prepareNumberData: the first result with rows, in the order SigNoz returned them, and its first row's value.
+	// D's is empty, which the dashboard reads as Number(null), 0. It never takes B's 12,000 instead.
+	const view = show([results.none, results.empty, results.grouped, results.single]);
+	assert.equal(view.sections.length, 1);
+	const [number] = view.sections;
+	assert.equal(number.form, "stat");
+	assert.deepEqual(number.rows, [[0]]);
+	assert.equal(number.columns[0].label, "D");
+	// The thresholds are compared with the 0 shown.
+	assert.equal(number.paints[0][0]?.color, "#3BA55C");
+	assert.deepEqual(number.remarks, [
+		"The first value of the result is empty, which the SigNoz dashboard shows as 0.",
+		"The result holds 5 values. A number panel shows only the first, as in SigNoz; the data table has the others.",
+	]);
+	assert.deepEqual(
+		view.tables.map((table) => [table.id, table.rows]),
+		[
+			["A", [[7]]],
+			["B", [["cart-svc", 12_000], ["checkout-svc", 40]]],
+			["D", [[null], [3]]],
+		],
+	);
+
+	// With B first, its first row is the number, and the first threshold it meets colors it.
+	const grouping = show([results.grouped, results.single]).sections[0];
+	assert.deepEqual(grouping.rows, [[12_000]]);
+	assert.equal(grouping.columns[0].label, "B (cart-svc)");
+	assert.equal(grouping.paints[0][0]?.color, "#F1575F");
+
+	// One query whose first value is empty: 0, and the data table keeps its rows.
+	const alone = show([{ queryName: "A", columns: [value("A")], data: [[null], [42]] }]);
+	assert.deepEqual(alone.sections[0].rows, [[0]]);
+	assert.deepEqual(
+		alone.tables.map((table) => table.rows),
+		[[[null], [42]]],
+	);
+
+	// A query with more rows than the table keeps says so.
+	const many = show([{ queryName: "A", columns: [value("A")], data: Array.from({ length: MAX_ROWS + 1 }, (_, at) => [at + 1]) }]);
+	assert.deepEqual(many.sections[0].remarks, [`The result holds ${MAX_ROWS + 1} values. A number panel shows only the first, as in SigNoz; the data table has the first ${MAX_ROWS} rows of each query.`]);
+
+	// No rows anywhere is an empty view, as the SigNoz UI shows "No Data".
+	payload.result.data.data.results = [results.none];
+	assert.equal(buildView(input, { structuredContent: payload }).kind, "empty");
 });
 
 test("a saved top list panel is a bar per row in the order the query ranked them", () => {
@@ -604,15 +985,19 @@ test("a number panel and a top list draw and color their first value only", () =
 		payload.panel.options.thresholds = [{ value: 0, color: "red", operator: "above", format: "text" }];
 	};
 
-	const [number] = scalar(withPanel("17-panel-number", second)).sections;
+	const numberView = scalar(withPanel("17-panel-number", second));
+	const [number] = numberView.sections;
 	assert.equal(number.form, "stat");
 	assert.equal(number.rows.flat().includes(999_999), false);
 	assert.equal(number.paints.flat().filter((paint) => paint !== null).length, 1);
-	assert.match(number.remarks.join(" "), /One other value of its query is in the result and not drawn/);
+	assert.match(number.remarks.join(" "), /The result holds 2 values\. A number panel shows only the first, as in SigNoz; the data table has the others\./);
+	// The number panel's data table has the value it does not draw.
+	assert.equal(numberView.tables.flatMap((table) => table.rows.flat()).includes(999_999), true);
 
 	const [top] = scalar(withPanel("18-panel-top-list", second)).sections;
 	assert.equal(top.form, "bars");
 	assert.equal(top.rows.flat().includes(999_999), false);
+	assert.match(top.remarks.join(" "), /One other value of its query is in the result and not drawn/);
 
 	// A table panel has a column for every value.
 	const [table] = scalar(
@@ -625,9 +1010,13 @@ test("a number panel and a top list draw and color their first value only", () =
 	assert.deepEqual(table.remarks, []);
 });
 
-test("a chart with one bucket spans that bucket", () => {
-	assert.deepEqual(singleBucketRange([1_800_000_000], 60), [1_799_999_970, 1_800_000_030]);
-	assert.equal(singleBucketRange([1_800_000_000, 1_800_000_060], 60), null);
+test("a chart with one bucket spans that bucket, also when a zoom shows one bucket", () => {
+	// min and max are the first and last bucket shown, of the result or of a zoom.
+	assert.deepEqual(timeAxisRange(1_800_000_000, 1_800_000_000, 60, false), [1_799_999_970, 1_800_000_030]);
+	assert.deepEqual(timeAxisRange(1_800_000_000, 1_800_000_060, 60, false), [1_800_000_000, 1_800_000_060]);
+	// A bar is centered on its bucket, so a bar chart always leaves half a bucket at each end.
+	assert.deepEqual(timeAxisRange(1_800_000_000, 1_800_000_060, 60, true), [1_799_999_970, 1_800_000_090]);
+	assert.deepEqual(timeAxisRange(1_800_000_000, 1_800_000_000, 60, true), [1_799_999_970, 1_800_000_030]);
 });
 
 test("a saved table panel stays a table, with each column's legend and unit", () => {
