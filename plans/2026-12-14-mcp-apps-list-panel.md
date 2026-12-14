@@ -139,6 +139,23 @@ Sources: `Panels/kinds/ListPanel/Renderer.tsx` and `columns.tsx`, `queryV5/prepa
 - e2e: `test_render_panel.py` adds a logs list and a traces list to its dashboard and seeds 30
   logs. Not run here (no `foundryctl`); it passes the style check.
 
+- Second review round (2026-12-15), Claude Opus 5.5 in Claude Code:
+  `TestRenderPanel_ListPanelRowsStayWithinTheSizeLimit`,
+  `TestRenderPanel_ListPanelRowsHoldThePanelsColumns`,
+  `TestRenderPanel_ListPanelShowsAFirstRowTooLongForTheResultAsAPreview`, and
+  `TestRenderPanel_ListPanelSaysHowManyRowsCameBack` each failed on `013cf83f`'s handler (the raw
+  cursor kept, 53,901 characters for the four-column panel, the first row over budget, the search
+  alternative offered). The view's rows note says when row 1 is a preview. Drawn in headless
+  Chromium, light at 700 px and dark at 360 px: a panel with no saved columns whose one record has
+  400 attributes ("Row 1 is a preview: 115 of its fields did not fit the result"), and the
+  four-column panel with the same record (columns Timestamp, service.name, severity_text, body).
+  With Go 1.26.11, each passed before every commit of the round: `check-fmt`, `lint`,
+  `check-build`, `test-race`, `check-guardrails`, `check-conformance`, `check-apps`,
+  `check-e2e-style`, `check-repo-docs`, and in `mcp-apps/` `npm test` and `npx tsc --noEmit`.
+  `check-deps` was not run (a modified shared module cache on this machine) and neither was
+  `check-protocol` (port 18080 is held by another program). The e2e suite was not run (no
+  `foundryctl` here); the changed e2e tests pass the style check.
+
 ### EVL-1: before and after prompts
 
 Claude Code 2.1.346 headless with `claude-sonnet-5-5`; a fresh empty directory per session, only

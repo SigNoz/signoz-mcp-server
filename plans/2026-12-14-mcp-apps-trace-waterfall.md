@@ -461,6 +461,43 @@ Verification).
 - Not run: the e2e suite (no `foundryctl` here); `test_render_trace.py` passes the style check. A
   windowed trace was not checked against a live SigNoz.
 
+- Second review round (2026-12-15), Claude Opus 5.5 in Claude Code. Handler tests through the
+  registered tool against an `httptest` SigNoz: `TestRenderTrace_DrawsATraceFromItsRootInTreeOrder`
+  (compact items, `traceId`, `traceSpanCount`), `TestRenderTrace_CentersOnASpan` (the counts and
+  the three pagination objects), `TestRenderTrace_RejectsASpanTheTraceDoesNotHave` (a router's 404
+  on each span route is `NOT_FOUND`), `TestRenderTrace_StaysWithinTheSizeBudget`,
+  `TestRenderTrace_KeepsWhatTheWaterfallDrawsOfALargeFocusedSpan` (128 links; 124 long attributes
+  and 12 events, read back whole through the details tool's parts),
+  `TestRenderTrace_CutsALongRootNameInTheSummaryAndTheSpans`,
+  `TestRenderTrace_ContinuesTheParentsAboveTheNearestOnes`,
+  `TestRenderTrace_ContinuesBelowAFocusedSpanWhereTheResultStops`,
+  `TestRenderTrace_ReportsMalformedTotalsAndEmptyPagesAsTheDetailsToolDoes`, and
+  `TestRenderTrace_HoldsTheBudgetOnTheFinishedResult`. Each new test failed on `013cf83f`'s
+  handler. Mutation run, each undone once and a named test failed: the `children` scope (15), no
+  path remap (14), any 404 as the span (12), an unchecked total and a continued empty page (13),
+  no summary cut, and no final measure in either mode (3), references not fitted (1), whole items
+  (A). `trace_details_test.go` is unedited and passes; `trace_details.go` changed only by moving
+  `traceListTotal`, `warnEmptyTracePage`, and `traceResultTextSize` out unchanged.
+- View tests: 18 in `src/trace/model.test.ts`, new ones for a loop, a self parent, and an unknown
+  root edge (9), the focused span's cut details (1), and the focused span's continuation (5). Each
+  of six view behaviors was undone once and a test failed: a loop read as missing, the focused
+  span's render call, the focus cut ignored, the ancestors' continuation ignored, the compact
+  service ignored, and `descendantCount` ignored.
+- Drawn in the local host (`AppBridge` of ext-apps 2.1.0, headless Chromium, results written by the
+  handler from fixtures), light at 700 px and dark at 360 px: the 128-link focused span (bar,
+  service, and name kept; "35 of its 128 links are left out"; "Links (93 of 128 shown)"), a focused
+  span with 500 children (its details point to `pagination.nextCall`), a leaf with 100 ancestors
+  (21 kept; the note names `ancestorPagination.nextCall`), a loop (the ↺ mark and neutral words),
+  and a trace from its root (75 compact spans of 5,000; a compact span's details name the details
+  call). No page error, no outside request, no horizontal scroll at 360 px. Screenshots are in
+  `/tmp/review-fix-verify.wHF4a4/out/shots` on the machine that ran them.
+  With Go 1.26.11, each passed before every commit of the round: `check-fmt`, `lint`,
+  `check-build`, `test-race`, `check-guardrails`, `check-conformance`, `check-apps`,
+  `check-e2e-style`, `check-repo-docs`, and in `mcp-apps/` `npm test` and `npx tsc --noEmit`.
+  `check-deps` was not run (a modified shared module cache on this machine) and neither was
+  `check-protocol` (port 18080 is held by another program). The e2e suite was not run (no
+  `foundryctl` here); the changed e2e tests pass the style check.
+
 ## Outcome
 
 Implemented and committed on `feat/mcp-apps-view-features`; no PR is open yet, so the plan stays

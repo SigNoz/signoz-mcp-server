@@ -202,6 +202,19 @@ and `generateGradientFill.ts`, and the generated `DashboardtypesTimeSeriesChartA
   `check-e2e-style`, `check-repo-docs`, and in `mcp-apps/` `npm test` and `npx tsc --noEmit`.
   `check-deps` was not run: it fails on this machine from a modified shared module cache.
 
+- Second review round (2026-12-15), Claude Opus 5.5 in Claude Code. Drawn in headless Chromium
+  against the page at `013cf83f` and after, light at 700 px and dark at 360 px: hide cart-svc in
+  the request-rate panel, change the host locale to `de-DE`, show cart-svc again. Before, the
+  legend and the accessible name counted three series and the plot held no pixel of cart-svc's
+  color; after, 3,961 (700 px) and 1,591 (360 px) pixels, as when first drawn. Both chart tests
+  fail without their fix.
+  With Go 1.26.11, each passed before every commit of the round: `check-fmt`, `lint`,
+  `check-build`, `test-race`, `check-guardrails`, `check-conformance`, `check-apps`,
+  `check-e2e-style`, `check-repo-docs`, and in `mcp-apps/` `npm test` and `npx tsc --noEmit`.
+  `check-deps` was not run (a modified shared module cache on this machine) and neither was
+  `check-protocol` (port 18080 is held by another program). The e2e suite was not run (no
+  `foundryctl` here); the changed e2e tests pass the style check.
+
 ## Outcome
 
 Implemented and committed on `feat/mcp-apps-view-features`; no PR is open yet, so the plan stays

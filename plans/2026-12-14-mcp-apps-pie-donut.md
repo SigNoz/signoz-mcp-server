@@ -99,6 +99,18 @@ Sources: `pages/DashboardPage/DashboardContainer/Panels/kinds/PieChartPanel/prep
   slice, the data table), twenty services (Other of six, keyboard toggles), and two value columns
   (Other of two). No page error, no outside request, no horizontal scroll at 360 px.
 
+- Second review round (2026-12-15), Claude Opus 5.5 in Claude Code: the two donut tests failed
+  before `donut(...).empty` existed. Drawn in headless Chromium against the page at `013cf83f` and
+  after, light at 700 px and dark at 360 px: a pie of 0 and -1 said "Every slice is hidden. Select
+  one in the legend to show it." with no legend before, and only the section's remark after;
+  entering full screen left the donut 280 px high before and drew it 480 px high after.
+  With Go 1.26.11, each passed before every commit of the round: `check-fmt`, `lint`,
+  `check-build`, `test-race`, `check-guardrails`, `check-conformance`, `check-apps`,
+  `check-e2e-style`, `check-repo-docs`, and in `mcp-apps/` `npm test` and `npx tsc --noEmit`.
+  `check-deps` was not run (a modified shared module cache on this machine) and neither was
+  `check-protocol` (port 18080 is held by another program). The e2e suite was not run (no
+  `foundryctl` here); the changed e2e tests pass the style check.
+
 ## Outcome
 
 Committed on `feat/mcp-apps-view-features`; no PR is open yet. No server, tool, or schema change;
