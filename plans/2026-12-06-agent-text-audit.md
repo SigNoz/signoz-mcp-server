@@ -1,6 +1,6 @@
 # Plan: agent-text-audit
 
-Status: In Progress
+Status: Done
 Issue:
 PR: https://github.com/SigNoz/signoz-mcp-server/pull/508
 
@@ -296,6 +296,19 @@ on a clean checkout of the PR commit passes every target, including `check-apps`
 modified `gopsutil` and verifies all modules with a fresh `GOMODCACHE`. Every new check passes on
 the two new render tools.
 
+2026-12-15, codex-loop review before leaving draft (3 rounds, GPT 6.2 Sol at xhigh, read-only):
+fixed a prose em dash after a fixed-width column separator (the whole line was exempt), stale
+names in README parameter items joined by ` / ` or `, ` (they went unread), and the dropped
+`plans/README.md` presence check (restored with main's test fixture);
+`TestIntegration_AllToolsExposeSearchContext` now pages through every tool (39 failures across
+pages with the page size forced to 2 and an "optional" description injected). Each fix has a case
+that fails without it. Declined as rare: the shared sender rewriting its own URL, a schema with
+sibling `type` and `anyOf`, a panic once the grandfather list is empty, and a doubled em dash on a
+column line whose second half is a grandfathered fragment. The README check still counts a
+parameter named anywhere in its section; `CONTRIBUTING.md` says so. After the fixes: `go vet`,
+`go test` on `guardrails`, `cmd/check-repo-docs`, and `internal/mcp-server`, `check-guardrails`
+(19 tests), `check-repo-docs` with `READY=1`, and lint on those packages (0 issues) pass.
+
 `make ci` on the 2026-12-06 tree: every target passes. Two need a note: `lint` fails in place only on the
 untracked local `cmd/docs-eval-derive/` and reports 0 issues on a clean export of tracked files;
 `check-deps` fails only on a locally modified Go module cache and verifies all modules with a fresh
@@ -331,4 +344,5 @@ Recurring failure modes:
   way, the root-only arm wrote a plan in 1 of 6 runs: a behavior change the score does not weigh. If
   a plan is wanted for every change, that needs a check, not more prose.
 
-Ships as one PR (Key Decisions, 2026-12-13). Stays In Progress until the PR leaves draft.
+Ships as one PR (Key Decisions, 2026-12-13). Deferred, not tracked in an issue: the "Not fixed"
+items under Key Decisions, 2026-12-12 and 2026-12-15, and the four `booleanOnlyFields` schemas.
