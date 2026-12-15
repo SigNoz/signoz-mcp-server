@@ -307,6 +307,32 @@ each view:
   (`ui://signoz/chart-v5.html`) and the trace view (`ui://signoz/trace-v1.html`). Its listing and
   its read contents carry `_meta.ui.csp` with no origins.
 
+Discovery follows what the client behind each request declared, read from
+`capabilities.extensions["io.modelcontextprotocol/ui"].mimeTypes` by `mcpapps.DiscoveryFrom` and
+applied by `appsDiscoveryMiddleware` in `internal/mcp-server/server.go`. A confirmed client (the
+list holds `text/html;profile=mcp-app`) gets `instructions.AppsServerInstructions`, which adds a
+routing line for the three render tools. A client that declared no support (capabilities without
+the extension, or a list of strings without the view type) does not see those tools in
+tools/list. Every other client, including one whose request carries no capabilities, sees what
+it saw before. The middleware shapes copies of the SDK's results and leaves tools/call
+untouched; `mcpapps.SupportFrom` still decides the "no chart is shown" note on a result.
+
+| Method | stdio, 2025-11-25 | stdio, 2026-07-28 | stateless HTTP, 2025-11-25 | stateless HTTP, 2026-07-28 |
+| --- | --- | --- | --- | --- |
+| `initialize` | its params | not allowed | its params | not allowed |
+| `server/discover` | the request's `_meta` | the request's `_meta` | not allowed | the request's `_meta` |
+| tools/list | the session's `initialize` | the request's `_meta` | none | the request's `_meta` |
+
+The SDK fills the session's capabilities only when the `initialize` handler runs, so the
+middleware reads `initialize`'s params. A stateless HTTP request before 2026-07-28 runs in a new
+session with no capabilities, so its tools/list lists all tools. Because both results vary with
+the request, `SetCacheable` marks tools/list and `server/discover` `cacheScope: "private"` and
+leaves `ttlMs` at 0. The SDK pages before the middleware filters, and its cursor names the last
+registered tool of a page, so a page left short or empty still continues correctly. Each of the
+three methods records the state as `mcp.client.capability.apps` (`confirmed`, `unsupported`, or
+`unknown`) on its span and on `mcp.method.calls`, and the client-initialized analytics event
+carries it as `clientApps`.
+
 `internal/mcpapps` holds these values and embeds the pages: a chart view and a trace waterfall
 view. Only the three render tools link a view, because a host mounts a view on every call of a
 linked tool. `signoz_render_chart`
