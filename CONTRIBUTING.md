@@ -9,31 +9,11 @@ Thanks for contributing to SigNoz MCP Server.
 3. Run local checks before opening a PR.
 4. Open a pull request with a clear summary and validation steps.
 
-## Releases & the MCP Registry
+## Releases
 
-The server is listed on the official [MCP Registry](https://registry.modelcontextprotocol.io)
-as `io.github.SigNoz/signoz-mcp-server`. The version that gets published lives in the committed
-`server.json`, kept correct by the release process:
-
-1. Run the **prereleaser** (`.github/workflows/pre-release.yaml`, manual dispatch). It raises a PR
-   bumping `manifest.json`, `CHANGELOG.md`, and `server.json` — both `.version` and the pinned OCI
-   image tag (`docker.io/signoz/signoz-mcp-server:vX.Y.Z`). It also rebuilds the embedded
-   docs corpus and includes both generated files if the docs tests pass. A failed refresh logs a
-   warning and keeps the committed corpus.
-2. Merge that PR, then create the GitHub release on the bumped commit so the tag carries the correct
-   `server.json`.
-3. The `vX.Y.Z` tag triggers `.github/workflows/dockerbuildci.yaml`: it builds and pushes the Docker
-   image, then the `publish-mcp-registry` job publishes the **committed** `server.json` to the
-   registry via GitHub OIDC (no secret). It asserts the file matches the tag, waits for the image to
-   be pullable, and is idempotent (skips an already-published version). Pre-release tags (`-rc.N`)
-   are not published.
-
-When post-release reconciles a skipped version bump, it also attempts the same corpus refresh.
-The refreshed corpus in that PR is available for the next release.
-
-To publish out of band, re-run the `dockerbuildci` workflow on the release tag, or — from a
-workstation checked out at the tagged commit — run `mcp-publisher login github` (as a SigNoz org
-member) followed by `mcp-publisher publish`.
+See [RELEASE.md](RELEASE.md). The server is listed on the
+[MCP Registry](https://registry.modelcontextprotocol.io) as `io.github.SigNoz/signoz-mcp-server`;
+the release workflow publishes the committed `server.json`.
 
 ## Required sync for MCP changes
 
@@ -44,6 +24,16 @@ If your PR adds, removes, or renames MCP tools/resources/config behavior, update
 - Relevant files in `docs/` when user-facing behavior changes
 
 This prevents drift between implementation, manifest metadata, and public docs.
+
+CI fails when `README.md` misses or names a stale tool or parameter, or `manifest.json` misses a
+tool name. It compares names, not meaning: a parameter named anywhere in its tool's section counts
+as documented, so keep the Parameters list and descriptions current yourself.
+
+## Review standard
+
+Reviewers judge changes to tools, resources, prompts, results, and errors against
+[docs/mcp-best-practices.md](docs/mcp-best-practices.md). Plans and reviews cite its rule IDs
+(`SUR-1`, `OUT-7`), and its section 11 says how to run a before/after prompt evaluation.
 
 ## Suggested validation
 

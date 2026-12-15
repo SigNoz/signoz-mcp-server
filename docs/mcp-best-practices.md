@@ -9,6 +9,9 @@ schema-shape inventories, retry/replay rules, URI resolution, telemetry
 measurement) lives in [`guardrails/README.md`](../guardrails/README.md) and CI;
 this guide never duplicates those numbers or commands.
 
+Some rules below say **Partly checked** and name a test. The note says what the
+test misses; the rule applies in full either way, so review it as written.
+
 **Normative language.** `MUST`/`MUST NOT` are binding: violating one requires a
 justified exception recorded in the planning record or PR description.
 `SHOULD`/`SHOULD NOT` are strong defaults: deviate only with a stated reason in
@@ -111,7 +114,17 @@ evolution.
   type. Descriptions MAY clarify accepted forms but cannot substitute for the
   schema. Normalizing a form the advertised schema rejects makes the contract
   dishonest; advertising a form the handler rejects makes it broken. Both
-  MUST NOT happen.
+  MUST NOT happen. **Partly checked**:
+  `TestIntegration_TopLevelScalarParametersAdvertiseStringForms` reads the
+  `type`, type lists, and `anyOf`/`oneOf` branches of top-level properties; it
+  misses `$ref`, `allOf`, a pattern or enum that rejects the string form, the
+  generated dashboard schemas, and its `booleanOnlyFields`.
+  `TestAdvertisedSchemasAdmitEveryArgumentFormHandlersRead` validates
+  hand-picked inputs against the schemas, and
+  `TestHandlersReadScalarArgumentsThroughLooseParsers` catches only a direct
+  scalar type assertion on the argument map, not typed-struct decoding, type
+  switches, or intermediate variables. Prove a newly accepted form through the
+  registered tool.
 - **[SCH-2]** Unparseable, ambiguous, or semantically invalid values MUST be
   rejected with field-specific recovery guidance. A supplied-but-invalid value
   MUST NOT be silently replaced with a default — silent substitution answers a
@@ -131,8 +144,12 @@ evolution.
   be described as optional. Treat it as advisory metadata at runtime. A
   missing or malformed value MUST NOT block an otherwise valid call. Keep it
   out of upstream requests, including when it appears directly inside `query`
-  on `signoz_execute_builder_query`. (Mechanics for typed schemas are in
-  `CLAUDE.md`.)
+  on `signoz_execute_builder_query`. **Partly checked**:
+  `TestIntegration_AllToolsExposeSearchContext` requires a top-level string
+  that is not required and whose description lacks the word "optional", and
+  its failure message gives the typed-schema mechanics. It does not check other
+  wording, advisory handling at runtime, or that the value stays out of
+  upstream requests.
 - **[SCH-6]** Inputs SHOULD be shaped for the agent's task (flat, task-named
   parameters like `filter`, `limit`, `start`/`end`), not mirror the backend
   payload structure, except for deliberate body-carrying tools (dashboard/alert
@@ -172,7 +189,11 @@ evolution.
   real SigNoz shapes and stay valid against the current handler.
 - **[DSC-5]** Descriptions MUST NOT contain backend routes, implementation
   history, volatile catalogs (current workspace values, version tables), or
-  guarantees the handler does not enforce.
+  guarantees the handler does not enforce. **Partly checked**:
+  `TestGuardrail_ClientVisibleTextStyle` flags SigNoz version numbers in Go
+  string literals in the packages `guardrails/policy.go` lists, in
+  `manifest.json` descriptions, and in the README tool section. Routes,
+  history, catalogs, and other version forms are review judgment.
 
 ## 6. Resources, resource templates, and server instructions
 
@@ -187,7 +208,11 @@ evolution.
   are selection surfaces, like tool descriptions.
 - **[RES-3]** Advertised URIs MUST stay stable, resolve to non-empty content of
   the declared MIME type, be bounded in size, and require the same
-  authentication as the data they expose.
+  authentication as the data they expose. **Partly checked**:
+  `TestGuardrail_AdvertisedResourcePointersResolve` resolves the `signoz://`
+  pointers in instructions, tool and schema descriptions, resource metadata,
+  and prompt metadata. It does not follow pointers inside resource bodies or
+  returned prompt messages, or check size and authentication.
 - **[RES-4]** Inside a resource, put purpose and warnings before detail. For
   content that mirrors mutable external material, record provenance and
   freshness so staleness is detectable.
@@ -233,9 +258,11 @@ evolution.
   strings, beside the payload fields; text block 0 stays the serialized
   `structuredContent`, and each note still follows as its own text block for
   clients that read `content`. Add every note, handler or decorator, through
-  `appendNotes` (directly or via `structuredResultWithNotes` and `listResult`);
-  `TestGuardrail_StructuredResultNotesGoThroughAppendNotes` rejects any other
-  write to a result's content. Every object output schema declares `notes`.
+  `appendNotes` (directly or via `structuredResultWithNotes` and `listResult`).
+  **Partly checked**: `TestGuardrail_StructuredResultNotesGoThroughAppendNotes`
+  rejects a direct assignment or append to a result's `Content` in
+  `internal/handler/tools`, `internal/docs`, and `internal/mcp-server`; it
+  misses composite literals and other packages. Every object output schema declares `notes`.
   A payload that is not a JSON object, or that already owns a top-level
   `notes` field, keeps the note as text only and logs a WARN. Text-only
   results keep notes as text blocks.
@@ -262,7 +289,11 @@ evolution.
 
 - **[ERR-1]** Every tool error result MUST carry a stable machine-readable
   category in `StructuredContent` (`code`: `VALIDATION_FAILED`, `UNAUTHORIZED`,
-  `NOT_FOUND`, `UPSTREAM_ERROR`, …) plus concise agent-readable text. Other MCP
+  `NOT_FOUND`, `UPSTREAM_ERROR`, …) plus concise agent-readable text.
+  **Partly checked**: `TestGuardrail_ProductionToolErrorsUseCodedHelpers`
+  rejects the bare error constructors from `internal/mcpcontract` in
+  `internal/handler/tools` and `internal/docs`. A handler that returns a plain
+  Go error passes it, and `errorCodeDecorator` leaves that error uncoded. Other MCP
   surfaces MUST use their protocol-appropriate error channel with equally
   stable semantics. Keep the code set small, add codes deliberately, and treat
   removals/renames as breaking changes (section 10). `StructuredContent` also
@@ -306,8 +337,9 @@ evolution.
   result. No tool may perform an undisclosed destructive side effect.
 - **[SEC-3]** Retry eligibility MUST derive from actual handler idempotency —
   what the call does end-to-end — not from HTTP method or annotation wording
-  alone. (Replay behavior is guardrail-enforced; classifying a new tool
-  correctly is a review judgment.)
+  alone. (**Partly checked**: the `TestGuardrail_*POST*` tests cover replay on
+  the shared mutating-POST path and the audited read-only POSTs; classifying a
+  new tool correctly is a review judgment.)
 
 ## 10. Contract evolution and synchronized documentation
 
@@ -326,7 +358,11 @@ The surface advertised at initialization is a stable executable promise.
   complexity to be tracked, not accumulated freely.
 - **[CMP-3]** When contracts overlap, production registration, validators,
   `README.md`, `manifest.json`, `docs/`, and tests MUST change in the same
-  server PR (see the `CLAUDE.md` sync checklist). When the tool contract taught
+  server PR (see the `CLAUDE.md` sync checklist). **Partly checked**:
+  `TestIntegration_ReadmeDocumentsEveryToolAndParameter` and
+  `TestIntegration_ListedToolNamesMatchManifest` compare names only, in the
+  Markdown forms the README test reads and with the body-carrying tools exempt;
+  whether descriptions match behavior is review's job. When the tool contract taught
   by the companion `SigNoz/agent-skills` repository changes, create and link
   its companion PR; internal or additive changes need no skills update.
 

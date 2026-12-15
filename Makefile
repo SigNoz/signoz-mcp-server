@@ -7,14 +7,17 @@ GOIMPORTS ?= $(shell command -v goimports 2>/dev/null || echo $(GO_BIN_DIR)/goim
 GOIMPORTS_VERSION ?= v0.48.0
 # Keep in sync with GO_LINT in signoz/primus src/make/cmd/go.mk, which the ci / lint job uses.
 GOLANGCI_LINT_VERSION ?= v2.12.2
-GOLANGCI_LINT ?= go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
+# golangci-lint cannot read a newer Go release's export data, so lint runs on the go.mod
+# version, as CI does, whatever Go is installed locally.
+LINT_GOTOOLCHAIN ?= go$(shell sed -n 's/^go //p' go.mod)
+GOLANGCI_LINT ?= GOTOOLCHAIN=$(LINT_GOTOOLCHAIN) go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
 BASE ?= origin/main
 
 # Tracked and untracked Go files, skipping ignored paths such as .claude/worktrees.
 GO_FILES = $(wildcard $(shell git ls-files -co --exclude-standard '*.go'))
 
 .PHONY: fmt goimports install-goimports require-goimports build test ci check-fmt lint check-deps check-build test-race \
-	check-guardrails mcp-ci-install check-protocol check-conformance check-e2e-style check-repo-docs
+	check-guardrails mcp-ci-install check-protocol check-conformance check-e2e-style check-repo-docs plan
 
 fmt:
 	@echo "🧹 Running gofmt -s..."
@@ -119,6 +122,12 @@ check-e2e-style:
 # READY=1 applies the ready-for-review plan rules to plans changed since BASE.
 check-repo-docs:
 	@go run ./cmd/check-repo-docs $(if $(READY),-ready -base $(BASE))
+
+# Writes plans/YYYY-MM-DD-$(SLUG).md from the template check-repo-docs enforces.
+plan: export SLUG := $(SLUG)
+plan:
+	@test -n "$$SLUG" || { echo "Usage: make plan SLUG=<lowercase-slug>"; exit 1; }
+	@go run ./cmd/check-repo-docs -new "$$SLUG"
 
 ##@ E2E
 

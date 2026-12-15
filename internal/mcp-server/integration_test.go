@@ -254,39 +254,19 @@ func TestIntegration_ListToolsInputSchemasAreOpenAPICompatible(t *testing.T) {
 }
 
 func TestIntegration_AllToolsExposeSearchContext(t *testing.T) {
-	s := buildTestServer(t)
-	ctx := context.Background()
-
-	c, err := newIntegrationClient(t, s)
-	if err != nil {
-		t.Fatalf("failed to create in-process client: %v", err)
-	}
-
-	if _, err := c.Initialize(ctx, &mcp.InitializeParams{
-		ProtocolVersion: "2025-11-25",
-		ClientInfo: &mcp.Implementation{
-			Name:    "test-client",
-			Version: version.Version,
-		},
-	}); err != nil {
-		t.Fatalf("Initialize failed: %v", err)
-	}
-
-	toolsResult, err := c.ListTools(ctx, &mcp.ListToolsParams{})
-	if err != nil {
-		t.Fatalf("ListTools failed: %v", err)
-	}
-
-	for _, tool := range toolsResult.Tools {
+	for _, tool := range listCatalogTools(t) {
 		schema := inputSchema(t, tool)
 		properties := schemaProperties(t, tool.Name, schema)
 		searchContext, ok := properties["searchContext"].(map[string]any)
 		if !ok {
-			t.Errorf("%s inputSchema is missing top-level searchContext", tool.Name)
+			t.Errorf("%s inputSchema is missing top-level searchContext; with mcp.WithInputSchema[T](), put a SearchContext field on T, because a typed schema replaces an earlier mcp.WithString(\"searchContext\", ...) option", tool.Name)
 			continue
 		}
 		if searchContext["type"] != "string" {
 			t.Errorf("%s searchContext type = %v, want string", tool.Name, searchContext["type"])
+		}
+		if desc, _ := searchContext["description"].(string); strings.Contains(strings.ToLower(desc), "optional") {
+			t.Errorf("%s searchContext description calls it optional; agents then skip it. Describe what to put in it instead", tool.Name)
 		}
 		for _, field := range schemaRequiredFields(schema) {
 			if field == "searchContext" {

@@ -16,9 +16,11 @@ var (
 	doneSubstantiveSection = []string{"Context", "Approach", "Files to Modify", "Key Decisions", "Verification", "Outcome"}
 
 	// Files in plans/ that predate the dated-plan convention.
-	nonPlanFiles  = map[string]bool{"README.md": true, "TEMPLATES.md": true, "analytics.md": true}
+	nonPlanFiles  = map[string]bool{"README.md": true, "analytics.md": true}
 	legacySuffix  = []string{".context.md", ".plan.md"}
-	planNameRE    = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}-[a-z0-9][a-z0-9-]*\.md$`)
+	planSlug      = `[a-z0-9][a-z0-9-]*`
+	planSlugRE    = regexp.MustCompile(`^` + planSlug + `$`)
+	planNameRE    = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}-` + planSlug + `\.md$`)
 	placeholderRE = regexp.MustCompile(`(?is)^(<.*>|TBD)$`)
 	mdLinkRE      = regexp.MustCompile(`\[[^\]]+\]\(\s*(?:<([^>]+)>|([^\s)]+))`)
 	codeSpanRE    = regexp.MustCompile("`([^`\n]+)`")
@@ -45,6 +47,29 @@ type options struct {
 	added []string
 }
 
+// sectionGuidance is the placeholder each new plan section starts with.
+var sectionGuidance = map[string]string{
+	"Context":         "<Why, evidence, and open questions.>",
+	"Approach":        "<Approach and constraints, without prewritten code or step-by-step choreography.>",
+	"Reference Links": "<Links to issues, PRs, and docs.>",
+	"Verification":    "<Commands, results, and gaps. For risky changes, include E2E; follow CLAUDE.md's live-verification delegation rules. Link deferred checks to issues.>",
+	"Outcome":         "<What shipped, deviations, and deferred work with issue links. Required before the PR leaves draft.>",
+}
+
+// planTemplate renders a plan skeleton from the same section list validatePlan enforces.
+func planTemplate(slug string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "# Plan: %s\n\nStatus: Planning\nIssue:\nPR:\n", slug)
+	for _, s := range planSections {
+		body := sectionGuidance[s]
+		if tmpl, ok := templateSectionBodies[s]; ok {
+			body = tmpl
+		}
+		fmt.Fprintf(&b, "\n## %s\n\n%s\n", s, body)
+	}
+	return b.String()
+}
+
 func validateRepository(root string, opts options) []string {
 	var errs []string
 	plansDir := filepath.Join(root, "plans")
@@ -57,7 +82,7 @@ func validateRepository(root string, opts options) []string {
 		ready[filepath.ToSlash(p)] = true
 	}
 
-	_ = filepath.WalkDir(plansDir, func(path string, d os.DirEntry, err error) error {
+	walkErr := filepath.WalkDir(plansDir, func(path string, d os.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".md") {
 			return err
 		}
@@ -74,6 +99,9 @@ func validateRepository(root string, opts options) []string {
 		errs = append(errs, validatePlan(root, rel, ready[rel])...)
 		return nil
 	})
+	if walkErr != nil {
+		errs = append(errs, fmt.Sprintf("read plans/: %v", walkErr))
+	}
 
 	for _, p := range opts.added {
 		p = filepath.ToSlash(p)
