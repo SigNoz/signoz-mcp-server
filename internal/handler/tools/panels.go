@@ -1279,6 +1279,8 @@ func identityWords(signal string, columns []string) string {
 		return ""
 	case 1:
 		return " and " + owner + extra[0]
+	case 2:
+		return " and " + owner + extra[0] + " and " + extra[1]
 	}
 	return " and " + owner + strings.Join(extra[:len(extra)-1], ", ") + ", and " + extra[len(extra)-1]
 }

@@ -703,6 +703,7 @@ func TestRenderPanel_ListPanelStaysWithinTheSizeLimitWithItsNotes(t *testing.T) 
 	require.False(t, result.IsError, allTextBlocks(result))
 	require.LessOrEqual(t, traceResultSize(result), traceResultLimit, "the notes pushed the result over the limit")
 	require.Contains(t, allTextBlocks(result), "Each row holds the panel's columns (app.0.")
+	require.Contains(t, allTextBlocks(result), " and the record's id and timestamp, not the whole record.")
 	var payload struct {
 		Result struct {
 			Data struct {

@@ -419,7 +419,8 @@ than one span), `span.go` (`SpanItem`, `SameNameSiblingStats`).
   end of the tree order, then highlights (time spent first, error origins last, the order of
   `traceShortenFirst`). A shortened view has `shortened: true` and a note in the words of
   `shortenTraceOverview`. With the recorded list items a result keeps 66 spans beside nine
-  highlighted items, against 75 without; the README says about 65.
+  highlighted items, against 75 without. On a live SigNoz, eight partial traces kept 73 to 77 spans
+  beside their highlights, so the README says a few fewer.
 - Decision, failures: SigNoz's 401 and 403 on the highlights fail the call through
   `upstreamError`, as on every route. Any other failure (5xx, a transport error, a body without
   `services`, a view that is not a list with a present, non-negative total) draws the trace as without

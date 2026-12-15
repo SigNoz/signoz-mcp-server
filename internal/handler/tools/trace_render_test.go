@@ -402,6 +402,9 @@ func TestRenderTrace_KeepsEveryDetailThatFitsBesideOneTooLarge(t *testing.T) {
 		attributes[name] = fmt.Sprintf("value %02d", i)
 	}
 	require.Len(t, attributes, 19)
+	// With the vector left out there is room, so a value under the usual cut is not shortened further.
+	prompt := strings.Repeat("summarize the document. ", 12)
+	attributes["gen_ai.operation.name"] = prompt
 	embedded := fixtureData(t, "span.json")
 	embedded["attributes"] = attributes
 	require.Greater(t, len(mustJSON(t, vector)), 30_000, "the vector no longer outgrows the span's room")
@@ -422,6 +425,7 @@ func TestRenderTrace_KeepsEveryDetailThatFitsBesideOneTooLarge(t *testing.T) {
 	require.Len(t, kept, 18, "a single entry too large for the room hid the ones after it: %v", kept)
 	require.NotContains(t, kept, "ai.response.embedding")
 	require.Equal(t, "value 04", kept["gen_ai.usage.input_tokens"])
+	require.Equal(t, prompt, kept["gen_ai.operation.name"])
 	more := payload["spanPagination"].(map[string]any)
 	require.Equal(t, map[string]any{"attributes": float64(1)}, more["omitted"])
 	require.Contains(t, allTextBlocks(result), "span is cut to fit: it leaves out 1 of its 19 attributes.")

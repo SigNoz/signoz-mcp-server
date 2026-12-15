@@ -706,7 +706,7 @@ func fitFocusedSpan(original []byte, room int) focusedSpan {
 	slices.Sort(others)
 	kept := make(map[string][]int, len(traceDetailParts))
 	keepOthers := true
-	build := func() (map[string]any, traceCuts) {
+	build := func(limit int) (map[string]any, traceCuts) {
 		fresh := decodeTraceObject(original)
 		for _, part := range traceDetailParts {
 			keepDetailEntries(fresh, part, kept[part])
@@ -717,11 +717,11 @@ func fitFocusedSpan(original []byte, room int) focusedSpan {
 			}
 		}
 		var cut traceCuts
-		cutFocusedValues(fresh, traceValueFloor, &cut)
+		cutFocusedValues(fresh, limit, &cut)
 		return fresh, cut
 	}
 	size := func() int {
-		span, _ := build()
+		span, _ := build(traceValueFloor)
 		return clientLen(encodeJSON(span))
 	}
 	if size() > room {
@@ -752,7 +752,15 @@ func fitFocusedSpan(original []byte, room int) focusedSpan {
 			kept[part] = kept[part][:len(kept[part])-1]
 		}
 	}
-	span, cut := build()
+	// The entries were chosen at the shortest cut. Once an entry too large is
+	// left out, the rest may fit with longer values: the longest cut that fits is kept.
+	span, cut := build(traceValueFloor)
+	for limit := traceValueCut; limit > traceValueFloor; limit /= 2 {
+		if longer, longerCut := build(limit); clientLen(encodeJSON(longer)) <= room {
+			span, cut = longer, longerCut
+			break
+		}
+	}
 	omitted := map[string]int{}
 	for _, part := range traceDetailParts {
 		if left := sizes[part] - len(kept[part]); left > 0 {
