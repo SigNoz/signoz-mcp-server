@@ -10,12 +10,9 @@ import (
 	"testing"
 )
 
-// Some clients send every scalar argument as a string. A handler that asserts
-// args["limit"].(float64) or args["active"].(bool) rejects "50" or "true" even
-// when the schema advertises the string form, so scalar arguments go through
-// looseInt, parseLimit, parseBoolArg, or an intOrString/boolOrString field.
-// This catches the direct assertion only, not a type switch, an intermediate
-// variable, or a typed struct that decodes a plain bool or int.
+// args["limit"].(float64) rejects the "50" some clients send, so scalars go through the
+// loose parsers. This catches only a direct assertion on the argument map; SCH-1 in
+// docs/mcp-best-practices.md lists what it misses.
 func TestHandlersReadScalarArgumentsThroughLooseParsers(t *testing.T) {
 	files, err := filepath.Glob("*.go")
 	if err != nil || len(files) == 0 {

@@ -19,11 +19,9 @@ var handWrittenRequestHelpers = map[string]int{"doRequest": 2, "doReplaySafePost
 // rawRequestBuilders may build an *http.Request only inside the shared sender.
 var rawRequestBuilders = []string{"NewRequest", "NewRequestWithContext"}
 
-// TestGuardrail_HandWrittenUpstreamRoutesAreAllowlisted fails when code in
-// internal/client sends SigNoz a request the generated client did not build,
-// to a path not in HandWrittenUpstreamRoutes. Each hand-written call must pass
-// its URL as s.baseURL+"/api/..." so the path is checked whole; the HTTP
-// method is not part of the allowlist.
+// TestGuardrail_HandWrittenUpstreamRoutesAreAllowlisted needs each hand-written call in
+// internal/client to pass s.baseURL+"/api/..." so the whole path is checked against
+// HandWrittenUpstreamRoutes. docs/architecture.md says what it does not check.
 func TestGuardrail_HandWrittenUpstreamRoutesAreAllowlisted(t *testing.T) {
 	fset := token.NewFileSet()
 	files, err := filepath.Glob(filepath.Join("..", "internal", "client", "*.go"))

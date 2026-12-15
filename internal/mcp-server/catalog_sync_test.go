@@ -20,10 +20,8 @@ var generatedInputTools = []string{"signoz_create_dashboard", "signoz_update_das
 // README documents the body, not each of its fields.
 var bodyCarryingTools = []string{"signoz_create_alert", "signoz_update_alert", "signoz_create_dashboard", "signoz_update_dashboard"}
 
-// booleanOnlyFields shipped as boolean-only body fields before the string-form
-// check read type unions; their advertised schemas reject "true". Widening one
-// changes the client-visible schema and the wire catalog: do it in its own PR,
-// with the handler, then drop the entry.
+// booleanOnlyFields shipped before the string-form check, and their schemas reject "true".
+// Widening one changes the client-visible schema and wire catalog, so it gets its own PR.
 var booleanOnlyFields = []string{
 	"signoz_create_alert.disabled", "signoz_update_alert.disabled",
 	"signoz_create_notification_channel.generateName", "signoz_create_view.generateName",
@@ -50,11 +48,9 @@ func listCatalogTools(t *testing.T) []*mcp.Tool {
 	}
 }
 
-// Some clients send every scalar argument as a string, so a top-level integer,
-// number, or boolean parameter must advertise the string form too. This reads
-// only "type", type lists, and anyOf/oneOf branches: $ref, allOf, and a pattern
-// or enum that rejects the string escape it, and it says nothing about whether
-// the handler accepts the string (looseInt, parseBoolArg, intOrString fields).
+// Some clients send every scalar as a string, so top-level integer, number, and boolean
+// parameters must advertise the string form. Only "type", type lists, and anyOf/oneOf
+// are read; SCH-1 in docs/mcp-best-practices.md lists what this misses.
 func TestIntegration_TopLevelScalarParametersAdvertiseStringForms(t *testing.T) {
 	for _, tool := range listCatalogTools(t) {
 		if slices.Contains(generatedInputTools, tool.Name) {
@@ -110,12 +106,9 @@ var (
 	readmeCodeNameRE    = regexp.MustCompile("`([A-Za-z_]\\w*)`")
 )
 
-// README.md is the public reference for the tool catalog. Every registered tool
-// needs a "| `name` |" table row and a "#### `name`" section that mentions each
-// top-level parameter in inline code (bodyCarryingTools excepted; searchContext
-// once anywhere), and no section, row, or "  - `param` (" item (names joined by
-// "/" or ", " included) may name what the server does not register. Other
-// Markdown forms go unread, and whether the prose matches behavior is review's job.
+// Each registered tool needs a README table row and a section naming each parameter, and
+// no section, row, or parameter item may name an unregistered one. It compares names only,
+// in the forms the regexps above read (CMP-3 in docs/mcp-best-practices.md).
 func TestIntegration_ReadmeDocumentsEveryToolAndParameter(t *testing.T) {
 	raw, err := os.ReadFile("../../README.md")
 	if err != nil {

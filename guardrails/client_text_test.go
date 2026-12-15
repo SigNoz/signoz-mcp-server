@@ -32,11 +32,9 @@ func quoteAll(words []string) []string {
 	return out
 }
 
-// TestGuardrail_ClientVisibleTextStyle bans em dashes in prose, banned phrases,
-// and SigNoz version numbers from every hand-written string literal in the
-// packages that build tool, resource, prompt, instruction, note, and error
-// text, and from manifest.json descriptions. The README tool reference may not
-// name SigNoz versions either. Literals split across + or lines escape it.
+// TestGuardrail_ClientVisibleTextStyle lints string literals in ClientVisibleTextPackages,
+// manifest.json descriptions, and (for SigNoz versions) the README tool section.
+// docs/client-visible-writing-style.md lists what it misses.
 func TestGuardrail_ClientVisibleTextStyle(t *testing.T) {
 	var findings []string
 	for _, dir := range ClientVisibleTextPackages {

@@ -28,10 +28,8 @@ const (
 	MaxDocsIndexBatchSize             = 128
 )
 
-// ClientVisibleTextPackages hold the hand-written strings MCP clients read:
-// tool, parameter, resource, prompt, and instruction text, result notes, and
-// tool errors. TestGuardrail_ClientVisibleTextStyle lints their string
-// literals; generated files and _test.go files are skipped.
+// ClientVisibleTextPackages build the text MCP clients read (tool, resource, prompt, and
+// instruction text, notes, and errors); TestGuardrail_ClientVisibleTextStyle lints them.
 var ClientVisibleTextPackages = []string{
 	"internal/handler/tools",
 	"internal/mcp-server",

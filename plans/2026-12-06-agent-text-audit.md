@@ -309,6 +309,11 @@ parameter named anywhere in its section; `CONTRIBUTING.md` says so. After the fi
 `go test` on `guardrails`, `cmd/check-repo-docs`, and `internal/mcp-server`, `check-guardrails`
 (19 tests), `check-repo-docs` with `READY=1`, and lint on those packages (0 issues) pass.
 
+Greptile on the ready PR: the new check comments ran past `CLAUDE.md`'s three lines, so each now
+names the key limit and points at the doc that lists the rest (SCH-1, CMP-3, the writing-style
+guide, `docs/architecture.md`). Declined: removing a half-written plan when `make plan` fails
+mid-write, a disk-full case on a file of about 1 KB whose error already names the path.
+
 `make ci` on the 2026-12-06 tree: every target passes. Two need a note: `lint` fails in place only on the
 untracked local `cmd/docs-eval-derive/` and reports 0 issues on a clean export of tracked files;
 `check-deps` fails only on a locally modified Go module cache and verifies all modules with a fresh
