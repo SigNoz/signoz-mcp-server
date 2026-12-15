@@ -346,6 +346,82 @@ func TestRenderTrace_KeepsWhatTheWaterfallDrawsOfALargeFocusedSpan(t *testing.T)
 	}
 }
 
+// One detail too large for the room, such as an embedding vector no value cut
+// can shorten, gives up its place alone: every other entry that fits stays, in
+// name order, and the count and the next call still cover the one left out.
+func TestRenderTrace_KeepsEveryDetailThatFitsBesideOneTooLarge(t *testing.T) {
+	vector := make([]any, 2800)
+	for i := range vector {
+		vector[i] = json.Number(fmt.Sprintf("0.%08d", 12345678+i))
+	}
+	attributes := map[string]any{"ai.model.name": "text-embedding-3-small", "ai.response.embedding": vector}
+	for i, name := range []string{"gen_ai.operation.name", "gen_ai.provider.name", "gen_ai.request.model", "gen_ai.response.model", "gen_ai.usage.input_tokens", "gen_ai.usage.output_tokens", "http.request.method", "http.response.status_code", "server.address", "server.port", "url.full", "user.id", "session.id", "app.tenant", "app.region", "app.retry", "app.batch.size"} {
+		attributes[name] = fmt.Sprintf("value %02d", i)
+	}
+	require.Len(t, attributes, 19)
+	embedded := fixtureData(t, "span.json")
+	embedded["attributes"] = attributes
+	require.Greater(t, len(mustJSON(t, vector)), 30_000, "the vector no longer outgrows the span's room")
+	spans := testTraceBase + "/spans/" + testSpanID
+	empty := traceJSON(map[string]any{"total": 0, "items": []any{}})
+	server, _, _ := renderTraceServer(t, map[string]traceRoute{
+		testTraceBase + "/summary": traceFixture(t, "summary.json"),
+		spans:                      traceJSON(embedded),
+		spans + "/ancestors":       empty,
+		spans + "/descendants":     empty,
+	})
+
+	result, payload := renderTrace(t, testCtx(), server, map[string]any{"traceId": testTraceID, "spanId": testSpanID})
+
+	require.False(t, result.IsError, allTextBlocks(result))
+	require.LessOrEqual(t, traceResultSize(result), traceResultLimit)
+	kept := payload["span"].(map[string]any)["attributes"].(map[string]any)
+	require.Len(t, kept, 18, "a single entry too large for the room hid the ones after it: %v", kept)
+	require.NotContains(t, kept, "ai.response.embedding")
+	require.Equal(t, "value 04", kept["gen_ai.usage.input_tokens"])
+	more := payload["spanPagination"].(map[string]any)
+	require.Equal(t, map[string]any{"attributes": float64(1)}, more["omitted"])
+	require.Contains(t, allTextBlocks(result), "span is cut to fit: it leaves out 1 of its 19 attributes.")
+	requireJSONEqual(t, mustJSON(t, embedded), readWholeSpan(t, server, more["nextCall"].(map[string]any)["arguments"].(map[string]any)))
+}
+
+// A value of the span the call opened on is read whole through
+// spanPagination.nextCall, which the span's note names; the note on cut
+// values does not send the agent back to the call it just made.
+func TestRenderTrace_PointsAtTheSpansOwnNextCallForItsCutValues(t *testing.T) {
+	long := fixtureData(t, "span.json")
+	long["attributes"].(map[string]any)["db.statement"] = strings.Repeat("SELECT 1; ", 80)
+	spans := testTraceBase + "/spans/" + testSpanID
+	empty := traceJSON(map[string]any{"total": 0, "items": []any{}})
+	server, _, _ := renderTraceServer(t, map[string]traceRoute{
+		testTraceBase + "/summary": traceFixture(t, "summary.json"),
+		spans:                      traceJSON(long),
+		spans + "/ancestors":       empty,
+		spans + "/descendants":     empty,
+	})
+
+	result, payload := renderTrace(t, testCtx(), server, map[string]any{"traceId": testTraceID, "spanId": testSpanID})
+
+	require.False(t, result.IsError, allTextBlocks(result))
+	notes := structuredNotes(t, result)
+	require.Contains(t, notes, "span is cut to fit: 1 of its values is cut short. spanPagination.nextCall, signoz_get_trace_details with traceId and spanId, returns it whole.")
+	require.Contains(t, notes, "Shortened values include span.attributes.db.statement (800 characters).")
+	require.NotContains(t, allTextBlocks(result), "Open a span with spanId", "the note sends the agent back to the call it made")
+	require.EqualValues(t, 1, payload["truncatedFieldCount"])
+
+	// A value of another span is still read by opening that span.
+	parent := listItem("03ad10a0d89b4150", "9720b2d6d4ac4b5c", 1, 8, strings.Repeat("ArchiveService.archive ", 30))
+	server, _, _ = renderTraceServer(t, map[string]traceRoute{
+		testTraceBase + "/summary": traceFixture(t, "summary.json"),
+		spans:                      traceJSON(long),
+		spans + "/ancestors":       traceJSON(map[string]any{"total": 1, "items": []any{parent}}),
+		spans + "/descendants":     empty,
+	})
+	result, _ = renderTrace(t, testCtx(), server, map[string]any{"traceId": testTraceID, "spanId": testSpanID})
+	require.False(t, result.IsError, allTextBlocks(result))
+	require.Contains(t, structuredNotes(t, result), "Shortened values include span.attributes.db.statement (800 characters), ancestors[0].span.name (690 characters). For a value outside span, open its span with spanId to read more.")
+}
+
 // readWholeSpan calls signoz_get_trace_details with arguments for one span and
 // returns the span: whole, or joined from its parts, cursor by cursor.
 func readWholeSpan(t *testing.T, server *mcp.Server, arguments map[string]any) map[string]any {

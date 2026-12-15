@@ -9,7 +9,6 @@ import (
 	"maps"
 	"net/http"
 	"slices"
-	"sort"
 	"strings"
 
 	signozclient "github.com/SigNoz/signoz-mcp-server/internal/client"
@@ -460,8 +459,9 @@ type focusedSpan struct {
 // fields stay whatever happens, their long values cut. As fitTraceSpan does,
 // values are cut shorter before entries are left out; then the span's
 // attributes, events, resource attributes, and references are filled back in
-// that order, each with the longest prefix that fits (a map's entries by
-// name), after its other fields when they fit.
+// that order, after its other fields when they fit. Each part keeps every
+// entry that fits, in order (a map's entries by name), and skips one that
+// does not, so one huge value cannot hide the small entries after it.
 func fitFocusedSpan(original []byte, room int) focusedSpan {
 	for limit := traceValueCut; ; limit = max(traceValueFloor, limit/2) {
 		fresh := decodeTraceObject(original)
@@ -486,7 +486,7 @@ func fitFocusedSpan(original []byte, room int) focusedSpan {
 		}
 	}
 	slices.Sort(others)
-	kept := make(map[string]int, len(traceDetailParts))
+	kept := make(map[string][]int, len(traceDetailParts))
 	keepOthers := true
 	build := func() (map[string]any, traceCuts) {
 		fresh := decodeTraceObject(original)
@@ -502,23 +502,41 @@ func fitFocusedSpan(original []byte, room int) focusedSpan {
 		cutFocusedValues(fresh, traceValueFloor, &cut)
 		return fresh, cut
 	}
-	fits := func() bool {
+	size := func() int {
 		span, _ := build()
-		return clientLen(encodeJSON(span)) <= room
+		return clientLen(encodeJSON(span))
 	}
-	if !fits() {
+	if size() > room {
 		keepOthers = false
 	}
+	// An entry adds its own length to the span, and a comma after the first:
+	// added up, so the span is encoded once per part, not once per entry.
+	cutWhole := decodeTraceObject(original)
+	var discard traceCuts
+	cutFocusedValues(cutWhole, traceValueFloor, &discard)
 	for _, part := range traceDetailParts {
-		kept[part] = max(sort.Search(sizes[part]+1, func(n int) bool {
-			kept[part] = n
-			return !fits()
-		})-1, 0)
+		used := size()
+		for at := range sizes[part] {
+			add := detailEntrySize(cutWhole, part, at)
+			if len(kept[part]) > 0 {
+				add++
+			}
+			if used+add <= room {
+				kept[part] = append(kept[part], at)
+				used += add
+			}
+		}
+	}
+	// The sum is exact for JSON as encodeJSON writes it; this guards the result if that ever changes.
+	for _, part := range slices.Backward(traceDetailParts) {
+		for len(kept[part]) > 0 && size() > room {
+			kept[part] = kept[part][:len(kept[part])-1]
+		}
 	}
 	span, cut := build()
 	omitted := map[string]int{}
 	for _, part := range traceDetailParts {
-		if left := sizes[part] - kept[part]; left > 0 {
+		if left := sizes[part] - len(kept[part]); left > 0 {
 			omitted[part] = left
 		}
 	}
@@ -556,21 +574,40 @@ func detailEntries(span map[string]any, part string) []string {
 	return nil
 }
 
-// keepDetailEntries keeps the first n entries of a part of the span.
-func keepDetailEntries(span map[string]any, part string, n int) {
+// keepDetailEntries keeps the entries of a part of the span at the given
+// places of detailEntries, in order.
+func keepDetailEntries(span map[string]any, part string, places []int) {
 	switch value := span[part].(type) {
 	case map[string]any:
-		kept := make(map[string]any, n+1)
-		for _, name := range detailEntries(span, part)[:n] {
-			kept[name] = value[name]
+		names := detailEntries(span, part)
+		kept := make(map[string]any, len(places)+1)
+		for _, at := range places {
+			kept[names[at]] = value[names[at]]
 		}
 		if service, ok := value["service.name"]; ok && part == "resource" {
 			kept["service.name"] = service
 		}
 		span[part] = kept
 	case []any:
-		span[part] = value[:n]
+		kept := make([]any, 0, len(places))
+		for _, at := range places {
+			kept = append(kept, value[at])
+		}
+		span[part] = kept
 	}
+}
+
+// detailEntrySize is the length one entry of a part adds to the span's JSON
+// as a client counts it, without the comma before it.
+func detailEntrySize(span map[string]any, part string, at int) int {
+	switch value := span[part].(type) {
+	case map[string]any:
+		name := detailEntries(span, part)[at]
+		return clientLen(encodeJSON(map[string]any{name: value[name]})) - clientLen([]byte("{}"))
+	case []any:
+		return clientLen(encodeJSON([]any{value[at]})) - clientLen([]byte("[]"))
+	}
+	return 0
 }
 
 // focusedSpanPagination says whether the focused span is whole and names the
@@ -657,9 +694,29 @@ func traceRenderCommonNotes(summary map[string]any, lists string, cut traceCuts)
 		notes = append(notes, "Some spans name a parent SigNoz has no record of: each is listed at treeStats.level 0 with that parent_span_id.")
 	}
 	if len(cut) > 0 {
-		notes = append(notes, cut.note())
+		notes = append(notes, traceRenderCutNote(cut))
 	}
 	return notes
+}
+
+// traceRenderCutNote is traceCuts.note for a render result. A value of the
+// focused span (a path under span) is read whole through
+// spanPagination.nextCall, which the span's own note names, so the note does
+// not tell the agent to open that span with spanId: that is the call it made.
+func traceRenderCutNote(cut traceCuts) string {
+	focused := 0
+	for _, c := range cut {
+		if strings.HasPrefix(c.Path, "span.") {
+			focused++
+		}
+	}
+	switch focused {
+	case 0:
+		return cut.note()
+	case len(cut):
+		return "Shortened values include " + cut.list() + "."
+	}
+	return "Shortened values include " + cut.list() + ". For a value outside span, open its span with spanId to read more."
 }
 
 // warnUnreadableRender logs when a result lacks fields the view reads: the
