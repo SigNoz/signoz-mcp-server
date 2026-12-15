@@ -1,6 +1,6 @@
 # Plan: A Saved Panel Is Drawn as the Dashboard Draws It
 
-Status: In Progress
+Status: Done
 Issue:
 PR: https://github.com/SigNoz/signoz-mcp-server/pull/512
 
@@ -217,6 +217,10 @@ and `generateGradientFill.ts`, and the generated `DashboardtypesTimeSeriesChartA
 
 ## Outcome
 
-Implemented and committed on `feat/mcp-apps-view-features`; no PR is open yet, so the plan stays
-In Progress until the owner opens one and links it here. Shipped in the view as `chart-v5`. No server change and no breaking change. SigNoz/agent-skills
-needs no companion change: no tool, parameter, or payload changed.
+Done in SigNoz/signoz-mcp-server#512, shipped in the view as `chart-v5`. No server change and no breaking change.
+SigNoz/agent-skills needs no companion change: no tool, parameter, or payload changed.
+
+Made ready to merge on 2026-12-15. A review found that a line with a saved gap duration kept
+its two ends drawn across a break when empty buckets sat beside another series' value; a run of
+missing values that holds a break is now a break throughout, with a model test and a
+before-and-after render. `make check-fmt lint check-build test-race check-guardrails check-apps check-e2e-style check-repo-docs` pass locally with Go 1.26.11, the view suite has 118 tests, and CI passed all 14 checks, the e2e suite against a real SigNoz included.

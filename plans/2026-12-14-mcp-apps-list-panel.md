@@ -1,6 +1,6 @@
 # Plan: A Saved List Panel Is a Bounded Table
 
-Status: In Progress
+Status: Done
 Issue:
 PR: https://github.com/SigNoz/signoz-mcp-server/pull/512
 
@@ -227,10 +227,33 @@ fake backend, a client without MCP Apps.
 
 ## Outcome
 
-Committed on `feat/mcp-apps-view-features`; no PR is open yet. Additive: a panel kind that was
-rejected is drawn, and the result of a list panel gains `pagination`, `truncatedFields`, and
-`truncatedFieldCount`. The tool's description and the `panel` parameter's name the kinds drawn.
-SigNoz/agent-skills needs no companion change: no tool, parameter, or existing payload changed.
+Done in SigNoz/signoz-mcp-server#512. Additive: a panel kind that was rejected is drawn, and the result of a list panel
+gains `pagination`, `truncatedFields`, and `truncatedFieldCount`. The tool's description and the
+`panel` parameter's name the kinds drawn. SigNoz/agent-skills needs no companion change: no
+tool, parameter, or existing payload changed.
+
+Made ready to merge on 2026-12-15:
+
+- A review found that a list trimmed to the size limit counted its rows as shown and held none;
+  the kept rows are now saved whichever limit ends the loop.
+- The first e2e run against a real SigNoz found a span's `name` column holding its
+  instrumentation scope's name: the UI's `prepareRawTable` lets a map's child win over the
+  record's own field. A record's own field now wins, in the server's rows and in the view, and
+  `mcp-apps/README.md` records the difference from the UI.
+- A read-only check against a live SigNoz (37 saved list panels, 27 rendered, 18 with rows)
+  found columns saved under legacy trace names empty, and the documented continuation returning
+  137,000 to 233,000 characters of whole records. Both are fixed as the 2026-12-15 decisions
+  above describe. On the rerun, the legacy panel's three columns were filled in 10 of 10 rows,
+  six continuations were exact both ways, and the `selectFields` form cut a page from 52,916 to
+  9,216 characters.
+- `make check-fmt lint check-build test-race check-guardrails check-apps check-e2e-style check-repo-docs` pass locally with Go 1.26.11, the view suite has 118 tests, and CI passed all 14 checks, the e2e suite against a real SigNoz included.
+
+Follow-ups, not done here: a traces list has no tie-break, so two spans of one timestamp on a
+page boundary can repeat or be skipped; legacy names beyond the four mapped ones (`hasError`,
+`dbOperation` were seen saved) stay empty; a column SigNoz does not know comes back empty with
+no note; a one-row result can pass the size target when its column names are hundreds of
+characters long, and says so; the whole-record continuation is as large as
+`signoz_execute_builder_query` returns it; the table wraps a timestamp or a trace ID at 700 px.
 
 The second review round changes the unreleased list result: rows hold the panel's columns,
 `nextCursor` is dropped, `pagination.firstRowOmittedFields` is new, and the notes name one next

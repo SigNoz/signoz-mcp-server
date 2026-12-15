@@ -1,6 +1,6 @@
 # Plan: A Saved Pie Chart Panel Is a Donut
 
-Status: In Progress
+Status: Done
 Issue:
 PR: https://github.com/SigNoz/signoz-mcp-server/pull/512
 
@@ -113,5 +113,13 @@ Sources: `pages/DashboardPage/DashboardContainer/Panels/kinds/PieChartPanel/prep
 
 ## Outcome
 
-Committed on `feat/mcp-apps-view-features`; no PR is open yet. No server, tool, or schema change;
-SigNoz/agent-skills needs no companion change.
+Done in SigNoz/signoz-mcp-server#512. No server, tool, or schema change; SigNoz/agent-skills needs no companion change.
+
+Made ready to merge on 2026-12-15. Against a live SigNoz, read-only, 18 of 18 saved pie panels
+rendered and `panel.options` equaled the saved plugin spec in each; a donut in its two saved
+colors, one of 27 slices with Other, and one with no value above zero were drawn in the browser
+harness with no page error. `make check-fmt lint check-build test-race check-guardrails check-apps check-e2e-style check-repo-docs` pass locally with Go 1.26.11, the view suite has 118 tests, and CI passed all 14 checks, the e2e suite against a real SigNoz included.
+
+Follow-up, not done here: slices named like `{service.name="..."}` all read the same text in
+their outside labels, because the UI's 12-character rule cuts them before the value; the legend
+holds the full names.

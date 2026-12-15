@@ -1,6 +1,6 @@
 # Plan: A Trace Waterfall View
 
-Status: In Progress
+Status: Done
 Issue:
 PR: https://github.com/SigNoz/signoz-mcp-server/pull/512
 
@@ -603,11 +603,35 @@ than one span), `span.go` (`SpanItem`, `SameNameSiblingStats`).
 
 ## Outcome
 
-Implemented and committed on `feat/mcp-apps-view-features`; no PR is open yet, so the plan stays
-In Progress until the owner opens one and links it here. Additive contract change: one new
-tool and one new resource. The waterfall change alters only that unreleased tool's description,
-fetch, and result shape; `signoz_get_trace_details` is unchanged. SigNoz/agent-skills needs no companion change, since no existing
-tool, parameter, or payload changed; a skill may later teach `signoz_render_trace`.
+Done in SigNoz/signoz-mcp-server#512. Additive contract change: one new tool and one new resource;
+`signoz_get_trace_details` is unchanged. SigNoz/agent-skills needs no companion change, since no
+existing tool, parameter, or payload changed; a skill may later teach `signoz_render_trace`.
+
+Made ready to merge on 2026-12-15:
+
+- Highlights for a trace that does not fit were added at the owner's request, as the
+  2026-12-15 decisions above describe.
+- Reviews found: a summary without its span count published as zero spans; a whole trace near
+  the size limit sized with a partial trace's note room, so it lost its last spans and asked for
+  highlights it had no use for; a late sub-millisecond highlight with no width. Each is fixed
+  with a test that fails without it.
+- Two read-only checks against a live SigNoz. On eight partial traces of 145 to 1,693 spans the
+  result stayed under 38,000 characters and kept 73 to 77 spans beside its highlights; the
+  highlights' ids, order, and totals equaled `signoz_get_trace_details` in 24 of 24 comparisons;
+  `pagination.nextCall` started at the span after the last one drawn in 8 of 8; whole traces
+  and `spanId` calls carried no highlights. A span with one 31,000-character attribute kept 1 of
+  its 19 attributes before the fix and 17 after. The view drew those results in the browser
+  harness with no page error, outside request, or horizontal scroll.
+- `make check-fmt lint check-build test-race check-guardrails check-apps check-e2e-style check-repo-docs` pass locally with Go 1.26.11, the view suite has 118 tests, and CI passed all 14 checks, the e2e suite against a real SigNoz included. The e2e suite seeds a 146-span trace whose only error is a deep leaf and checks
+  the highlight fields the view reads.
+
+Not verified: no production host drew the view; no live trace had an unmarked failure among its
+highlights, a time-spent group of more than one span, or a shortened highlights view (the e2e
+suite covers the group against a real SigNoz).
+
+Follow-ups, not done here: a focused span's array values cannot be cut and are left out whole;
+the view states the loaded count as the trace's total when SigNoz's summary has no span count,
+which the server logs; a 2 px bar at the lane's end runs 1 px past it at 360 px.
 
 ### EVL-1: before and after prompts
 

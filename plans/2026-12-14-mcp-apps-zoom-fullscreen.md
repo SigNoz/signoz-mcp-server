@@ -1,6 +1,6 @@
 # Plan: Zoom and Full Screen in the Chart View
 
-Status: In Progress
+Status: Done
 Issue:
 PR: https://github.com/SigNoz/signoz-mcp-server/pull/512
 
@@ -162,6 +162,7 @@ change before this one).
 
 ## Outcome
 
-Implemented and committed on `feat/mcp-apps-view-features`; no PR is open yet, so the plan stays
-In Progress until the owner opens one and links it here. No server change and no breaking
-change; SigNoz/agent-skills needs no companion change.
+Done in SigNoz/signoz-mcp-server#512. No server change and no breaking change; SigNoz/agent-skills needs no companion
+change. Made ready to merge on 2026-12-15 with no change to this part. `make check-fmt lint check-build test-race check-guardrails check-apps check-e2e-style check-repo-docs` pass locally with Go 1.26.11, the view suite has 118 tests, and CI passed all 14 checks, the e2e suite against a real SigNoz included. Not verified:
+no production host has offered the full-screen display mode to the view; the control was drawn
+in the local MCP Apps host only.
