@@ -69,6 +69,9 @@ const (
 	MCPClientSourceKey         = attribute.Key("mcp.client_source")
 	MCPAssistantThreadIDKey    = attribute.Key("mcp.assistant.thread_id")
 	MCPAssistantExecutionIDKey = attribute.Key("mcp.assistant.execution_id")
+	// MCPClientAppsKey is what a client declared about MCP Apps, as discovery
+	// reads it: confirmed, unsupported, or unknown. Safe on metrics.
+	MCPClientAppsKey = attribute.Key("mcp.client.capability.apps")
 )
 
 // TenantURLAttr returns mcp.tenant_url as an OTel attribute when the context

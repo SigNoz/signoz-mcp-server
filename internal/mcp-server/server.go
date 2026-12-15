@@ -673,7 +673,9 @@ func methodErrorLogLevel(err error) slog.Level {
 	return logpkg.LevelForError(err)
 }
 
-func (m *MCPServer) completeMethodObservation(ctx context.Context, method string, started time.Time, err error) {
+// completeMethodObservation records a method's span status and metrics.
+// metricAttrs adds low-cardinality dimensions the method alone has.
+func (m *MCPServer) completeMethodObservation(ctx context.Context, method string, started time.Time, err error, metricAttrs ...attribute.KeyValue) {
 	ctx = context.WithoutCancel(ctx)
 	span := trace.SpanFromContext(ctx)
 	spanAttrs := []attribute.KeyValue{}
@@ -689,9 +691,9 @@ func (m *MCPServer) completeMethodObservation(ctx context.Context, method string
 	span.SetAttributes(spanAttrs...)
 
 	if m.meters != nil {
-		metricAttrs := []attribute.KeyValue{
+		metricAttrs = append([]attribute.KeyValue{
 			attribute.String("mcp.method.name", otelpkg.NormalizeMCPMethod(method)),
-		}
+		}, metricAttrs...)
 		metricAttrs = otelpkg.AppendTenantURL(ctx, metricAttrs)
 		metricAttrs = otelpkg.AppendClientSource(ctx, metricAttrs)
 		if errorType != "" {
@@ -733,6 +735,11 @@ func (m *MCPServer) receivingMiddleware(isRegisteredTool, isRegisteredResource f
 			observedMethod := otelpkg.NormalizeMCPMethod(method)
 			ctx, span := otel.Tracer("signoz-mcp-server").Start(ctx, observedMethod, trace.WithSpanKind(trace.SpanKindServer))
 			toolName := ""
+			// The share of each declared MCP Apps state, on the three methods it shapes.
+			var appsAttrs []attribute.KeyValue
+			if discovery, applies := clientAppsDiscovery(request); applies {
+				appsAttrs = append(appsAttrs, otelpkg.MCPClientAppsKey.String(discovery.String()))
+			}
 			if method == "tools/call" {
 				toolName = observedToolName(request, isRegisteredTool)
 				ctx = util.SetToolName(ctx, toolName)
@@ -774,7 +781,7 @@ func (m *MCPServer) receivingMiddleware(isRegisteredTool, isRegisteredResource f
 					span.SetAttributes(otelpkg.GenAIOperationNameKey.String("execute_tool"), otelpkg.GenAIToolNameKey.String(toolName))
 					result = m.completeToolObservation(ctx, request, result, err, start, toolName)
 				} else if shouldObserveMethod(method) {
-					m.completeMethodObservation(ctx, method, start, err)
+					m.completeMethodObservation(ctx, method, start, err, appsAttrs...)
 				} else if err != nil {
 					span.RecordError(err)
 					span.SetStatus(codes.Error, err.Error())
@@ -789,6 +796,7 @@ func (m *MCPServer) receivingMiddleware(isRegisteredTool, isRegisteredResource f
 				spanAttrs = append(spanAttrs, otelpkg.MCPResourceURIKey.String(observedResourceURI(request, isRegisteredResource)))
 			}
 			spanAttrs = append(spanAttrs, requestTelemetryAttrs(request)...)
+			spanAttrs = append(spanAttrs, appsAttrs...)
 			spanAttrs = otelpkg.AppendTenantURL(ctx, spanAttrs)
 			spanAttrs = otelpkg.AppendCallerCorrelation(ctx, spanAttrs)
 			if searchContext, ok := util.GetSearchContext(ctx); ok && searchContext != "" && !logpkg.IsSecretBearingTool(toolName) {
@@ -1034,6 +1042,9 @@ func (m *MCPServer) trackMethodAnalytics(ctx context.Context, method string, req
 		}
 		if initialized, ok := result.(*mcp.InitializeResult); ok && initialized.ProtocolVersion != "" {
 			props[analytics.AttrProtocolVersion] = initialized.ProtocolVersion
+		}
+		if discovery, applies := clientAppsDiscovery(request); applies {
+			props[analytics.AttrClientApps] = discovery.String()
 		}
 		attachCallerCorrelation(ctx, props)
 		m.trackEventAsync(ctx, analytics.EventClientInitialized, props)
