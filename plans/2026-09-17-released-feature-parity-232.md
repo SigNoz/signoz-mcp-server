@@ -960,7 +960,7 @@ and ran 12 prompts three times each on main `a31a6df` and this branch
 - [Existing key CRUD issue #223](https://github.com/SigNoz/nerve-pod/issues/223)
 - Local standards: `docs/mcp-best-practices.md`, `docs/client-visible-writing-style.md`, `guardrails/README.md`, `tests/README.md`.
 - [Single-file planning convention PR #307](https://github.com/SigNoz/signoz-mcp-server/pull/307)
-- [Current plan lifecycle](https://github.com/SigNoz/signoz-mcp-server/blob/bfa8835e/plans/README.md)
+- [Current plan lifecycle](README.md)
 
 ## Verification
 

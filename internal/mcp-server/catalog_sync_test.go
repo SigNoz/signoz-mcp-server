@@ -51,10 +51,10 @@ func listCatalogTools(t *testing.T) []*mcp.Tool {
 }
 
 // Some clients send every scalar argument as a string, so a top-level integer,
-// number, or boolean parameter must advertise the string form too. Handlers
-// accept it through the shared parsers behind these unions (looseInt,
-// parseBoolArg, intOrString fields); TestAdvertisedSchemasAdmitEveryArgumentFormHandlersRead
-// covers the reverse direction.
+// number, or boolean parameter must advertise the string form too. This reads
+// only "type", type lists, and anyOf/oneOf branches: $ref, allOf, and a pattern
+// or enum that rejects the string escape it, and it says nothing about whether
+// the handler accepts the string (looseInt, parseBoolArg, intOrString fields).
 func TestIntegration_TopLevelScalarParametersAdvertiseStringForms(t *testing.T) {
 	for _, tool := range listCatalogTools(t) {
 		if slices.Contains(generatedInputTools, tool.Name) {
@@ -111,8 +111,10 @@ var (
 )
 
 // README.md is the public reference for the tool catalog. Every registered tool
-// has a table row and a section naming each top-level parameter, and the README
-// names no tool or listed parameter the server does not register. Whether the
+// needs a "| `name` |" table row and a "#### `name`" section that mentions each
+// top-level parameter in inline code (bodyCarryingTools excepted; searchContext
+// once anywhere), and no section, row, or "  - `param` (" item may name what the
+// server does not register. Other Markdown forms go unread, and whether the
 // prose matches behavior is review's job.
 func TestIntegration_ReadmeDocumentsEveryToolAndParameter(t *testing.T) {
 	raw, err := os.ReadFile("../../README.md")

@@ -1,4 +1,4 @@
-# SigNoz MCP Server E2E Tests
+# SigNoz MCP Server — E2E Tests
 
 End-to-end tests that run the MCP server (built from the working tree) against a
 real, ephemeral SigNoz instance provisioned by [foundry](https://github.com/SigNoz/foundry)

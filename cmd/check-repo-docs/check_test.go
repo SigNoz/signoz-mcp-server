@@ -81,6 +81,7 @@ func TestValidPlanAndLegacyFilesPass(t *testing.T) {
 		"plans/old-feature.plan.md":    "free-form legacy plan",
 		"plans/old-feature.context.md": "free-form legacy log",
 		"plans/analytics.md":           "free-form",
+		"plans/README.md":              "# Implementation Plans",
 		"cmd/server/main.go":           "package main",
 	})
 	assertErrors(t, validateRepository(root, options{changed: []string{"plans/2026-09-23-example.md"}}))

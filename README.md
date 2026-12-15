@@ -1381,6 +1381,6 @@ For a detailed overview of request flow, component interactions, and design deci
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for the development workflow.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for development workflow, required docs/manifest sync for MCP changes, and PR checklist.
 
 **Made with ❤️ for the observability community**

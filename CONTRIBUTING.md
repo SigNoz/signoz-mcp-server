@@ -5,25 +5,56 @@ Thanks for contributing to SigNoz MCP Server.
 ## Development workflow
 
 1. Fork the repository and create a feature branch.
-2. Make your changes with tests.
-3. Run `make ci`. It runs every code check CI runs except the live e2e suite, and each check is also its
-   own target in the `CI` section of the `Makefile`. For a quick loop, run `go test ./...`.
-4. Open a pull request with a conventional-commit title (`fix(alerts): ...`) and a body that says
-   the problem, the fix, and how you verified it.
-
-The checks fail when `README.md` drifts from the registered tool and parameter names,
-`manifest.json` from the tool names, or the wire catalog or the guardrail inventory from the code,
-and print what to update. They compare names, not meaning, so update the README and manifest
-descriptions in the same PR when behavior changes. `CLAUDE.md` lists the review rules no check can
-enforce. Tests that run against a live SigNoz are in `tests/` (see
-[tests/README.md](tests/README.md)).
-
-Reviewers judge changes to tools, resources, prompts, results, and errors against
-[docs/mcp-best-practices.md](docs/mcp-best-practices.md). Plans and reviews cite its rule IDs
-(`SUR-1`, `OUT-7`), and its section 11 says how to run a before/after prompt evaluation.
+2. Make your changes with tests where applicable.
+3. Run local checks before opening a PR.
+4. Open a pull request with a clear summary and validation steps.
 
 ## Releases
 
 See [RELEASE.md](RELEASE.md). The server is listed on the
 [MCP Registry](https://registry.modelcontextprotocol.io) as `io.github.SigNoz/signoz-mcp-server`;
 the release workflow publishes the committed `server.json`.
+
+## Required sync for MCP changes
+
+If your PR adds, removes, or renames MCP tools/resources/config behavior, update docs and metadata in the same PR:
+
+- `README.md` (tool list and parameter references)
+- `manifest.json` (`tools` names/descriptions)
+- Relevant files in `docs/` when user-facing behavior changes
+
+This prevents drift between implementation, manifest metadata, and public docs.
+
+CI fails when `README.md` misses or names a stale tool or parameter, or `manifest.json` misses a
+tool name. It compares names, not meaning, so update the descriptions when behavior changes.
+
+## Review standard
+
+Reviewers judge changes to tools, resources, prompts, results, and errors against
+[docs/mcp-best-practices.md](docs/mcp-best-practices.md). Plans and reviews cite its rule IDs
+(`SUR-1`, `OUT-7`), and its section 11 says how to run a before/after prompt evaluation.
+
+## Suggested validation
+
+Run `make ci` before pushing. It runs everything the PR gate runs except the live e2e suite, and each step is also its own target (see the `CI` section of the `Makefile`). For a quicker loop, run what is relevant for your change:
+
+```bash
+go test ./...
+```
+
+For documentation-only changes, at minimum run `make check-repo-docs`, which validates plans and flags stale repo paths in docs. Mention what was validated in the PR.
+
+## Testing across external contracts
+
+This server depends on external parties — it consumes the SigNoz backend / query-builder (QB) API (upstream) and produces tool outputs that MCP clients and custom agents and clients consume (downstream). Fixture-based unit tests only prove our code matches our *assumption* of those contracts; they do not catch the contract drifting out from under us (a renamed field, a changed QB response envelope, a new output shape). When you parse an upstream response or shape a tool output:
+
+- **Pin the contract, and test against reality where you can.** Beyond fixture unit tests, add a periodic/integration test against a live instance (or a recorded real response) so upstream drift fails a test, not a user.
+- **When tests can't catch it, observability must.** If a break only manifests against real data, add a metric or WARN log that fires when the contract appears violated (e.g. a passthrough that found rows but could not locate the expected field), so silent degradation is detectable in production.
+- **Fail open, but never fail silent.** Pair every fail-open cross-boundary parse with a detectable signal.
+
+## Pull request checklist
+
+- [ ] Code/tests updated as needed
+- [ ] README/docs updated for user-facing changes
+- [ ] `manifest.json` updated for MCP tool metadata changes
+- [ ] Validation commands and results included in PR description

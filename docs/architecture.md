@@ -1,4 +1,4 @@
-# SigNoz MCP Server Architecture
+# SigNoz MCP Server — Architecture
 
 ## System Overview
 
@@ -157,8 +157,10 @@ size cap (`maxResponseBytes`). Requests reach the `doer` in one of two ways:
   validation builds its requests with the generated constructors but sends them outside the
   `doer`, because a credential check must not retry.
 
-The hand-written path is legacy, not a route for new tools;
-`TestGuardrail_HandWrittenUpstreamRoutesAreAllowlisted` rejects a new hand-written route.
+The hand-written path is legacy, not a route for new tools: `CLAUDE.md` asks for new tools to use
+routes in the spec. `TestGuardrail_HandWrittenUpstreamRoutesAreAllowlisted` flags a direct call to
+the shared hand-written request helpers, or a raw `http.NewRequest*`, in `internal/client` whose
+route is not allowlisted. It does not check the HTTP method, method values, or other packages.
 
 Both paths return the raw response body. Tools pass it through or parse only the fields they need,
 so fields the spec doesn't model still reach clients. Request bodies go through the generated

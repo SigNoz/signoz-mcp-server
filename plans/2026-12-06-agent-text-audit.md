@@ -18,32 +18,32 @@ is an ignored, dangling symlink to `.agents/skills/improve`, so no harness can l
 
 ### Inventory at bfa8835e
 
-Bytes at HEAD, after pruning (eval arm B), and after the ablation decision. "Restates" claims are
-deleted; "Enforceable" claims became the check named; "Judgment" claims were kept in the pruned set
-and then had to earn their place in the ablation. "Kept, human" files are linked from `README.md`
-for people and stay under the pre-registered exception, with no `CLAUDE.md` pointer.
+Bytes at HEAD, after pruning (eval arm B), and final. The three right-hand columns are the
+2026-12-06 classification. Key Decisions, 2026-12-15, overrides it: every check named in the
+"Enforceable" column covers only part of its rule, so that text is back, and only the items listed
+in that decision stay removed.
 
 | File | HEAD | Pruned / final | Restates code (deleted) | Enforceable (now a check) | Judgment (kept) |
 |---|---:|---:|---|---|---|
-| `CLAUDE.md` | 13,437 | 4,463 / 4,198 | `make ci` step list, docs-index ETag mechanics, `make gen` internals, tool names checked by `integration_test.go`, guardrail inventory upkeep, plan template, coded tool errors (`TestGuardrail_ProductionToolErrorsUseCodedHelpers`), "docs have no stale refs" (`check-repo-docs`) | `searchContext` never described as optional; int/bool params take string forms; README documents every tool and parameter; no SigNoz versions in client text; new tools use spec routes; conventional PR titles; lint toolchain; plan template (`make plan`) | breaking-change path and migration note, companion agent-skills change, UI-renderable only, rule placement, reject invalid values, before/after prompt eval, fail open with WARN, 401/403 propagation, e2e for SigNoz behavior, live checks via subagent, test standard summary, wire-catalog edit-only, `markArgumentsHandled`, no credential logging, no guardrail weakening, one concern per PR, PR body |
-| `docs/mcp-best-practices.md` | 28,160 | 23,636 / restored, reviewer reference (29,200) | section 11 PR checklist (a restatement of the rule IDs), SCH-5 schema mechanics, OUT-6 mechanics, CMP-6 tested transport facts | SCH-5 shape (tests), OUT-6 path (`TestGuardrail_StructuredResultNotesGoThroughAppendNotes`), CMP-3 README/manifest sync (tests) | SUR, SCH, DSC, RES, OUT, ERR, SEC, CMP, EVL rubric |
-| `docs/testing.md` | 20,620 | 8,950 / deleted | long narrative on test readers, duplicated layer prose | none new (judgment doc) | three questions, construction before detection, layer table, bad-test catalogue, drift pins, six questions |
-| `docs/client-visible-writing-style.md` | 3,613 | 1,817 / deleted | the `grep -n '—'` tip | em dashes, banned words, empty phrases, SigNoz versions (`TestGuardrail_ClientVisibleTextStyle`) | rhetoric, concreteness, voice, formatting, concept handles |
-| `docs/architecture.md` | 17,493 | 17,388 / kept, human | SDK version (x2), cache size and TTL, 64 MiB cap, 16 MiB frame and nesting limits, batch sizes, cache durations, the list of three hand-written routes | hand-written routes (`TestGuardrail_HandWrittenUpstreamRoutesAreAllowlisted`) | diagrams and design rationale |
-| `guardrails/README.md` | 7,606 | 2,434 / deleted | conformance scenario list (lives in the script), Inspector version, check names restated from workflows, invariants list restating the tests | inventory sorting (`make check-guardrails`) | changing-a-guardrail rules, oracle immutability, protocol-check scope limits |
-| `tests/README.md` | 7,110 | 3,490 / kept, human | per-file "Suites" list (restates file names, drifted) | none | how to run, how fixtures work |
-| `plans/README.md` | 2,149 | 1,000 / deleted | template | template (`make plan`, `check-repo-docs`) | when to plan, lifecycle, legacy pairs |
+| `CLAUDE.md` | 13,437 | 4,463 / 13,391 | `make ci` step list, docs-index ETag mechanics, `make gen` internals, tool names checked by `integration_test.go`, guardrail inventory upkeep, plan template, coded tool errors (`TestGuardrail_ProductionToolErrorsUseCodedHelpers`), "docs have no stale refs" (`check-repo-docs`) | `searchContext` never described as optional; int/bool params take string forms; README documents every tool and parameter; no SigNoz versions in client text; new tools use spec routes; conventional PR titles; lint toolchain; plan template (`make plan`) | breaking-change path and migration note, companion agent-skills change, UI-renderable only, rule placement, reject invalid values, before/after prompt eval, fail open with WARN, 401/403 propagation, e2e for SigNoz behavior, live checks via subagent, test standard summary, wire-catalog edit-only, `markArgumentsHandled`, no credential logging, no guardrail weakening, one concern per PR, PR body |
+| `docs/mcp-best-practices.md` | 28,160 | 23,636 / 32,496 (main's text plus partly-checked notes) | section 11 PR checklist (a restatement of the rule IDs), SCH-5 schema mechanics, OUT-6 mechanics, CMP-6 tested transport facts | SCH-5 shape (tests), OUT-6 path (`TestGuardrail_StructuredResultNotesGoThroughAppendNotes`), CMP-3 README/manifest sync (tests) | SUR, SCH, DSC, RES, OUT, ERR, SEC, CMP, EVL rubric |
+| `docs/testing.md` | 20,620 | 8,950 / 20,620 (restored) | long narrative on test readers, duplicated layer prose | none new (judgment doc) | three questions, construction before detection, layer table, bad-test catalogue, drift pins, six questions |
+| `docs/client-visible-writing-style.md` | 3,613 | 1,817 / 4,002 (restored, plus the lint's scope) | the `grep -n '—'` tip | em dashes, banned words, empty phrases, SigNoz versions (`TestGuardrail_ClientVisibleTextStyle`) | rhetoric, concreteness, voice, formatting, concept handles |
+| `docs/architecture.md` | 17,493 | 17,388 / 17,631 (code constants removed) | SDK version (x2), cache size and TTL, 64 MiB cap, 16 MiB frame and nesting limits, batch sizes, cache durations, the list of three hand-written routes | hand-written routes (`TestGuardrail_HandWrittenUpstreamRoutesAreAllowlisted`) | diagrams and design rationale |
+| `guardrails/README.md` | 7,606 | 2,434 / 8,221 (restored; scenarios and CLI pins point at their files) | conformance scenario list (lives in the script), Inspector version, check names restated from workflows, invariants list restating the tests | inventory sorting (`make check-guardrails`) | changing-a-guardrail rules, oracle immutability, protocol-check scope limits |
+| `tests/README.md` | 7,110 | 3,490 / 3,494 (suite list removed) | per-file "Suites" list (restates file names, drifted) | none | how to run, how fixtures work |
+| `plans/README.md` | 2,149 | 1,000 / 1,710 (restored; template is `make plan`) | template | template (`make plan`, `check-repo-docs`) | when to plan, lifecycle, legacy pairs |
 | `plans/TEMPLATES.md` | 286 | deleted / deleted | pointer to the template | n/a | none |
-| `CONTRIBUTING.md` | 4,196 | 1,517 / kept, human | release steps (duplicate of `RELEASE.md`, except registry recovery and the corpus fallback, now moved there), sync checklist, external-contract testing (duplicate of `CLAUDE.md`), PR checklist | README/manifest sync (tests) | human workflow |
+| `CONTRIBUTING.md` | 4,196 | 1,517 / 3,258 (release steps point at `RELEASE.md`) | release steps (duplicate of `RELEASE.md`, except registry recovery and the corpus fallback, now moved there), sync checklist, external-contract testing (duplicate of `CLAUDE.md`), PR checklist | README/manifest sync (tests) | human workflow |
 
 Out of scope, unchanged except where noted: `README.md` (127,075 B; public reference, now checked by
-`TestIntegration_ReadmeDocumentsEveryToolAndParameter`; one link line edited), `CHANGELOG.md`
+`TestIntegration_ReadmeDocumentsEveryToolAndParameter`), `CHANGELOG.md`
 (39,648 B), `RELEASE.md` (2,097 B; 2,696 B after gaining the registry-recovery and corpus notes), `SECURITY.md` (1,546 B), the generated
-`pkg/*/examples.generated.md` resources (95,393 B), and `plans/` history (145 files, 1.63 MB; four
-links to deleted docs now point at their `bfa8835e` copies).
+`pkg/*/examples.generated.md` resources (95,393 B), and `plans/` history (145 files, 1.63 MB).
 
-Rules with no existing violations where a check would add little were dropped rather than
-converted: `//nolint` naming (2 uses, both compliant) and test names after tickets (0 real hits).
+Rules with no existing violations where a check would add little stay as text rather than
+becoming checks: `//nolint` naming (2 uses, both compliant) and test names after tickets (0 real
+hits).
 
 ## Approach
 
@@ -53,6 +53,8 @@ converted: `//nolint` naming (2 uses, both compliant) and test names after ticke
 3. Ablate before keeping the rest: a pre-registered, blinded three-arm eval (A = HEAD text,
    B = pruned root + pruned domain docs, C = pruned root only) on two reverted real changes,
    with hidden wire-level probes and a separate-model judge.
+4. After review (2026-12-15): restore every rule no check fully enforces; remove only text a check
+   fully enforces or that restates code.
 
 ## Files to Modify
 
@@ -62,7 +64,7 @@ converted: `//nolint` naming (2 uses, both compliant) and test names after ticke
   string forms advertised, README coverage in both directions, `searchContext` wording.
 - `internal/handler/tools/argument_scalars_test.go`: handlers read scalar arguments through the
   loose parsers, so the advertised string form is accepted.
-- `cmd/check-repo-docs/`: `-new` plan scaffold; no longer requires `plans/README.md`.
+- `cmd/check-repo-docs/`: `-new` plan scaffold, with the old template's section prompts.
 - `Makefile`: `make plan`; lint runs on the `go.mod` toolchain.
 - `.github/workflows/pr-title.yaml`: conventional PR-title check, rerun on title edits.
 - The text files in the inventory.
@@ -81,6 +83,7 @@ converted: `//nolint` naming (2 uses, both compliant) and test names after ticke
 - Decision: pre-registered rule; see Verification.
 - Rationale: an agent reading 105 KB of text costs context on every task; keep only text that
   measurably changes outcomes beyond what the checks catch.
+- Superseded 2026-12-15.
 
 ### 2026-12-12 — Independent review tightened the checks
 
@@ -134,12 +137,14 @@ converted: `//nolint` naming (2 uses, both compliant) and test names after ticke
   were reverted.
 - Caveat: an unlinked doc can still turn up in an agent's search, so the shipped tree is not
   exactly arm C.
+- Superseded 2026-12-15: the rubric is back with `main`'s text, linked from `CLAUDE.md`, without
+  DSC-6 (the writing-style guide is back), and with partly-checked notes instead of **Checked**.
 
 ### 2026-12-13 — Ship as one PR
 
 - Decision (maintainer): one draft PR, not a split by concern.
-- Author's note: the checks and the deletions depend on each other; most deleted rules are safe to
-  drop only because a check now enforces them.
+- Author's note, corrected 2026-12-15: each check covers only part of its rule, so the deletions
+  that relied on them were reverted.
 
 ### 2026-12-14 — Carry SCH-7 into the root on rebase
 
@@ -148,6 +153,41 @@ converted: `//nolint` naming (2 uses, both compliant) and test names after ticke
   under Contracts, because the test cannot tell a synonym from a new meaning. The
   `guardrails/README.md` line restated the test and goes with that file. SCH-7 and main's OUT-3
   and ERR-1 additions stay in the rubric as merged.
+- Superseded 2026-12-15: `main`'s `CLAUDE.md` and `guardrails/README.md` lines are back verbatim.
+
+### 2026-12-15 — Restore every rule no check fully enforces
+
+- Decision (maintainer): restore, in full, every piece of guidance no check fully enforces, from
+  `main` at `93043a9d`. Text stays removed only where a check catches every violation or the text
+  restates code:
+  - Enforced: the `guardrails/tests.txt` upkeep line (`make check-guardrails` rejects a missing,
+    unexpected, duplicate, or unsorted entry); the plan template (`make plan` writes it, now with
+    the old template's E2E and live-verification prompt, and `check-repo-docs` enforces its
+    sections); the typed-schema `searchContext` gotcha (the test fails on every missing
+    `searchContext`, and its message gives the fix).
+  - Restates code: the `make ci` step list, the constants in `docs/architecture.md`, the
+    `tests/README.md` suite list, the conformance scenario list, and the Inspector and conformance
+    CLI versions in `guardrails/README.md`.
+  - Kept although it restates the Makefile: the `make gen` output list, which is also where an agent
+    learns which files are generated and where the examples resources come from.
+- Rationale: a second read-only GPT 6.3 Astra review of every deleted or cut doc traced each new
+  check and found it covers a slice of its rule. The scalar checks read schema shape and one
+  assertion form; the coded-error guardrail misses a handler that returns a plain Go error, which
+  `errorCodeDecorator` passes through uncoded; the route check is syntactic; the README check reads
+  a few Markdown forms and compares names only; the `searchContext` check rejects one word; the plan
+  check accepts `PR: pending`. Docs teach an agent how to approach a new kind of task, while a check
+  only catches violations inside what it scans. The eval cannot carry the deletion either: with arm
+  C at a median of 19 of 20, the pre-registered rule needed A or B to reach 21, so it could only
+  pick C. The one behavior that moved, plans written in 6, 5, and 1 of 6 runs, cuts against
+  deleting.
+- Corrections: each **Checked** marker in the rubric became **Partly checked** with what the test
+  misses, and `docs/architecture.md`, `guardrails/README.md`, the writing-style guide, and the
+  `catalog_sync_test.go` comments state each check's real scope. `check-repo-docs` again skips
+  `plans/README.md`.
+- Not fixed, from the review: `TestIntegration_AllToolsExposeSearchContext` reads one `ListTools`
+  page; the plan check accepts any non-placeholder `PR:` value; plain Go errors from handlers stay
+  uncoded; "in order to" is missing from `BannedClientPhrases`; the route check ignores the HTTP
+  method.
 
 ## Reference Links
 
@@ -255,31 +295,18 @@ untracked local `cmd/docs-eval-derive/` and reports 0 issues on a clean export o
 
 ## Outcome
 
-Every arm hit the rubric's ceiling (median 19 of 20), so the deletion follows from the
-pre-registered tie-break, which puts the burden of proof on the larger text set. The eval shows the
-docs did not help on these tasks, not that they never help.
+The PR adds the checks and keeps the docs. Each new check enforces part of a rule (Key Decisions,
+2026-12-15), so the rule's text stays; text was removed only where a check covers the whole rule or
+the text restated code. `CLAUDE.md` is 13,391 bytes (13,808 on `main`). `docs/testing.md`,
+`docs/client-visible-writing-style.md`, `guardrails/README.md`, and `plans/README.md` are back with
+`main`'s text apart from the listed removals and scope notes. `plans/TEMPLATES.md`, a pointer to the
+template, stays deleted.
 
-Applied the pre-registered rule: deleted `docs/testing.md`,
-`docs/client-visible-writing-style.md`, `guardrails/README.md`, `plans/README.md`, and
-`plans/TEMPLATES.md`, and the root's "Domain docs" section. `docs/mcp-best-practices.md` was deleted
-under the rule, then restored as a reviewer reference by maintainer decision (Key Decisions,
-2026-12-12). `CONTRIBUTING.md`, `tests/README.md`,
-and `docs/architecture.md` stay for human readers under the pre-registered exception, pruned and
-unlinked from `CLAUDE.md`. Agent-instruction text went from 104,670 bytes to a 4,198-byte root
-(3,920 as tested; later edits: one word, and the SCH-7 line main added after the eval);
-22,395 bytes of human-facing docs, plus the 29,200-byte reviewer rubric, remain that the root does
-not point to.
-
-HEAD root rules deleted with arm A's text that neither task exercised (restore one as a one-liner if
-it matters): the default issue repo (`SigNoz/nerve-pod`) and the `Context:` line in issues; proving
-both protocol eras on every transport for runtime changes; updating `docs/architecture.md` on
-architecture changes; the PR-babysitting loop; `actionlint` on changed workflows; comment style;
-`//nolint` naming; and the `make gen-spec`, `gen-check`, `docs-index`, and `check-repo-docs READY=1`
-details. No SigNoz versions in README tool sections is now checked by
-`TestGuardrail_ClientVisibleTextStyle` (Key Decisions, 2026-12-12). The
-typed-schema `searchContext` gotcha moved into the failure message of
-`TestIntegration_AllToolsExposeSearchContext`. The PR-title check runs in its own
-`pr-title.yaml` workflow so an edited title reruns it.
+The 2026-12-06 ablation found no score difference between 104 KB of text and a 3.9 KB root on two
+narrow query-tool tasks, but its rule could not have kept the larger sets, and it never exercised new
+tools, error paths, protocol, release, or guardrail work. A follow-up eval needs tasks with room to
+fail: a new mutating tool with a permission failure mid-pagination, a scalar parameter decoded into a
+typed struct, a new error envelope with secrets in it, or a protocol-runtime change.
 
 Recurring failure modes:
 
@@ -296,5 +323,4 @@ Recurring failure modes:
   way, the root-only arm wrote a plan in 1 of 6 runs: a behavior change the score does not weigh. If
   a plan is wanted for every change, that needs a check, not more prose.
 
-Ships as one PR (Key Decisions, 2026-12-13) that bundles new guardrails, CI and Makefile changes,
-doc pruning, doc deletion, and the rubric restore. Stays In Progress until the PR leaves draft.
+Ships as one PR (Key Decisions, 2026-12-13). Stays In Progress until the PR leaves draft.

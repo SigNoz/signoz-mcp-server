@@ -16,7 +16,7 @@ var (
 	doneSubstantiveSection = []string{"Context", "Approach", "Files to Modify", "Key Decisions", "Verification", "Outcome"}
 
 	// Files in plans/ that predate the dated-plan convention.
-	nonPlanFiles  = map[string]bool{"analytics.md": true}
+	nonPlanFiles  = map[string]bool{"README.md": true, "analytics.md": true}
 	legacySuffix  = []string{".context.md", ".plan.md"}
 	planSlug      = `[a-z0-9][a-z0-9-]*`
 	planSlugRE    = regexp.MustCompile(`^` + planSlug + `$`)
@@ -52,7 +52,7 @@ var sectionGuidance = map[string]string{
 	"Context":         "<Why, evidence, and open questions.>",
 	"Approach":        "<Approach and constraints, without prewritten code or step-by-step choreography.>",
 	"Reference Links": "<Links to issues, PRs, and docs.>",
-	"Verification":    "<Commands, results, and gaps. Link deferred checks to issues.>",
+	"Verification":    "<Commands, results, and gaps. For risky changes, include E2E; follow CLAUDE.md's live-verification delegation rules. Link deferred checks to issues.>",
 	"Outcome":         "<What shipped, deviations, and deferred work with issue links. Required before the PR leaves draft.>",
 }
 

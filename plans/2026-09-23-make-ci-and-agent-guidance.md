@@ -75,7 +75,7 @@ rules, a single tool-change checklist, a done bar, and PR hygiene.
 ## Reference Links
 
 - [signoz-ai-assistant#455](https://github.com/SigNoz/signoz-ai-assistant/pull/455)
-- [Plans README](https://github.com/SigNoz/signoz-mcp-server/blob/bfa8835e/plans/README.md)
+- [Plans README](README.md)
 
 ## Verification
 
