@@ -288,6 +288,14 @@ onto `origin/main` at `8ffa4028` (no conflicts; main had edited ERR-1 in the rub
 `READY=1`, and lint on the changed packages (0 issues) pass. Every new check passes on main's
 rewritten trace-details tool.
 
+2026-12-15, after restoring the docs (Key Decisions) and rebasing onto `origin/main` at `389d190c`
+(MCP Apps; conflicts in `CLAUDE.md` and `tests/README.md`, resolved by keeping main's new
+`make apps` line and dropping its two new suite-list entries with the rest of that list): `make ci`
+on a clean checkout of the PR commit passes every target, including `check-apps`, lint (0 issues),
+19 guarded tests, and 12 conformance scenarios. `check-deps` again failed only on the locally
+modified `gopsutil` and verifies all modules with a fresh `GOMODCACHE`. Every new check passes on
+the two new render tools.
+
 `make ci` on the 2026-12-06 tree: every target passes. Two need a note: `lint` fails in place only on the
 untracked local `cmd/docs-eval-derive/` and reports 0 issues on a clean export of tracked files;
 `check-deps` fails only on a locally modified Go module cache and verifies all modules with a fresh
