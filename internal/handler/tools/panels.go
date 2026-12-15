@@ -1040,6 +1040,8 @@ type panelRowPage struct {
 	offset int
 	// columns are the panel's saved columns, by name; a row keeps only these and its identity fields.
 	columns []string
+	// selects is set when the panel's first query saves its own selectFields, so it returns those fields, not whole records.
+	selects bool
 	notes   []string
 }
 
@@ -1081,6 +1083,8 @@ func pageListPanel(panel savedPanel, envelopes []map[string]any) (panelRowPage, 
 			page.limit, _ = spec["limit"].(int)
 			offset, _, _ := looseInt(spec["offset"])
 			page.offset = int(offset)
+			selected, _ := spec["selectFields"].([]any)
+			page.selects = len(selected) > 0
 		}
 	}
 	return page, nil
@@ -1169,7 +1173,7 @@ func fitListRows(result panelResult, page panelRowPage, most int) (panelResult, 
 				break
 			}
 			if keep != nil {
-				row = projectListRow(row, keep)
+				row = projectListRow(row, keep, page.signal)
 			}
 			path := fmt.Sprintf("result.data.data.results[%d].rows[%d]", at, i)
 			whole := encodeJSON(row)
@@ -1220,17 +1224,34 @@ func fitListRows(result panelResult, page panelRowPage, most int) (panelResult, 
 		notes = append(notes, fmt.Sprintf("The first row is too long to show whole: its values are cut to %d characters%s. signoz_execute_builder_query with this result's query returns it whole.", previewCut, left))
 	}
 	if keep != nil && shown > 0 {
-		notes = append(notes, fmt.Sprintf("Each row holds the panel's columns (%s)%s, not the whole record. signoz_execute_builder_query with this result's query returns whole records.", listWords(page.columns, 8), identityWords(page.signal, page.columns)))
+		note := fmt.Sprintf("Each row holds the panel's columns (%s)%s, not the whole record.", listWords(page.columns, 8), identityWords(page.signal, page.columns))
+		if !more {
+			note += " signoz_execute_builder_query with this result's query " + page.readsOn(keep != nil) + "."
+		}
+		notes = append(notes, note)
 	}
 	if more {
 		result.Pagination.NextOffset = page.offset + shown
-		notes = append(notes, fmt.Sprintf("More rows may exist. To read them, call signoz_execute_builder_query with this result's query, its compositeQuery.queries[0].spec.offset set to pagination.nextOffset (%d).", result.Pagination.NextOffset))
+		notes = append(notes, fmt.Sprintf("More rows may exist. To read them, call signoz_execute_builder_query with this result's query, its compositeQuery.queries[0].spec.offset set to pagination.nextOffset (%d). That call %s.", result.Pagination.NextOffset, page.readsOn(keep != nil)))
 	}
 	if len(cut) > 0 {
 		result.TruncatedFields, result.TruncatedCount = cut.sample(), len(cut)
 		notes = append(notes, fmt.Sprintf("Values over %d characters are cut, ending in a marker with their length: %s. signoz_execute_builder_query with this result's query returns them whole.", panelRowValueCut, cut.list()))
 	}
 	return result, notes, true
+}
+
+// readsOn says what signoz_execute_builder_query returns for the result's
+// query, which the notes name as the way to more rows: the fields the panel's
+// query selects, or whole records, which are long, with how to ask for fewer.
+func (page panelRowPage) readsOn(columns bool) string {
+	switch {
+	case page.selects:
+		return "returns only the fields its compositeQuery.queries[0].spec.selectFields names"
+	case columns:
+		return "returns whole records, every field of each, often over 1,000 characters a record; to read only the panel's columns, also set compositeQuery.queries[0].spec.selectFields to panel.options.selectFields"
+	}
+	return `returns whole records, every field of each, often over 1,000 characters a record; to read fewer fields, also set compositeQuery.queries[0].spec.selectFields to their keys, such as [{"name":"body"}]`
 }
 
 // listWords names up to most items, then says how many more there are.
@@ -1262,14 +1283,21 @@ func identityWords(signal string, columns []string) string {
 	return " and " + owner + strings.Join(extra[:len(extra)-1], ", ") + ", and " + extra[len(extra)-1]
 }
 
+// panelLegacyTraceColumns are trace columns a panel can save under the names
+// SigNoz used before it renamed them, with the name a raw row carries now.
+// SigNoz's migration of saved views (141_rename_saved_view_deprecated_trace_fields)
+// maps them so; dashboards were not migrated.
+var panelLegacyTraceColumns = map[string]string{"serviceName": "service.name", "durationNano": "duration_nano", "httpMethod": "http_method", "responseStatusCode": "response_status_code"}
+
 // projectListRow lays a row out as the SigNoz UI's prepareRawTable does before
 // it applies the panel's columns: the children of the record's maps lifted one
 // level, the maps in name order (the order SigNoz writes a record's keys in),
 // beside the record's own fields and the row's timestamp. Unlike the UI, a
 // field of the record wins over a map's child of the same name: a span's name
 // is not its scope's, and an attribute named id does not name the record. It
-// keeps the fields keep names.
-func projectListRow(row any, keep []string) any {
+// keeps the fields keep names. A span's column saved under a legacy name that
+// the row lacks is read from the current name, and kept under the saved one.
+func projectListRow(row any, keep []string, signal string) any {
 	obj, ok := row.(map[string]any)
 	if !ok {
 		return row
@@ -1287,7 +1315,11 @@ func projectListRow(row any, keep []string) any {
 	maps.Copy(flat, record)
 	data := make(map[string]any, len(keep))
 	for _, name := range keep {
-		if value, ok := flat[name]; ok {
+		value, ok := flat[name]
+		if current, legacy := panelLegacyTraceColumns[name]; !ok && legacy && signal == "traces" {
+			value, ok = flat[current]
+		}
+		if ok {
 			data[name] = value
 		}
 	}

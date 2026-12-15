@@ -8,6 +8,8 @@ counts and checks that each way of resolving a variable returns the rows of the
 right one.
 """
 
+import copy
+
 from fixtures.mcpclient import MCPClient, assert_tool_ok
 from fixtures.results import first_block_json, first_text_block, note_blocks, result_code
 from fixtures.telemetry import seed_logs, seed_traces, wait_for
@@ -430,7 +432,33 @@ def test_saved_panels_run_with_the_dashboards_variables(mcp_client: MCPClient, t
             "severity_text",
             "body",
         ]
-        assert "More rows may exist" in note_blocks(_render(mcp_client, dashboard_id, "recent-logs"))
+        more_rows = note_blocks(_render(mcp_client, dashboard_id, "recent-logs"))
+        assert "More rows may exist" in more_rows
+        assert "spec.selectFields to panel.options.selectFields" in more_rows, more_rows
+
+        # The continuation the note names, with the panel's columns as its selectFields: the next rows,
+        # holding those columns and the record's id and timestamp, not whole records.
+        follow = copy.deepcopy(logs["query"])
+        follow_spec = follow["compositeQuery"]["queries"][0]["spec"]
+        follow_spec["offset"] = page["nextOffset"]
+        follow_spec["selectFields"] = logs["panel"]["options"]["selectFields"]
+        next_rows = first_block_json(
+            assert_tool_ok(
+                mcp_client.call_tool(
+                    "signoz_execute_builder_query",
+                    {"searchContext": "read the next rows of the recent logs panel", "query": follow},
+                )
+            )
+        )["data"]["data"]["results"][0]["rows"]
+        assert next_rows, "the continuation returned no rows"
+        for next_row in next_rows:
+            assert set(next_row["data"]) <= {"service.name", "severity_text", "body", "id", "timestamp"}, next_row
+            assert next_row["data"]["body"] == f"mcp-e2e-{test_id}-list-log", next_row
+            assert next_row["data"]["service.name"] == small, next_row
+            assert next_row["data"]["severity_text"] == "INFO", next_row
+        assert row["data"]["id"] not in {next_row["data"]["id"] for next_row in next_rows}, (
+            "the continuation repeated row 1"
+        )
 
         # A traces list keeps its saved limit; its spans carry their duration in nanoseconds.
         spans = first_block_json(assert_tool_ok(_render(mcp_client, dashboard_id, "slow-spans")))

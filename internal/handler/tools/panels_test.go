@@ -637,15 +637,28 @@ func TestRenderPanel_ListPanelRowsStayWithinTheSizeLimit(t *testing.T) {
 	require.Equal(t, shown, payload.TruncatedFieldCount)
 	notes := strings.Join(structuredNotes(t, result), "\n")
 	require.Contains(t, notes, fmt.Sprintf("SigNoz returned 100 rows; the first %d fit this result's size limit.", shown))
-	require.Contains(t, notes, fmt.Sprintf("More rows may exist. To read them, call signoz_execute_builder_query with this result's query, its compositeQuery.queries[0].spec.offset set to pagination.nextOffset (%d).", shown))
+	require.Contains(t, notes, fmt.Sprintf("More rows may exist. To read them, call signoz_execute_builder_query with this result's query, its compositeQuery.queries[0].spec.offset set to pagination.nextOffset (%d). That call returns whole records, every field of each, often over 1,000 characters a record; to read only the panel's columns, also set compositeQuery.queries[0].spec.selectFields to panel.options.selectFields.", shown))
 	require.NotContains(t, notes, "signoz_search_logs")
 	require.Contains(t, notes, "Values over 500 characters are cut")
 	require.Contains(t, notes, traceNotShownNote[:40])
 
-	// The next rows: the result's query with the offset it names, which keeps the panel's order, window, and variables.
+	// The next rows: the result's query with the offset it names, which keeps the panel's order, window, and
+	// variables, and the panel's columns as its selectFields, so SigNoz returns only those.
 	rendered := (*bodies)[0]
+	require.NotContains(t, rendered["compositeQuery"].(map[string]any)["queries"].([]any)[0].(map[string]any)["spec"], "selectFields", "the panel's own request asks for whole records, as the UI's does")
+	var panel struct {
+		Panel struct {
+			Options struct {
+				SelectFields []any `json:"selectFields"`
+			} `json:"options"`
+		} `json:"panel"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(textContent(t, result)), &panel))
+	require.Len(t, panel.Panel.Options.SelectFields, 4, "the test dashboard's logs list saves four columns")
 	next := payload.Query
-	next["compositeQuery"].(map[string]any)["queries"].([]any)[0].(map[string]any)["spec"].(map[string]any)["offset"] = payload.Pagination.NextOffset
+	nextSpec := next["compositeQuery"].(map[string]any)["queries"].([]any)[0].(map[string]any)["spec"].(map[string]any)
+	nextSpec["offset"] = payload.Pagination.NextOffset
+	nextSpec["selectFields"] = panel.Panel.Options.SelectFields
 	*bodies = nil
 	read := callTool(testCtx(), t, server, builderQueryTool, `{"query":`+mustJSON(t, next)+`}`)
 	require.False(t, read.IsError, allTextBlocks(read))
@@ -655,6 +668,7 @@ func TestRenderPanel_ListPanelRowsStayWithinTheSizeLimit(t *testing.T) {
 	sent := spec((*bodies)[0])
 	require.EqualValues(t, shown, sent["offset"])
 	require.EqualValues(t, 100, sent["limit"])
+	requireJSONEqual(t, `[{"name":"timestamp","fieldContext":"log","fieldDataType":"string","signal":"logs"},{"name":"service.name","fieldContext":"resource","fieldDataType":"string","signal":"logs"},{"name":"severity_text","fieldContext":"log","fieldDataType":"string","signal":"logs"},{"name":"body","fieldContext":"log","fieldDataType":"string","signal":"logs"}]`, sent["selectFields"])
 	require.Equal(t, spec(rendered)["order"], sent["order"])
 	require.Equal(t, rendered["variables"], (*bodies)[0]["variables"])
 	require.Equal(t, []any{rendered["start"], rendered["end"]}, []any{(*bodies)[0]["start"], (*bodies)[0]["end"]})
@@ -746,16 +760,56 @@ func TestRenderPanel_ListPanelRowsHoldThePanelsColumns(t *testing.T) {
 	requireJSONEqual(t, `{"hasMore":false,"rowsReturned":1,"rowsShown":1,"limit":25}`, payload.Pagination)
 	require.NotContains(t, (*bodies)[0]["compositeQuery"].(map[string]any)["queries"].([]any)[0].(map[string]any)["spec"], "selectFields")
 	require.Equal(t, (*bodies)[0], payload.Query)
-	require.Contains(t, structuredNotes(t, result), "Each row holds the panel's columns (timestamp, service.name, severity_text, body) and the record's id, not the whole record. signoz_execute_builder_query with this result's query returns whole records.")
+	require.Contains(t, structuredNotes(t, result), "Each row holds the panel's columns (timestamp, service.name, severity_text, body) and the record's id, not the whole record. signoz_execute_builder_query with this result's query returns whole records, every field of each, often over 1,000 characters a record; to read only the panel's columns, also set compositeQuery.queries[0].spec.selectFields to panel.options.selectFields.")
+
+	// A panel whose saved query selects its own fields: the query returns those fields, not whole records.
+	selecting := bytes.Replace(dashboard, []byte(recentErrorsFilter), []byte(recentErrorsFilter+`
+                      "selectFields": [{"name": "body"}, {"name": "severity_text"}],`), 1)
+	require.NotEqual(t, dashboard, selecting, "the test dashboard's logs list moved")
+	_, selected, sentSelect := panelCatalogAnswering(t, selecting, raw)
+	result = renderPanel(t, selected, panelArguments("recent-errors", ""))
+	require.False(t, result.IsError, allTextBlocks(result))
+	requireJSONEqual(t, `[{"name":"body"},{"name":"severity_text"}]`, (*sentSelect)[0]["compositeQuery"].(map[string]any)["queries"].([]any)[0].(map[string]any)["spec"].(map[string]any)["selectFields"])
+	require.Contains(t, structuredNotes(t, result), "Each row holds the panel's columns (timestamp, service.name, severity_text, body) and the record's id, not the whole record. signoz_execute_builder_query with this result's query returns only the fields its compositeQuery.queries[0].spec.selectFields names.")
 
 	// A traces list keeps its spans' trace and span ids, and a span's name is not its scope's.
-	spans := `{"status":"success","data":{"type":"raw","meta":{},"data":{"results":[{"queryName":"A","nextCursor":"","rows":[{"timestamp":"2026-12-06T16:58:00Z","data":{"trace_id":"4bf92f35","span_id":"00f067aa","name":"POST /charge","duration_nano":250000000,"kind_string":"Server","resources_string":{"service.name":"payment-svc"},"response_status_code":"402","attributes_string":{"http.request.body":"{}"},"scope":{"name":"payment-lib"}}}]}]}}}`
+	spans := `{"status":"success","data":{"type":"raw","meta":{},"data":{"results":[{"queryName":"A","nextCursor":"","rows":[{"timestamp":"2026-12-06T16:58:00Z","data":{"trace_id":"4bf92f35","span_id":"00f067aa","name":"POST /charge","duration_nano":250000000,"kind_string":"Server","http_method":"POST","resources_string":{"service.name":"payment-svc"},"response_status_code":"402","attributes_string":{"http.request.body":"{}"},"scope":{"name":"payment-lib"}}}]}]}}}`
 	_, traced, _ := panelCatalogAnswering(t, dashboard, spans)
 	result = renderPanel(t, traced, panelArguments("slow-spans", ""))
 	require.False(t, result.IsError, allTextBlocks(result))
 	require.NoError(t, json.Unmarshal([]byte(textContent(t, result)), &payload))
 	requireJSONEqual(t, `{"timestamp":"2026-12-06T16:58:00Z","data":{"trace_id":"4bf92f35","span_id":"00f067aa","timestamp":"2026-12-06T16:58:00Z","service.name":"payment-svc","name":"POST /charge","duration_nano":250000000,"response_status_code":"402"}}`, payload.Result.Data.Data.Results[0].Rows[0])
-	require.Contains(t, structuredNotes(t, result), "Each row holds the panel's columns (service.name, name, duration_nano, response_status_code) and the span's trace_id, span_id, and timestamp, not the whole record. signoz_execute_builder_query with this result's query returns whole records.")
+	require.Contains(t, structuredNotes(t, result), "Each row holds the panel's columns (service.name, name, duration_nano, response_status_code) and the span's trace_id, span_id, and timestamp, not the whole record. signoz_execute_builder_query with this result's query returns whole records, every field of each, often over 1,000 characters a record; to read only the panel's columns, also set compositeQuery.queries[0].spec.selectFields to panel.options.selectFields.")
+
+	// Columns saved under the legacy trace names SigNoz renamed (its migration of saved views maps them)
+	// are read from the current names, and keep the saved name, so the row has what the panel lists.
+	legacy := dashboard
+	for _, rename := range [][2]string{
+		{`"name": "service.name",
+                    "fieldContext": "resource",
+                    "fieldDataType": "string",
+                    "signal": "traces"`, `"name": "serviceName",
+                    "fieldContext": "resource",
+                    "fieldDataType": "string",
+                    "signal": "traces"`},
+		{`"name": "duration_nano",
+                    "fieldContext": "span"`, `"name": "durationNano",
+                    "fieldContext": "span"`},
+		{`"name": "response_status_code",`, `"name": "responseStatusCode",`},
+		{`"name": "name",
+                    "fieldContext": "span",`, `"name": "httpMethod",
+                    "fieldContext": "span",`},
+	} {
+		renamed := bytes.Replace(legacy, []byte(rename[0]), []byte(rename[1]), 1)
+		require.NotEqual(t, legacy, renamed, "the test dashboard's traces list moved: %s", rename[0])
+		legacy = renamed
+	}
+	_, old, _ := panelCatalogAnswering(t, legacy, spans)
+	result = renderPanel(t, old, panelArguments("slow-spans", ""))
+	require.False(t, result.IsError, allTextBlocks(result))
+	require.NoError(t, json.Unmarshal([]byte(textContent(t, result)), &payload))
+	requireJSONEqual(t, `{"timestamp":"2026-12-06T16:58:00Z","data":{"trace_id":"4bf92f35","span_id":"00f067aa","timestamp":"2026-12-06T16:58:00Z","serviceName":"payment-svc","httpMethod":"POST","durationNano":250000000,"responseStatusCode":"402"}}`, payload.Result.Data.Data.Results[0].Rows[0])
+	require.Contains(t, allTextBlocks(result), "Each row holds the panel's columns (serviceName, httpMethod, durationNano, responseStatusCode)")
 }
 
 // A list panel that saves no columns shows whole records. One too long to fit
