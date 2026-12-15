@@ -37,7 +37,7 @@ Reviewers judge changes to tools, resources, prompts, results, and errors agains
 
 ## Suggested validation
 
-Run `make ci` before pushing. It runs everything the PR gate runs except the live e2e suite, and each step is also its own target (see the `CI` section of the `Makefile`). For a quicker loop, run what is relevant for your change:
+Run `make ci` before pushing. It runs everything the PR gate runs except the live e2e suite, and each step is also its own target (see the `CI` section of the `Makefile`). One step, `make check-apps-browser`, draws the MCP Apps views in the Chrome installed on your machine; set `CHROME_PATH` to use another Chrome, Chromium, or chrome-headless-shell. For a quicker loop, run what is relevant for your change:
 
 ```bash
 go test ./...

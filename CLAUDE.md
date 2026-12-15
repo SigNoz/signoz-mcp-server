@@ -10,7 +10,8 @@ contracts.
 
 - `make ci`: run before pushing. Runs every code check CI runs except the live e2e suite; each
   step is also its own target. Needs Node, uv, goimports
-  (`make install-goimports`), and GNU `timeout` (on macOS, `brew install coreutils`). CI uses
+  (`make install-goimports`), GNU `timeout` (on macOS, `brew install coreutils`), and Chrome
+  (`CHROME_PATH` names another Chrome, Chromium, or chrome-headless-shell). CI uses
   Go 1.26; run `GOTOOLCHAIN=go1.26.11 make ci` locally to use the minimum patched toolchain.
 - `make test`: all Go tests, verbose. One test: `go test ./internal/handler/tools -run TestName -count=1`.
 - `make fmt goimports`: rewrite formatting and imports. `make build` runs both first.
@@ -28,7 +29,8 @@ contracts.
 - `make apps`: rebuild the MCP Apps views in `internal/mcpapps/assets/` from `mcp-apps/`. They are
   embedded in the binary; never hand-edit them. Commit the rebuilt file with the source change, and
   update its `size`, `serializedLength`, and `sha256` in the wire catalog (`mcp-apps/README.md`).
-  `make check-apps` type-checks and tests the views and fails when the committed build is stale.
+  `make check-apps` type-checks and tests the views and fails when the committed build is stale;
+  `make check-apps-browser` draws the committed views in headless Chrome and checks what they show.
 - `make check-repo-docs READY=1`: the plan rules CI applies once a PR leaves draft.
 
 ## Tests
