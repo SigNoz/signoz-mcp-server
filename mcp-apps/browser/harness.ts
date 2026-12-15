@@ -15,6 +15,7 @@ import { build } from "esbuild";
 import { chromium } from "playwright-core";
 import type { Browser, Frame as PageFrame, Page } from "playwright-core";
 
+import { FAULT_TEXT } from "../src/shared/fallbacks.ts";
 import { chromeExecutable } from "./chrome.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -173,13 +174,16 @@ export async function draw(spec: Show, call: { input: Record<string, unknown>; r
 
 /**
  * What every case ends on: the page fits its frame without scrolling sideways,
- * and made no request, asked the host for nothing, and hit no error. expected
- * matches the errors the case itself caused.
+ * made no request, asked the host for nothing, hit no error, and did not fall
+ * back to its last-resort message. A case that causes errors on purpose names
+ * them (errors) and says whether it expects that message (fault).
  */
-export async function settle(shown: Shown, label: string, expected?: RegExp): Promise<void> {
+export async function settle(shown: Shown, label: string, caused: { errors?: RegExp; fault?: boolean } = {}): Promise<void> {
 	assert.equal(await scrollsSideways(shown.frame), false, `${label}: the page scrolls sideways`);
-	const problems = (await shown.problems()).filter((problem) => !expected?.test(problem));
+	const problems = (await shown.problems()).filter((problem) => !caused.errors?.test(problem));
 	assert.deepEqual(problems, [], `${label}: the page made requests, asked the host for something, or hit an error`);
+	const faulted = await shown.frame.evaluate((text) => document.body.innerText.includes(text), FAULT_TEXT);
+	assert.equal(faulted, caused.fault === true, `${label}: ${faulted ? "the page fell back to" : "the page did not show"} its last-resort message`);
 	await shown.close();
 }
 

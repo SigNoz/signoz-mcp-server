@@ -178,7 +178,7 @@ Element.prototype.setAttribute = function (name, value) {
 		await shown.frame.waitForSelector("[role=alert]");
 		assert.deepEqual(await texts(shown.frame, "[role=alert]"), [`Display error: ${FAULT_TEXT}`], label);
 		assert.deepEqual(await texts(shown.frame, ".title"), [`Trace ${TRACE}`], label);
-		await settle(shown, label, /as the test asked/);
+		await settle(shown, label, { errors: /as the test asked/, fault: true });
 	});
 });
 
@@ -191,6 +191,6 @@ test("an error in a host message the waterfall handles ends in a visible message
 		await shown.frame.waitForSelector("[role=alert]");
 		assert.deepEqual(await texts(shown.frame, "[role=alert]"), [`Display error: ${FAULT_TEXT}`], label);
 		assert.equal((await texts(shown.frame, ".rows .row")).length, 4, label);
-		await settle(shown, label);
+		await settle(shown, label, { fault: true });
 	});
 });

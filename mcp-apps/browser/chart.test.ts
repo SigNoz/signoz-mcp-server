@@ -86,7 +86,8 @@ test("a number, a top list, a table, a pie, and a list panel each show their val
 		const table = await draw(chartIn(frame), chartFixture("19-panel-table-merged"));
 		await table.frame.waitForSelector("table.scalar");
 		assert.deepEqual(await texts(table.frame, "table.scalar tbody th"), ["checkout-svc", "cart-svc", "payment-svc"], label);
-		assert.equal((await texts(table.frame, "table.scalar tbody td")).length, 6, label);
+		// The p99 column in the unit the panel saves, and the cell over the saved threshold says so in words.
+		assert.deepEqual(await texts(table.frame, "table.scalar tbody td"), ["19,090,528", "213.84 ms", "5,923,249", "231.66 ms, 231.66 ms is above the saved threshold of 220 ms", "234,110", "213.84 ms"], label);
 		await settle(table, `${label} table`);
 
 		const pie = await draw(
@@ -102,7 +103,7 @@ test("a number, a top list, a table, a pie, and a list panel each show their val
 			arcs.every(([width, height]) => width > 0 && height > 0),
 			`${label}: arcs ${JSON.stringify(arcs)}`,
 		);
-		assert.equal((await texts(pie.frame, ".pie-facts")).length, 3, label);
+		assert.deepEqual(await texts(pie.frame, ".pie-facts"), ["19.1M · 75.6%", "5.9M · 23.5%", "234.1K · 0.9%"], label);
 		await settle(pie, `${label} pie`);
 
 		const list = await draw(chartIn(frame), {
@@ -161,7 +162,6 @@ test("a chart this client gives no canvas says so in place of the plot, and the 
 			await shown.frame.waitForSelector(".extras");
 			assert.match((await texts(shown.frame, ".panel [role=status]")).join(" "), /could not be drawn in this client.*data table/, case_);
 			assert.equal(await shown.frame.$$eval(".plot canvas", (nodes) => nodes.length), 0, `${case_}: a plot was left in place`);
-			assert.deepEqual(await texts(shown.frame, "[role=alert]"), [], `${case_}: the page fell back to its last-resort message`);
 			// Nothing that needs a drawn chart is offered: no zoom, and no legend that hides series no chart shows.
 			assert.deepEqual(await texts(shown.frame, ".zoom-bar, .legend"), [], case_);
 			await shown.frame.click(`.extra-toggle >> text="Data table"`);
@@ -175,7 +175,6 @@ test("a chart this client gives no canvas says so in place of the plot, and the 
 		const bars = await draw(chartIn(frame, { breakFrame: CANVAS_THROWS }), chartFixture("15-panel-bar-chart-stacked"));
 		await bars.frame.waitForSelector(".extras");
 		assert.match((await texts(bars.frame, ".panel [role=status]")).join(" "), /could not be drawn in this client/, `${label} bars`);
-		assert.deepEqual(await texts(bars.frame, "[role=alert]"), [], `${label} bars`);
 		await settle(bars, `${label} bars`);
 		for (const [name, selector, values] of [
 			["17-panel-number", ".stat-value", ["50K"]],
@@ -184,7 +183,6 @@ test("a chart this client gives no canvas says so in place of the plot, and the 
 			const shown = await draw(chartIn(frame, { breakFrame: CANVAS_THROWS }), chartFixture(name));
 			await shown.frame.waitForSelector(selector);
 			assert.deepEqual(await texts(shown.frame, selector), values, `${label} ${name}`);
-			assert.deepEqual(await texts(shown.frame, "[role=alert]"), [], `${label} ${name}`);
 			await settle(shown, `${label} ${name}`);
 		}
 	});
@@ -309,7 +307,7 @@ test("an error while a chart draws ends in a visible message, and what was drawn
 		assert.deepEqual(await texts(shown.frame, "[role=alert]"), [`Display error: ${FAULT_TEXT}`], label);
 		assert.deepEqual(await texts(shown.frame, ".title"), ["signoz_calls_total"], label);
 		assert.equal((await texts(shown.frame, ".legend-label")).length, 3, label);
-		await settle(shown, label, /drawing failed, as the test asked/);
+		await settle(shown, label, { errors: /drawing failed, as the test asked/, fault: true });
 	});
 });
 
@@ -322,6 +320,6 @@ test("an error in a host message the chart handles ends in a visible message, an
 		await shown.frame.waitForSelector("[role=alert]");
 		assert.deepEqual(await texts(shown.frame, "[role=alert]"), [`Display error: ${FAULT_TEXT}`], label);
 		assert.equal((await texts(shown.frame, ".legend-label")).length, 3, label);
-		await settle(shown, label);
+		await settle(shown, label, { fault: true });
 	});
 });

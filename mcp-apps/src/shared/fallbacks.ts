@@ -6,8 +6,8 @@
 /**
  * How long a view waits, after the host connects or sends a call's arguments,
  * before it says the result has not arrived. A render tool's query takes
- * seconds; a client's own request timeout is commonly a minute, so a result
- * may still come after this, and the view draws it when it does.
+ * seconds; the MCP TypeScript SDK times a request out after 60 s by default,
+ * so a result may still come after this, and the view draws it when it does.
  */
 export const RESULT_WAIT_MS = 20_000;
 

@@ -68,17 +68,19 @@ reproduced in headless Chrome against the pages built at `672270b6`:
   inside the sandboxed srcdoc frame (checked before building on it). 1.65.1 was published
   2026-11-13; 1.65.2 (2026-12-01) was within hours of the two-week floor. The dependency is only in
   `browser/`, and `make check-apps` proves the pages build byte-identical.
-- Alternatives rejected: Chrome's DevTools protocol by hand (clock control, frame targeting, and
-  routing to rebuild); Puppeteer (no clock control of the same reach).
+- Alternatives rejected: Chrome's DevTools protocol by hand, which would rebuild clock control,
+  frame targeting, and request routing.
 
 ### 2026-12-15 — 20 seconds before a result is called late
 
 - Decision: `RESULT_WAIT_MS = 20_000`, started when the handshake completes and restarted on each
   tool input; a result, a cancellation, or teardown stops it.
 - Rationale: a render tool's query takes seconds. The server lets an upstream read run for up to
-  600 s (`DefaultQueryTimeout`) and clients commonly time a request out at about a minute, so a
+  600 s (`DefaultQueryTimeout`), and the MCP TypeScript SDK times a request out after 60 s by
+  default (`DEFAULT_REQUEST_TIMEOUT_MSEC` in `@modelcontextprotocol/core` 2.4.0), so a legitimate
   result can come later; the message says it may still come, and a late result is drawn and clears
-  it. Tests move Playwright's clock instead of waiting.
+  it. A slow query of more than 20 s shows the message first. Tests move Playwright's clock instead
+  of waiting.
 
 ### 2026-12-15 — when the trace view says highlights could not be read
 
@@ -94,9 +96,10 @@ reproduced in headless Chrome against the pages built at `672270b6`:
 - Decision: a series is unreadable when it is not an object, or its `values` is neither `null` nor
   `[]` and holds no point with a time; a scalar row when it is not an array, or every row of an
   entry with no columns; a list row when it is not a record.
-- Rationale: SigNoz's `TimeSeries` declares `values` without `omitempty`
-  (`pkg/types/querybuildertypes/querybuildertypesv5/resp.go`), and the query tools pass the body
-  through as `json.RawMessage`, so an empty series always carries `null` or `[]`. A renamed or
+- Rationale: SigNoz's `TimeSeries` declares `values` without `omitempty` at the pinned ref
+  `9a3653e1` (`pkg/types/querybuildertypes/querybuildertypesv5/resp.go`; the generated client's
+  `omitempty` comes from the spec marking it optional), and the query tools pass the body through
+  as `json.RawMessage`, so an empty series always carries `null` or `[]`. A renamed or
   missing `series` or `aggregations` field, and a series whose points have times but no readable
   value, still read as empty or as gaps.
 
@@ -165,13 +168,20 @@ Mutations of the drawing code, each built into a scratch copy and run against th
 | ruler with no marks | the waterfall draws each span… (0 ruler marks) |
 | a highlight's button does nothing | the highlights block lists… (details never open) |
 
-Stability: the 18 browser tests ran 10 times in a row, all passing, 5.76 to 5.87 s a run including
-Chrome's launch; the slowest test took 1.2 s. Run locally on macOS with Playwright's
+The problem detectors were each made to fire once in a scratch script: a `fetch` and an image
+request from inside the view's frame were refused and reported, `#app` at `min-width: 2000px` read
+as sideways scroll at 360 px, and a `tools/call` posted to the host was reported. Every case that
+does not cause an error on purpose also fails when the page shows its last-resort message.
+
+Stability: the 18 browser tests ran 10 times in a row, all passing, 5.81 to 6.00 s a run including
+Chrome's launch; the slowest test took 1.24 s. Run locally on macOS with Playwright's
 chrome-headless-shell build 1200, not on Linux or full Chrome.
 
 Checks at `fd0c1476` (`GOTOOLCHAIN=go1.26.11`): `make check-fmt lint check-build test-race
 check-guardrails check-apps check-apps-browser check-e2e-style check-repo-docs` pass (lint 0 issues,
-19 guarded tests, 18 browser tests), and `npm --prefix mcp-apps test` passes 120 tests.
+19 guarded tests, 18 browser tests), and `npm --prefix mcp-apps test` passes 120 tests. The last
+commit changes only the browser tests, a comment, and this plan; `make check-apps
+check-apps-browser check-repo-docs` and `npm --prefix mcp-apps test` pass on it.
 
 Not run: CI for this stacked branch, so the `apps` job has not run on an Ubuntu runner's Chrome.
 
