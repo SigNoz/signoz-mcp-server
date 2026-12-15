@@ -316,8 +316,8 @@ func (h *Handler) fetchRenderHighlights(ctx context.Context, client signozclient
 		for _, v := range traceHighlightViews {
 			list, _ := data[v.key].(map[string]any)
 			items, isList := list["items"].([]any)
-			total, _, valid := looseInt(list["total"])
-			if !isList || !valid || total < 0 {
+			total, present, valid := looseInt(list["total"])
+			if !isList || !present || !valid || total < 0 {
 				problem = "unexpected shape of " + v.key
 				break
 			}

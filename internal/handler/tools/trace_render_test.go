@@ -958,6 +958,7 @@ func TestRenderTrace_DrawsWithoutHighlightsWhenSigNozCannotGiveThem(t *testing.T
 		{"a web page", traceRoute{http.StatusOK, "<!doctype html><html><body></body></html>"}},
 		{"an answer without services", traceJSON(map[string]any{"errorOrigins": map[string]any{"total": 0, "items": []any{}}})},
 		{"a view that is not a list", traceJSON(map[string]any{"services": []any{}, "errorOrigins": map[string]any{"total": 1, "items": "e1"}, "unmarkedFailures": map[string]any{"total": 0, "items": []any{}}, "timeSpent": map[string]any{"total": 0, "items": []any{}}})},
+		{"a view without its total", traceJSON(map[string]any{"services": []any{}, "errorOrigins": map[string]any{"items": []any{highlightItem("e1", 7, "charge card", 1, nil)}}, "unmarkedFailures": map[string]any{"total": 0, "items": []any{}}, "timeSpent": map[string]any{"total": 0, "items": []any{}}})},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			server, _, logs := renderTraceServer(t, map[string]traceRoute{

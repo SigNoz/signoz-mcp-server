@@ -422,7 +422,7 @@ than one span), `span.go` (`SpanItem`, `SameNameSiblingStats`).
   highlighted items, against 75 without; the README says about 65.
 - Decision, failures: SigNoz's 401 and 403 on the highlights fail the call through
   `upstreamError`, as on every route. Any other failure (5xx, a transport error, a body without
-  `services`, a view that is not a list with a non-negative total) draws the trace as without
+  `services`, a view that is not a list with a present, non-negative total) draws the trace as without
   highlights, adds a note naming the details call, and logs a WARN with the static marker
   `traceHighlightsFailedMarker` and `traceId`, `status`, and `problem` attributes. Items are read
   leniently: an item without a field the view reads stays and logs the render drift WARN with
@@ -581,7 +581,7 @@ than one span), `span.go` (`SpanItem`, `SameNameSiblingStats`).
   highlights request), `HighlightsTakeTheirRoomFromTheSpans` (fewer spans than without, the same
   prefix, `pagination.nextCall` replayed returns the next span), `ShortensHighlightsThatOutgrowTheirRoom`,
   `DrawsWithoutHighlightsWhenSigNozCannotGiveThem` (401, 403; 500, a web page, no `services`, a
-  view that is not a list), `WarnsWhenAHighlightLacksAFieldTheViewReads`,
+  view that is not a list, a view without its total), `WarnsWhenAHighlightLacksAFieldTheViewReads`,
   `KeepsEveryDetailThatFitsBesideOneTooLarge` (F; 1 of 19 attributes before),
   `PointsAtTheSpansOwnNextCallForItsCutValues` (D). Mutation run, each undone once and a named test
   failed: no highlights request, a request for a whole trace, error origins shortened first, a 401

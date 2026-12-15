@@ -187,7 +187,15 @@ def _dashboard(title: str, small: str, large: str) -> dict:
         "recent-logs": _panel(
             "Recent logs",
             "signoz/ListPanel",
-            {"selectFields": _columns("logs", ("service.name", "resource"), ("severity_text", "log"), ("body", "log"))},
+            {
+                "selectFields": _columns(
+                    "logs",
+                    ("timestamp", "log"),
+                    ("service.name", "resource"),
+                    ("severity_text", "log"),
+                    ("body", "log"),
+                )
+            },
             "raw",
             _builder(_list_query("logs", f"service.name = '{small}'")),
         ),
@@ -427,7 +435,9 @@ def test_saved_panels_run_with_the_dashboards_variables(mcp_client: MCPClient, t
         assert "nextCursor" not in logs["result"]["data"]["data"]["results"][0], "a raw cursor would skip rows"
         spec_sent = logs["query"]["compositeQuery"]["queries"][0]["spec"]
         assert "selectFields" not in spec_sent, spec_sent
+        # The UI's default logs columns start with timestamp, which SigNoz selects for every raw log anyway.
         assert [field["name"] for field in logs["panel"]["options"]["selectFields"]] == [
+            "timestamp",
             "service.name",
             "severity_text",
             "body",

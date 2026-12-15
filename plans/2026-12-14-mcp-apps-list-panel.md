@@ -117,7 +117,10 @@ From a live check of real panels, fixed by Claude Opus 5.5 in Claude Code.
   to `panel.options.selectFields` keeps the call to the panel's columns (or, for a panel with no
   saved columns, to the fields wanted). `TestRenderPanel_ListPanelRowsStayWithinTheSizeLimit`
   replays the call with those `selectFields` and checks the request SigNoz receives; the e2e logs
-  list runs it against SigNoz and checks the rows hold only those columns.
+  list, which now saves `timestamp` first as the UI's default logs columns do, runs it against
+  SigNoz and checks the rows hold only those columns. SigNoz's logs builder at `9a3653e1` skips a
+  selected `timestamp` or `id` (it selects both for every raw log), so the panel's columns are
+  safe to pass as they are saved.
 - Saved columns under legacy trace names: SigNoz's migration of saved views
   (`pkg/sqlmigration/141_rename_saved_view_deprecated_trace_fields.go` at `9a3653e1`) maps
   `serviceName`, `durationNano`, `httpMethod`, and `responseStatusCode` to `service.name`,
