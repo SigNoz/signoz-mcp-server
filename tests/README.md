@@ -137,7 +137,9 @@ variables: `--reuse`, `--teardown`, `--foundry-binary-path`, `--license-key`.
   milliseconds, duration, kind, error and status, service), the child centered by `spanId`
   with its parent above it and its own attributes and references, the counts around it,
   `NOT_FOUND` for an unknown trace, and `VALIDATION_FAILED` naming `spanId` for a span the
-  trace does not have.
+  trace does not have. A trace of 146 spans, too many for one result, whose only error is a
+  deep leaf: its `highlights` name that leaf as the one error origin, with the compact fields
+  the view draws, and rank the sibling groups by own time with `sameNameSiblings`.
 - `test_logs.py` — seeded log search, explicit scoped/unscoped search grammar,
   quoted terms, body-only legacy search text, and upstream warning preservation.
 - `test_audit_logs.py` — audit events through `source="audit"`: the audit row shape,

@@ -2,15 +2,16 @@
 
 The tool reads the trace detail routes signoz_get_trace_details reads: the
 summary, the span list in tree order, and with spanId the span, its ancestors
-and its descendants. The trace view draws the tree from fields of those
+and its descendants; for a trace too large for one result, also its highlights.
+The trace view draws the tree and the highlights from fields of those
 responses. A renamed field reaches the view as an empty one, which it cannot
 report, so this suite checks each field the view reads on a seeded root span
-and its child.
+and its child, and on the highlights of a trace whose only error is deep in it.
 """
 
 from fixtures.mcpclient import MCPClient, assert_tool_ok, text_blocks
 from fixtures.results import first_block_json, result_code
-from fixtures.telemetry import seed_traces, wait_for
+from fixtures.telemetry import seed_trace_with_deep_error, seed_traces, wait_for
 
 
 def _render(mcp_client: MCPClient, trace_id: str, **extra: str) -> dict:
@@ -39,6 +40,7 @@ def test_a_rendered_trace_carries_the_tree_and_span_fields_the_waterfall_reads(
     assert payload["traceSpanCount"] == 2 and payload["pagination"]["hasMore"] is False, payload["pagination"]
     assert payload["traceId"] == trace_id, payload.get("traceId")
     assert "/trace/" in payload.get("webUrl", ""), payload.get("webUrl")
+    assert "highlights" not in payload, "a trace drawn whole asked for highlights"
 
     # The tree in SigNoz's order: the root at level 0 with one span below it, then its child, each compact.
     root, child = (item["span"] for item in payload["items"])
@@ -74,6 +76,55 @@ def test_a_rendered_trace_carries_the_tree_and_span_fields_the_waterfall_reads(
     assert centered["spanPagination"] == {"hasMore": False}, centered["spanPagination"]
     assert centered["ancestorCount"] == 1 and centered["ancestorPagination"]["hasMore"] is False, centered
     assert centered["items"] == [] and centered["descendantCount"] == 0, centered
+
+
+def test_a_trace_too_large_to_draw_whole_highlights_its_deep_error_and_where_time_went(
+    mcp_client: MCPClient, test_id: str, telemetry: None
+) -> None:
+    service = f"mcp-e2e-{test_id}-highlights"
+    trace_id, ids = seed_trace_with_deep_error(service)
+    total = 146
+
+    def every_span() -> dict | None:
+        result = _render(mcp_client, trace_id)
+        if result.get("isError", False):
+            return None
+        payload = first_block_json(result)
+        return payload if payload["traceSpanCount"] == total else None
+
+    payload = wait_for(every_span, f"trace {trace_id} with its {total} spans")
+    drawn = [item["span"]["span_id"] for item in payload["items"]]
+    assert 0 < len(drawn) < total and payload["pagination"]["hasMore"] is True, (len(drawn), payload["pagination"])
+    assert ids["charge"] not in drawn, "the error span is among the spans drawn, so this trace tests nothing"
+    highlights = payload["highlights"]
+    assert set(highlights) == {"errorOrigins", "unmarkedFailures", "timeSpent"}, set(highlights)
+
+    # The one error origin: the deep error span, with the compact fields the view draws.
+    origins = highlights["errorOrigins"]
+    assert origins["total"] == 1 and len(origins["items"]) == 1, origins
+    charge, charge_stats = origins["items"][0]["span"], origins["items"][0]["treeStats"]
+    assert charge["span_id"] == ids["charge"] and charge["parent_span_id"] == ids["authorize"], charge
+    assert (charge["name"], charge["service.name"], charge["has_error"]) == ("charge card", service, True), charge
+    assert charge["duration_nano"] == 400_000_000 and isinstance(charge["time_unix"], int), charge
+    assert charge["time_unix"] - payload["summary"]["startTimestampMillis"] == 400, charge
+    assert charge_stats["level"] == 5 and "attributes" not in charge, (charge_stats, charge)
+
+    # Where time went: sibling groups by summed own time, each shown by its longest span.
+    spent = highlights["timeSpent"]
+    assert spent["total"] == 7, spent["total"]
+    assert [item["span"]["span_id"] for item in spent["items"]] == [ids["charge"], ids["select"], ids["authorize"]], (
+        spent
+    )
+    alone, group = spent["items"][0]["treeStats"], spent["items"][1]["treeStats"]
+    assert "sameNameSiblings" not in alone and alone["ownTimeNano"] == 400_000_000, alone
+    assert group["sameNameSiblings"]["spanCount"] == 140, group
+    assert group["sameNameSiblings"]["ownTimeNano"] == 281_000_000, group
+
+    # No span here reports a failure without the error flag; the list is there with its total.
+    assert isinstance(highlights["unmarkedFailures"]["items"], list), highlights["unmarkedFailures"]
+    assert isinstance(highlights["unmarkedFailures"]["total"], int), highlights["unmarkedFailures"]
+    notes = payload["notes"]
+    assert any(note.startswith("highlights holds where to look in the whole trace") for note in notes), notes
 
 
 def test_unknown_trace_and_span_ids_are_rejected(mcp_client: MCPClient, test_id: str, telemetry: None) -> None:

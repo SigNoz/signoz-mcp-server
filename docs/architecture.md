@@ -338,8 +338,12 @@ is `NOT_FOUND` as there; then the first page of the span list in tree order, or 
 the span, its ancestors, and its descendants, where SigNoz's span-not-found 404 is the span and a
 `VALIDATION_FAILED` error names `spanId`. Every listed span is compact: the fields the waterfall
 draws and nothing else. The span named by `spanId` keeps those fields whatever happens and fills
-its details into the room left (`fitFocusedSpan`). The finished result is measured and gives up
-spans until it fits. Each part that can be cut names the `signoz_get_trace_details` call that
+its details into the room left (`fitFocusedSpan`). From the root, when the spans do not all fit,
+it reads SigNoz's highlights of the whole trace once (`error_origins`, `unmarked_failures`, and
+`time_spent`, three spans each, through the route the details overview reads) and returns them
+compact in `highlights`, within the same budget; SigNoz's 401 and 403 there fail the call, and any
+other failure draws the trace without them, with a note and a WARN. The finished result is
+measured and gives up spans, from the end of the tree order, then highlights, until it fits. Each part that can be cut names the `signoz_get_trace_details` call that
 continues it, with a cursor made by that tool's own list plan (`traceListPlan`); the drawing tool
 takes no cursor of its own, because a host draws every call of it (OUT-3 in
 `docs/mcp-best-practices.md`). A result missing a field the view reads is logged as a WARN. The

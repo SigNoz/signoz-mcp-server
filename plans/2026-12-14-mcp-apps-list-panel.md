@@ -105,6 +105,32 @@ Claude Code.
   (100 rows, a raw cursor) and `TestRenderPanel_ListPanelSaysHowManyRowsCameBack` (a full page
   with no variables).
 
+### 2026-12-15 — what the continuation returns, and legacy trace column names
+
+From a live check of real panels, fixed by Claude Opus 5.5 in Claude Code.
+
+- The note and README said `signoz_execute_builder_query` with the result's `query` returns whole
+  records. When the panel's saved query has its own `selectFields`, it returns those fields; when
+  it has none, a page of 100 whole log records was 137,000 to 233,000 characters. The panel's own
+  request is unchanged (the UI's sends no `selectFields`). The notes now say which it returns, and
+  for whole records that they are long and that setting `compositeQuery.queries[0].spec.selectFields`
+  to `panel.options.selectFields` keeps the call to the panel's columns (or, for a panel with no
+  saved columns, to the fields wanted). `TestRenderPanel_ListPanelRowsStayWithinTheSizeLimit`
+  replays the call with those `selectFields` and checks the request SigNoz receives; the e2e logs
+  list runs it against SigNoz and checks the rows hold only those columns.
+- Saved columns under legacy trace names: SigNoz's migration of saved views
+  (`pkg/sqlmigration/141_rename_saved_view_deprecated_trace_fields.go` at `9a3653e1`) maps
+  `serviceName`, `durationNano`, `httpMethod`, and `responseStatusCode` to `service.name`,
+  `duration_nano`, `http_method`, and `response_status_code`; dashboards were not migrated
+  (`perses_v1_to_v2_panels.go` `mapV1SelectFields` keeps the names), and a raw traces row carries
+  only the current names. When a traces row lacks a saved column under its saved name, the server
+  reads it from the current name for these four pairs and keeps it under the saved name. The SigNoz
+  UI at `3c095454` reads a cell by the saved name only (`prepareRawTable`), so by its code it shows
+  N/A for these columns; `ListPanel/columns.tsx` names both spellings only to style the cell. This
+  is a difference from the UI, written in `mcp-apps/README.md`.
+- At 360 px a list panel's column name wrapped nowhere and ran into its value: the label is a
+  `::before` of the cell, which inherited the tables' `white-space: nowrap`. It now wraps.
+
 ### 2026-12-14 — the table
 
 Sources: `Panels/kinds/ListPanel/Renderer.tsx` and `columns.tsx`, `queryV5/prepareRawTable.ts`,
@@ -161,6 +187,13 @@ Sources: `Panels/kinds/ListPanel/Renderer.tsx` and `columns.tsx`, `queryV5/prepa
   `check-deps` was not run (a modified shared module cache on this machine) and neither was
   `check-protocol` (port 18080 is held by another program). The e2e suite was not run (no
   `foundryctl` here); the changed e2e tests pass the style check.
+
+- Continuation and legacy columns (2026-12-15): `TestRenderPanel_ListPanelRowsStayWithinTheSizeLimit`
+  and `TestRenderPanel_ListPanelRowsHoldThePanelsColumns` failed before the change (the old note;
+  the four legacy columns came back empty) and pass after. The 360 px label was drawn before and
+  after in headless Chromium: "response_status_code" over "502" before, wrapped after. The e2e
+  continuation was not run here (no Docker); it passes the style check. EVL-1 was not rerun: the
+  notes name the same call with one more field to set, which the handler test replays.
 
 ### EVL-1: before and after prompts
 

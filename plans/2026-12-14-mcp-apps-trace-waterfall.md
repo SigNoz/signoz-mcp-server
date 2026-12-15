@@ -387,6 +387,73 @@ Verification).
   unchanged, the notes name the same next calls as before plus `ancestorPagination` and
   `spanPagination`, and each next call is replayed by a handler test instead.
 
+### 2026-12-15 — highlights for a trace that does not fit, and a live check's fixes
+
+Reported from a live check: `signoz_render_trace(traceId)` drew 80 of a trace's 271 spans in tree
+order from the root; the span where the error started (tree position 270) and the one that took
+most of the time (position 208) were not among them. Implemented by Claude Opus 5.5 in Claude Code.
+
+Sources, at SigNoz `9a3653e1` (`SIGNOZ_SPEC_REF`): `pkg/types/spantypes/trace_highlights.go`
+(`TraceHighlights`, each view the first page of the span list with that view),
+`trace_span_list.go` (`errorStartsAt`: an error span with no error among its direct children;
+`spansWhere`: start order; `timeSpentSpans`: one span per sibling group in scope, its longest, the
+group with the most own time first), `trace_skeleton.go` (`treeStats`: `ownTimeNano`, and
+`sameNameSiblings` with `spanCount`, `ownTimeNano`, `errorSpanCount` only when the group has more
+than one span), `span.go` (`SpanItem`, `SameNameSiblingStats`).
+
+- Decision, the request: from the root only, after the spans are fitted and only when some are
+  left out (shown < `traceSpanCount`), one `GetTraceHighlights` request with views
+  `error_origins`, `unmarked_failures`, `time_spent` and limit 3, through `fetchTrace` as
+  `fetchTraceOverview` reads it (`services` must be an array), without a second summary read. No
+  request when the whole trace fits, with `spanId`, or when SigNoz listed no spans on the first
+  page below its own total (the note there asks to draw again; decided here, not in the brief).
+- Decision, the shape: one new field, `highlights`, present only when read, with the keys and list
+  shape `signoz_get_trace_details` returns for these views (`errorOrigins`, `unmarkedFailures`,
+  `timeSpent`, each `items` and `total`), each item made by `compactItem` as the listed spans are:
+  the drawing fields and `service.name`, SigNoz's `treeStats` (which carries `ownTimeNano` and
+  `sameNameSiblings`), and `unmarkedFailureKind`; no attributes; long values cut at 500 and
+  recorded in `truncatedFields` under `highlights.<view>.items[i]`. No existing field changed;
+  `signoz_get_trace_details` is unchanged and its tests are unedited.
+- Decision, the room: the highlights are part of the payload the spans are fitted around, at most
+  half the room the spans would have; the finished result is measured and gives up spans from the
+  end of the tree order, then highlights (time spent first, error origins last, the order of
+  `traceShortenFirst`). A shortened view has `shortened: true` and a note in the words of
+  `shortenTraceOverview`. With the recorded list items a result keeps 66 spans beside nine
+  highlighted items, against 75 without; the README says about 65.
+- Decision, failures: SigNoz's 401 and 403 on the highlights fail the call through
+  `upstreamError`, as on every route. Any other failure (5xx, a transport error, a body without
+  `services`, a view that is not a list with a non-negative total) draws the trace as without
+  highlights, adds a note naming the details call, and logs a WARN with the static marker
+  `traceHighlightsFailedMarker` and `traceId`, `status`, and `problem` attributes. Items are read
+  leniently: an item without a field the view reads stays and logs the render drift WARN with
+  `unreadableHighlights`.
+- Notes: one note says what each view holds in plain words, how many of SigNoz's total the result
+  holds, and how to read more (`signoz_get_trace_details` with `scope "all"` and the view, the
+  route the details overview's own notes name, and `signoz_render_trace` with a highlighted span's
+  ID). The tool description is unchanged: the notes carry it.
+- View: a Highlights block above the tree on the same ruler, with a heading that counts each view
+  and one button per distinct span (deduplicated by span ID across views, every reason a label:
+  error origin; unmarked failure with its kind; time spent with the group's span count and own
+  time, the count left out for a group of one). Each button has the service and name, the bar and
+  duration, and the span ID. The buttons are not tree items: the tree's rows, counts, keys, and
+  paging are unchanged. Selecting one the tree loads opens its collapsed parents and selects its
+  row; any other shows its details, why it is highlighted, and the `signoz_render_trace` call that
+  draws around it. A loaded row's details say why it is highlighted. Without `highlights` the page
+  draws byte-identical screenshots to the page before this change.
+- Fixes from the same check, each with a test that failed before it or a before/after drawing:
+  (A) a duration written inside a bar that spans most of the lane sits at the bar's middle, not on
+  its end, where its chip hid where the bar ended; (B) opened on a span of a trace whose every span
+  is loaded, the note no longer says "the other 0 are not loaded"; (C) ruler steps are round on a
+  clock (1, 2, 5, 10, 15, 20, 30 s and min, 1, 2, 3, 6, 12 h), each label a whole number of the
+  largest unit dividing the step, zero reads 0, and in a narrow lane the labels move left of their
+  ticks before the step coarsens; (D) a cut value of the focused span no longer gets "Open a span
+  with spanId to read more", which pointed at the call just made (its own note names
+  `spanPagination.nextCall`); (F) the focused span keeps every detail that fits, in order, and
+  skips one too large, where it kept the longest prefix by name and so lost 18 of 19 attributes
+  behind one 31,000-character vector; `fitTraceSpan`, and so `signoz_get_trace_details`, is
+  unchanged.
+
+
 ## Reference Links
 
 - SigNoz/signoz at `3c09545476989bfc03d2f68ade1e2d15995802b5`: the backend files above
@@ -506,6 +573,32 @@ Verification).
   `check-deps` was not run (a modified shared module cache on this machine) and neither was
   `check-protocol` (port 18080 is held by another program). The e2e suite was not run (no
   `foundryctl` here); the changed e2e tests pass the style check.
+
+- Highlights and live-check fixes (2026-12-15), Claude Opus 5.5 in Claude Code. Handler tests
+  through the registered tool against an `httptest` SigNoz: `DrawsATraceFromItsRootInTreeOrder`
+  (the recorded highlights response: the request, the compact shape, the note, and the details
+  call the note names, replayed), `SaysWhenItHoldsTheWholeTrace` and `CentersOnASpan` (no
+  highlights request), `HighlightsTakeTheirRoomFromTheSpans` (fewer spans than without, the same
+  prefix, `pagination.nextCall` replayed returns the next span), `ShortensHighlightsThatOutgrowTheirRoom`,
+  `DrawsWithoutHighlightsWhenSigNozCannotGiveThem` (401, 403; 500, a web page, no `services`, a
+  view that is not a list), `WarnsWhenAHighlightLacksAFieldTheViewReads`,
+  `KeepsEveryDetailThatFitsBesideOneTooLarge` (F; 1 of 19 attributes before),
+  `PointsAtTheSpansOwnNextCallForItsCutValues` (D). Mutation run, each undone once and a named test
+  failed: no highlights request, a request for a whole trace, error origins shortened first, a 401
+  drawn without highlights, every failure failing the call, no drift WARN, no refit after reading
+  them. View tests: 118 pass; the highlights test fails without deduplication, without the link to
+  a loaded row, and with the heading hiding omissions; B and C fail on the page before.
+- Drawn in headless Chromium (the local host of earlier rounds), light at 700 px and dark at 360 px:
+  a handler result with 75 of 271 spans and highlights (a deep error origin not loaded, an unmarked
+  failure and a time-spent group that are loaded, a span not loaded); Enter on a highlight shows its
+  details, a click on a loaded one selects its row, the focus ring shows, no horizontal scroll, no
+  outside request, no page error. A 4.99 s bar over a 4.6 s bar, before and after (A); a 24-minute
+  trace reads `0 ns, 8.33 min, 16.7 min` before and `0, 5 min, 10 min, 15 min, 20 min` after, and
+  `0, 10 min, 20 min` at 360 px (C); results without highlights draw byte-identical screenshots to
+  the page before the highlights commit.
+- Not run here: the e2e suite (no Docker or `foundryctl`); the new case in `test_render_trace.py`
+  seeds a 146-span trace whose only error is a deep leaf, and passes the style check. EVL-1 was
+  not run: the tool description is unchanged; the new notes name calls the handler tests replay.
 
 ## Outcome
 
