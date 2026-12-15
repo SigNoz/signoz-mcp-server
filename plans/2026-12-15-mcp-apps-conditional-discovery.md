@@ -193,6 +193,25 @@ discovery:
   them. The SigNoz/agent-skills checkout from 2026-12-14 names none of them, so no companion
   change is needed.
 
+### 2026-12-15 — Review: capabilities are read from the request's own era
+
+- Decision: an `initialize` reads its params. A `server/discover` or tools/list request that names
+  protocol 2026-07-28 or later in its `_meta` reads the capabilities beside it. An older one reads
+  only what its session negotiated in `initialize`; capabilities in its `_meta` are ignored.
+- Rationale: the SDK's `ClientCapabilities()` returns `_meta` capabilities whatever the request's
+  version. GPT-6.3 Astra showed a session that negotiated support losing its three tools after one
+  tools/list with an empty `_meta` capabilities object, and a stateless 2025-11-25 request listing
+  48 tools. Nothing in the older protocol sends capabilities there, so they are not a declaration,
+  and what is not a declaration must not hide a tool.
+- Decision: the guarantee that the routing line never reaches a client the tools are hidden from
+  holds for one declaration. From 2026-07-28 each request declares for itself, so a client that
+  changes its declaration between requests gets each request's own answer, and nothing is kept
+  from one request to the next.
+- Declined: `newSDKServerWithPageSize` stays as the seam the paging test uses; registering more
+  than 128 tools in a test to reach a second page costs more than the five lines do. The log of a
+  failed tool call that includes a 2026-07-28 request's capabilities predates this change and is
+  left for its own fix.
+
 ## Reference Links
 
 - [MCP tools, 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/server/tools)
@@ -205,13 +224,18 @@ discovery:
 Tests (all through the real server, asserting what a client receives):
 
 - `TestAppsDiscovery_FollowsWhatTheClientDeclared`: stdio and stateless HTTP, 2025-11-25 and
-  2026-07-28, 15 declarations (no capabilities object only on 2025-11-25). Checks the
+  2026-07-28, 18 declarations (no capabilities object only on 2025-11-25). Checks the
   instructions (the base text byte for byte, or the routing line and the three names), the tool
   list and each listed tool's JSON against the unfiltered listing, and a `signoz_render_chart`
   call.
-- `TestAppsDiscovery_RoutingLineOnlyReachesClientsThatListTheTools`: the invariant over 17
-  declarations on stdio 2025-11-25 and stateless HTTP 2026-07-28; fails if no declaration
-  reached the routing line.
+- `TestAppsDiscovery_RoutingLineOnlyReachesClientsThatListTheTools`: the invariant over the
+  declarations of the table on stdio 2025-11-25 and stateless HTTP 2026-07-28; fails if no
+  declaration reached the routing line.
+- `TestAppsDiscovery_ReadsCapabilitiesWhereTheRequestsEraPutsThem`: `_meta` capabilities on a
+  2025-11-25 request change nothing for a session that negotiated support, one that negotiated
+  none, or a stateless request. It fails on all three when `_meta` capabilities are trusted there.
+- `TestAppsDiscovery_AModernRequestIsReadOnItsOwnDeclaration`: a 2026-07-28 client that alternates
+  its declaration gets each request's own listing.
 - `TestAppsDiscovery_InterleavedClientsEachGetTheirOwn`: two stdio sessions on one server,
   interleaved, and 40 concurrent stateless requests; the catalog is unchanged afterwards.
 - `TestAppsDiscovery_HiddenToolsKeepTheCursorChainWhole`: page sizes 1, 2, 3, 5, and 128; with

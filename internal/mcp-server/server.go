@@ -595,11 +595,17 @@ func clientAppsDiscovery(request mcp.Request) (discovery mcpapps.Discovery, appl
 		if params != nil {
 			capabilities = params.Capabilities
 		}
-	case *mcp.DiscoverParams, *mcp.ListToolsParams:
-		if declared, ok := request.(interface {
-			ClientCapabilities() *mcp.ClientCapabilities
-		}); ok {
-			capabilities = declared.ClientCapabilities()
+	case *mcp.DiscoverParams:
+		if params != nil {
+			capabilities = eraCapabilities(request, params.GetMeta())
+		} else {
+			capabilities = eraCapabilities(request, nil)
+		}
+	case *mcp.ListToolsParams:
+		if params != nil {
+			capabilities = eraCapabilities(request, params.GetMeta())
+		} else {
+			capabilities = eraCapabilities(request, nil)
 		}
 	default:
 		return mcpapps.DiscoveryUnknown, false
@@ -608,6 +614,33 @@ func clientAppsDiscovery(request mcp.Request) (discovery mcpapps.Discovery, appl
 		return mcpapps.DiscoveryFrom(nil, false), true
 	}
 	return mcpapps.DiscoveryFrom(capabilities.Extensions, true), true
+}
+
+// perRequestCapabilitiesVersion is the first protocol version whose requests
+// carry the client's capabilities in their own _meta.
+const perRequestCapabilitiesVersion = "2026-07-28"
+
+// eraCapabilities returns the capabilities that are the official signal for
+// the request's protocol era. A request that names protocol 2026-07-28 or
+// later in its _meta carries its own. An older one has only what its session
+// negotiated in initialize; capabilities in its _meta are not read, because
+// nothing in that protocol sends them there, and what cannot be trusted as a
+// declaration must not hide a tool.
+func eraCapabilities(request mcp.Request, meta map[string]any) *mcp.ClientCapabilities {
+	if version, _ := meta[mcp.MetaKeyProtocolVersion].(string); version >= perRequestCapabilitiesVersion {
+		if declared, ok := request.(interface {
+			ClientCapabilities() *mcp.ClientCapabilities
+		}); ok {
+			return declared.ClientCapabilities()
+		}
+		return nil
+	}
+	if session, ok := request.GetSession().(*mcp.ServerSession); ok && session != nil {
+		if params := session.InitializeParams(); params != nil {
+			return params.Capabilities
+		}
+	}
+	return nil
 }
 
 // Shutdown closes the HTTP listener if one is active. It is the caller's

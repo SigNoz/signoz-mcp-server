@@ -60,6 +60,10 @@ var appsDeclarations = []appsDeclaration{
 	{"the view type in upper case", appsExtension(map[string]any{"mimeTypes": []any{"TEXT/HTML;PROFILE=MCP-APP"}}), mcpapps.DiscoveryUnsupported},
 	{"the view type with a space", appsExtension(map[string]any{"mimeTypes": []any{"text/html; profile=mcp-app"}}), mcpapps.DiscoveryUnsupported},
 	{"the view type after another type", appsExtension(map[string]any{"mimeTypes": []any{"text/html", mcpapps.ResourceMIMEType}}), mcpapps.DiscoveryConfirmed},
+	{"the view type twice", appsExtension(map[string]any{"mimeTypes": []any{mcpapps.ResourceMIMEType, mcpapps.ResourceMIMEType}}), mcpapps.DiscoveryConfirmed},
+	// Only capabilities.extensions declares the extension.
+	{"the extension under experimental", map[string]any{"experimental": map[string]any{mcpapps.ExtensionID: map[string]any{"mimeTypes": []any{mcpapps.ResourceMIMEType}}}}, mcpapps.DiscoveryUnsupported},
+	{"another extension only", map[string]any{"extensions": map[string]any{"io.modelcontextprotocol/other": map[string]any{}}}, mcpapps.DiscoveryUnsupported},
 }
 
 // discoveryClient speaks one transport and protocol era to one server.
@@ -376,8 +380,8 @@ func TestAppsDiscovery_FollowsWhatTheClientDeclared(t *testing.T) {
 }
 
 // The routing line names the drawing tools, so a client that is told to use
-// them must also be able to list them. The declarations add to the main table
-// a repeated view type and the extension under another key.
+// them must also be able to list them: whatever one declaration is, it never
+// gets the line without the tools.
 func TestAppsDiscovery_RoutingLineOnlyReachesClientsThatListTheTools(t *testing.T) {
 	m, s := seriesServer(t)
 	handler := m.buildHTTP(s).Handler
@@ -391,11 +395,6 @@ func TestAppsDiscovery_RoutingLineOnlyReachesClientsThatListTheTools(t *testing.
 			declarations = append(declarations, declared{declaration.name, declaration.capabilities})
 		}
 	}
-	declarations = append(declarations,
-		declared{"the view type twice", appsExtension(map[string]any{"mimeTypes": []any{mcpapps.ResourceMIMEType, mcpapps.ResourceMIMEType}})},
-		declared{"the extension under experimental", map[string]any{"experimental": map[string]any{mcpapps.ExtensionID: map[string]any{"mimeTypes": []any{mcpapps.ResourceMIMEType}}}}},
-		declared{"another extension only", map[string]any{"extensions": map[string]any{"io.modelcontextprotocol/other": map[string]any{}}}},
-	)
 	hinted := 0
 	for _, declaration := range declarations {
 		capabilities := declaration.capabilities
@@ -427,6 +426,72 @@ func TestAppsDiscovery_RoutingLineOnlyReachesClientsThatListTheTools(t *testing.
 // Two clients against one server, interleaved and concurrent, each keep their
 // own discovery: the server holds no per-client state beyond a stdio session's
 // negotiated capabilities and shares no shaped result between requests.
+// Capabilities are read where the request's protocol era puts them. Before
+// 2026-07-28 that is the session's initialize, so capabilities in such a
+// request's _meta neither hide the tools from a client that negotiated support
+// nor show them to one that negotiated none, and a stateless request, which
+// has no session, stays unknown.
+func TestAppsDiscovery_ReadsCapabilitiesWhereTheRequestsEraPutsThem(t *testing.T) {
+	m, s := seriesServer(t)
+	confirmed := appsExtension(map[string]any{"mimeTypes": []any{mcpapps.ResourceMIMEType}})
+	listWith := func(capabilities map[string]any) map[string]any {
+		return map[string]any{"_meta": map[string]any{"io.modelcontextprotocol/clientCapabilities": capabilities}}
+	}
+	renderTools := func(page map[string]any) int {
+		listed := listedTools(t, []map[string]any{page})
+		count := 0
+		for _, tool := range renderToolNames {
+			if _, ok := listed[tool]; ok {
+				count++
+			}
+		}
+		return count
+	}
+
+	supported := newStdioDiscoveryClient(t, m, s, false, confirmed)
+	supported.instructions(t)
+	if got := renderTools(supported.call(t, "tools/list", listWith(map[string]any{}))); got != len(renderToolNames) {
+		t.Errorf("a session that negotiated support lists %d drawing tools after a request with empty _meta capabilities, want %d", got, len(renderToolNames))
+	}
+
+	unsupported := newStdioDiscoveryClient(t, m, s, false, map[string]any{})
+	unsupported.instructions(t)
+	if got := renderTools(unsupported.call(t, "tools/list", listWith(confirmed))); got != 0 {
+		t.Errorf("a session that negotiated no support lists %d drawing tools after a request with _meta capabilities, want 0", got)
+	}
+
+	stateless := &httpDiscoveryClient{handler: m.buildHTTP(s).Handler}
+	if got := renderTools(stateless.post(t, "tools/list", "", listWith(map[string]any{}))); got != len(renderToolNames) {
+		t.Errorf("a stateless 2025-11-25 request with empty _meta capabilities lists %d drawing tools, want %d: it has no session to read", got, len(renderToolNames))
+	}
+}
+
+// From 2026-07-28 every request declares for itself, so a client that changes
+// its declaration between requests gets each request's own answer; nothing is
+// kept from one to the next.
+func TestAppsDiscovery_AModernRequestIsReadOnItsOwnDeclaration(t *testing.T) {
+	m, s := seriesServer(t)
+	handler := m.buildHTTP(s).Handler
+	confirmed := &httpDiscoveryClient{handler: handler, modern: true, caps: appsExtension(map[string]any{"mimeTypes": []any{mcpapps.ResourceMIMEType}})}
+	without := &httpDiscoveryClient{handler: handler, modern: true, caps: map[string]any{}}
+	listsDrawing := func(client *httpDiscoveryClient) bool {
+		_, ok := listedTools(t, client.listTools(t))[renderToolNames[0]]
+		return ok
+	}
+
+	if !strings.Contains(confirmed.instructions(t), viewRoutingHint) {
+		t.Fatal("a confirmed server/discover did not get the routing line")
+	}
+	for step, tc := range []struct {
+		client *httpDiscoveryClient
+		want   bool
+	}{{confirmed, true}, {without, false}, {confirmed, true}, {without, false}} {
+		if got := listsDrawing(tc.client); got != tc.want {
+			t.Errorf("request %d: drawing tools listed = %t, want %t", step+1, got, tc.want)
+		}
+	}
+}
+
 func TestAppsDiscovery_InterleavedClientsEachGetTheirOwn(t *testing.T) {
 	m, s := seriesServer(t)
 	handler := m.buildHTTP(s).Handler
