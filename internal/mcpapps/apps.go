@@ -118,6 +118,83 @@ func SupportFrom(extensions map[string]any, known bool) Support {
 	return SupportPresent
 }
 
+// Discovery is what a client declared about MCP Apps, as discovery reads it.
+// It decides whether the tools that link a view are listed and whether the
+// server instructions route to them. Support stays separate: it decides a
+// tool result's note, where a wrong "no chart is shown" is the worse mistake.
+type Discovery int
+
+const (
+	// DiscoveryUnknown: no capabilities reached the request, or the extension
+	// is declared with mimeTypes missing or malformed. The client may draw
+	// views, so it keeps the tools.
+	DiscoveryUnknown Discovery = iota
+	// DiscoveryConfirmed: the extension's mimeTypes list holds the view type.
+	DiscoveryConfirmed
+	// DiscoveryUnsupported: capabilities arrived without the extension, or
+	// with a list of MIME types that leaves the view type out.
+	DiscoveryUnsupported
+)
+
+// String names the state for telemetry. The three values are fixed.
+func (d Discovery) String() string {
+	switch d {
+	case DiscoveryConfirmed:
+		return "confirmed"
+	case DiscoveryUnsupported:
+		return "unsupported"
+	default:
+		return "unknown"
+	}
+}
+
+// DiscoveryFrom reads a client's capabilities.extensions map. known is false
+// when the request carried no capabilities at all.
+//
+//	extension not declared                          -> unsupported
+//	settings not an object, or no mimeTypes key     -> unknown
+//	mimeTypes null, a string, a number, an object   -> unknown
+//	mimeTypes an array with any non-string entry    -> unknown, even beside the view type
+//	mimeTypes strings holding the view type exactly -> confirmed
+//	mimeTypes strings without it, or empty          -> unsupported
+func DiscoveryFrom(extensions map[string]any, known bool) Discovery {
+	if !known {
+		return DiscoveryUnknown
+	}
+	settings, declared := extensions[ExtensionID]
+	if !declared {
+		return DiscoveryUnsupported
+	}
+	object, _ := settings.(map[string]any)
+	var mimeTypes []string
+	switch listed := object["mimeTypes"].(type) {
+	case []string:
+		mimeTypes = listed
+	case []any:
+		mimeTypes = make([]string, 0, len(listed))
+		for _, entry := range listed {
+			mimeType, isString := entry.(string)
+			if !isString {
+				return DiscoveryUnknown
+			}
+			mimeTypes = append(mimeTypes, mimeType)
+		}
+	default:
+		return DiscoveryUnknown
+	}
+	if slices.Contains(mimeTypes, ResourceMIMEType) {
+		return DiscoveryConfirmed
+	}
+	return DiscoveryUnsupported
+}
+
+// LinksView reports whether a tool's _meta links a view, as ToolMeta writes it.
+func LinksView(meta map[string]any) bool {
+	ui, _ := meta["ui"].(map[string]any)
+	uri, _ := ui["resourceUri"].(string)
+	return uri != ""
+}
+
 type supportKey struct{}
 
 // WithSupport records what the calling client declared, for the handler of a
