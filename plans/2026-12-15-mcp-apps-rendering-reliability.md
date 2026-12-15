@@ -108,7 +108,8 @@ reproduced in headless Chrome against the pages built at `672270b6`:
 - Decision: check `self.ctx` in uPlot's init callback, draw the first frame there with `batch()`
   (uPlot otherwise draws it in a microtask past any catch), catch a throwing constructor or first
   paint, and on any of them remove what the chart put on the page and show "Not drawn" in the
-  plot's place, with `notDrawnText` saying how many series the data table shows. The legend keys
+  plot's place, with `notDrawnText` saying how many series the data table shows. Remarks on how a
+  plot is drawn (`drawingRemarks`) and the percent note show only under a drawn chart. The legend keys
   only drawn charts' series, and the zoom control hides when no chart is drawn. The color probe
   reads any failed step, a `SecurityError` from `getImageData` included, as no measurement; the
   trace ruler's measurer reads a throwing `getContext` as no canvas.
@@ -123,14 +124,17 @@ reproduced in headless Chrome against the pages built at `672270b6`:
   fires for malformed host messages, which are not drawing errors. A ResizeObserver loop notice
   has no error and is ignored.
 
-### 2026-12-15 — one live region announces a late result
+### 2026-12-15 — one live region announces a late result and unreadable entries
 
-- Decision: each view's persistent readout is the only live region that holds the late-result
-  text; `announceState` writes it only when that state changes. The visible copy is a plain
-  `.message` with no role. Lines about entries the view cannot read are `role="status"`, as a
-  SigNoz warning is.
-- Rationale: the late text was in two live regions and both were rewritten on every redraw, so a
-  theme change announced it again.
+- Decision: each view's persistent readout is the only live region that reports its state: a
+  late result, or the entries of the result it cannot read. `stateReadout` writes the readout only
+  when that state changes, and it remembers the last state rather than reading it back, because
+  tooltips and zoom also write the readout. The visible copies are for the eye: the late message
+  has no role, and the unreadable lines are `role="note"`.
+- Rationale: the late text was in two live regions, and both were rewritten on every redraw, so a
+  theme change announced it again. A `role="status"` line that every redraw rebuilds is a new live
+  region each time. The warning callouts (SigNoz warnings, the trace's "No highlights") keep their
+  `role="status"` as before.
 
 ### 2026-12-15 — page versions
 
@@ -208,10 +212,11 @@ A review reproduced these at `0c91af3c`, and each was reproduced again before it
   query and a number panel's value. The probe now reads it as no measurement.
 - The legend listed series that only a failed chart had, and a redraw that lost every canvas kept
   the zoom control. Both now follow the charts drawn.
-- The late-result text was in two live regions and was announced again on every redraw, and the
-  lines about unreadable entries had no role. See the decision above.
+- The late-result text was in two live regions and was announced again on every redraw, and
+  nothing announced the entries the view could not read. See the decision above.
 - "Not drawn" said the data table had the chart's values, but the table shows at most 12 series.
-  A percent panel's footnote described a tooltip on a plot that was not there.
+  A percent panel's footnote described a tooltip on a plot that was not there, and remarks such as
+  "drawn as lines" stayed under a chart that was not drawn.
 - Test gaps: a broken handshake hung the suite. WebSockets were seen but not blocked. A
   display-mode request passed as no ask. Waits for `.message` matched the pending text. The
   stacked colors test checked only coverage. The empty-result wording was pinned twice.
@@ -222,8 +227,8 @@ A review reproduced these at `0c91af3c`, and each was reproduced again before it
 | a client that will not read canvas pixels back still draws every chart and value | fails: the stacked chart never draws | passes |
 | a chart whose canvas fails leaves the view's other charts drawn | fails: six legend entries for three drawn series | passes |
 | a redraw that loses every canvas leaves no zoom control or legend behind | fails: "Zoomed to …Reset zoom" stays | passes |
-| a chart this client gives no canvas says so in place of the plot, … | fails: the percent footnote about the tooltip | passes |
-| series and rows the view cannot read are counted on the page, … | fails: no `role="status"` | passes |
+| a chart this client gives no canvas says so in place of the plot, … | fails: the percent footnote about the tooltip (at `7e226206`: an unstacked bar panel's "drawn as lines" remark) | passes |
+| series and rows the view cannot read are counted on the page, … | fails: no live region holds the unread text (at `7e226206`: a theme change adds its `role="status"` line again) | passes |
 | a result that does not come is called late, … (chart) and a host that connects and sends no result … (trace) | fail: the late text is in two live regions; a theme or locale change rewrites the readout twice and adds a live region | pass |
 
 `notDrawnText` is pinned in `model.test.ts`. The browser tests take the not-drawn, empty, and
@@ -239,18 +244,21 @@ Scratch proofs, not committed:
   and the server saw 0 connections. Under the old harness the server saw 2.
 - A `ui/request-display-mode` posted from the view is reported as an ask of the host.
 - With every result reaching the host 300 ms after the test sent it, the 21 browser tests pass.
-  The old tests fail 3 cases, asserting against "Running the query…".
+  The old tests fail 3 cases: two chart cases assert against "Running the query…", and one trace
+  case against "Reading the trace…".
 - Every stacked fill forced to black, built into a scratch copy, leaves 0 band-colored pixels in
   both frames and both panels. The new test fails; the old one passed.
 
 Each ordinary series is now parsed once (`readListed`). The model tests cover the unread
 counts.
 
-Checks at `7e226206` (`GOTOOLCHAIN=go1.26.11`): `make check-fmt lint check-build test-race
+Checks at `36dc3c41` (`GOTOOLCHAIN=go1.26.11`): `make check-fmt lint check-build test-race
 check-guardrails check-apps check-apps-browser check-e2e-style check-repo-docs` pass (lint 0 issues,
 19 guarded tests, 21 browser tests), and `npm --prefix mcp-apps test` passes 121 tests. The 21
-browser tests ran 5 times in a row, all passing, 7.23 to 7.35 s a run including Chrome's launch;
-the slowest test took 1.42 s.
+browser tests ran 5 times in a row, all passing, 11.36 to 12.18 s a run including Chrome's launch;
+the slowest test (the no-canvas one, which now draws 4 more pages) took 2.83 s. Other apps kept the
+machine's load average near 6 and every test ran about 1.5 times slower than before. At `7e226206`,
+on a quieter machine, 5 runs took 7.23 to 7.35 s and the slowest test 1.42 s.
 
 ## Outcome
 
