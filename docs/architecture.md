@@ -326,8 +326,9 @@ lists that display mode. The model that turns a result into what the page draws 
 TypeScript tested with `node --test`: the chart's against results captured from SigNoz, the
 trace's against synthetic span list items in the shape SigNoz returns. `tests/e2e/tests/` has
 `test_render_chart.py`, `test_render_panel.py`, and `test_render_trace.py`, which check the
-fields the views read against the pinned release. A host may cache a page by its URI, so each
-change to it ships under the next `chart-vN.html` or `trace-vN.html`.
+fields the views read against the pinned release. For these two pages, `resources/read` sets
+`ttlMs` to 86,400,000 so hosts can reuse the HTML for 24 hours. Each revision gets a new
+`chart-vN.html` or `trace-vN.html` URI. Tool results have no such cache hint.
 
 `signoz_render_trace` (`internal/handler/tools/trace_render.go`) reads the trace detail routes
 that `signoz_get_trace_details` reads, through the same client functions and helpers

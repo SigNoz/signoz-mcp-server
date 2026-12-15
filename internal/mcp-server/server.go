@@ -504,6 +504,17 @@ func (m *MCPServer) newSDKServer() *mcp.Server {
 			// An extension is in use only when both sides declare it.
 			Extensions: map[string]any{mcpapps.ExtensionID: map[string]any{}},
 		},
+		SetCacheable: func(_ context.Context, req mcp.Request, cache *mcp.Cacheable) {
+			read, ok := req.(*mcp.ReadResourceRequest)
+			if !ok {
+				return
+			}
+			// The embedded pages change URI on each revision. Live data arrives separately in tool results.
+			switch read.Params.URI {
+			case mcpapps.ChartResourceURI, mcpapps.TraceResourceURI:
+				cache.TTLMs = int((24 * time.Hour).Milliseconds())
+			}
+		},
 	})
 	s.AddReceivingMiddleware(m.receivingMiddleware(
 		func(name string) bool { return m.handler != nil && m.handler.HasRegisteredTool(s, name) },
