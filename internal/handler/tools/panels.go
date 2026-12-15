@@ -1160,12 +1160,13 @@ func fitListRows(result panelResult, page panelRowPage, most int) (panelResult, 
 	room := traceResultLimit - traceNoteRoom - traceNoteRoom/6 - clientLen(encodeJSON(result))
 	var cut traceCuts
 	shown, size, omitted, previewCut := 0, 0, 0, 0
-rows:
+	full := false
 	for at, entry := range lists {
 		var kept []any
 		for i, row := range entry.rows {
 			if shown >= most {
-				break rows
+				full = true
+				break
 			}
 			if keep != nil {
 				row = projectListRow(row, keep)
@@ -1177,10 +1178,8 @@ rows:
 			rowSize := clientLen(encodeJSON(row)) + 1
 			if size+rowSize > room {
 				if shown > 0 {
-					if entry.query != nil && kept != nil {
-						entry.query["rows"] = kept
-					}
-					break rows
+					full = true
+					break
 				}
 				row, rowCuts, previewCut, omitted = fitListPreview(whole, path, room, identity)
 				rowSize = clientLen(encodeJSON(row)) + 1
@@ -1190,8 +1189,12 @@ rows:
 			kept = append(kept, row)
 			shown++
 		}
+		// The rows kept so far are saved before the loop ends, whichever limit ended it.
 		if entry.query != nil && kept != nil {
 			entry.query["rows"] = kept
+		}
+		if full {
+			break
 		}
 	}
 	result.Result = encodeJSON(envelope)
@@ -1260,10 +1263,12 @@ func identityWords(signal string, columns []string) string {
 }
 
 // projectListRow lays a row out as the SigNoz UI's prepareRawTable does before
-// it applies the panel's columns: the record with the children of its maps
-// lifted one level over its own fields, the maps in name order (the order
-// SigNoz writes a record's keys in), and the row's timestamp under the
-// record's own. It keeps the fields keep names.
+// it applies the panel's columns: the children of the record's maps lifted one
+// level, the maps in name order (the order SigNoz writes a record's keys in),
+// beside the record's own fields and the row's timestamp. Unlike the UI, a
+// field of the record wins over a map's child of the same name: a span's name
+// is not its scope's, and an attribute named id does not name the record. It
+// keeps the fields keep names.
 func projectListRow(row any, keep []string) any {
 	obj, ok := row.(map[string]any)
 	if !ok {
@@ -1271,15 +1276,15 @@ func projectListRow(row any, keep []string) any {
 	}
 	record, _ := obj["data"].(map[string]any)
 	flat := make(map[string]any, len(record)+1)
-	if stamp, ok := obj["timestamp"]; ok && stamp != nil && stamp != "" {
-		flat["timestamp"] = stamp
-	}
-	maps.Copy(flat, record)
 	for _, key := range slices.Sorted(maps.Keys(record)) {
 		if children, ok := record[key].(map[string]any); ok {
 			maps.Copy(flat, children)
 		}
 	}
+	if stamp, ok := obj["timestamp"]; ok && stamp != nil && stamp != "" {
+		flat["timestamp"] = stamp
+	}
+	maps.Copy(flat, record)
 	data := make(map[string]any, len(keep))
 	for _, name := range keep {
 		if value, ok := flat[name]; ok {

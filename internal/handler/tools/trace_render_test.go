@@ -623,6 +623,37 @@ func TestRenderTrace_WarnsWhenTheViewCannotReadTheResult(t *testing.T) {
 			require.Equal(t, tc.wantWarn, strings.Contains(logs.String(), traceRenderDriftMarker), logs.String())
 		})
 	}
+
+	// Around a span, the view also reads the span itself, and the trace's span count comes from the summary.
+	uncounted := fixtureData(t, "summary.json")
+	delete(uncounted, "totalSpansCount")
+	unnamed := fixtureData(t, "span.json")
+	delete(unnamed, "span_id")
+	spans := testTraceBase + "/spans/" + testSpanID
+	empty := traceJSON(map[string]any{"total": 0, "items": []any{}})
+	for _, tc := range []struct {
+		name     string
+		summary  traceRoute
+		span     traceRoute
+		wantWarn bool
+	}{
+		{"recorded responses around a span", traceFixture(t, "summary.json"), traceFixture(t, "span.json"), false},
+		{"a summary without the trace's span count", traceJSON(uncounted), traceFixture(t, "span.json"), true},
+		{"a focused span without its id", traceFixture(t, "summary.json"), traceJSON(unnamed), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server, _, logs := renderTraceServer(t, map[string]traceRoute{testTraceBase + "/summary": tc.summary, spans: tc.span, spans + "/ancestors": empty, spans + "/descendants": empty})
+
+			result, payload := renderTrace(t, testCtx(), server, map[string]any{"traceId": testTraceID, "spanId": testSpanID})
+
+			require.False(t, result.IsError, allTextBlocks(result))
+			require.Equal(t, tc.wantWarn, strings.Contains(logs.String(), traceRenderDriftMarker), logs.String())
+			if tc.name == "a summary without the trace's span count" {
+				require.NotContains(t, payload, "traceSpanCount", "an absent count is not reported as zero")
+				require.NotContains(t, allTextBlocks(result), "the trace has")
+			}
+		})
+	}
 }
 
 func mustJSON(t *testing.T, value any) string {

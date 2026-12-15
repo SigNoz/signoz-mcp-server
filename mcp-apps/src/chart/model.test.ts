@@ -700,6 +700,13 @@ test("a saved gap duration draws lines across shorter gaps only, and never acros
 	assert.deepEqual(first.isolated, [9]);
 	assert.deepEqual(second.isolated, [8]);
 
+	// Where the other series' value is beside empty buckets, the whole stretch is a break:
+	// uPlot would clip only around the bucket itself and leave both ends of the line drawn.
+	const sparse = plotPanel(savedLines({ spanGaps: { fillOnlyBelow: true, fillLessThan: "5m" } }, [[0, 4], [2]]));
+	assert.deepEqual(sparse.series[0].values, [10, null, null, null, 10]);
+	assert.deepEqual(sparse.series[0].isolated, [0, 4]);
+	assert.deepEqual(sparse.series[1].values, [null, null, 9, null, null]);
+
 	// A duration under one bucket would break the line at every value, so it is raised to the step.
 	const short = savedLines({ spanGaps: { fillOnlyBelow: true, fillLessThan: "30s" } }, buckets);
 	assert.equal(short.line?.spans, 60);
@@ -1803,6 +1810,13 @@ test("a list panel that saves no columns shows every column its rows have; one w
 		["b", "", "", "t1"],
 	);
 	assert.equal(buildView({}, listResult("logs", ["body"], [])).kind, "empty");
+
+	// A field of the record wins over a map's child of the same name: a span's name is not its scope's.
+	const span = list(buildView({}, listResult("traces", ["name", "service.name"], [{ data: { name: "POST /charge", scope: { name: "payment-lib" }, resources_string: { "service.name": "payment-svc" } } }])));
+	assert.deepEqual(
+		span.rows[0].map((cell) => listCellText(cell, {})),
+		["POST /charge", "payment-svc"],
+	);
 
 	// A first row too long for the result is a preview, and the list says so.
 	const preview = list(buildView({}, listResult("logs", [], [{ data: { id: "1", body: "a" } }], { hasMore: false, rowsReturned: 1, rowsShown: 1, limit: 25, firstRowOmittedFields: 60 })));

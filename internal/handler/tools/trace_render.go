@@ -258,8 +258,16 @@ func (h *Handler) renderTraceAroundSpan(ctx context.Context, client signozclient
 	}
 
 	base := map[string]any{"traceId": call.traceID, "summary": call.summary, "spanId": call.spanID, "ancestorCount": ancestorCount, "descendantCount": descendantCount}
-	if count, _, valid := looseInt(call.summary["totalSpansCount"]); valid && count >= 0 {
+	// The trace's span count is the summary's, and is left out when the summary gives none.
+	beside := "Spans beside this path are not loaded."
+	count, present, valid := looseInt(call.summary["totalSpansCount"])
+	counted := present && valid && count >= 0
+	if counted {
 		base["traceSpanCount"] = count
+		beside = fmt.Sprintf("Spans beside this path are not loaded; the trace has %d spans.", count)
+	}
+	if named := jsonKind(span["span_id"]) == "string"; !counted || !named {
+		h.logger.WarnContext(ctx, traceRenderDriftMarker, slog.String("traceId", call.traceID), slog.Bool("spanCount", counted), slog.Bool("focusedSpan", named))
 	}
 	original := encodeJSON(span)
 
@@ -282,7 +290,7 @@ func (h *Handler) renderTraceAroundSpan(ctx context.Context, client signozclient
 		case descendantCount == 0:
 			holds = "items is empty: no span is below it"
 		}
-		words := fmt.Sprintf("span holds span %s, ancestors its parents from the root down, and %s. Spans beside this path are not loaded; the trace has %v spans.", call.spanID, holds, call.summary["totalSpansCount"])
+		words := fmt.Sprintf("span holds span %s, ancestors its parents from the root down, and %s. %s", call.spanID, holds, beside)
 		switch {
 		case len(parentItems) == 0 && ancestorCount > 0:
 			words += fmt.Sprintf(" ancestors is empty: SigNoz reported %d parents but listed none.", ancestorCount)

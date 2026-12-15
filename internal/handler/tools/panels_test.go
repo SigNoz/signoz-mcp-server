@@ -690,10 +690,18 @@ func TestRenderPanel_ListPanelStaysWithinTheSizeLimitWithItsNotes(t *testing.T) 
 	require.LessOrEqual(t, traceResultSize(result), traceResultLimit, "the notes pushed the result over the limit")
 	require.Contains(t, allTextBlocks(result), "Each row holds the panel's columns (app.0.")
 	var payload struct {
+		Result struct {
+			Data struct {
+				Data struct {
+					Results []struct{ Rows []any }
+				}
+			}
+		}
 		Pagination struct{ RowsShown, NextOffset int }
 	}
 	require.NoError(t, json.Unmarshal([]byte(textContent(t, result)), &payload))
 	require.Positive(t, payload.Pagination.RowsShown)
+	require.Len(t, payload.Result.Data.Data.Results[0].Rows, payload.Pagination.RowsShown, "the rows counted as shown are in the result")
 	require.Equal(t, payload.Pagination.RowsShown, payload.Pagination.NextOffset)
 }
 
@@ -703,7 +711,8 @@ func TestRenderPanel_ListPanelStaysWithinTheSizeLimitWithItsNotes(t *testing.T) 
 // as saved, without the columns, and the result keeps it to read whole records.
 func TestRenderPanel_ListPanelRowsHoldThePanelsColumns(t *testing.T) {
 	// One log record with 96 attributes of 620 characters, which did not fit a result whole.
-	attributes := map[string]string{"service.name": "attribute-svc"}
+	// The record's own fields win over an attribute of the same name: an attribute named id does not name the record.
+	attributes := map[string]string{"service.name": "attribute-svc", "id": "invoice-123", "timestamp": "yesterday", "body": "an attribute"}
 	for i := range 96 {
 		attributes[fmt.Sprintf("attr.%02d", i)] = strings.Repeat("x", 620)
 	}
@@ -739,8 +748,8 @@ func TestRenderPanel_ListPanelRowsHoldThePanelsColumns(t *testing.T) {
 	require.Equal(t, (*bodies)[0], payload.Query)
 	require.Contains(t, structuredNotes(t, result), "Each row holds the panel's columns (timestamp, service.name, severity_text, body) and the record's id, not the whole record. signoz_execute_builder_query with this result's query returns whole records.")
 
-	// A traces list keeps its spans' trace and span ids.
-	spans := `{"status":"success","data":{"type":"raw","meta":{},"data":{"results":[{"queryName":"A","nextCursor":"","rows":[{"timestamp":"2026-12-06T16:58:00Z","data":{"trace_id":"4bf92f35","span_id":"00f067aa","name":"POST /charge","duration_nano":250000000,"kind_string":"Server","resources_string":{"service.name":"payment-svc"},"response_status_code":"402","attributes_string":{"http.request.body":"{}"}}}]}]}}}`
+	// A traces list keeps its spans' trace and span ids, and a span's name is not its scope's.
+	spans := `{"status":"success","data":{"type":"raw","meta":{},"data":{"results":[{"queryName":"A","nextCursor":"","rows":[{"timestamp":"2026-12-06T16:58:00Z","data":{"trace_id":"4bf92f35","span_id":"00f067aa","name":"POST /charge","duration_nano":250000000,"kind_string":"Server","resources_string":{"service.name":"payment-svc"},"response_status_code":"402","attributes_string":{"http.request.body":"{}"},"scope":{"name":"payment-lib"}}}]}]}}}`
 	_, traced, _ := panelCatalogAnswering(t, dashboard, spans)
 	result = renderPanel(t, traced, panelArguments("slow-spans", ""))
 	require.False(t, result.IsError, allTextBlocks(result))

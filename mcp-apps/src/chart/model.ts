@@ -695,6 +695,26 @@ export function plotPanel(panel: Panel, hidden: ReadonlySet<string> = new Set())
 		}
 	}
 
+	// uPlot clips a break from the time before a run of nulls to the time after it,
+	// and draws through an undefined. A run of missing values that holds a break is
+	// one throughout, or the two ends of the line across it would stay drawn.
+	if (line && spans !== "all") {
+		for (const row of rows) {
+			for (let start = 0; start < row.length; ) {
+				let end = start;
+				let breaks = false;
+				while (end < row.length && typeof row[end] !== "number") {
+					breaks ||= row[end] === null;
+					end += 1;
+				}
+				if (breaks) {
+					row.fill(null, start, end);
+				}
+				start = end + 1;
+			}
+		}
+	}
+
 	let fill: PlotFill = { kind: "none" };
 	if (line && line.fill !== "none") {
 		// An area chart panel always has line options. Areas that are not stacked overlap, so
@@ -2203,7 +2223,8 @@ function bodyText(value: unknown): string {
  * ListPanel/columns.tsx): the first result with rows; each row's data with the
  * children of its maps (resources_string, attributes_string, ...) lifted up a
  * level; the panel's saved columns, or every column the rows have; and the
- * timestamp first.
+ * timestamp first. Unlike the UI, a field of the record wins over a map's child
+ * of the same name: a span's name is not its scope's.
  */
 function buildListView(saved: Saved, pagination: Json | null, data: Json, warnings: string[], notes: string[]): View {
 	const title = saved.title || "List";
@@ -2215,9 +2236,14 @@ function buildListView(saved: Saved, pagination: Json | null, data: Json, warnin
 		.map((row) => {
 			const record = isObject(row.data) ? row.data : {};
 			const flat: Json = { ...(row.timestamp ? { timestamp: row.timestamp } : {}), ...record };
+			const own = new Set(Object.keys(flat));
 			for (const value of Object.values(record)) {
 				if (isObject(value)) {
-					Object.assign(flat, value);
+					for (const [name, child] of Object.entries(value)) {
+						if (!own.has(name)) {
+							flat[name] = child;
+						}
+					}
 				}
 			}
 			return flat;
