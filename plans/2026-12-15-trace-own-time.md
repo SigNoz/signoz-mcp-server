@@ -11,13 +11,14 @@ used that total to answer a question that excluded waits on other services.
 
 ## Approach
 
-Define own time in the view description. To estimate local work, filter out Client
-and Producer spans and sum the remaining spans' own time per service across pages.
+Define own time in the view description. For estimated local work, compare
+`ownTimeExcludingOutboundNano` across services in the overview. When that field
+is absent, exclude Client and Producer spans and sum span own time across pages.
 
 ## Files to Modify
 
-- `internal/handler/tools/query_param_descriptions.go`, `internal/mcp-server/testdata/wire-catalog/tools-list.json` and `README.md` explain the filter.
-- `tests/fixtures/telemetry.py` and `tests/e2e/tests/test_trace_fields.py` verify it on a caller and a callee.
+- `internal/handler/tools/query_param_descriptions.go`, `internal/mcp-server/testdata/wire-catalog/tools-list.json` and `README.md` explain both paths.
+- `tests/fixtures/telemetry.py` and `tests/e2e/tests/test_trace_fields.py` verify the fallback on a caller and a callee.
 
 ## Key Decisions
 
@@ -26,9 +27,12 @@ and Producer spans and sum the remaining spans' own time per service across page
 The same overview request serves both questions, so OUT-7 calls for guidance in the
 description only. Omit the grouped `time_spent` view when summing individual spans.
 Excluding outbound spans can discard local processing, so describe the result as an estimate.
+The overview already forwards service fields. Keep the fallback for the pinned
+release and treat a reported zero as a valid value.
 
 ## Reference Links
 
+- [Trace highlights change](https://github.com/SigNoz/signoz/pull/13955)
 - [SigNoz service aggregation](https://github.com/SigNoz/signoz/blob/v0.154.0/pkg/types/spantypes/trace_skeleton.go#L279-L299)
 - [MCP guidance](../docs/mcp-best-practices.md)
 
@@ -37,19 +41,28 @@ Excluding outbound spans can discard local processing, so describe the result as
 `make ci` and the focused trace e2e passed on SigNoz v0.154.0. The caller's total
 fell from 20 to 10 ms after filtering. The callee retained 15 ms.
 
-EVL-1 compared `389d190` with the final description (blob `81635f6e` on `f16c1e2`).
-Claude Code 2.1.347 loaded tools on demand. Haiku 5.5 and Sonnet 5.5 at medium
-effort each ran three fresh sessions per prompt and build, alternating builds.
-All 36 answers were graded manually on one reconstructed 32-span trace on
-SigNoz v0.154.0. The trace fit one page. No runs were excluded.
+The initial EVL-1 run on a 32-span synthetic trace on v0.154.0 compared the
+original description (`389d190`) with the filter alone (`397aace`). Correct answers to the indirect
+question rose from 0/6 to 6/6. Both controls scored 6/6 on both builds.
 
-| Question | Expected | Before | After | Mean turns |
-| --- | --- | --- | --- | --- |
-| How long did checkout spend on its payment call beyond payment's own duration? | 15.5 ms | 6/6 | 6/6 | 3 to 3 |
-| Which service has the most own time excluding Client and Producer spans? | email, 45.1 ms | 6/6 | 6/6 | 3 to 3 |
-| Which service spent the most time on its own work, excluding waits on other services? | email | 0/6 | 6/6 | 3.67 to 4 |
+For the larger comparison, three builds of `49f3895` differed only in the
+registered view description. They used the original text from `389d190`, the
+filter recipe (source blob `81635f6e`) and the overview guidance (source blob
+`1f895cec`). All used SigNoz `efa238189` and a synthetic trace
+with 1,033 spans across 12 services. Claude Code 2.1.347 loaded tools on demand.
+Haiku 5.5 and Sonnet 5.5 each ran three fresh sessions per prompt and build,
+alternating builds. All 54 answers were graded manually. None hit the ten-turn limit.
+
+| Question | Expected | Original | Filter | Overview | Mean turns in build order |
+| --- | --- | --- | --- | --- | --- |
+| How long did checkout spend on its payment call beyond payment's own duration? | 15.5 ms | 6/6 | 6/6 | 6/6 | 3 / 3.17 / 3 |
+| Which service has the most own time excluding Client and Producer spans? | email, 45.1 ms | 6/6 | 6/6 | 6/6 | 4 / 3.5 / 3 |
+| Which services did the trace visit and which did the most work excluding waits? | All 12 services, email | 3/6 | 6/6 | 6/6 | 3.5 / 4 / 3 |
 
 ## Outcome
 
-All six sessions used the filter for the indirect question and identified email.
-The overview and the backend calculation remain unchanged.
+All six sessions with the new guidance answered the indirect question from one
+overview call. Sessions with the filter recipe read the overview and the first
+filtered page. Reading all 1,017 matching spans took 22 calls in a separate
+check. Their per-service sums matched the overview. Very large service lists
+can still require multiple windows.
