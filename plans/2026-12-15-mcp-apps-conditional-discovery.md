@@ -103,7 +103,8 @@ discovery:
   - `mimeTypes` strings holding the view type exactly: confirmed;
   - `mimeTypes` strings without it, or empty: unsupported.
 - Rationale: entries are validated before the view type is looked for, so a malformed list never
-  confirms and never hides. Matching is exact, as the MCP Apps specification defines one MIME type
+  confirms and never hides. Capabilities arrive decoded from JSON, so a list is always `[]any`; a
+  Go-typed `[]string` built in-process reads as unknown. Matching is exact, as the MCP Apps specification defines one MIME type
   and hosts compare it as a string; `TEXT/HTML;PROFILE=MCP-APP` or `text/html; profile=mcp-app`
   counts as a list without the view type (unsupported).
 - Alternatives rejected: counting a missing `mimeTypes` as support, which `SupportFrom` does for
@@ -176,7 +177,10 @@ discovery:
   - `protocol_matrix_test.go` and `scripts/test-mcp-protocol.sh` send `capabilities: {}` and now
     list 48 tools on stdio and on modern HTTP; they assert only that the catalog is usable and
     that `signoz_search_docs` is listed, so they still pass and lose no coverage the new matrix
-    lacks. The script's Inspector HTTP calls carry no capabilities on tools/list.
+    lacks. The script's Inspector HTTP calls speak 2025-11-25, so their tools/list carries no
+    capabilities and lists all tools.
+  - The conformance client sends `{sampling, elicitation, roots}`, so its 2026-07-28 `tools-list`
+    scenario runs as an unsupported client; it checks the shape of the list, not its contents.
   - The e2e Python client (mcp 2.2.0) initializes on 2025-11-25 over stateless HTTP and then
     sends no capabilities, so its tools/list (used to validate output schemas) lists all
     tools; its direct render-tool calls are unaffected. No e2e test asserts a listing.
@@ -198,15 +202,60 @@ discovery:
 
 ## Verification
 
+Tests (all through the real server, asserting what a client receives):
+
 - `TestAppsDiscovery_FollowsWhatTheClientDeclared`: stdio and stateless HTTP, 2025-11-25 and
-  2026-07-28, ten declarations; instructions, the tool list and each tool's JSON, and a
-  `signoz_render_chart` call.
+  2026-07-28, 15 declarations (no capabilities object only on 2025-11-25). Checks the
+  instructions (the base text byte for byte, or the routing line and the three names), the tool
+  list and each listed tool's JSON against the unfiltered listing, and a `signoz_render_chart`
+  call.
 - `TestAppsDiscovery_RoutingLineOnlyReachesClientsThatListTheTools`: the invariant over 17
-  declarations.
-- `TestAppsDiscovery_InterleavedClientsEachGetTheirOwn`: two stdio sessions and concurrent
-  stateless requests on one server.
-- `TestAppsDiscovery_HiddenToolsKeepTheCursorChainWhole`, `TestAppsDiscovery_ShapedResultsAreNotPubliclyCacheable`,
-  `TestDiscoveryTelemetryRecordsTheDeclaredAppsState`.
+  declarations on stdio 2025-11-25 and stateless HTTP 2026-07-28; fails if no declaration
+  reached the routing line.
+- `TestAppsDiscovery_InterleavedClientsEachGetTheirOwn`: two stdio sessions on one server,
+  interleaved, and 40 concurrent stateless requests; the catalog is unchanged afterwards.
+- `TestAppsDiscovery_HiddenToolsKeepTheCursorChainWhole`: page sizes 1, 2, 3, 5, and 128; with
+  one tool per page an unsupported client gets empty pages that still continue.
+- `TestAppsDiscovery_ShapedResultsAreNotPubliclyCacheable`, `TestDiscoveryTelemetryRecordsTheDeclaredAppsState`.
+- Changed: `TestGuardrail_WireContractBudgets` measures both texts (4,095 and 4,091 bytes,
+  preambles 510).
+
+Each behavior was undone once and a named test failed:
+
+| Mutation | Failing test |
+| --- | --- |
+| missing or non-list `mimeTypes` read as confirmed or as an empty list | `FollowsWhatTheClientDeclared` |
+| non-string entries skipped | `FollowsWhatTheClientDeclared` |
+| undeclared extension read as unknown | `FollowsWhatTheClientDeclared`, `HiddenToolsKeepTheCursorChainWhole`, `InterleavedClientsEachGetTheirOwn` |
+| view type matched case-insensitively, or ignoring spaces | `FollowsWhatTheClientDeclared` |
+| unknown clients lose the tools | `FollowsWhatTheClientDeclared`, `InterleavedClientsEachGetTheirOwn`, `TestGuardrail_WireCatalogGoldens` |
+| unknown clients get the routing line | `FollowsWhatTheClientDeclared` |
+| unsupported clients get the routing line | `FollowsWhatTheClientDeclared`, `InterleavedClientsEachGetTheirOwn`, `RoutingLineOnlyReachesClientsThatListTheTools` |
+| confirmed clients lose the tools | `RoutingLineOnlyReachesClientsThatListTheTools` |
+| `initialize` read from the session instead of its params | `FollowsWhatTheClientDeclared`, `InterleavedClientsEachGetTheirOwn` |
+| the variant without the routing line | `FollowsWhatTheClientDeclared`, `InterleavedClientsEachGetTheirOwn`, `RoutingLineOnlyReachesClientsThatListTheTools` |
+| the variant keeps both sentences (4,210 bytes) | `TestGuardrail_WireContractBudgets` |
+| the base text loses a sentence the variant removes | package init panics, so every test of `internal/mcp-server` fails |
+| public cache scope | `ShapedResultsAreNotPubliclyCacheable`, `HiddenToolsKeepTheCursorChainWhole`, `TestGuardrail_WireCatalogGoldens`, `TestProductionHTTPProtocolLifecycleMatrix` |
+| a filtered page drops its `nextCursor` | `HiddenToolsKeepTheCursorChainWhole` |
+| tools/call refused for an unsupported client | `FollowsWhatTheClientDeclared` |
+| one shaped tools/list shared across requests | `InterleavedClientsEachGetTheirOwn` |
+| the filter writes to a registered tool | `FollowsWhatTheClientDeclared` |
+| no state on the span, on `mcp.method.calls`, or on the initialize event | `TestDiscoveryTelemetryRecordsTheDeclaredAppsState` |
+
+Checks: `make check-fmt lint check-build test-race check-guardrails check-apps check-e2e-style
+check-repo-docs check-protocol check-conformance` pass with `GOTOOLCHAIN=go1.26.11`. The
+conformance `caching` scenario (2026-07-28) accepts `cacheScope: "private"`. Its client sends
+`{sampling, elicitation, roots}` without the UI extension, so its 2026-07-28 `tools-list`
+scenario runs as an unsupported client and passes with 48 tools. The Inspector speaks
+2025-11-25, so its stateless tools/list is unknown and lists all 51.
+
+A stdio smoke of the built binary: a confirmed client gets 4,095 bytes of instructions with the
+routing line and 51 tools; a client that sent `capabilities: {}` gets 4,091 bytes and 48 tools;
+both lists carry `cacheScope: "private"`. The base build gives both 4,091 bytes, 51 tools, and
+`public`.
+
+The e2e suite was not run here (no Docker).
 
 ### EVL-1/EVL-2
 
