@@ -271,8 +271,9 @@ A scheduled fallback skips page requests when the sitemap hash matches the curre
 If the hash changes, it conditionally revalidates each unique sitemap URL. A forced refresh
 can still fetch pages on a matching hash. Both paths use the same index rebuild thresholds.
 
-The search index builds in bounded batches (`indexBatchSize`) so a refresh stays inside the
-memory budget `TestGuardrail_DocsIndexBuildPeakHeap` enforces.
+The search index builds in bounded batches (`indexBatchSize`). Its in-memory segments retain their
+backing buffers, so the segment size estimate bounds their extra capacity, and
+`TestGuardrail_DocsIndexBuildPeakHeap` holds a refresh inside its memory budget.
 
 ## Resource browser links
 

@@ -25,6 +25,10 @@ contracts.
   `signoz://*/examples` resources (`tools/specgen/specgen.py`). Takes several minutes and needs a
   `gh` login that can read SigNoz/skaff; `make gen-spec` regenerates only the schemas and
   examples and needs neither. `make gen-check` fails when any committed generated file is stale.
+- `make apps`: rebuild the MCP Apps views in `internal/mcpapps/assets/` from `mcp-apps/`. They are
+  embedded in the binary; never hand-edit them. Commit the rebuilt file with the source change, and
+  update its `size`, `serializedLength`, and `sha256` in the wire catalog (`mcp-apps/README.md`).
+  `make check-apps` type-checks and tests the views and fails when the committed build is stale.
 - `make check-repo-docs READY=1`: the plan rules CI applies once a PR leaves draft.
 
 ## Tests
@@ -172,7 +176,8 @@ copying an existing resource's shape over hand-crafting one.
 
 - For non-trivial or multi-session work, check `plans/` and follow `plans/README.md`: one
   `plans/YYYY-MM-DD-<slug>.md` per change (`make plan SLUG=<slug>` creates it), committed with
-  the implementation, with no separate context log. Current code, tests, schemas, and `docs/` take precedence over plans.
+  the implementation, with no separate context log. Current code, tests, schemas, and `docs/`
+  take precedence over plans.
 - Before a PR leaves draft, mark its plan `Done` with the outcome and verification results, or
   explain in Outcome why it merges incomplete. The `checks / repo-docs` job fails ready PRs
   otherwise.
