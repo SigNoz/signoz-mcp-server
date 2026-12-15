@@ -1,6 +1,6 @@
 # Plan: mcp-apps-rendering-reliability
 
-Status: In Progress
+Status: Done
 Issue:
 PR: https://github.com/SigNoz/signoz-mcp-server/pull/515
 
@@ -262,4 +262,32 @@ on a quieter machine, 5 runs took 7.23 to 7.35 s and the slowest test 1.42 s.
 
 ## Outcome
 
-In progress: the implementation and its verification are above; the owner completes this plan.
+Done in SigNoz/signoz-mcp-server#515. The four failures reproduced against the pages of
+SigNoz/signoz-mcp-server#512 each end in a visible message, an uncaught error ends in the
+last-resort message, and 21 browser tests draw the committed pages. No tool, parameter, result,
+or description changed; SigNoz/agent-skills needs no companion change. Nothing is sent anywhere.
+
+- CI: the `checks / apps` job ran the suite on the Ubuntu runner's Chrome, 18 of 18 on the first
+  head and 21 of 21 in 38 s on the head with the review fixes, against about 11 s locally. The PR
+  was opened against `main` for those runs, because PR checks run only there, and was then
+  retargeted to the branch of SigNoz/signoz-mcp-server#512.
+- Review: GPT-6.3 Astra on xhigh, two passes. The first found twelve problems, all real and all
+  fixed (the section above). The second found the fixes sound for the first paint, the color
+  probe, the handshake bound, the waits, WebSockets, display-mode asks, and the late notice, and
+  raised eight more cases. They are left as follow-ups, because each needs a second failure on
+  top of the first or a fault injected after the chart has drawn, and the last-resort message
+  already covers an error in a later repaint:
+  - a canvas method that starts throwing after the first paint leaves that chart blank under the
+    last-resort message, and does not recover;
+  - a series hidden in one chart, then another chart losing its canvas on a theme change, leaves
+    the first with no legend button to show it again;
+  - with one chart failed and another on wider buckets, a drag over only the failed chart's
+    buckets zooms the other to an empty range;
+  - a result that arrives after the late notice clears the announcement without saying it came;
+  - a second, different result in one view can leave the first's keyboard readout in place;
+  - the stacked-fill test does not catch two bands swapping colors;
+  - with more series than the chart draws and no canvas, the "12 of its N series" count is of the
+    drawn series, not of all returned, and a color caption counts a failed chart's colors.
+
+Not verified: no production host drew these pages, and the test host applies no content security
+policy.
