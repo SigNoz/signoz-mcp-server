@@ -254,30 +254,7 @@ func TestIntegration_ListToolsInputSchemasAreOpenAPICompatible(t *testing.T) {
 }
 
 func TestIntegration_AllToolsExposeSearchContext(t *testing.T) {
-	s := buildTestServer(t)
-	ctx := context.Background()
-
-	c, err := newIntegrationClient(t, s)
-	if err != nil {
-		t.Fatalf("failed to create in-process client: %v", err)
-	}
-
-	if _, err := c.Initialize(ctx, &mcp.InitializeParams{
-		ProtocolVersion: "2025-11-25",
-		ClientInfo: &mcp.Implementation{
-			Name:    "test-client",
-			Version: version.Version,
-		},
-	}); err != nil {
-		t.Fatalf("Initialize failed: %v", err)
-	}
-
-	toolsResult, err := c.ListTools(ctx, &mcp.ListToolsParams{})
-	if err != nil {
-		t.Fatalf("ListTools failed: %v", err)
-	}
-
-	for _, tool := range toolsResult.Tools {
+	for _, tool := range listCatalogTools(t) {
 		schema := inputSchema(t, tool)
 		properties := schemaProperties(t, tool.Name, schema)
 		searchContext, ok := properties["searchContext"].(map[string]any)

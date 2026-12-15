@@ -29,7 +29,7 @@ in that decision stay removed.
 | `docs/mcp-best-practices.md` | 28,160 | 23,636 / 32,496 (main's text plus partly-checked notes) | section 11 PR checklist (a restatement of the rule IDs), SCH-5 schema mechanics, OUT-6 mechanics, CMP-6 tested transport facts | SCH-5 shape (tests), OUT-6 path (`TestGuardrail_StructuredResultNotesGoThroughAppendNotes`), CMP-3 README/manifest sync (tests) | SUR, SCH, DSC, RES, OUT, ERR, SEC, CMP, EVL rubric |
 | `docs/testing.md` | 20,620 | 8,950 / 20,620 (restored) | long narrative on test readers, duplicated layer prose | none new (judgment doc) | three questions, construction before detection, layer table, bad-test catalogue, drift pins, six questions |
 | `docs/client-visible-writing-style.md` | 3,613 | 1,817 / 4,002 (restored, plus the lint's scope) | the `grep -n '—'` tip | em dashes, banned words, empty phrases, SigNoz versions (`TestGuardrail_ClientVisibleTextStyle`) | rhetoric, concreteness, voice, formatting, concept handles |
-| `docs/architecture.md` | 17,493 | 17,388 / 17,631 (code constants removed) | SDK version (x2), cache size and TTL, 64 MiB cap, 16 MiB frame and nesting limits, batch sizes, cache durations, the list of three hand-written routes | hand-written routes (`TestGuardrail_HandWrittenUpstreamRoutesAreAllowlisted`) | diagrams and design rationale |
+| `docs/architecture.md` | 17,493 | 17,388 / 21,732 (code constants removed; includes main's MCP Apps section) | SDK version (x2), cache size and TTL, 64 MiB cap, 16 MiB frame and nesting limits, batch sizes, cache durations, the list of three hand-written routes | hand-written routes (`TestGuardrail_HandWrittenUpstreamRoutesAreAllowlisted`) | diagrams and design rationale |
 | `guardrails/README.md` | 7,606 | 2,434 / 8,221 (restored; scenarios and CLI pins point at their files) | conformance scenario list (lives in the script), Inspector version, check names restated from workflows, invariants list restating the tests | inventory sorting (`make check-guardrails`) | changing-a-guardrail rules, oracle immutability, protocol-check scope limits |
 | `tests/README.md` | 7,110 | 3,490 / 3,494 (suite list removed) | per-file "Suites" list (restates file names, drifted) | none | how to run, how fixtures work |
 | `plans/README.md` | 2,149 | 1,000 / 1,710 (restored; template is `make plan`) | template | template (`make plan`, `check-repo-docs`) | when to plan, lifecycle, legacy pairs |
@@ -38,7 +38,7 @@ in that decision stay removed.
 
 Out of scope, unchanged except where noted: `README.md` (127,075 B; public reference, now checked by
 `TestIntegration_ReadmeDocumentsEveryToolAndParameter`), `CHANGELOG.md`
-(39,648 B), `RELEASE.md` (2,097 B; 2,696 B after gaining the registry-recovery and corpus notes), `SECURITY.md` (1,546 B), the generated
+(39,648 B), `RELEASE.md` (2,097 B; 2,864 B after gaining the registry-recovery and corpus notes), `SECURITY.md` (1,546 B), the generated
 `pkg/*/examples.generated.md` resources (95,393 B), and `plans/` history (145 files, 1.63 MB).
 
 Rules with no existing violations where a check would add little stay as text rather than
@@ -183,11 +183,11 @@ hits).
 - Corrections: each **Checked** marker in the rubric became **Partly checked** with what the test
   misses, and `docs/architecture.md`, `guardrails/README.md`, the writing-style guide, and the
   `catalog_sync_test.go` comments state each check's real scope. `check-repo-docs` again skips
-  `plans/README.md`.
-- Not fixed, from the review: `TestIntegration_AllToolsExposeSearchContext` reads one `ListTools`
-  page; the plan check accepts any non-placeholder `PR:` value; plain Go errors from handlers stay
-  uncoded; "in order to" is missing from `BannedClientPhrases`; the route check ignores the HTTP
-  method.
+  `plans/README.md`. `TestIntegration_AllToolsExposeSearchContext` read only the first `ListTools`
+  page; it now pages through every tool, which the removed gotcha depends on.
+- Not fixed, from the review: the plan check accepts any non-placeholder `PR:` value; plain Go
+  errors from handlers stay uncoded; "in order to" is missing from `BannedClientPhrases`; the route
+  check ignores the HTTP method.
 
 ## Reference Links
 
