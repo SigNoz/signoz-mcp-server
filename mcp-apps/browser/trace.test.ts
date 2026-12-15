@@ -11,7 +11,7 @@ import { FAULT_TEXT, LATE_RESULT, RESULT_WAIT_MS } from "../src/shared/fallbacks
 import { TRACE, fromRoot, item, result, summary } from "../src/trace/fixtures.ts";
 import type { SpanSpec } from "../src/trace/fixtures.ts";
 import { HIGHLIGHTS_UNREAD } from "../src/trace/model.ts";
-import { THEME_FAILS, closeBrowser, draw, inEachFrame, settle, show, texts } from "./harness.ts";
+import { THEME_FAILS, announcedDuring, closeBrowser, draw, inEachFrame, liveTexts, settle, show, texts } from "./harness.ts";
 import type { Frame, Show } from "./harness.ts";
 
 after(closeBrowser);
@@ -136,12 +136,12 @@ test("a failed call, an empty trace, and a result of another shape each say what
 		await settle(failed, `${label} error`);
 
 		const empty = await draw(traceIn(frame), { input, result: fromRoot([]) as Record<string, unknown> });
-		await empty.frame.waitForSelector(".message");
+		await empty.frame.waitForSelector(".message:not(.pending)");
 		assert.deepEqual(await texts(empty.frame, ".message"), ["SigNoz returned no spans for this trace ID."], label);
 		await settle(empty, `${label} empty`);
 
 		const other = await draw(traceIn(frame), { input, result: { content: [{ type: "text", text: "not json" }] } });
-		await other.frame.waitForSelector(".message");
+		await other.frame.waitForSelector(".message:not(.pending)");
 		assert.deepEqual(await texts(other.frame, ".message"), ["This result holds no spans in a shape this view reads."], label);
 		await settle(other, `${label} other shape`);
 	});
@@ -154,11 +154,16 @@ test("a host that connects and sends no result gets a late message, and the trac
 		const shown = await show(traceIn(frame, { clock: true }));
 		await shown.frame.waitForSelector(".pending");
 		await shown.page.clock.runFor(RESULT_WAIT_MS + 1_000);
-		assert.deepEqual(await texts(shown.frame, "[role=status].message"), [LATE_RESULT.trace], label);
+		assert.deepEqual(await texts(shown.frame, ".message"), [LATE_RESULT.trace], label);
+		// One live region says it, and a redraw for a new locale does not say it again.
+		assert.deepEqual(await liveTexts(shown.frame), [LATE_RESULT.trace], label);
+		assert.deepEqual(await announcedDuring(shown.frame, () => shown.change({ locale: "en-GB" })), [], `${label}: announced again after a locale change`);
+		assert.deepEqual(await liveTexts(shown.frame), [LATE_RESULT.trace], label);
 		await shown.input(input);
 		await shown.result(result({ ...partial, highlights }) as Record<string, unknown>);
 		await shown.frame.waitForSelector(".rows .row");
-		assert.deepEqual(await texts(shown.frame, ".message.pending, [role=status].message"), [], label);
+		assert.deepEqual(await texts(shown.frame, ".message.pending"), [], label);
+		assert.ok(!(await shown.frame.evaluate(() => document.body.innerText)).includes(LATE_RESULT.trace), `${label}: still says the result is late`);
 		await settle(shown, label);
 	});
 });

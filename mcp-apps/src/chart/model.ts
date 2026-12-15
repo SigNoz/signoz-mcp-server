@@ -510,14 +510,29 @@ function readSeries(series: unknown): RawSeries | null {
  * no points as values [] or null; a series whose values are missing, or hold no
  * point with a time, is in a shape this view does not know.
  */
-function unreadSeries(series: unknown): boolean {
-	if (!isObject(series)) {
+function unreadSeries(series: unknown, read: RawSeries | null): boolean {
+	if (read === null || !isObject(series)) {
 		return true;
 	}
 	if (series.values === null || (Array.isArray(series.values) && series.values.length === 0)) {
 		return false;
 	}
-	return (readSeries(series)?.points.size ?? 0) === 0;
+	return read.points.size === 0;
+}
+
+/** An aggregation's series this view reads, each parsed once, and how many it cannot read. */
+function readListed(listed: unknown[]): { series: RawSeries[]; unread: number } {
+	const series: RawSeries[] = [];
+	let unread = 0;
+	for (const entry of listed) {
+		const read = readSeries(entry);
+		if (unreadSeries(entry, read)) {
+			unread += 1;
+		} else {
+			series.push(read as RawSeries);
+		}
+	}
+	return { series, unread };
 }
 
 /** Rows of a scalar result's entry that are not rows: not arrays, or every row when the entry names no columns. */
@@ -1943,8 +1958,9 @@ function buildSavedChart(saved: Saved, data: Json, warnings: string[], notes: st
 			}
 			const index = toFiniteNumber(aggregation.index) ?? 0;
 			const listed = asArray(aggregation.series);
-			unreadable += listed.filter(unreadSeries).length;
-			const series = listed.map(readSeries).filter((candidate): candidate is RawSeries => candidate !== null && candidate.points.size > 0);
+			const read = readListed(listed);
+			unreadable += read.unread;
+			const series = read.series.filter((candidate) => candidate.points.size > 0);
 			if (series.length === 0) {
 				continue;
 			}
@@ -2157,6 +2173,15 @@ export function partialNote(panel: Panel, state: PanelState = WHOLE): string | n
 
 /** Series the data table under a chart lists before it says how many it left out. */
 export const TABLE_COLUMNS = 12;
+
+/** What a chart this client could not draw says in its place: where its values are, as many as the data table shows. */
+export function notDrawnText(panel: Panel): string {
+	const lead = "This chart could not be drawn in this client.";
+	if (panel.series.length <= TABLE_COLUMNS) {
+		return `${lead} Its values are in the data table below.`;
+	}
+	return `${lead} The data table below shows ${TABLE_COLUMNS} of its ${panel.series.length} series. The tool result has them all.`;
+}
 
 /**
  * A chart's accessible name for what it shows now: its buckets and series, the
@@ -2470,11 +2495,8 @@ export function buildView(input: ToolInput | undefined, result: ToolResult): Vie
 			}
 			const index = toFiniteNumber(aggregation.index) ?? 0;
 			const listed = asArray(aggregation.series);
-			unreadable += listed.filter(unreadSeries).length;
-			const rawSeries = listed
-				.filter((series) => !unreadSeries(series))
-				.map(readSeries)
-				.filter((series): series is RawSeries => series !== null);
+			const { series: rawSeries, unread: unreadHere } = readListed(listed);
+			unreadable += unreadHere;
 			const expression = named[index] ?? "";
 			const title = expression !== "" ? expression : aggregations.length > 1 ? `${queryName} #${index + 1}` : queryName || DEFAULT_TITLE;
 			if (rawSeries.some((series) => series.points.size > 0)) {

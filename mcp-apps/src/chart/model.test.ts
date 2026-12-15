@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { DEFAULT_FILL_OPACITY, MAX_PANELS, MAX_ROWS, MAX_SERIES_PER_PANEL, bridgeNote, bucketsWithin, buildView, chartLabel, cursorBucket, donut, donutTotalSize, durationSeconds, emptyMessage, listCellText, listRowsNote, emptyNote, modeAfterChange, modeAnswered, nextBucket, partialNote, plotPanel, ruleText, screenControl, shareText, timeAxisRange, unitForExpression, unreadNote, verdictText, zoomText, zoomTo } from "./model.ts";
+import { DEFAULT_FILL_OPACITY, MAX_PANELS, MAX_ROWS, MAX_SERIES_PER_PANEL, bridgeNote, bucketsWithin, buildView, chartLabel, cursorBucket, donut, donutTotalSize, durationSeconds, emptyMessage, listCellText, listRowsNote, emptyNote, modeAfterChange, modeAnswered, nextBucket, notDrawnText, partialNote, plotPanel, ruleText, screenControl, shareText, timeAxisRange, unitForExpression, unreadNote, verdictText, zoomText, zoomTo } from "./model.ts";
 import type { DonutArc, Paint, Panel, PieSlice, ToolInput, ToolResult, View } from "./model.ts";
 
 interface Fixture {
@@ -511,6 +511,15 @@ test("a panel keeps its highest series and reports how many the query returned",
 	assert.equal(panel.series.length, MAX_SERIES_PER_PANEL);
 	assert.equal(panel.totalSeries, MAX_SERIES_PER_PANEL + 25);
 	assert.equal(panel.series[0].label, `pod-${MAX_SERIES_PER_PANEL + 24}`);
+});
+
+test("a chart that could not be drawn says where its values are, as many as the data table shows", () => {
+	const { input, result } = load("02-metrics-time-series-grouped");
+	assert.equal(notDrawnText(chart(buildView(input, result)).panels[0]), "This chart could not be drawn in this client. Its values are in the data table below.");
+	const series = Array.from({ length: 30 }, (_, index) => ({ labels: [{ key: { name: "pod" }, value: `pod-${index}` }], values: [{ timestamp: 1000, value: index }] }));
+	const text = JSON.stringify({ data: { type: "time_series", data: { results: [{ queryName: "A", aggregations: [{ index: 0, series }] }] } } });
+	const [wide] = chart(buildView({}, { content: [{ type: "text", text }] })).panels;
+	assert.equal(notDrawnText(wide), "This chart could not be drawn in this client. The data table below shows 12 of its 30 series. The tool result has them all.");
 });
 
 test("only a value aggregate over duration_nano reads as a duration", () => {

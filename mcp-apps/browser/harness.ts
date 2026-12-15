@@ -238,8 +238,11 @@ export interface PlotInk {
 	near: number[];
 }
 
+/** A CSS color, or one mixed with the page's surface at a share of it, as an opaque stacked band is painted. */
+export type InkColor = string | { color: string; share: number };
+
 /** Reads the nth chart's canvas inside its plot area, or null when it has no canvas. */
-export function plotInk(frame: PageFrame, index: number, colors: string[] = []): Promise<PlotInk | null> {
+export function plotInk(frame: PageFrame, index: number, colors: InkColor[] = []): Promise<PlotInk | null> {
 	return frame.evaluate(
 		({ index, colors }) => {
 			const host = document.querySelectorAll(".plot")[index];
@@ -269,7 +272,13 @@ export function plotInk(frame: PageFrame, index: number, colors: string[] = []):
 				probe.remove();
 				return (resolved.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number);
 			};
-			const targets = colors.map(rgb);
+			const surface = rgb("var(--color-background-primary)");
+			const targets = colors.map((color) => {
+				if (typeof color === "string") {
+					return rgb(color);
+				}
+				return rgb(color.color).map((channel, i) => Math.round(channel * color.share + surface[i] * (1 - color.share)));
+			});
 			const near = targets.map(() => 0);
 			let painted = 0;
 			for (let at = 0; at < pixels.length; at += 4) {
@@ -310,6 +319,60 @@ export async function waitForInk(frame: PageFrame, index: number, least: number)
 		},
 		{ index, least },
 	);
+}
+
+/** What a screen reader is told of as it changes: a status, an alert, or a live region. */
+const LIVE = "[role=status], [role=alert], [aria-live]";
+
+/** The text of every live region that holds any, in document order. */
+export function liveTexts(frame: PageFrame): Promise<string[]> {
+	return frame.$$eval(LIVE, (nodes) => nodes.map((node) => (node.textContent ?? "").trim()).filter(Boolean));
+}
+
+interface Announcing {
+	said: string[];
+	note(records: MutationRecord[]): void;
+	watcher: MutationObserver;
+	before: Element | null | undefined;
+}
+
+/**
+ * What live regions announce while `change` runs and the view draws again:
+ * each change inside a live region, and each live region added with text.
+ * Waits for the redraw: the view's first element is replaced.
+ */
+export async function announcedDuring(frame: PageFrame, change: () => Promise<void>): Promise<string[]> {
+	await frame.evaluate((live) => {
+		const said: string[] = [];
+		const note = (records: MutationRecord[]): void => {
+			for (const record of records) {
+				const target = record.target instanceof Element ? record.target : record.target.parentElement;
+				const region = target?.closest(live);
+				if (region) {
+					said.push(`changed: ${region.textContent ?? ""}`);
+					continue;
+				}
+				for (const node of record.addedNodes) {
+					if (node instanceof Element) {
+						for (const added of [node, ...node.querySelectorAll(live)].filter((each) => each.matches(live) && each.textContent)) {
+							said.push(`added: ${added.textContent}`);
+						}
+					}
+				}
+			}
+		};
+		const watcher = new MutationObserver(note);
+		watcher.observe(document.body, { childList: true, characterData: true, subtree: true });
+		Object.assign(window, { announcing: { said, note, watcher, before: document.getElementById("app")?.firstElementChild } satisfies Announcing });
+	}, LIVE);
+	await change();
+	await frame.waitForFunction(() => document.getElementById("app")?.firstElementChild !== (window as unknown as { announcing: Announcing }).announcing.before);
+	return frame.evaluate(() => {
+		const { said, note, watcher } = (window as unknown as { announcing: Announcing }).announcing;
+		note(watcher.takeRecords());
+		watcher.disconnect();
+		return said;
+	});
 }
 
 /** The visible text of every element matching a selector, in document order. */

@@ -32,6 +32,17 @@ export const LATE_RESULT = {
 	trace: "The result has not arrived yet. It may still come, and the waterfall draws when it does. If it does not, ask for the trace again.",
 } as const;
 
+/**
+ * Puts what a view reports of its state in its one persistent live region, the
+ * readout, and touches the region only when that changes: a redraw of the same
+ * state, after a theme change for one, announces nothing again.
+ */
+export function announceState(readout: HTMLElement, text: string): void {
+	if (readout.textContent !== text) {
+		readout.textContent = text;
+	}
+}
+
 /** What a view says when an error stopped part of it from drawing. */
 export const FAULT_LABEL = "Display error";
 export const FAULT_TEXT = "Part of this view could not be drawn, so what is shown may be incomplete. The tool result still has the data.";

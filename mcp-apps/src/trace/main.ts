@@ -10,7 +10,7 @@ import type { McpUiHostContext } from "@modelcontextprotocol/ext-apps";
 
 import { formatDuration, formatNumber, formatTimestamp } from "../chart/format.ts";
 import type { Locale } from "../chart/format.ts";
-import { FAULT_LABEL, FAULT_TEXT, LATE_RESULT, guarded, resultWait, watchFaults } from "../shared/fallbacks.ts";
+import { FAULT_LABEL, FAULT_TEXT, LATE_RESULT, announceState, guarded, resultWait, watchFaults } from "../shared/fallbacks.ts";
 import {
 	HIGHLIGHTS_UNREAD,
 	MAX_ATTRIBUTES,
@@ -566,20 +566,20 @@ function render(): void {
 function draw(): void {
 	dispose?.();
 	dispose = undefined;
-	readout.textContent = "";
+	const lateNow = !result && cancelled === undefined && late;
+	announceState(readout, lateNow ? LATE_RESULT.trace : "");
 	root.replaceChildren();
 	if (cancelled !== undefined) {
 		root.append(header(pendingTitle(input)), el("p", "message", cancelled));
 		return;
 	}
 	if (!result) {
-		const text = late ? LATE_RESULT.trace : "Reading the trace…";
-		const message = el("p", late ? "message" : "message pending", text);
-		message.setAttribute("role", "status");
-		root.append(header(pendingTitle(input)), message);
-		if (late) {
-			readout.textContent = text;
+		const message = el("p", lateNow ? "message" : "message pending", lateNow ? LATE_RESULT.trace : "Reading the trace…");
+		// The readout announces the late result; this copy is for the eye.
+		if (!lateNow) {
+			message.setAttribute("role", "status");
 		}
+		root.append(header(pendingTitle(input)), message);
 		return;
 	}
 	const view = buildView(input, result);
