@@ -28,11 +28,11 @@ const (
 	// URI, so every change to the page ships under the next version: a host
 	// then never draws a new result shape with an older copy of the page, or
 	// keeps a copy with a fixed bug.
-	ChartResourceURI = "ui://signoz/chart-v5.html"
+	ChartResourceURI = "ui://signoz/chart-v6.html"
 
 	// TraceResourceURI names the trace waterfall view. It is versioned the
 	// same way as the chart view.
-	TraceResourceURI = "ui://signoz/trace-v1.html"
+	TraceResourceURI = "ui://signoz/trace-v2.html"
 
 	// legacyResourceURIKey is the flat tool _meta key from before the stable
 	// specification. The reference SDK's registerAppTool still writes both keys

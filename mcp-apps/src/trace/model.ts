@@ -147,6 +147,12 @@ export interface Trace {
 	notes: string[];
 	/** SigNoz's highlights of the whole trace, drawn above the tree, or null when the result has none. */
 	highlights: Highlights | null;
+	/**
+	 * Set when the result should hold highlights and does not: the server asks
+	 * SigNoz for them for a drawing from the root that leaves spans out, and
+	 * sends the drawing without them when SigNoz cannot give them.
+	 */
+	highlightsUnread: boolean;
 }
 
 /** What the focused span gave up to fit the result, as spanPagination says. */
@@ -518,6 +524,9 @@ function buildTrace(envelope: Json, inputTraceId: string): View {
 	}
 
 	const highlights = marked ? placeHighlights(marked, spans, startMillis) : null;
+	// The server's own test (trace_render.go): from the root, SigNoz listed spans, and the result holds fewer than the trace has.
+	// The count is of the items the result lists, read or not, as the server counts them.
+	const listedItems = asArray(envelope.items).length;
 	// Highlights sit against SigNoz's bounds of the whole trace, as the spans do. Those bounds are whole
 	// milliseconds, so the ruler also reaches the end of a highlighted span the tree does not hold.
 	const lastEnd = Math.max(
@@ -526,6 +535,7 @@ function buildTrace(envelope: Json, inputTraceId: string): View {
 	);
 	const boundLength = bounded ? ((boundEnd as number) - (boundStart as number)) * 1e6 : 0;
 	const totalSpans = finiteNumber(envelope.traceSpanCount) ?? finiteNumber(summary.totalSpansCount) ?? spans.length;
+	const highlightsUnread = focusData === null && asString(envelope.spanId) === "" && listedItems > 0 && listedItems < totalSpans && !isObject(envelope.highlights);
 	const focus = focusData ? ancestors.length : null;
 	const missing = Math.max(0, totalSpans - spans.length);
 
@@ -609,6 +619,7 @@ function buildTrace(envelope: Json, inputTraceId: string): View {
 		ancestorsContinue,
 		notes,
 		highlights,
+		highlightsUnread,
 	};
 	return { kind: "trace", title, trace };
 }
@@ -630,6 +641,9 @@ export function buildView(input: ToolInput | undefined, result: ToolResult): Vie
 	}
 	return buildTrace(envelope, inputTraceId);
 }
+
+/** What the waterfall says when the result should hold SigNoz's highlights of the whole trace and does not. */
+export const HIGHLIGHTS_UNREAD = "SigNoz's highlights of the whole trace could not be read, so errors and slow spans outside the loaded spans are not marked.";
 
 /** The title to show while the trace is still being read. */
 export function pendingTitle(input: ToolInput | undefined): string {

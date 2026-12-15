@@ -10,7 +10,9 @@ import type { McpUiHostContext } from "@modelcontextprotocol/ext-apps";
 
 import { formatDuration, formatNumber, formatTimestamp } from "../chart/format.ts";
 import type { Locale } from "../chart/format.ts";
+import { FAULT_LABEL, FAULT_TEXT, resultWait, watchFaults } from "../shared/fallbacks.ts";
 import {
+	HIGHLIGHTS_UNREAD,
 	MAX_ATTRIBUTES,
 	MAX_ROWS,
 	ROOT_WORDS,
@@ -69,6 +71,13 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, t
 		node.textContent = text;
 	}
 	return node;
+}
+
+function callout(kind: "warning" | "danger", label: string, text: string): HTMLElement {
+	const box = el("p", `callout ${kind}`);
+	box.append(el("span", "callout-label", `${label}: `), text);
+	box.setAttribute("role", kind === "danger" ? "alert" : "status");
+	return box;
 }
 
 function header(title: string, subtitle?: string): HTMLElement {
@@ -149,6 +158,9 @@ function renderTrace(trace: Trace, title: string): () => void {
 	root.append(header(title, subtitleFor(trace)));
 	for (const note of trace.notes) {
 		root.append(el("p", "panel-note", note));
+	}
+	if (trace.highlightsUnread) {
+		root.append(callout("warning", "No highlights", HIGHLIGHTS_UNREAD));
 	}
 
 	const waterfall = el("div", "waterfall");
@@ -507,7 +519,44 @@ function renderTrace(trace: Trace, title: string): () => void {
 /** Tears down what the current render observes. */
 let dispose: (() => void) | undefined;
 
+/** Set when the result did not come within the wait. */
+let late = false;
+const waiting = resultWait(() => {
+	if (!result && cancelled === undefined) {
+		late = true;
+		render();
+	}
+});
+
+/** Set once the current render has said that an error stopped part of it. */
+let faulted = false;
+
+/** Says, once per render, that an error stopped part of the view, under the title and over whatever was drawn. */
+function fault(): void {
+	if (faulted) {
+		return;
+	}
+	faulted = true;
+	const box = callout("danger", FAULT_LABEL, FAULT_TEXT);
+	const title = root.querySelector(".header");
+	if (title) {
+		title.after(box);
+	} else {
+		root.prepend(header(pendingTitle(input)), box);
+	}
+}
+watchFaults(fault);
+
 function render(): void {
+	faulted = false;
+	try {
+		draw();
+	} catch {
+		fault();
+	}
+}
+
+function draw(): void {
 	dispose?.();
 	dispose = undefined;
 	readout.textContent = "";
@@ -517,7 +566,13 @@ function render(): void {
 		return;
 	}
 	if (!result) {
-		root.append(header(pendingTitle(input)), el("p", "message pending", "Reading the trace…"));
+		const text = late ? "The result has not arrived yet. It may still come, and the waterfall draws when it does. If it does not, ask for the trace again." : "Reading the trace…";
+		const message = el("p", late ? "message" : "message pending", text);
+		message.setAttribute("role", "status");
+		root.append(header(pendingTitle(input)), message);
+		if (late) {
+			readout.textContent = text;
+		}
 		return;
 	}
 	const view = buildView(input, result);
@@ -525,13 +580,9 @@ function render(): void {
 		case "trace":
 			dispose = renderTrace(view.trace, view.title);
 			return;
-		case "error": {
-			const box = el("p", "callout danger");
-			box.setAttribute("role", "alert");
-			box.append(el("span", "callout-label", "Could not read the trace: "), view.message);
-			root.append(header(view.title), box);
+		case "error":
+			root.append(header(view.title), callout("danger", "Could not read the trace", view.message));
 			return;
-		}
 		case "empty":
 		case "unsupported":
 			root.append(header(view.title), el("p", "message", view.message));
@@ -581,6 +632,8 @@ app.ontoolinput = (params) => {
 	input = (params.arguments ?? {}) as ToolInput;
 	result = undefined;
 	cancelled = undefined;
+	late = false;
+	waiting.start();
 	collapsed.clear();
 	selected = null;
 	selectedHighlight = null;
@@ -589,17 +642,24 @@ app.ontoolinput = (params) => {
 	render();
 };
 app.ontoolresult = (params) => {
+	waiting.stop();
+	late = false;
 	result = params as ToolResult;
 	cancelled = undefined;
 	// A call that names a span opens on it, once per result: a later redraw keeps the reader's own selection.
-	const view = buildView(input, result);
-	if (view.kind === "trace" && view.trace.focus !== null) {
-		selected = view.trace.focus;
-		focused = view.trace.focus;
+	try {
+		const view = buildView(input, result);
+		if (view.kind === "trace" && view.trace.focus !== null) {
+			selected = view.trace.focus;
+			focused = view.trace.focus;
+		}
+	} catch {
+		// render() builds the view again and says what went wrong.
 	}
 	render();
 };
 app.ontoolcancelled = (params) => {
+	waiting.stop();
 	cancelled = params.reason ? `The trace was not read: ${params.reason}` : "The trace was not read: the call was cancelled.";
 	render();
 };
@@ -609,6 +669,7 @@ app.onhostcontextchanged = (context) => {
 	}
 };
 app.onteardown = () => {
+	waiting.stop();
 	dispose?.();
 	dispose = undefined;
 	return {};
@@ -617,6 +678,10 @@ app.onteardown = () => {
 render();
 app.connect().then(
 	() => {
+		// The handshake is done: from now on the host owes the view a result.
+		if (!result && cancelled === undefined) {
+			waiting.start();
+		}
 		if (applyHostContext(app.getHostContext())) {
 			render();
 		}

@@ -16,7 +16,8 @@ import uPlot from "uplot";
 
 import { formatFull, formatExact, formatNumber, formatStep, formatTableValue, formatTick, formatTimestamp, formatValue, formatWindow, isPlainUnit, isWrittenOut, unitLabel } from "./format.ts";
 import type { Locale } from "./format.ts";
-import { MAX_PANELS, TABLE_COLUMNS, bridgeNote, buildView, chartLabel, cursorBucket, donut, donutTotalSize, listCellText, listRowsNote, emptyNote, modeAfterChange, modeAnswered, nextBucket, partialNote, pendingTitle, plotPanel, ruleText, screenControl, shareText, timeAxisRange, verdictText, zoomText, zoomTo } from "./model.ts";
+import { FAULT_LABEL, FAULT_TEXT, resultWait, watchFaults } from "../shared/fallbacks.ts";
+import { MAX_PANELS, TABLE_COLUMNS, bridgeNote, buildView, chartLabel, cursorBucket, donut, donutTotalSize, emptyMessage, listCellText, listRowsNote, emptyNote, modeAfterChange, modeAnswered, nextBucket, partialNote, pendingTitle, plotPanel, ruleText, screenControl, shareText, timeAxisRange, unreadNote, verdictText, zoomText, zoomTo } from "./model.ts";
 import type { DisplayMode, LineStyle, Paint, Panel, PanelState, PlotFill, Section, ToolInput, ToolResult, View, Zoom } from "./model.ts";
 
 /** Categorical color slots defined in styles.css. Later series share one gray. */
@@ -473,7 +474,12 @@ interface SharedAxis {
 	charts: Set<uPlot>;
 }
 
-function drawPanel(panel: Panel, host: HTMLElement, initialHeight: number, palette: Map<string, string>, shared: SharedAxis, zooming: ZoomControl): Plot {
+/**
+ * Draws one chart into host, or returns null when this client gives it no
+ * canvas to draw on (getContext returns null or throws) or uPlot cannot be set
+ * up. Then nothing of the chart is left in host or after it.
+ */
+function drawPanel(panel: Panel, host: HTMLElement, initialHeight: number, palette: Map<string, string>, shared: SharedAxis, zooming: ZoomControl): Plot | null {
 	let height = initialHeight;
 	const tooltip = el("div", "tooltip");
 	tooltip.hidden = true;
@@ -663,7 +669,33 @@ function drawPanel(panel: Panel, host: HTMLElement, initialHeight: number, palet
 	};
 
 	const data = (): uPlot.AlignedData => [plan.times, ...plan.series.map((series) => series.values)] as uPlot.AlignedData;
-	const chart = new uPlot(options, data(), host);
+	// uPlot first draws in a microtask, past any catch here, so a missing context is caught before it starts.
+	let made: uPlot | undefined;
+	let started = false;
+	try {
+		new uPlot(options, data(), (self, start) => {
+			made = self;
+			if (!self.ctx) {
+				return;
+			}
+			host.append(self.root);
+			start();
+			started = true;
+		});
+	} catch {
+		started = false;
+	}
+	if (!made || !started) {
+		try {
+			made?.destroy();
+		} catch {
+			made?.root.remove();
+		}
+		tooltip.remove();
+		unitNote.remove();
+		return null;
+	}
+	const chart: uPlot = made;
 	shared.charts.add(chart);
 
 	// A partial bucket does not compare with a full one, and the line into it
@@ -1288,6 +1320,9 @@ function renderList(view: Extract<View, { kind: "list" }>): void {
 	for (const warning of view.warnings) {
 		root.append(callout("warning", "SigNoz warning", warning));
 	}
+	if (view.unread) {
+		root.append(el("p", "panel-note", unreadNote(view.unread)));
+	}
 	root.append(el("p", "panel-note", listRowsNote(view)));
 	const scroll = el("div", "list-scroll");
 	const table = el("table", "list-table");
@@ -1467,6 +1502,9 @@ function renderScalar(view: Extract<View, { kind: "scalar" }>): () => void {
 	for (const warning of view.warnings) {
 		root.append(callout("warning", "SigNoz warning", warning));
 	}
+	if (view.unread) {
+		root.append(el("p", "panel-note", unreadNote(view.unread)));
+	}
 
 	const stacked = view.sections.length > 1;
 	const charts: { destroy(): void }[] = [];
@@ -1546,6 +1584,9 @@ function renderChart(view: Extract<View, { kind: "chart" }>): () => void {
 	for (const warning of view.warnings) {
 		root.append(callout("warning", "SigNoz warning", warning));
 	}
+	if (view.unread) {
+		root.append(el("p", "panel-note", unreadNote(view.unread)));
+	}
 
 	const stacked = view.panels.length > 1;
 	const palette = seriesColors(view);
@@ -1611,8 +1652,14 @@ function renderChart(view: Extract<View, { kind: "chart" }>): () => void {
 		host.setAttribute("role", "img");
 		section.append(host);
 		root.append(section);
-		hosts.push(host);
-		plots.push(drawPanel(panel, host, plotHeight(stacked), palette.colors, axis, zooming));
+		const plot = drawPanel(panel, host, plotHeight(stacked), palette.colors, axis, zooming);
+		if (plot) {
+			hosts.push(host);
+			plots.push(plot);
+		} else {
+			// In the plot's place; the other charts, the notes, and the data table do not need a canvas.
+			host.replaceWith(callout("warning", "Not drawn", "This chart could not be drawn in this client. Its values are in the data table below."));
+		}
 
 		const footnotes = [...panel.remarks, panel.stack === "percent" ? "Each bucket is drawn as shares of its total. The tooltip and the data table have the values." : null, limits].filter(
 			(note): note is string => note !== null,
@@ -1627,6 +1674,9 @@ function renderChart(view: Extract<View, { kind: "chart" }>): () => void {
 		for (const note of footnotes) {
 			section.append(el("p", "panel-note", note));
 		}
+		if (!plot) {
+			continue;
+		}
 		// A zoom or a legend change can take the crossed buckets and partial marks off the chart, or every bucket.
 		const changing = [bridgeNote, partialNote, (entry: Panel, state: PanelState) => emptyNote(entry, state.zoom)].map((note) => ({ note, node: el("p", "panel-note") }));
 		section.append(...changing.map(({ node }) => node));
@@ -1640,7 +1690,6 @@ function renderChart(view: Extract<View, { kind: "chart" }>): () => void {
 			}
 		};
 		describers.push(describe);
-		const plot = plots[plots.length - 1];
 		const sync = plot.syncHidden;
 		plot.syncHidden = () => {
 			sync();
@@ -1653,7 +1702,8 @@ function renderChart(view: Extract<View, { kind: "chart" }>): () => void {
 		root.append(el("p", "panel-note", `Showing ${MAX_PANELS} of ${MAX_PANELS + view.omittedPanels} charts. The result holds the rest.`));
 	}
 
-	const list = legend(view, plots, palette.colors);
+	// A legend keys and hides what a chart draws: with no chart drawn it has nothing to do.
+	const list = plots.length > 0 ? legend(view, plots, palette.colors) : null;
 	if (list) {
 		root.append(list);
 		if (palette.gray > 0) {
@@ -1680,7 +1730,44 @@ function renderChart(view: Extract<View, { kind: "chart" }>): () => void {
 	};
 }
 
+/** Set when the result did not come within the wait. */
+let late = false;
+const waiting = resultWait(() => {
+	if (!result && cancelled === undefined) {
+		late = true;
+		render();
+	}
+});
+
+/** Set once the current render has said that an error stopped part of it. */
+let faulted = false;
+
+/** Says, once per render, that an error stopped part of the view, under the title and over whatever was drawn. */
+function fault(): void {
+	if (faulted) {
+		return;
+	}
+	faulted = true;
+	const box = callout("danger", FAULT_LABEL, FAULT_TEXT);
+	const title = root.querySelector(".header");
+	if (title) {
+		title.after(box);
+	} else {
+		root.prepend(header(pendingTitle(input)), box);
+	}
+}
+watchFaults(fault);
+
 function render(): void {
+	faulted = false;
+	try {
+		draw();
+	} catch {
+		fault();
+	}
+}
+
+function draw(): void {
 	dispose?.();
 	dispose = undefined;
 	readout.textContent = "";
@@ -1691,7 +1778,13 @@ function render(): void {
 		return;
 	}
 	if (!result) {
-		root.append(header(pendingTitle(input)), el("p", "message pending", "Running the query…"));
+		const text = late ? "The result has not arrived yet. It may still come, and the chart draws when it does. If it does not, ask for the chart again." : "Running the query…";
+		const message = el("p", late ? "message" : "message pending", text);
+		message.setAttribute("role", "status");
+		root.append(header(pendingTitle(input)), message);
+		if (late) {
+			readout.textContent = text;
+		}
 		return;
 	}
 
@@ -1711,7 +1804,7 @@ function render(): void {
 			for (const warning of view.warnings) {
 				root.append(callout("warning", "SigNoz warning", warning));
 			}
-			root.append(el("p", "message", "The query returned no data for this window."));
+			root.append(el("p", "message", emptyMessage(view)));
 			const footer = extras([queryExtra(view.details, view.notes)]);
 			if (footer) {
 				root.append(footer);
@@ -1774,17 +1867,22 @@ app.ontoolinput = (params) => {
 	input = (params.arguments ?? {}) as ToolInput;
 	result = undefined;
 	cancelled = undefined;
+	late = false;
+	waiting.start();
 	hidden.clear();
 	opened.clear();
 	zoom = null;
 	render();
 };
 app.ontoolresult = (params) => {
+	waiting.stop();
+	late = false;
 	result = params as ToolResult;
 	cancelled = undefined;
 	render();
 };
 app.ontoolcancelled = (params) => {
+	waiting.stop();
 	cancelled = params.reason ? `The query was cancelled: ${params.reason}` : "The query was cancelled.";
 	render();
 };
@@ -1798,6 +1896,7 @@ app.onhostcontextchanged = (context) => {
 	syncScreenToggle();
 };
 app.onteardown = () => {
+	waiting.stop();
 	dispose?.();
 	dispose = undefined;
 	return {};
@@ -1806,6 +1905,10 @@ app.onteardown = () => {
 render();
 app.connect().then(
 	() => {
+		// The handshake is done: from now on the host owes the view a result.
+		if (!result && cancelled === undefined) {
+			waiting.start();
+		}
 		if (applyHostContext(app.getHostContext())) {
 			render();
 		}

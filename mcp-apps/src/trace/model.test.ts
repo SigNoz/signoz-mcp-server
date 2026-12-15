@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { MAX_ROWS, buildView, highlightDetails, highlightLabel, highlightsHeading, keyAction, labelSide, partCount, pendingTitle, placement, reasonLabel, rowLabel, rowWindow, rulerMarks, rulerTicks, spanDetails, unloadedWords, visibleRows, windowNote } from "./model.ts";
+import { HIGHLIGHTS_UNREAD, MAX_ROWS, buildView, highlightDetails, highlightLabel, highlightsHeading, keyAction, labelSide, partCount, pendingTitle, placement, reasonLabel, rowLabel, rowWindow, rulerMarks, rulerTicks, spanDetails, unloadedWords, visibleRows, windowNote } from "./model.ts";
 import type { Trace, View } from "./model.ts";
 import { T0, TRACE, fromRoot, item, result, summary } from "./fixtures.ts";
 import type { SpanSpec } from "./fixtures.ts";
@@ -568,4 +568,33 @@ test("a result that leaves spans out shows SigNoz's highlights above the tree, o
 	const unnamed = trace(buildView({ traceId: TRACE }, result({ ...envelope, highlights: { errorOrigins: { items: [{ span: { name: "x" } }, charge], total: 2 } } })));
 	assert.deepEqual(unnamed.highlights?.items.map((highlight) => highlight.id), ["e1"]);
 	assert.equal(highlightsHeading(unnamed.highlights as NonNullable<Trace["highlights"]>, "en-US"), "1 of 2 error origins");
+});
+
+test("a drawing from the root that leaves spans out and holds no highlights says they could not be read, as the server leaves them out", () => {
+	const loaded: SpanSpec[] = [
+		{ id: "root", level: 0, below: 9, at: 0, took: 100 },
+		{ id: "a", parent: "root", level: 1, at: 10, took: 10 },
+	];
+	const partial = { summary: summary(10, 100), items: loaded.map(item), traceSpanCount: 10, pagination: { hasMore: true, nextCall: { tool: "signoz_get_trace_details", arguments: { traceId: TRACE, scope: "all", cursor: "c" } } } };
+	assert.equal(trace(buildView({ traceId: TRACE }, result(partial))).highlightsUnread, true);
+	assert.equal(HIGHLIGHTS_UNREAD, "SigNoz's highlights of the whole trace could not be read, so errors and slow spans outside the loaded spans are not marked.");
+
+	// Highlights the server sent, even with every list shortened to nothing to fit the size limit.
+	const shortened = { errorOrigins: { items: [], total: 3 }, unmarkedFailures: { items: [], total: 0 }, timeSpent: { items: [], total: 5 } };
+	assert.equal(trace(buildView({ traceId: TRACE }, result({ ...partial, highlights: shortened }))).highlightsUnread, false);
+	// A whole trace: the server asks for no highlights. Also when one of its spans is one this view cannot read.
+	assert.equal(trace(buildView({ traceId: TRACE }, fromRoot(loaded, 2))).highlightsUnread, false);
+	assert.equal(trace(buildView({ traceId: TRACE }, result({ ...partial, items: [...loaded.map(item), { span: {} }], traceSpanCount: 3 }))).highlightsUnread, false);
+	// A drawing around a span: the server asks for no highlights.
+	const around = {
+		summary: summary(10, 100),
+		spanId: "a",
+		ancestors: [item(loaded[0])],
+		span: { span_id: "a", trace_id: TRACE, parent_span_id: "root", name: "leaf", time_unix: T0 + 10, duration_nano: 1e7, resource: { "service.name": "checkout-svc" } },
+		items: [],
+		traceSpanCount: 10,
+		ancestorCount: 1,
+		descendantCount: 0,
+	};
+	assert.equal(trace(buildView({ traceId: TRACE }, result(around))).highlightsUnread, false);
 });

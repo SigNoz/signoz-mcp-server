@@ -1,0 +1,45 @@
+// What both views do when the host or the browser does not give them what a
+// drawing needs: a result that does not come, and an error nothing caught.
+// Each ends in words on the page. Nothing is sent anywhere: the model does not
+// see these messages, so they speak to the reader only.
+
+/**
+ * How long a view waits, after the host connects or sends a call's arguments,
+ * before it says the result has not arrived. A render tool's query takes
+ * seconds; a client's own request timeout is commonly a minute, so a result
+ * may still come after this, and the view draws it when it does.
+ */
+export const RESULT_WAIT_MS = 20_000;
+
+/** A timer for the result: start() on connect and on each call's arguments, stop() when the result or a cancellation comes. */
+export function resultWait(onLate: () => void): { start(): void; stop(): void } {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	return {
+		start() {
+			clearTimeout(timer);
+			timer = setTimeout(onLate, RESULT_WAIT_MS);
+		},
+		stop() {
+			clearTimeout(timer);
+			timer = undefined;
+		},
+	};
+}
+
+/** What a view says when an error stopped part of it from drawing. */
+export const FAULT_LABEL = "Display error";
+export const FAULT_TEXT = "Part of this view could not be drawn, so what is shown may be incomplete. The tool result still has the data.";
+
+/**
+ * Calls onFault for an exception nothing caught: in an event handler, an
+ * observer, a timer, or a microtask, such as the one a chart draws in. A
+ * notice with no error, such as the one a ResizeObserver loop raises, is not
+ * a fault. The error still reaches the console.
+ */
+export function watchFaults(onFault: () => void): void {
+	window.addEventListener("error", (event) => {
+		if (event.error !== null && event.error !== undefined) {
+			onFault();
+		}
+	});
+}

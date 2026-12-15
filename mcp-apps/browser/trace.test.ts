@@ -9,7 +9,7 @@ import type { Frame as PageFrame } from "playwright-core";
 
 import { TRACE, fromRoot, item, result, summary } from "../src/trace/fixtures.ts";
 import type { SpanSpec } from "../src/trace/fixtures.ts";
-import { closeBrowser, draw, inEachFrame, settle, texts } from "./harness.ts";
+import { closeBrowser, draw, inEachFrame, settle, show, texts } from "./harness.ts";
 import type { Frame, Show } from "./harness.ts";
 
 after(closeBrowser);
@@ -106,6 +106,27 @@ test("the highlights block lists SigNoz's highlights, and one chosen with the ke
 	});
 });
 
+const NO_HIGHLIGHTS = /highlights of the whole trace could not be read, so errors and slow spans outside the loaded spans are not marked/i;
+
+test("a partial trace without highlights says they could not be read; a whole trace and one with them do not", async () => {
+	await inEachFrame(async (frame, label) => {
+		const without = await draw(traceIn(frame), { input, result: result(partial) as Record<string, unknown> });
+		await without.frame.waitForSelector(".rows .row");
+		assert.match((await texts(without.frame, "[role=status]")).join(" "), NO_HIGHLIGHTS, label);
+		await settle(without, `${label} without`);
+
+		for (const [name, call] of [
+			["with highlights", result({ ...partial, highlights })],
+			["whole", fromRoot(LOADED.map((span) => ({ ...span, below: 0 })))],
+		] as const) {
+			const shown = await draw(traceIn(frame), { input, result: call as Record<string, unknown> });
+			await shown.frame.waitForSelector(".rows .row");
+			assert.doesNotMatch(await shown.frame.evaluate(() => document.body.innerText), NO_HIGHLIGHTS, `${label} ${name}`);
+			await settle(shown, `${label} ${name}`);
+		}
+	});
+});
+
 test("a failed call, an empty trace, and a result of another shape each say what happened", async () => {
 	await inEachFrame(async (frame, label) => {
 		const failed = await draw(traceIn(frame), { input, result: { isError: true, content: [{ type: "text", text: "SigNoz said no" }] } });
@@ -125,3 +146,39 @@ test("a failed call, an empty trace, and a result of another shape each say what
 	});
 });
 
+/** How long the page waits for a result before it says it has not come, as src/shared/fallbacks.ts sets it. */
+const RESULT_WAIT_MS = 20_000;
+
+test("a host that connects and sends no result gets a late message, and the trace draws when it comes", async () => {
+	await inEachFrame(async (frame, label) => {
+		// The handshake only: no arguments, no result.
+		const shown = await show(traceIn(frame, { clock: true }));
+		await shown.frame.waitForSelector(".pending");
+		await shown.page.clock.runFor(RESULT_WAIT_MS + 1_000);
+		assert.match((await texts(shown.frame, "[role=status].message")).join(" "), /has not arrived yet\. It may still come/, label);
+		await shown.input(input);
+		await shown.result(result({ ...partial, highlights }) as Record<string, unknown>);
+		await shown.frame.waitForSelector(".rows .row");
+		assert.deepEqual(await texts(shown.frame, ".message.pending, [role=status].message"), [], label);
+		await settle(shown, label);
+	});
+});
+
+test("an error while the waterfall is built ends in a visible message, and what was drawn stays", async () => {
+	// Drawing a tree row fails.
+	const failingRow = `
+const real = Element.prototype.setAttribute;
+Element.prototype.setAttribute = function (name, value) {
+	if (name === "aria-level") {
+		throw new Error("a row could not be drawn, as the test asked");
+	}
+	return real.call(this, name, value);
+};`;
+	await inEachFrame(async (frame, label) => {
+		const shown = await draw(traceIn(frame, { breakFrame: failingRow }), { input, result: result({ ...partial, highlights }) as Record<string, unknown> });
+		await shown.frame.waitForSelector("[role=alert]");
+		assert.match((await texts(shown.frame, "[role=alert]")).join(" "), /could not be drawn.*tool result still has/, label);
+		assert.deepEqual(await texts(shown.frame, ".title"), [`Trace ${TRACE}`], label);
+		await settle(shown, label, /as the test asked/);
+	});
+});
