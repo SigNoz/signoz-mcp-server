@@ -43,7 +43,11 @@ async function load(spec: Load): Promise<void> {
 			shown.style.height = `${Math.ceil(height)}px`;
 		}
 	};
-	bridge.onrequestdisplaymode = async () => ({ mode: spec.context.displayMode ?? "inline" });
+	// Answered, so a view that asks goes on, and recorded: a case that asks for full screen on purpose expects it.
+	bridge.onrequestdisplaymode = async () => {
+		asked.push("ui/request-display-mode");
+		return { mode: spec.context.displayMode ?? "inline" };
+	};
 	const record = (method: string) => {
 		asked.push(method);
 		throw new Error(`a view must not ask for ${method}`);

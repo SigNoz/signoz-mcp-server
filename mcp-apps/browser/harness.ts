@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 
 import { build } from "esbuild";
 import { chromium } from "playwright-core";
-import type { Browser, Frame as PageFrame, Page } from "playwright-core";
+import type { Browser, BrowserContext, Frame as PageFrame, Page } from "playwright-core";
 
 import { FAULT_TEXT } from "../src/shared/fallbacks.ts";
 import { chromeExecutable } from "./chrome.ts";
@@ -92,9 +92,27 @@ export interface Shown {
 	cancel(reason?: string): Promise<void>;
 	/** Sends a host context change, such as a new theme. */
 	change(context: Record<string, unknown>): Promise<void>;
-	/** Uncaught errors, console errors, requests, and asks of the host the view made. A test expects none unless it caused them. */
+	/** Uncaught errors, console errors, requests, WebSockets, and asks of the host the view made. A test expects none unless it caused them. */
 	problems(): Promise<string[]>;
 	close(): Promise<void>;
+}
+
+/** A local page draws in well under a second; a wait this long means the condition never comes. */
+const WAIT_MS = 10_000;
+
+/** Settles as `work` does, or fails saying what never finished after WAIT_MS. */
+async function within<T>(work: Promise<T>, what: string): Promise<T> {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const late = new Promise<never>((_, reject) => {
+		timer = setTimeout(() => reject(new Error(`${what} did not finish within ${WAIT_MS / 1000} s`)), WAIT_MS);
+	});
+	// Closing the context rejects an abandoned page call; that is not a second failure.
+	work.catch(() => undefined);
+	try {
+		return await Promise.race([work, late]);
+	} finally {
+		clearTimeout(timer);
+	}
 }
 
 /** Loads a view into a fresh browser context, through the handshake, before any tool input or result. */
@@ -102,50 +120,68 @@ export async function show(spec: Show): Promise<Shown> {
 	const [html, host] = await Promise.all([Promise.resolve(readFileSync(resolve(PAGES, `${spec.view}.html`), "utf8")), hostHtml()]);
 	// Fixed size and density, and no animation, so every run draws the same pixels.
 	const context = await (await browser()).newContext({ viewport: { width: spec.width + 40, height: 900 }, deviceScaleFactor: 1, colorScheme: spec.theme, reducedMotion: "reduce" });
-	// A local page draws in well under a second; a wait this long means the condition never comes.
-	context.setDefaultTimeout(10_000);
-	const problems: string[] = [];
-	await context.route("**/*", (route) => {
-		const request = route.request();
-		if (request.url() === HOST && request.frame().parentFrame() === null) {
-			return route.fulfill({ contentType: "text/html; charset=utf-8", body: host });
+	try {
+		context.setDefaultTimeout(WAIT_MS);
+		const problems: string[] = [];
+		await context.route("**/*", (route) => {
+			const request = route.request();
+			if (request.url() === HOST && request.frame().parentFrame() === null) {
+				return route.fulfill({ contentType: "text/html; charset=utf-8", body: host });
+			}
+			problems.push(`request: ${request.method()} ${request.url()}`);
+			return route.abort("blockedbyclient");
+		});
+		// HTTP routing does not see WebSockets. A routed one never reaches a server; it is closed as soon as it opens.
+		await context.routeWebSocket(/.*/, (socket) => {
+			problems.push(`websocket: ${socket.url()}`);
+			return socket.close({ code: 1008, reason: "a view connects to nothing" });
+		});
+		// The clock first: a timer the break script sets is then on it too.
+		if (spec.clock) {
+			await context.clock.install();
 		}
-		problems.push(`request: ${request.method()} ${request.url()}`);
-		return route.abort("blockedbyclient");
-	});
-	// The clock first: a timer the break script sets is then on it too.
-	if (spec.clock) {
-		await context.clock.install();
-	}
-	if (spec.breakFrame) {
-		// Only in the view's frame: the host page is the test's own.
-		await context.addInitScript({ content: `if (window.parent !== window) {\n${spec.breakFrame}\n}` });
-	}
-	const page = await context.newPage();
-	page.on("pageerror", (error) => problems.push(`uncaught: ${error.message}`));
-	page.on("console", (message) => {
-		if (message.type() === "error") {
-			problems.push(`console.error: ${message.text()}`);
+		if (spec.breakFrame) {
+			// Only in the view's frame: the host page is the test's own.
+			await context.addInitScript({ content: `if (window.parent !== window) {\n${spec.breakFrame}\n}` });
 		}
-	});
-	page.on("websocket", (socket) => problems.push(`websocket: ${socket.url()}`));
-	await page.goto(HOST);
-	await page.evaluate((load) => window.host.load(load), {
-		html,
-		width: spec.width,
-		context: { theme: spec.theme, displayMode: "inline" as const, availableDisplayModes: ["inline" as const], locale: "en-US", timeZone: "UTC", containerDimensions: { width: spec.width, maxHeight: 6000 } },
-	});
-	const frame = await (await page.waitForSelector("iframe")).contentFrame();
-	if (!frame) {
-		throw new Error("the view's frame did not load");
+		const page = await context.newPage();
+		page.on("pageerror", (error) => problems.push(`uncaught: ${error.message}`));
+		page.on("console", (message) => {
+			if (message.type() === "error") {
+				problems.push(`console.error: ${message.text()}`);
+			}
+		});
+		// A socket the routing above missed, should one ever get past it.
+		page.on("websocket", (socket) => problems.push(`websocket opened: ${socket.url()}`));
+		await page.goto(HOST);
+		// The host's load() waits for the view's side of the handshake, which a broken page never sends.
+		await within(
+			page.evaluate((load) => window.host.load(load), {
+				html,
+				width: spec.width,
+				context: { theme: spec.theme, displayMode: "inline" as const, availableDisplayModes: ["inline" as const], locale: "en-US", timeZone: "UTC", containerDimensions: { width: spec.width, maxHeight: 6000 } },
+			}),
+			`the ${spec.view} view's MCP Apps handshake`,
+		);
+		const frame = await (await page.waitForSelector("iframe")).contentFrame();
+		if (!frame) {
+			throw new Error("the view's frame did not load");
+		}
+		return shownOf(context, page, frame, problems);
+	} catch (error) {
+		await context.close();
+		throw error;
 	}
+}
+
+function shownOf(context: BrowserContext, page: Page, frame: PageFrame, problems: string[]): Shown {
 	return {
 		page,
 		frame,
 		input: (args) => page.evaluate((sent) => window.host.input(sent), args),
 		result: (result) => page.evaluate((sent) => window.host.result(sent), result),
 		cancel: (reason) => page.evaluate((sent) => window.host.cancel(sent), reason),
-		change: (context) => page.evaluate((sent) => window.host.change(sent), context),
+		change: (next) => page.evaluate((sent) => window.host.change(sent), next),
 		async problems() {
 			const asked = await page.evaluate(() => window.host.asked());
 			return [...problems, ...asked.map((method) => `asked the host: ${method}`)];
@@ -174,9 +210,9 @@ export async function draw(spec: Show, call: { input: Record<string, unknown>; r
 
 /**
  * What every case ends on: the page fits its frame without scrolling sideways,
- * made no request, asked the host for nothing, hit no error, and did not fall
- * back to its last-resort message. A case that causes errors on purpose names
- * them (errors) and says whether it expects that message (fault).
+ * made no request or WebSocket, asked the host for nothing, hit no error, and
+ * did not fall back to its last-resort message. A case that causes any of these
+ * on purpose names them (errors) and says whether it expects that message (fault).
  */
 export async function settle(shown: Shown, label: string, caused: { errors?: RegExp; fault?: boolean } = {}): Promise<void> {
 	assert.equal(await scrollsSideways(shown.frame), false, `${label}: the page scrolls sideways`);
