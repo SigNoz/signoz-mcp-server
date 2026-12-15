@@ -249,7 +249,8 @@ function renderTrace(trace: Trace, title: string): () => void {
 		} else if (side === "before") {
 			time.style.right = `calc(${(1 - left) * 100}% + 4px)`;
 		} else {
-			time.style.right = `calc(${(1 - left - width) * 100}% + 3px)`;
+			// On the bar's middle, so both of its ends stay visible.
+			time.style.left = `${(left + width / 2) * 100}%`;
 		}
 		lane.append(bar, time);
 		row.append(name, lane);

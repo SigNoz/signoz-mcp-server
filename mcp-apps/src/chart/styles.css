@@ -452,10 +452,12 @@
 		border: 0;
 	}
 
+	/* Tables keep their cells on one line; a column's name wraps here, or it runs into the value beside it. */
 	.list-table td::before {
 		content: attr(data-label);
 		color: var(--color-text-secondary);
 		overflow-wrap: anywhere;
+		white-space: normal;
 	}
 
 	.list-more {

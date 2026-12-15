@@ -267,6 +267,25 @@ test("a parent list cut below the root starts the waterfall there and says the s
 	assert.match(view.notes[0], /with 1 parent above it and no spans below it\. /);
 	assert.equal(Object.fromEntries(spanDetails(view.spans[0], view, "en-US"))["Parent span ID"], "q (not loaded)");
 
+	// Opened on a span of a trace whose every span is loaded: nothing is said of spans not loaded.
+	const whole = trace(
+		buildView(
+			{ traceId: TRACE },
+			result({
+				summary: summary(2, 100),
+				spanId: "s",
+				ancestors: [item({ id: "p", level: 0, below: 1, at: 0, took: 100 })],
+				span: { span_id: "s", trace_id: TRACE, parent_span_id: "p", name: "leaf", time_unix: T0 + 10, duration_nano: 1e6, resource: { "service.name": "checkout-svc" } },
+				items: [],
+				traceSpanCount: 2,
+				ancestorCount: 1,
+				descendantCount: 0,
+			}),
+		),
+	);
+	assert.equal(whole.partial, false);
+	assert.equal(whole.notes[0], "The waterfall opens on checkout-svc: leaf, with 1 parent above it and no spans below it. The trace has 2 spans.");
+
 	// A parent page SigNoz returned empty below its own count: the span sits below parents not loaded, not at the top of the trace.
 	const empty = trace(buildView({ traceId: TRACE }, result({ ...envelope, ancestors: [], ancestorCount: 4, ancestorPagination: { hasMore: false, incomplete: true } })));
 	assert.equal(empty.spans[0].id, "s");
@@ -486,29 +505,42 @@ test("the ruler marks round steps across the trace, as many as fit the lane", ()
 	const measure = (label: string): number => label.length * 7;
 	const labels = (width: number): [string, boolean][] => rulerMarks(100e6, width, measure).map((mark) => [mark.label, mark.end]);
 	assert.deepEqual(labels(600), [
-		["0 ns", false],
+		["0", false],
 		["20 ms", false],
 		["40 ms", false],
 		["60 ms", false],
 		["80 ms", false],
 		["100 ms", true],
 	]);
-	// A 360 px frame leaves the lane about 160 px: a coarser step, so no two labels touch.
+	// A 360 px frame leaves the lane about 160 px: a coarser step, so no two labels touch, with the labels
+	// left of their ticks, which fits a finer step than right of them would.
 	assert.deepEqual(labels(160), [
-		["0 ns", false],
+		["0", false],
+		["50 ms", true],
 		["100 ms", true],
 	]);
-	for (let width = 60; width <= 700; width += 7) {
-		const spans = rulerMarks(100e6, width, measure).map((mark) => {
-			const x = mark.share * width;
-			const room = measure(mark.label) + 4;
-			return mark.end ? [x - room, x] : [x, x + room];
-		});
-		for (const [index, [left, right]] of spans.entries()) {
-			assert.ok(left >= 0 && right <= width, `a label leaves a ${width} px lane`);
-			assert.ok(index === 0 || left >= spans[index - 1][1] + 6, `two labels touch in a ${width} px lane`);
+	for (const total of [100e6, 24 * 60e9, 90e9, 3 * 3600e9, 1.2e9, 4 * 86_400e9]) {
+		for (let width = 60; width <= 700; width += 7) {
+			const spans = rulerMarks(total, width, measure).map((mark) => {
+				const x = mark.share * width;
+				const room = measure(mark.label) + 4;
+				return mark.end ? [x - room, x] : [x, x + room];
+			});
+			for (const [index, [left, right]] of spans.entries()) {
+				assert.ok(left >= 0 && right <= width, `a label leaves a ${width} px lane`);
+				assert.ok(index === 0 || left >= spans[index - 1][1] + 6, `two labels touch in a ${width} px lane`);
+			}
 		}
 	}
+
+	// Steps are round in the unit they are written in, minutes and hours included, and zero has no unit.
+	const read = (total: number, width: number): string[] => rulerMarks(total, width, measure).map((mark) => mark.label);
+	assert.deepEqual(read(24 * 60e9, 600), ["0", "5 min", "10 min", "15 min", "20 min"]);
+	assert.deepEqual(read(24 * 60e9, 160), ["0", "10 min", "20 min"]);
+	assert.deepEqual(read(90e9, 600), ["0", "20 s", "40 s", "60 s", "80 s"]);
+	assert.deepEqual(read(3 * 3600e9, 600), ["0", "1 h", "2 h", "3 h"]);
+	assert.deepEqual(read(1.2e9, 600), ["0", "500 ms", "1,000 ms"]);
+	assert.deepEqual(rulerTicks(24 * 60e9), [0, 5, 10, 15, 20].map((minutes) => minutes * 60e9));
 });
 
 test("the title names the trace the result holds, also when the call gave a traceparent header", () => {

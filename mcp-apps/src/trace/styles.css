@@ -201,12 +201,16 @@
 	box-shadow: 0 0 0 1px var(--color-background-primary), 0 0 0 2px var(--color-text-danger);
 }
 
-/* Inside a bar that fills the lane, the duration sits on a chip of the surface color. */
+/*
+ * Inside a bar that spans most of the lane, the duration sits on a chip of the
+ * surface color at the bar's middle: at its end the chip hid where the bar ends.
+ */
 .duration.inside {
 	padding: 0 4px;
 	border-radius: 2px;
 	background-color: var(--color-background-primary);
 	color: var(--color-text-primary);
+	transform: translateX(-50%);
 }
 
 .duration {

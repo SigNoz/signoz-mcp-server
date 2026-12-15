@@ -418,7 +418,7 @@ function buildTrace(envelope: Json, inputTraceId: string): View {
 		const shown = spans[focus];
 		notes.push(
 			`The waterfall opens on ${shown.service}: ${shown.name}, with ${plural(ancestors.length, "parent", "parents")} above it and ${(below ?? items.length) === 0 ? "no spans below it" : `${formatNumber(items.length, undefined, "exact")} of the ${formatNumber(below ?? items.length, undefined, "exact")} spans below it`}. ` +
-				`The trace has ${plural(totalSpans, "span", "spans")}; the other ${formatNumber(missing, undefined, "exact")} are not loaded, and this view cannot load them.`,
+				`The trace has ${plural(totalSpans, "span", "spans")}${missing === 0 ? "." : `; the other ${formatNumber(missing, undefined, "exact")} are not loaded, and this view cannot load them.`}`,
 		);
 	} else if (missing > 0) {
 		notes.push(`${formatNumber(spans.length, undefined, "exact")} of this trace's ${formatNumber(totalSpans, undefined, "exact")} spans are loaded, from the root in tree order. The other ${formatNumber(missing, undefined, "exact")} are not, and this view cannot load them.`);
@@ -588,7 +588,8 @@ export function placement(span: Span, total: number): { left: number; width: num
 
 /**
  * Where a bar's duration is written: after the bar when a third of the lane
- * is free there, else before it, else inside the bar's right end.
+ * is free there, else before it, else on the bar's middle, so the label never
+ * covers where the bar ends.
  */
 export function labelSide(span: Span, total: number): "after" | "before" | "inside" {
 	const { left, width } = placement(span, total);
@@ -598,19 +599,65 @@ export function labelSide(span: Span, total: number): "after" | "before" | "insi
 	return left >= 0.3 ? "before" : "inside";
 }
 
+/** Units a ruler label is written in, as the chart view's formatDuration names them. */
+const RULER_UNITS: { size: number; suffix: string }[] = [
+	{ size: 1, suffix: "ns" },
+	{ size: 1e3, suffix: "µs" },
+	{ size: 1e6, suffix: "ms" },
+	{ size: 1e9, suffix: "s" },
+	{ size: 60e9, suffix: "min" },
+	{ size: 3600e9, suffix: "h" },
+	{ size: 86_400e9, suffix: "d" },
+];
+
+/**
+ * The ruler's steps in nanoseconds, finest first: 1, 2, and 5 times a power of
+ * ten below a second, then steps that are round on a clock, so a minute or an
+ * hour is never split into thirds.
+ */
+function rulerStep(atLeast: number): number {
+	const clock = [1, 2, 5, 10, 15, 20, 30].map((n) => n * 1e9).concat([1, 2, 5, 10, 15, 20, 30].map((n) => n * 60e9), [1, 2, 3, 6, 12].map((n) => n * 3600e9));
+	if (atLeast <= 0.5e9) {
+		const magnitude = 10 ** Math.floor(Math.log10(Math.max(atLeast, 1)));
+		return [1, 2, 5, 10].map((factor) => factor * magnitude).find((candidate) => candidate >= atLeast * (1 - 1e-9)) ?? 10 * magnitude;
+	}
+	const step = clock.find((candidate) => candidate >= atLeast * (1 - 1e-9));
+	if (step !== undefined) {
+		return step;
+	}
+	// Days: 1, 2, 5, 10, 20, 50, ...
+	const days = atLeast / 86_400e9;
+	const magnitude = 10 ** Math.floor(Math.log10(days));
+	return ([1, 2, 5, 10].map((factor) => factor * magnitude).find((candidate) => candidate >= days * (1 - 1e-9)) ?? 10 * magnitude) * 86_400e9;
+}
+
+function stepTicks(total: number, step: number): number[] {
+	const ticks: number[] = [];
+	for (let at = 0; at * step <= total + step * 1e-9; at += 1) {
+		ticks.push(at * step);
+	}
+	return ticks;
+}
+
 /** Ticks of the time ruler, in nanoseconds from the trace's start: a round step, about five of them. */
 export function rulerTicks(total: number): number[] {
 	if (!(total > 0)) {
 		return [0];
 	}
-	const rough = total / 5;
-	const magnitude = 10 ** Math.floor(Math.log10(rough));
-	const step = [1, 2, 5, 10].map((factor) => factor * magnitude).find((candidate) => candidate >= rough) ?? 10 * magnitude;
-	const ticks: number[] = [];
-	for (let tick = 0; tick <= total + step * 1e-9; tick += step) {
-		ticks.push(tick);
+	return stepTicks(total, rulerStep(total / 5));
+}
+
+/**
+ * A ruler label: zero as 0, and every other tick in the largest unit that
+ * divides the step, so each label is a whole number of that unit (20 min, not
+ * 0.333 h; 90 s, not 1.5 min).
+ */
+function rulerLabel(at: number, step: number, locale?: string): string {
+	if (at === 0) {
+		return "0";
 	}
-	return ticks;
+	const unit = RULER_UNITS.reduce((best, candidate) => (step >= candidate.size && Math.abs(step / candidate.size - Math.round(step / candidate.size)) < 1e-6 ? candidate : best), RULER_UNITS[0]);
+	return `${formatNumber(Math.round(at / unit.size), locale, "exact")} ${unit.suffix}`;
 }
 
 /** Pixels kept clear between two ruler labels. */
@@ -620,31 +667,34 @@ const RULER_GAP = 6;
  * The ruler's labeled ticks for a lane `width` pixels wide, with `measure`
  * giving a label's width in pixels: the finest round step whose labels fit
  * without touching. A label sits right of its tick, or left of it (end) when
- * it would leave the lane; 4 pixels of tick and padding go with each.
+ * it would leave the lane; when that does not fit, every label but zero's
+ * sits left of its tick, which fits a finer step in a narrow lane. 4 pixels of
+ * tick and padding go with each label.
  */
 export function rulerMarks(total: number, width: number, measure: (label: string) => number, locale?: string): { at: number; share: number; label: string; end: boolean }[] {
-	const marks = (ticks: number[]): { at: number; share: number; label: string; end: boolean; left: number; right: number }[] =>
+	type Mark = { at: number; share: number; label: string; end: boolean; left: number; right: number };
+	const marks = (ticks: number[], step: number, allLeft: boolean): Mark[] =>
 		ticks.map((at) => {
 			const share = total > 0 ? at / total : 0;
-			const label = formatDuration(at, locale);
+			const label = rulerLabel(at, step, locale);
 			const room = measure(label) + 4;
 			const x = share * width;
-			const end = x + room > width;
+			const end = x + room > width || (allLeft && at > 0);
 			return { at, share, label, end, left: end ? x - room : x, right: end ? x : x + room };
 		});
-	const fits = (list: ReturnType<typeof marks>): boolean => list.every((mark, index) => mark.left >= 0 && mark.right <= width && (index === 0 || mark.left >= list[index - 1].right + RULER_GAP));
+	const fits = (list: Mark[]): boolean => list.every((mark, index) => mark.left >= 0 && mark.right <= width && (index === 0 || mark.left >= list[index - 1].right + RULER_GAP));
 	let ticks = rulerTicks(total);
-	while (ticks.length > 1 && !fits(marks(ticks))) {
-		// The next round step: 1, 2, 5, 10, 20, 50, ...
-		const step = ticks[1];
-		const magnitude = 10 ** Math.floor(Math.log10(step) + 1e-9);
-		const next = [2, 5, 10].map((factor) => factor * magnitude).find((candidate) => candidate > step * (1 + 1e-9)) ?? 10 * magnitude;
-		ticks = [];
-		for (let tick = 0; tick <= total + next * 1e-9; tick += next) {
-			ticks.push(tick);
+	let step = ticks.length > 1 ? ticks[1] : 0;
+	for (;;) {
+		for (const allLeft of [false, true]) {
+			const list = marks(ticks, step, allLeft);
+			if (ticks.length <= 1 || fits(list)) {
+				return list.map(({ at, share, label, end }) => ({ at, share, label, end }));
+			}
 		}
+		step = rulerStep(step * (1 + 1e-6));
+		ticks = stepTicks(total, step);
 	}
-	return marks(ticks).map(({ at, share, label, end }) => ({ at, share, label, end }));
 }
 
 /** Why a span that names a parent is drawn at the top level, in words. */

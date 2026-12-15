@@ -190,7 +190,7 @@
           "description": "HTML view that an MCP Apps host draws for a signoz_render_chart or signoz_render_panel result. A host loads it by itself; an agent has no reason to read it.",
           "mimeType": "text/html;profile=mcp-app",
           "name": "SigNoz Chart View",
-          "size": 807478,
+          "size": 807497,
           "uri": "ui://signoz/chart-v5.html"
         },
         {
@@ -212,7 +212,7 @@
           "description": "HTML view that an MCP Apps host draws for a signoz_render_trace result. A host loads it by itself; an agent has no reason to read it.",
           "mimeType": "text/html;profile=mcp-app",
           "name": "SigNoz Trace View",
-          "size": 703819,
+          "size": 704523,
           "uri": "ui://signoz/trace-v1.html"
         },
         {
