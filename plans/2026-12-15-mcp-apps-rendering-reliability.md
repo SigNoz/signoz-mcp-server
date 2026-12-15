@@ -105,10 +105,13 @@ reproduced in headless Chrome against the pages built at `672270b6`:
 
 ### 2026-12-15 — a chart with no canvas
 
-- Decision: check `self.ctx` in uPlot's init callback before it starts (its first draw is in a
-  microtask past any catch), catch a throwing constructor, and on either remove what the chart put
-  on the page and show "Not drawn" in the plot's place. The legend shows only when a chart was
-  drawn. The color probe and the trace ruler's measurer read a throwing `getContext` as no canvas.
+- Decision: check `self.ctx` in uPlot's init callback, draw the first frame there with `batch()`
+  (uPlot otherwise draws it in a microtask past any catch), catch a throwing constructor or first
+  paint, and on any of them remove what the chart put on the page and show "Not drawn" in the
+  plot's place, with `notDrawnText` saying how many series the data table shows. The legend keys
+  only drawn charts' series, and the zoom control hides when no chart is drawn. The color probe
+  reads any failed step, a `SecurityError` from `getImageData` included, as no measurement; the
+  trace ruler's measurer reads a throwing `getContext` as no canvas.
 - Rationale: the data table, the query, the notes, and the other charts need no canvas.
 
 ### 2026-12-15 — the last-resort guard
@@ -119,6 +122,15 @@ reproduced in headless Chrome against the pages built at `672270b6`:
 - Rationale: the SDK drops handler exceptions; a chart draws in a microtask. `app.onerror` also
   fires for malformed host messages, which are not drawing errors. A ResizeObserver loop notice
   has no error and is ignored.
+
+### 2026-12-15 — one live region announces a late result
+
+- Decision: each view's persistent readout is the only live region that holds the late-result
+  text; `announceState` writes it only when that state changes. The visible copy is a plain
+  `.message` with no role. Lines about entries the view cannot read are `role="status"`, as a
+  SigNoz warning is.
+- Rationale: the late text was in two live regions and both were rewritten on every redraw, so a
+  theme change announced it again.
 
 ### 2026-12-15 — page versions
 
@@ -184,6 +196,61 @@ commit changes only the browser tests, a comment, and this plan; `make check-app
 check-apps-browser check-repo-docs` and `npm --prefix mcp-apps test` pass on it.
 
 Not run: CI for this stacked branch, so the `apps` job has not run on an Ubuntu runner's Chrome.
+
+### 2026-12-15 — review fixes
+
+A review reproduced these at `0c91af3c`, and each was reproduced again before it was fixed:
+
+- A failing first paint of one chart (its `measureText` throwing) left a blank, focusable plot
+  with a normal description, and showed the last-resort message. The first paint now runs inside
+  the chart's own boundary.
+- A `SecurityError` from the color probe's `getImageData` removed a stacked chart's data table and
+  query and a number panel's value. The probe now reads it as no measurement.
+- The legend listed series that only a failed chart had, and a redraw that lost every canvas kept
+  the zoom control. Both now follow the charts drawn.
+- The late-result text was in two live regions and was announced again on every redraw, and the
+  lines about unreadable entries had no role. See the decision above.
+- "Not drawn" said the data table had the chart's values, but the table shows at most 12 series.
+  A percent panel's footnote described a tooltip on a plot that was not there.
+- Test gaps: a broken handshake hung the suite. WebSockets were seen but not blocked. A
+  display-mode request passed as no ask. Waits for `.message` matched the pending text. The
+  stacked colors test checked only coverage. The empty-result wording was pinned twice.
+
+| Test | `0c91af3c` pages | HEAD |
+|---|---|---|
+| a chart whose first paint fails says so in its place, and the view's other charts stay drawn | fails: the first chart's blank plot stays (times out waiting for its ink) | passes |
+| a client that will not read canvas pixels back still draws every chart and value | fails: the stacked chart never draws | passes |
+| a chart whose canvas fails leaves the view's other charts drawn | fails: six legend entries for three drawn series | passes |
+| a redraw that loses every canvas leaves no zoom control or legend behind | fails: "Zoomed to …Reset zoom" stays | passes |
+| a chart this client gives no canvas says so in place of the plot, … | fails: the percent footnote about the tooltip | passes |
+| series and rows the view cannot read are counted on the page, … | fails: no `role="status"` | passes |
+| a result that does not come is called late, … (chart) and a host that connects and sends no result … (trace) | fail: the late text is in two live regions; a theme or locale change rewrites the readout twice and adds a live region | pass |
+
+`notDrawnText` is pinned in `model.test.ts`. The browser tests take the not-drawn, empty, and
+other-shape text from the model. The last-resort drawing test now breaks a later paint (after a
+legend click), because a failing first paint is now the chart's own fallback.
+
+Scratch proofs, not committed:
+
+- With `MCP_APPS_PAGES` pointing at a page that never connects, the case fails after 10.2 s with
+  "the chart view's MCP Apps handshake did not finish within 10 s". The old harness hung until it
+  was killed at 45 s.
+- A `new WebSocket` from the view's frame to a local server got close code 1008 and was reported,
+  and the server saw 0 connections. Under the old harness the server saw 2.
+- A `ui/request-display-mode` posted from the view is reported as an ask of the host.
+- With every result reaching the host 300 ms after the test sent it, the 21 browser tests pass.
+  The old tests fail 3 cases, asserting against "Running the query…".
+- Every stacked fill forced to black, built into a scratch copy, leaves 0 band-colored pixels in
+  both frames and both panels. The new test fails; the old one passed.
+
+Each ordinary series is now parsed once (`readListed`). The model tests cover the unread
+counts.
+
+Checks at `7e226206` (`GOTOOLCHAIN=go1.26.11`): `make check-fmt lint check-build test-race
+check-guardrails check-apps check-apps-browser check-e2e-style check-repo-docs` pass (lint 0 issues,
+19 guarded tests, 21 browser tests), and `npm --prefix mcp-apps test` passes 121 tests. The 21
+browser tests ran 5 times in a row, all passing, 7.23 to 7.35 s a run including Chrome's launch;
+the slowest test took 1.42 s.
 
 ## Outcome
 
