@@ -14,7 +14,7 @@
     "id": 0,
     "jsonrpc": "2.0",
     "result": {
-      "cacheScope": "public",
+      "cacheScope": "private",
       "tools": [
         {
           "annotations": {

@@ -42,6 +42,7 @@ import (
 
 const (
 	officialSDKPageSize = 128
+	cacheScopePrivate   = "private"
 	unknownToolName     = "unknown"
 	unknownResourceURI  = "unknown"
 	// maxRequestedToolNameLength bounds the logged name of an unknown tool;
@@ -493,10 +494,17 @@ func (m *MCPServer) registerHandlers(s *mcp.Server) {
 }
 
 func (m *MCPServer) newSDKServer() *mcp.Server {
+	return m.newSDKServerWithPageSize(officialSDKPageSize)
+}
+
+// newSDKServerWithPageSize is newSDKServer with a list page size of the
+// caller's choosing, so a test can page tools/list through the production
+// middleware; the catalog fits on one production page.
+func (m *MCPServer) newSDKServerWithPageSize(pageSize int) *mcp.Server {
 	s := mcp.NewServer(&mcp.Implementation{Name: "SigNozMCP", Version: version.Version}, &mcp.ServerOptions{
 		Instructions: instructions.ServerInstructions,
 		Logger:       slog.New(&sdkLogHandler{next: m.logger.Handler()}),
-		PageSize:     officialSDKPageSize,
+		PageSize:     pageSize,
 		Capabilities: &mcp.ServerCapabilities{
 			Tools:     &mcp.ToolCapabilities{},
 			Resources: &mcp.ResourceCapabilities{},
@@ -505,22 +513,101 @@ func (m *MCPServer) newSDKServer() *mcp.Server {
 			Extensions: map[string]any{mcpapps.ExtensionID: map[string]any{}},
 		},
 		SetCacheable: func(_ context.Context, req mcp.Request, cache *mcp.Cacheable) {
-			read, ok := req.(*mcp.ReadResourceRequest)
-			if !ok {
-				return
-			}
-			// The embedded pages change URI on each revision. Live data arrives separately in tool results.
-			switch read.Params.URI {
-			case mcpapps.ChartResourceURI, mcpapps.TraceResourceURI:
-				cache.TTLMs = int((24 * time.Hour).Milliseconds())
+			switch params := req.GetParams().(type) {
+			case *mcp.ListToolsParams, *mcp.DiscoverParams:
+				// The tools and the instructions follow what the request declared
+				// about MCP Apps, so no shared cache may hand one client's copy to
+				// another. ttlMs stays 0: private still lets one token's callers share.
+				cache.CacheScope = cacheScopePrivate
+			case *mcp.ReadResourceParams:
+				// The embedded pages change URI on each revision. Live data arrives separately in tool results.
+				switch params.URI {
+				case mcpapps.ChartResourceURI, mcpapps.TraceResourceURI:
+					cache.TTLMs = int((24 * time.Hour).Milliseconds())
+				}
 			}
 		},
 	})
+	// The telemetry middleware runs first, so it observes the shaped result.
 	s.AddReceivingMiddleware(m.receivingMiddleware(
 		func(name string) bool { return m.handler != nil && m.handler.HasRegisteredTool(s, name) },
 		func(uri string) bool { return m.handler != nil && m.handler.HasRegisteredResource(s, uri) },
-	))
+	), appsDiscoveryMiddleware)
 	return s
+}
+
+// appsDiscoveryMiddleware shapes discovery by what the client behind the
+// request declared about MCP Apps. A confirmed client gets the instructions
+// that route to the tools that draw; a client that declared no support stops
+// seeing those tools in tools/list; tools/call is untouched. Each shaped
+// result is a copy: the listed *mcp.Tool values are the shared registrations.
+func appsDiscoveryMiddleware(next mcp.MethodHandler) mcp.MethodHandler {
+	return func(ctx context.Context, method string, request mcp.Request) (mcp.Result, error) {
+		discovery, applies := clientAppsDiscovery(request)
+		result, err := next(ctx, method, request)
+		if err != nil || !applies {
+			return result, err
+		}
+		switch res := result.(type) {
+		case *mcp.InitializeResult:
+			if res != nil && discovery == mcpapps.DiscoveryConfirmed {
+				shaped := *res
+				shaped.Instructions = instructions.AppsServerInstructions
+				return &shaped, nil
+			}
+		case *mcp.DiscoverResult:
+			if res != nil && discovery == mcpapps.DiscoveryConfirmed {
+				shaped := *res
+				shaped.Instructions = instructions.AppsServerInstructions
+				return &shaped, nil
+			}
+		case *mcp.ListToolsResult:
+			// The SDK cursor names the last registered tool of the page, so a
+			// page left shorter, or empty, still continues where it should.
+			if res != nil && discovery == mcpapps.DiscoveryUnsupported {
+				shaped := *res
+				shaped.Tools = make([]*mcp.Tool, 0, len(res.Tools))
+				for _, tool := range res.Tools {
+					if !mcpapps.LinksView(tool.Meta) {
+						shaped.Tools = append(shaped.Tools, tool)
+					}
+				}
+				return &shaped, nil
+			}
+		}
+		return result, err
+	}
+}
+
+// clientAppsDiscovery classifies what the client behind an initialize,
+// server/discover, or tools/list request declared about MCP Apps; applies is
+// false for every other method. initialize carries capabilities only in its
+// params, because the session takes them when the handler runs. The other two
+// read the request's _meta on protocol 2026-07-28, and otherwise what the
+// session negotiated in initialize, which a stateless HTTP request has none of.
+func clientAppsDiscovery(request mcp.Request) (discovery mcpapps.Discovery, applies bool) {
+	if request == nil {
+		return mcpapps.DiscoveryUnknown, false
+	}
+	var capabilities *mcp.ClientCapabilities
+	switch params := request.GetParams().(type) {
+	case *mcp.InitializeParams:
+		if params != nil {
+			capabilities = params.Capabilities
+		}
+	case *mcp.DiscoverParams, *mcp.ListToolsParams:
+		if declared, ok := request.(interface {
+			ClientCapabilities() *mcp.ClientCapabilities
+		}); ok {
+			capabilities = declared.ClientCapabilities()
+		}
+	default:
+		return mcpapps.DiscoveryUnknown, false
+	}
+	if capabilities == nil {
+		return mcpapps.DiscoveryFrom(nil, false), true
+	}
+	return mcpapps.DiscoveryFrom(capabilities.Extensions, true), true
 }
 
 // Shutdown closes the HTTP listener if one is active. It is the caller's
