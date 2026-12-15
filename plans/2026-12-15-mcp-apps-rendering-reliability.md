@@ -1,0 +1,180 @@
+# Plan: mcp-apps-rendering-reliability
+
+Status: In Progress
+Issue:
+PR:
+
+## Context
+
+The chart and trace views had model tests (`node --test`), but their drawing code (`main.ts`) had
+none, and nothing checked that the pages the binary embeds draw in a browser. Five failures were
+reproduced in headless Chrome against the pages built at `672270b6`:
+
+- (a) When `canvas.getContext("2d")` returned null, the chart page showed its title and a "Reset
+  zoom" control and nothing else: no plot, no data table, no query, no message. When it threw for
+  the first chart of a two-chart view, the second chart was never drawn.
+- (b) A time series whose series' `values` field was renamed (`samples`) read "The query returned
+  no data for this window.", the same as a query that matched nothing. Scalar sections dropped rows
+  that were not arrays, and list panels dropped rows that were not records, without a word.
+- (c) A drawing from the root that left spans out and carried no `highlights` (the server could
+  not read them) showed the partial waterfall with nothing said about the highlights.
+- (d) A host that completed the handshake and sent no result left "Running the query…" or
+  "Reading the trace…" on screen forever.
+- (e) The SDK runs each host message handler in a promise chain and drops what it throws, so an
+  exception while building a view left a half-drawn page and no message; an exception in a chart's
+  draw microtask left a blank plot.
+
+## Approach
+
+- Browser tests in `mcp-apps/browser/` load `internal/mcpapps/assets/*.html` into a sandboxed
+  srcdoc iframe through the ext-apps `AppBridge` (bundled in memory by esbuild, served with
+  `route.fulfill`, so nothing listens on a port), send fixtures as the tool input and result, and
+  assert what a reader sees: plot pixels and series colors inside uPlot's plot area, bar and arc
+  geometry, waterfall bars against the ruler lane, keyboard selection of a highlight, and the
+  failure states. Every case runs at 700 px light and 360 px dark and fails on sideways scroll, a
+  page or console error, any request, or an ask of the host.
+- Each failure gets a visible fallback that leaves the rest of the page usable, with text set by
+  `textContent`, both themes, 360 px, and `role="status"` or `role="alert"`. No telemetry, no
+  `sendLog`, no request, no server tool call.
+- The model decides what a view says of entries it cannot read and of missing highlights, so those
+  words are pinned in `model.test.ts`; the browser tests check the page shows what the model and
+  `src/shared/fallbacks.ts` decided.
+
+## Files to Modify
+
+- `mcp-apps/browser/{host.ts,harness.ts,chrome.ts,chart.test.ts,trace.test.ts}` — new browser tests
+  and the host they run in.
+- `mcp-apps/src/shared/fallbacks.ts` — new: the result wait, the late and fault messages, the fault
+  listeners, and the handler guard both views share.
+- `mcp-apps/src/chart/{main.ts,model.ts,model.test.ts}` — a chart with no canvas, unreadable series
+  and rows, the late result, the fault guard.
+- `mcp-apps/src/trace/{main.ts,model.ts,model.test.ts,fixtures.ts}` — `highlightsUnread`, the late
+  result, the fault guard; the synthetic results the model tests and the browser tests share.
+- `mcp-apps/{package.json,package-lock.json,tsconfig.json}` — `playwright-core`, `test:browser`,
+  type-checking `browser/`.
+- `Makefile`, `.github/workflows/checks.yaml` — `check-apps-browser`, in `make ci` and the `apps` job.
+- `internal/mcpapps/apps.go`, `internal/mcpapps/assets/*`, the wire catalog's URI lines and derived
+  values, `manifest.json`, `README.md`, `docs/architecture.md`, `mcp-apps/README.md`, `CLAUDE.md`,
+  `CONTRIBUTING.md` — the page versions and the docs.
+
+## Key Decisions
+
+### 2026-12-15 — playwright-core 1.65.1 with the machine's Chrome
+
+- Decision: drive Chrome with `playwright-core` 1.65.1, pinned exactly, using `CHROME_PATH`, else
+  `CHROME_BIN`, else the usual install path; fail with how to name one when none is found.
+- Rationale: it downloads no browser (`npm ci --ignore-scripts` still works), `context.route`
+  refuses every request, `addInitScript` reaches the view's frame, and `context.clock` moves timers
+  inside the sandboxed srcdoc frame (checked before building on it). 1.65.1 was published
+  2026-11-13; 1.65.2 (2026-12-01) was within hours of the two-week floor. The dependency is only in
+  `browser/`, and `make check-apps` proves the pages build byte-identical.
+- Alternatives rejected: Chrome's DevTools protocol by hand (clock control, frame targeting, and
+  routing to rebuild); Puppeteer (no clock control of the same reach).
+
+### 2026-12-15 — 20 seconds before a result is called late
+
+- Decision: `RESULT_WAIT_MS = 20_000`, started when the handshake completes and restarted on each
+  tool input; a result, a cancellation, or teardown stops it.
+- Rationale: a render tool's query takes seconds. The server lets an upstream read run for up to
+  600 s (`DefaultQueryTimeout`) and clients commonly time a request out at about a minute, so a
+  result can come later; the message says it may still come, and a late result is drawn and clears
+  it. Tests move Playwright's clock instead of waiting.
+
+### 2026-12-15 — when the trace view says highlights could not be read
+
+- Decision: `highlightsUnread` is set when the result has no `span` and no `spanId`, its `items`
+  list is non-empty and shorter than `traceSpanCount`, and `highlights` is not an object.
+- Rationale: it is `renderTraceFromRoot`'s own test (`int64(shown) < total && len(items) > 0`),
+  read from the result's fields. `items` is counted as listed, readable or not, as the server counts
+  it. A `highlights` object whose lists were shortened to nothing still counts as read. No note
+  text is parsed and the result shape is unchanged, so no handler test was needed.
+
+### 2026-12-15 — what counts as unreadable
+
+- Decision: a series is unreadable when it is not an object, or its `values` is neither `null` nor
+  `[]` and holds no point with a time; a scalar row when it is not an array, or every row of an
+  entry with no columns; a list row when it is not a record.
+- Rationale: SigNoz's `TimeSeries` declares `values` without `omitempty`
+  (`pkg/types/querybuildertypes/querybuildertypesv5/resp.go`), and the query tools pass the body
+  through as `json.RawMessage`, so an empty series always carries `null` or `[]`. A renamed or
+  missing `series` or `aggregations` field, and a series whose points have times but no readable
+  value, still read as empty or as gaps.
+
+### 2026-12-15 — a chart with no canvas
+
+- Decision: check `self.ctx` in uPlot's init callback before it starts (its first draw is in a
+  microtask past any catch), catch a throwing constructor, and on either remove what the chart put
+  on the page and show "Not drawn" in the plot's place. The legend shows only when a chart was
+  drawn. The color probe and the trace ruler's measurer read a throwing `getContext` as no canvas.
+- Rationale: the data table, the query, the notes, and the other charts need no canvas.
+
+### 2026-12-15 — the last-resort guard
+
+- Decision: `render()` catches; every host message handler is wrapped by `guarded`; window `error`
+  events that carry an error and `unhandledrejection` show one message per render under the title,
+  over what was drawn. `app.onerror` is not used.
+- Rationale: the SDK drops handler exceptions; a chart draws in a microtask. `app.onerror` also
+  fires for malformed host messages, which are not drawing errors. A ResizeObserver loop notice
+  has no error and is ignored.
+
+### 2026-12-15 — page versions
+
+- Decision: `ui://signoz/chart-v6.html` and `ui://signoz/trace-v2.html`.
+- Rationale: a host may cache a page by URI for 24 hours; both pages changed.
+
+## Reference Links
+
+- `plans/2026-12-14-mcp-apps-trace-waterfall.md` (2026-12-15 highlights decision)
+- `internal/handler/tools/trace_render.go` (`renderTraceFromRoot`, `fetchRenderHighlights`)
+- `mcp-apps/README.md` (Browser tests)
+
+## Verification
+
+Before and after, the final browser tests against the pages built at `672270b6`
+(`MCP_APPS_PAGES`) and at HEAD:
+
+| Fallback | Test | `672270b6` pages | HEAD |
+|---|---|---|---|
+| a | a chart this client gives no canvas says so in place of the plot, and the rest of the page still works | fails: no data table or query appear (waits for `.extras`) | passes |
+| a | a chart whose canvas fails leaves the view's other charts drawn | fails: the second chart is never drawn | passes |
+| b | series and rows the view cannot read are counted on the page, never shown as no data | fails: "The query returned no data for this window." | passes |
+| c | a partial trace without highlights says they could not be read; a whole trace and one with them do not | fails: no line | passes |
+| d | a result that does not come is called late, not pending forever, and draws when it does come | fails: still "Running the query…" after 21 s | passes |
+| d | a host that connects and sends no result gets a late message, and the trace draws when it comes | fails: still "Reading the trace…" | passes |
+| e | an error while a chart draws ends in a visible message, and what was drawn stays | fails: no message | passes |
+| e | an error while the waterfall is built ends in a visible message, and what was drawn stays | fails: no message | passes |
+| e | an error in a host message the chart handles ends in a visible message, and the chart stays | fails: no message | passes |
+| e | an error in a host message the waterfall handles ends in a visible message, and the waterfall stays | fails: no message | passes |
+
+The pages of the intermediate commit `62c4136b` also failed the first (every `getContext` throwing
+sent the chart to the last-resort message) and the two host-message tests; `fd0c1476` fixed them.
+The other eight tests pass on both builds.
+
+Mutations of the drawing code, each built into a scratch copy and run against the browser tests:
+
+| Mutation | Caught by |
+|---|---|
+| chart lines stroked transparent | a time series draws each series… (54 of 100,167 plot pixels painted) |
+| every series in the first slot's color | a time series draws each series… (series 2 has 0 pixels of its color) |
+| bar and area fills transparent | a stacked bar panel and a percent area panel… (4,980 of 100,167 painted) |
+| top list bars of zero length | a number, a top list, … (bar widths 0,0,0) |
+| donut arcs with no path | a number, a top list, … (arcs 0×0) |
+| waterfall bars of zero width | the waterfall draws each span… (root is 2 px wide) |
+| waterfall bars all at the trace's start | the waterfall draws each span… (auth starts at 0 px) |
+| waterfall rows reversed | the waterfall draws each span… (row order) |
+| ruler with no marks | the waterfall draws each span… (0 ruler marks) |
+| a highlight's button does nothing | the highlights block lists… (details never open) |
+
+Stability: the 18 browser tests ran 10 times in a row, all passing, 5.76 to 5.87 s a run including
+Chrome's launch; the slowest test took 1.2 s. Run locally on macOS with Playwright's
+chrome-headless-shell build 1200, not on Linux or full Chrome.
+
+Checks at `fd0c1476` (`GOTOOLCHAIN=go1.26.11`): `make check-fmt lint check-build test-race
+check-guardrails check-apps check-apps-browser check-e2e-style check-repo-docs` pass (lint 0 issues,
+19 guarded tests, 18 browser tests), and `npm --prefix mcp-apps test` passes 120 tests.
+
+Not run: CI for this stacked branch, so the `apps` job has not run on an Ubuntu runner's Chrome.
+
+## Outcome
+
+In progress: the implementation and its verification are above; the owner completes this plan.
