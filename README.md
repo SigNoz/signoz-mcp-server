@@ -408,6 +408,18 @@ Discovery ordering is not a compatibility guarantee. Unknown tools, resources,
 and prompts use the official SDK's standard invalid-params behavior rather than
 legacy implementation-specific wording or error codes.
 
+### MCP Apps
+
+The server supports [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview) (extension `io.modelcontextprotocol/ui`). `signoz_render_chart` and `signoz_render_panel` link a view, `ui://signoz/chart-v4.html`, that a supporting host draws in the conversation: Claude, Claude Desktop, ChatGPT, VS Code GitHub Copilot, Cursor, Goose, and the others in the [extension support matrix](https://modelcontextprotocol.io/extensions/client-matrix).
+
+- The view is one HTML page embedded in the server binary. It loads nothing from the network and declares no origins, so a host can apply its strictest content security policy.
+- The view draws the arguments and the result of the one tool call the host hands it. It does not call this server or SigNoz, so it shows the same numbers the model received.
+- A client without MCP Apps gets the same tool result and draws nothing. When such a client declares its capabilities, the result carries a note telling the model that no chart is shown. A stateless HTTP request on a protocol version before `2026-07-28` carries no capabilities, so those results carry no note.
+- The model cannot see whether the host drew the view, and a host with a chart tool of its own can draw the same data a second time. The descriptions of both render tools tell the model to treat the chart as shown and not to draw it again, unless a note in the result says the client shows none or the user says none appeared.
+- Only `signoz_render_chart` and `signoz_render_panel` link a view. A host mounts a view on every call of a linked tool, so the query tools stay unlinked and ordinary investigations add no charts.
+
+The view's sources are in [`mcp-apps/`](mcp-apps/README.md); `make apps` rebuilds the embedded copy.
+
 ### HTTP Probe Endpoints
 
 HTTP mode exposes unauthenticated probe endpoints. New Kubernetes deployments should use `/livez` for `livenessProbe` and `/readyz` for `readinessProbe`.
@@ -488,6 +500,8 @@ HTTP mode exposes unauthenticated probe endpoints. New Kubernetes deployments sh
 | `signoz_list_ai_attribute_mappings` | List the mapping groups that turn vendor AI span attributes into `gen_ai.*` keys |
 | `signoz_test_ai_attribute_mapping` | Run sample spans through the AI attribute mappings without saving anything |
 | `signoz_execute_builder_query` | Query Builder v5 requests the dedicated tools cannot express |
+| `signoz_render_chart` | Chart a time series or show a scalar result as a number, bars, or a table |
+| `signoz_render_panel` | Run one panel of a saved dashboard; MCP Apps clients draw it as the panel's type asks |
 | `signoz_list_notification_channels` | List channel IDs, names, and display names without provider settings |
 | `signoz_get_notification_channel` | Get all provider-specific settings for one channel by ID |
 | `signoz_create_notification_channel` | Create a notification channel |
@@ -538,6 +552,8 @@ Docs tools use the same authentication path as other MCP tools.
 | `signoz://view/instructions` | Saved view fields, the v2 typed spec, and read-before-replace workflow |
 | `signoz://view/examples` | Saved-view payloads from the SigNoz OpenAPI spec for logs, traces, metrics, audit, and Cost Meter, plus a replacement body |
 | `signoz://docs/sitemap` | Indexed official-doc catalog and page URLs |
+
+`ui://signoz/chart-v4.html` is also listed. It is the page an [MCP Apps](#mcp-apps) host draws for `signoz_render_chart` and `signoz_render_panel`, not a guide for agents.
 
 ### Resource Template Migration
 
@@ -1001,6 +1017,36 @@ Return request counts, rates, latency percentiles, error counts, grouped/top-N b
   - `queryType` (optional) - `builder_query` (default) aggregates spans of all traces. Set `builder_ai_query` for AI observability queries: it aggregates spans of AI traces, and `aggregations`, `filter`, and `orderBy` also accept the trace-level fields listed for `signoz_search_traces`, e.g. `avg(trace.estimated_total_cost)`. One call cannot mix trace-level and span-level aggregations. Count AI traces with `count_distinct(trace_id)`. An unknown value runs as `builder_query` with an input validation notice
   - **Time-series ranking note**: the limit selects top groups over the whole requested window, not independently per bucket. Narrow the window or adjust the limit when a short-lived series could otherwise be hidden.
   - **Key-not-found errors**: a filter referencing a key absent from this workspace's traces metadata fails with recovery guidance in the error text plus a machine-readable `missingKeys` array in the structured error content
+
+#### `signoz_render_chart`
+
+Charts a metric, a log count, or a span statistic: over time, as one total, or as one value per group. It runs one time-series or scalar query through one of the query tools and returns that tool's result unchanged, so the model reads the same data either way. Hosts that support [MCP Apps](#mcp-apps) also draw the result. A time series is an interactive line chart: one panel per aggregation or query, a shared legend that hides and shows series, a tooltip with up to 10 values per bucket, and a data table with up to 12 series. A scalar result is a headline number, one bar per group, or a table. Use it only when the user asks to see a chart; for analysis, call the query tool directly.
+
+- **Parameters**:
+  - `queryTool` (required) - Tool that runs the query: `signoz_query_metrics`, `signoz_aggregate_traces`, `signoz_aggregate_logs`, or `signoz_execute_builder_query`. Any other value is rejected
+  - `queryArguments` (required) - Arguments for that tool, written as for a direct call to it. `requestType` defaults to `time_series` here; set it to `scalar` for one total or one value per group. Scalar metric queries require `reduceTo`. For a counter total, set `timeAggregation` to `increase` and `reduceTo` to `sum`. For `signoz_execute_builder_query`, `query.requestType` must be `time_series` or `scalar`. With `groupBy`, set `limit` to 10 or fewer, because each group is one line or bar
+  - `title` (optional) - Chart heading. Defaults to the metric or the aggregation
+- **Result**: the query tool's result, with its notes. The query tool's validation errors, input validation notices, and SigNoz errors come back as they would on a direct call
+- **The line chart**: the eight series with the highest average get their own color and the rest are gray; none of the eight is red, which SigNoz keeps for thresholds and errors. A panel draws at most 50 series and says how many the query returned. A bucket SigNoz left out is a gap, not a line across it. A point SigNoz marked partial has a dashed ring around it, and a bar a dashed outline, as in the SigNoz UI. The grid is the SigNoz UI's too
+- **A scalar result**: the shape of the result picks the form, and no parameter overrides it. One row without groups is up to four headline numbers. Groups with one value each are one bar per group, in the order SigNoz returned them, for the first 20 rows; the data table holds up to 200. Anything else is a table, including groups with a negative value and queries that SigNoz merged with `formatOptions.formatTableResultForUI`. Several queries or a formula draw one section per query
+- **Units**: an aggregate of `duration_nano` is shown as a duration; other values are plain numbers, because results carry no unit
+
+#### `signoz_render_panel`
+
+Runs one panel of a saved dashboard and returns its result, so a user can see a panel without opening SigNoz. It builds the request the SigNoz UI sends for the panel: the panel's saved query, the request type of its kind, and the dashboard's variables. Hosts that support [MCP Apps](#mcp-apps) also draw the result with the chart view. Use it only when the user asks to see a saved panel; `signoz_get_dashboard` lists a dashboard's panels and their definitions, and `signoz_render_chart` charts a query that no panel saves.
+
+- **Parameters**:
+  - `dashboardId` (required) - Dashboard id from `signoz_list_dashboards`
+  - `panel` (required) - The panel's id (its key under `spec.panels`) or its exact title, compared without case. A title that several panels share is rejected with their ids, and an unknown one with the dashboard's panels
+  - `variables` (optional) - Values for the dashboard's variables, keyed by the name the dashboard gives each variable (the `$name` its queries use, which is often not the attribute it filters): a string, number, or boolean, or an array of them. Multiple values require an `IN` or `NOT IN` builder filter. For a comparison such as `service.name = $service`, pass one value. A variable left out keeps the selection the dashboard opens with: its saved default, or every value when it allows that. A name the dashboard does not declare is rejected
+  - `timeRange`, `start`, `end` (optional) - The query tools' time window options. If omitted, the tool uses the panel's saved range, then the dashboard's default range, then `1h`.
+- **Panel kinds**: time series, area chart, bar chart, number, table, top list, and pie chart. Histogram, heatmap, scatter plot, geo map, list, and text panels are rejected with a coded error, because the view has no mark for them
+- **The request**: `time_series` for time series, area chart, and bar chart panels; `scalar` for number, top list, pie chart, and table panels, with `formatOptions.formatTableResultForUI` for a table. `formatOptions.fillGaps` follows the panel's `fillSpans`. A bar chart's builder queries with no step get one sized so the window holds about 80 bars, and a top list with no limit shows 10 rows. As with `signoz_execute_builder_query`, a builder query that saves no `limit` or `order` gets the server's defaults, which a note reports
+- **Every value**: for a dynamic variable SigNoz drops the filter condition that names it, but only when the filter compares with `IN`. A filter written `key = $name` matches nothing when the variable is on every value, as in the SigNoz UI
+- **Variables the dashboard cannot resolve**: when a panel's query uses a variable that has no saved default and does not allow every value, the SigNoz UI picks the first value it finds. This tool rejects the call and names the variable, so pass a value. The same holds for a variable whose values come from a saved SQL query and whose selection is every value, because this tool does not run that query
+- **Result**: one JSON object with `dashboard` (`id`, `title`, `webUrl`), `panel` (`id`, `title`, `description`, `kind`, and `options`, the panel's saved display options), `query` (the `query_range` request that ran, which `signoz_execute_builder_query` accepts as its `query`), `result` (SigNoz's response, unchanged), and `notes`. The notes give the window queried, a panel's own range when it was used or replaced, and any filter variable missing from the request
+- **The drawing**: every query of a time series panel shares one chart, each series named by its saved legend. A bar chart panel is bars, stacked when the panel is; an unstacked one with several series is drawn as lines and says so. An area chart panel keeps its `none`, `normal`, or `percent` stacking. When a percent chart has more than 50 series, it shows the top 49 by average and combines the rest into an Other band so each share uses the full bucket total. A number panel is a headline number, a top list panel is one bar per row, and a table panel is a table. A pie chart panel is one bar per slice, or headline numbers or a table when its result has no groups or several value columns. The panel's unit and decimal places are applied for time, data size and rate in bytes, percent, and rate units, in SigNoz's ids (`By`, `us`, `{req}/s`) and Grafana's (`decbytes`, `µs`, `reqps`); any other unit is written after the number as saved
+- **Saved colors and thresholds**: a series, or a pie chart panel's slice, keeps the color the panel saves for it, and a top list keeps its saved bar color. The thresholds of a time series, area chart, or bar chart panel are dashed lines with their labels, and the value axis reaches each one. The thresholds of a number, top list, or table panel color the values that meet them, the first one saved winning, as in the SigNoz UI; the view also says in words which threshold a colored value meets, with the two numbers as they were compared, and a text color too faint to read becomes a block of that color before the value. A threshold in another unit of the same kind is converted first, so a line saved as 300 ms sits at 0.3 s. The view converts between units of time, data size, data rate, counts and operations per second and per minute, and percentages, with SigNoz's own arithmetic. For rates per minute, the decimal byte and bit rates from mega to peta, and the binary ones from gibi to pebi, the SigNoz UI converts wrongly or not at all, so the two can differ there. A number, top list, or table value whose unit does not convert to its threshold's is compared with it number to number, as in SigNoz, and the words say so. A threshold line saved in a unit that does not convert to the chart's is left out and the chart says so, and so are the thresholds of a panel saved as shares. Axis bounds, log scales, and line styles are not drawn
 
 #### `signoz_get_trace_details`
 

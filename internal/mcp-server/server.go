@@ -19,6 +19,7 @@ import (
 	"github.com/SigNoz/signoz-mcp-server/internal/config"
 	docsindex "github.com/SigNoz/signoz-mcp-server/internal/docs"
 	"github.com/SigNoz/signoz-mcp-server/internal/handler/tools"
+	"github.com/SigNoz/signoz-mcp-server/internal/mcpapps"
 	mcpcontract "github.com/SigNoz/signoz-mcp-server/internal/mcpcontract"
 	"github.com/SigNoz/signoz-mcp-server/internal/oauth"
 	"github.com/SigNoz/signoz-mcp-server/pkg/analytics"
@@ -500,6 +501,8 @@ func (m *MCPServer) newSDKServer() *mcp.Server {
 			Tools:     &mcp.ToolCapabilities{},
 			Resources: &mcp.ResourceCapabilities{},
 			Prompts:   &mcp.PromptCapabilities{},
+			// An extension is in use only when both sides declare it.
+			Extensions: map[string]any{mcpapps.ExtensionID: map[string]any{}},
 		},
 	})
 	s.AddReceivingMiddleware(m.receivingMiddleware(
@@ -636,6 +639,7 @@ func (m *MCPServer) receivingMiddleware(isRegisteredTool, isRegisteredResource f
 				toolName = observedToolName(request, isRegisteredTool)
 				ctx = util.SetToolName(ctx, toolName)
 				ctx = context.WithValue(ctx, requestContextKey{}, request)
+				ctx = mcpapps.WithSupport(ctx, clientAppsSupport(request))
 			}
 			if req, ok := request.(*mcp.CallToolRequest); ok && req.Params != nil {
 				var arguments any
@@ -696,6 +700,24 @@ func (m *MCPServer) receivingMiddleware(isRegisteredTool, isRegisteredResource f
 			return next(ctx, method, request)
 		}
 	}
+}
+
+// clientAppsSupport reports whether the client behind request declared MCP
+// Apps. Capabilities reach a stateless HTTP request only on protocol versions
+// that send them with every request; an older client declares them once in
+// initialize, which a later request cannot see.
+func clientAppsSupport(request mcp.Request) mcpapps.Support {
+	declared, ok := request.(interface {
+		ClientCapabilities() *mcp.ClientCapabilities
+	})
+	if !ok {
+		return mcpapps.SupportUnknown
+	}
+	capabilities := declared.ClientCapabilities()
+	if capabilities == nil {
+		return mcpapps.SupportUnknown
+	}
+	return mcpapps.SupportFrom(capabilities.Extensions, true)
 }
 
 func requestTelemetryAttrs(request mcp.Request) []attribute.KeyValue {

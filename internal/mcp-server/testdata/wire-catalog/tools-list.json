@@ -8568,6 +8568,114 @@
           "name": "signoz_query_metrics"
         },
         {
+          "_meta": {
+            "ui": {
+              "resourceUri": "ui://signoz/chart-v4.html"
+            },
+            "ui/resourceUri": "ui://signoz/chart-v4.html"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": true,
+            "readOnlyHint": true
+          },
+          "description": "Use this only when the user asks to see, plot, chart, or graph a metric, a log count, or a span statistic: over time, as one total, or as one value per group. It runs one time-series or scalar query through the tool named in queryTool and returns that tool's result unchanged. A client that supports MCP Apps draws that result for the user: lines for a time series, and a number, a bar per group, or a table for a scalar result. Treat the chart as shown unless a note in the result says the client shows none or the user says none appeared: do not draw the same data again with another chart tool. To answer a question or analyze data, call the query tool directly. When the user asks for a chart up front, call this in place of the query tool, because its result carries the same data.",
+          "inputSchema": {
+            "properties": {
+              "queryArguments": {
+                "additionalProperties": {},
+                "description": "Arguments for the tool named in queryTool, written as for a direct call to it. requestType defaults to time_series here, which draws lines over time; set it to scalar for one total, or with groupBy one bar per group. Scalar signoz_query_metrics calls require reduceTo. For a counter total, use timeAggregation increase and reduceTo sum. For signoz_execute_builder_query set query.requestType to time_series or scalar. With groupBy, set limit to 10 or fewer, because each group is one line or bar. Example for signoz_aggregate_traces: {\"aggregations\": \"p99(duration_nano)\", \"groupBy\": \"service.name\", \"filter\": \"isEntryPoint = true OR isRoot = true\", \"timeRange\": \"6h\", \"limit\": 5}.",
+                "type": "object"
+              },
+              "queryTool": {
+                "description": "Tool that runs the query: signoz_query_metrics for a metric, signoz_aggregate_traces for span statistics, signoz_aggregate_logs for log counts and statistics, or signoz_execute_builder_query for a formula across queries, PromQL, or ClickHouse SQL.",
+                "enum": [
+                  "signoz_query_metrics",
+                  "signoz_aggregate_traces",
+                  "signoz_aggregate_logs",
+                  "signoz_execute_builder_query"
+                ],
+                "type": "string"
+              },
+              "searchContext": {
+                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "type": "string"
+              },
+              "title": {
+                "description": "Chart heading, such as \"Checkout p99 latency\". Defaults to the metric or aggregation. Leave out the time range; the chart shows it.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "queryTool",
+              "queryArguments"
+            ],
+            "type": "object"
+          },
+          "name": "signoz_render_chart"
+        },
+        {
+          "_meta": {
+            "ui": {
+              "resourceUri": "ui://signoz/chart-v4.html"
+            },
+            "ui/resourceUri": "ui://signoz/chart-v4.html"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": true,
+            "readOnlyHint": true
+          },
+          "description": "Use this only when the user asks to see, show, or render a panel of a saved SigNoz dashboard. It runs the panel's saved query over the panel's time range, with the dashboard's variables filled in, and returns the panel, the request that ran, and SigNoz's result. A client that supports MCP Apps draws it for the user as the panel's type asks: lines, areas, or bars over time, a number, a bar per row, or a table. Treat the chart as shown unless a note in the result says the client shows none or the user says none appeared: do not draw the same data again with another chart tool. To list a dashboard's panels or read their definitions, call signoz_get_dashboard. To chart a query that no panel saves, call signoz_render_chart.",
+          "inputSchema": {
+            "properties": {
+              "dashboardId": {
+                "description": "Dashboard id from signoz_list_dashboards.",
+                "type": "string"
+              },
+              "end": {
+                "description": "End of a fixed window, in the same forms as start. Defaults to now; set it only with start.",
+                "type": [
+                  "integer",
+                  "string"
+                ]
+              },
+              "panel": {
+                "description": "The panel to draw: its id (its key under spec.panels in signoz_get_dashboard) or its exact title. Time series, area chart, bar chart, number, table, top list, and pie chart panels are drawn. When nothing matches, the error lists the dashboard's panels.",
+                "type": "string"
+              },
+              "searchContext": {
+                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "type": "string"
+              },
+              "start": {
+                "description": "Start of a fixed window: an RFC 3339 date-time with Z or an offset (YYYY-MM-DDThh:mm:ssZ), or Unix epoch milliseconds. When set, timeRange is ignored.",
+                "type": [
+                  "integer",
+                  "string"
+                ]
+              },
+              "timeRange": {
+                "description": "Window ending now, as a duration such as \"30m\", \"6h\", \"7d\", or \"2w\" (units s, m, h, d = 24h, w = 7d). Ignored when start is set. Defaults to the panel's own saved range when it has one, then the dashboard's, then 1h.",
+                "type": "string"
+              },
+              "variables": {
+                "additionalProperties": {},
+                "description": "Values for the dashboard's variables, keyed by the name the dashboard gives each variable (spec.variables[].spec.name, the $name its queries use), which is often not the attribute it filters. Pass a string, number, or boolean, or an array to select several values. In builder filters, multiple values require IN or NOT IN. Omit a variable to use its saved selection. For service.name IN $service, pass {\"service\": \"checkout\"}.",
+                "type": "object"
+              }
+            },
+            "required": [
+              "dashboardId",
+              "panel"
+            ],
+            "type": "object"
+          },
+          "name": "signoz_render_panel"
+        },
+        {
           "annotations": {
             "destructiveHint": false,
             "idempotentHint": true,

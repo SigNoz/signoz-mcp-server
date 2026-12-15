@@ -247,4 +247,12 @@ var ParameterVocabulary = map[string]string{
 	"spanId":          "the span within a trace to open or use as the starting point for a list",
 	"scope":           "which spans in the trace tree to list relative to the selected span, or all spans",
 	"includeOverview": "whether to include the trace overview alongside a single span",
+
+	// Charts and saved panels.
+	"queryTool":      "the query tool whose call signoz_render_chart runs and draws",
+	"queryArguments": "the arguments of that query tool's call",
+	"title":          "the title shown above a chart",
+	"dashboardId":    "the ID of the dashboard that holds the panel to draw",
+	"panel":          "the panel within a dashboard to run: its id or exact title",
+	"variables":      "values for a dashboard's variables, by variable name",
 }

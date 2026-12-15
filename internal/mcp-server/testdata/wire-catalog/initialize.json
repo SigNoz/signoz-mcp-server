@@ -22,6 +22,9 @@
     "jsonrpc": "2.0",
     "result": {
       "capabilities": {
+        "extensions": {
+          "io.modelcontextprotocol/ui": {}
+        },
         "prompts": {},
         "resources": {},
         "tools": {}

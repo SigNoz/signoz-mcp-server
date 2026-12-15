@@ -1,0 +1,47 @@
+{
+  "tool": "signoz_aggregate_logs",
+  "arguments": {
+    "aggregations": [
+      "count()"
+    ],
+    "requestType": "time_series",
+    "filter": "no_such_key_zzz = 'x'",
+    "timeRange": "15m",
+    "stepInterval": 60,
+    "limit": 3
+  },
+  "isError": false,
+  "payload": {
+    "status": "success",
+    "data": {
+      "type": "time_series",
+      "meta": {
+        "rowsScanned": 56173680,
+        "bytesScanned": 85041686319,
+        "durationMs": 4606,
+        "stepIntervals": {
+          "A": 60
+        }
+      },
+      "warning": {
+        "message": "Encountered warnings",
+        "warnings": [
+          {
+            "message": "key `no_such_key_zzz` not found in metadata; querying the underlying data directly. If this is unexpected, check the key name for typos."
+          }
+        ]
+      },
+      "data": {
+        "results": [
+          {
+            "queryName": "A",
+            "aggregations": null
+          }
+        ]
+      }
+    }
+  },
+  "notes": [
+    "window queried: 2026-12-06T16:54:31.184Z to 2026-12-06T17:09:31.184Z (Unix ms 1796576071184 to 1796576971184)"
+  ]
+}
