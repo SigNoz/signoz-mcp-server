@@ -33,14 +33,20 @@ export const LATE_RESULT = {
 } as const;
 
 /**
- * Puts what a view reports of its state in its one persistent live region, the
- * readout, and touches the region only when that changes: a redraw of the same
- * state, after a theme change for one, announces nothing again.
+ * Reports a view's state, such as a late result, in its one persistent live
+ * region, the readout, and writes the region only when that state changes: a
+ * redraw of the same state, after a theme change for one, announces nothing
+ * again. The last state is remembered, not read back, because other messages,
+ * such as a tooltip read aloud, also use the readout.
  */
-export function announceState(readout: HTMLElement, text: string): void {
-	if (readout.textContent !== text) {
-		readout.textContent = text;
-	}
+export function stateReadout(readout: HTMLElement): (state: string) => void {
+	let reported = "";
+	return (state) => {
+		if (state !== reported) {
+			reported = state;
+			readout.textContent = state;
+		}
+	};
 }
 
 /** What a view says when an error stopped part of it from drawing. */

@@ -16,7 +16,7 @@ import uPlot from "uplot";
 
 import { formatFull, formatExact, formatNumber, formatStep, formatTableValue, formatTick, formatTimestamp, formatValue, formatWindow, isPlainUnit, isWrittenOut, unitLabel } from "./format.ts";
 import type { Locale } from "./format.ts";
-import { FAULT_LABEL, FAULT_TEXT, LATE_RESULT, announceState, guarded, resultWait, watchFaults } from "../shared/fallbacks.ts";
+import { FAULT_LABEL, FAULT_TEXT, LATE_RESULT, guarded, resultWait, stateReadout, watchFaults } from "../shared/fallbacks.ts";
 import { MAX_PANELS, TABLE_COLUMNS, bridgeNote, buildView, chartLabel, cursorBucket, donut, donutTotalSize, emptyMessage, listCellText, listRowsNote, emptyNote, modeAfterChange, modeAnswered, nextBucket, notDrawnText, partialNote, pendingTitle, plotPanel, ruleText, screenControl, shareText, timeAxisRange, unreadNote, verdictText, zoomText, zoomTo } from "./model.ts";
 import type { DisplayMode, LineStyle, Paint, Panel, PanelState, PlotFill, Section, ToolInput, ToolResult, Unread, View, Zoom } from "./model.ts";
 
@@ -64,6 +64,7 @@ readout.setAttribute("role", "status");
 readout.setAttribute("aria-live", "polite");
 readout.setAttribute("aria-atomic", "true");
 root.before(readout);
+const report = stateReadout(readout);
 
 function announceTooltip(tooltip: HTMLElement): void {
 	readout.textContent = Array.from(tooltip.children, (line) =>
@@ -301,11 +302,19 @@ function callout(kind: "warning" | "danger", label: string, text: string): HTMLE
 	return box;
 }
 
-/** The line that says how many entries of the result the view could not read, a state of the result as a SigNoz warning is. */
+/** The line that says how many entries of the result the view could not read. The readout announces it; this copy is for the eye. */
 function unreadLine(unread: Unread): HTMLElement {
 	const note = el("p", "panel-note", unreadNote(unread));
-	note.setAttribute("role", "status");
+	note.setAttribute("role", "note");
 	return note;
+}
+
+/** What the readout reports of a result: the entries the view could not read, or nothing. */
+function resultState(view: View): string {
+	if (view.kind === "empty") {
+		return view.unread ? emptyMessage(view) : "";
+	}
+	return (view.kind === "chart" || view.kind === "scalar" || view.kind === "list") && view.unread ? unreadNote(view.unread) : "";
 }
 
 function header(title: string, subtitle?: string, controls = false): HTMLElement {
@@ -1689,7 +1698,7 @@ function renderChart(view: Extract<View, { kind: "chart" }>): () => void {
 		}
 
 		// The percent note tells how to read a drawn chart; one that is not drawn has nothing to read.
-		const footnotes = [...panel.remarks, plot && panel.stack === "percent" ? "Each bucket is drawn as shares of its total. The tooltip and the data table have the values." : null, limits].filter(
+		const footnotes = [...(plot ? panel.drawingRemarks : []), ...panel.remarks, plot && panel.stack === "percent" ? "Each bucket is drawn as shares of its total. The tooltip and the data table have the values." : null, limits].filter(
 			(note): note is string => note !== null,
 		);
 		if (panel.totalSeries > panel.series.length) {
@@ -1798,15 +1807,16 @@ function render(): void {
 function draw(): void {
 	dispose?.();
 	dispose = undefined;
-	const lateNow = !result && cancelled === undefined && late;
-	announceState(readout, lateNow ? LATE_RESULT.chart : "");
 	root.replaceChildren();
+	const lateNow = !result && cancelled === undefined && late;
+	const view = cancelled === undefined && result ? buildView(input, result) : null;
+	report(lateNow ? LATE_RESULT.chart : view ? resultState(view) : "");
 
 	if (cancelled !== undefined) {
 		root.append(header(pendingTitle(input)), el("p", "message", cancelled));
 		return;
 	}
-	if (!result) {
+	if (view === null) {
 		const message = el("p", lateNow ? "message" : "message pending", lateNow ? LATE_RESULT.chart : "Running the query…");
 		// The readout announces the late result; this copy is for the eye.
 		if (!lateNow) {
@@ -1816,7 +1826,6 @@ function draw(): void {
 		return;
 	}
 
-	const view = buildView(input, result);
 	switch (view.kind) {
 		case "chart":
 			dispose = renderChart(view);
@@ -1833,9 +1842,9 @@ function draw(): void {
 				root.append(callout("warning", "SigNoz warning", warning));
 			}
 			const message = el("p", "message", emptyMessage(view));
-			// Entries the view cannot read are a state of the result, as a SigNoz warning is.
+			// The readout announces entries the view cannot read; this copy is for the eye.
 			if (view.unread) {
-				message.setAttribute("role", "status");
+				message.setAttribute("role", "note");
 			}
 			root.append(message);
 			const footer = extras([queryExtra(view.details, view.notes)]);

@@ -10,7 +10,7 @@ import type { McpUiHostContext } from "@modelcontextprotocol/ext-apps";
 
 import { formatDuration, formatNumber, formatTimestamp } from "../chart/format.ts";
 import type { Locale } from "../chart/format.ts";
-import { FAULT_LABEL, FAULT_TEXT, LATE_RESULT, announceState, guarded, resultWait, watchFaults } from "../shared/fallbacks.ts";
+import { FAULT_LABEL, FAULT_TEXT, LATE_RESULT, guarded, resultWait, stateReadout, watchFaults } from "../shared/fallbacks.ts";
 import {
 	HIGHLIGHTS_UNREAD,
 	MAX_ATTRIBUTES,
@@ -46,6 +46,7 @@ readout.setAttribute("role", "status");
 readout.setAttribute("aria-live", "polite");
 readout.setAttribute("aria-atomic", "true");
 root.before(readout);
+const report = stateReadout(readout);
 
 let input: ToolInput | undefined;
 let result: ToolResult | undefined;
@@ -567,7 +568,7 @@ function draw(): void {
 	dispose?.();
 	dispose = undefined;
 	const lateNow = !result && cancelled === undefined && late;
-	announceState(readout, lateNow ? LATE_RESULT.trace : "");
+	report(lateNow ? LATE_RESULT.trace : "");
 	root.replaceChildren();
 	if (cancelled !== undefined) {
 		root.append(header(pendingTitle(input)), el("p", "message", cancelled));

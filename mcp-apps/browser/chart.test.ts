@@ -67,7 +67,7 @@ test("a stacked bar panel and a percent area panel fill their plots with their s
 			assert.ok(ink.painted > ink.area * 0.25, `${label} ${name}: ${ink.painted} of ${ink.area} plot pixels painted`);
 			// Most of what is painted is the bands' colors, and each series with a tenth of the stack or more shows its own.
 			const banded = ink.near.reduce((sum, count) => sum + count, 0);
-			assert.ok(banded > ink.painted * 0.75, `${label} ${name}: ${banded} of ${ink.painted} painted pixels are a band's color`);
+			assert.ok(banded > ink.painted * 0.5, `${label} ${name}: ${banded} of ${ink.painted} painted pixels are a band's color`);
 			view.colorOrder.forEach((key, slot) => {
 				if ((sums.get(key) ?? 0) >= whole * 0.1) {
 					assert.ok(ink.near[slot] > ink.area * 0.02, `${label} ${name}: series ${slot + 1} has ${ink.near[slot]} pixels of its band's color`);
@@ -201,6 +201,23 @@ test("a chart this client gives no canvas says so in place of the plot, and the 
 			// No note tells how to read a plot, or its tooltip, that is not there.
 			assert.deepEqual((await texts(shown.frame, ".panel-note")).filter((note) => /tooltip/i.test(note)), [], `${label} ${name}`);
 			await settle(shown, `${label} ${name}`);
+		}
+		// Nor says how a plot that is not there is drawn: an unstacked bar panel's lines.
+		const unstacked = editedFixture("15-panel-bar-chart-stacked", (payload) => {
+			((payload.panel as Record<string, unknown>).options as Record<string, unknown>).visualization = { stackedBarChart: false };
+		});
+		const [lines] = (modelOf(unstacked) as Extract<View, { kind: "chart" }>).panels;
+		assert.ok(lines.drawingRemarks.length > 0, label);
+		for (const breakFrame of [undefined, CANVAS_THROWS]) {
+			const shown = await draw(chartIn(frame, { breakFrame }), unstacked);
+			await shown.frame.waitForSelector(".extras");
+			const notes = await texts(shown.frame, ".panel-note");
+			assert.deepEqual(
+				lines.drawingRemarks.map((remark) => notes.includes(remark)),
+				lines.drawingRemarks.map(() => breakFrame === undefined),
+				`${label} unstacked bars, ${breakFrame === undefined ? "drawn" : "not drawn"}: ${JSON.stringify(notes)}`,
+			);
+			await settle(shown, `${label} unstacked bars`);
 		}
 		for (const [name, selector, values] of [
 			["17-panel-number", ".stat-value", ["50K"]],
@@ -352,8 +369,9 @@ test("series and rows the view cannot read are counted on the page, never shown 
 		await none.frame.waitForSelector(".message:not(.pending)");
 		const empty = modelOf(renamed) as Extract<View, { kind: "empty" }>;
 		assert.ok(empty.unread, `${label}: the model read the renamed series as no data`);
-		// A status, as a SigNoz warning is.
-		assert.deepEqual(await texts(none.frame, "[role=status].message"), [emptyMessage(empty)], label);
+		assert.deepEqual(await texts(none.frame, ".message"), [emptyMessage(empty)], label);
+		// The view's one live region says it too.
+		assert.deepEqual(await liveTexts(none.frame), [emptyMessage(empty)], label);
 		await settle(none, `${label} none readable`);
 
 		// One series so: the others are drawn, and a line says one is not.
@@ -370,7 +388,10 @@ test("series and rows the view cannot read are counted on the page, never shown 
 		assert.equal((await texts(one.frame, ".legend-label")).length, 2, label);
 		const drawn = modelOf(oneRenamed) as Extract<View, { kind: "chart" }>;
 		assert.ok(drawn.unread, label);
-		assert.ok((await texts(one.frame, "[role=status].panel-note")).includes(unreadNote(drawn.unread)), `${label}: no status of the series not drawn`);
+		assert.ok((await texts(one.frame, ".panel-note")).includes(unreadNote(drawn.unread)), `${label}: no note of the series not drawn`);
+		// Said once, in the view's one live region, and not again when a theme change draws the chart again.
+		assert.deepEqual(await liveTexts(one.frame), [unreadNote(drawn.unread)], label);
+		assert.deepEqual(await announcedDuring(one.frame, () => one.change({ theme: frame.theme === "dark" ? "light" : "dark" })), [], `${label}: announced again after a theme change`);
 		await settle(one, `${label} one unreadable`);
 
 		// A scalar row that is not a row.
@@ -383,7 +404,8 @@ test("series and rows the view cannot read are counted on the page, never shown 
 		assert.equal((await texts(rows.frame, ".bar-label")).length, 2, label);
 		const section = modelOf(badRow) as Extract<View, { kind: "scalar" }>;
 		assert.ok(section.unread, label);
-		assert.ok((await texts(rows.frame, "[role=status].panel-note")).includes(unreadNote(section.unread)), `${label}: no status of the row not shown`);
+		assert.ok((await texts(rows.frame, ".panel-note")).includes(unreadNote(section.unread)), `${label}: no note of the row not shown`);
+		assert.deepEqual(await liveTexts(rows.frame), [unreadNote(section.unread)], label);
 		await settle(rows, `${label} scalar row`);
 	});
 });

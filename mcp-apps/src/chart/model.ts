@@ -147,8 +147,10 @@ export interface Panel {
 	decimals: Decimals;
 	mark: Mark;
 	stack: Stack;
-	/** What a reader should know about how this panel is drawn. */
+	/** What a reader should know about this panel's data, whether or not its plot is drawn. */
 	remarks: string[];
+	/** What a reader should know about how its plot is drawn. A chart that could not be drawn leaves them out. */
+	drawingRemarks: string[];
 	/** Bucket width in seconds, when SigNoz reported one for the query. */
 	stepSeconds: number | null;
 	/** Group-by keys the series are split on, in label order. */
@@ -609,11 +611,12 @@ interface Drawing {
 	mark: Mark;
 	stack: Stack;
 	remarks: string[];
+	drawingRemarks: string[];
 	thresholds: Threshold[];
 	line: LineStyle | null;
 }
 
-const PLAIN_DRAWING: Drawing = { decimals: null, mark: "line", stack: "none", remarks: [], thresholds: [], line: null };
+const PLAIN_DRAWING: Drawing = { decimals: null, mark: "line", stack: "none", remarks: [], drawingRemarks: [], thresholds: [], line: null };
 
 /** What is under a drawn series: nothing, one color, or a color that fades toward the bottom of the plot. */
 export type PlotFill = { kind: "none" } | { kind: "solid" | "gradient"; opacity: number; opaque: boolean };
@@ -905,6 +908,7 @@ function buildPanel(id: string, title: string, stepSeconds: number | null, rawSe
 		mark: drawing.mark,
 		stack: drawing.stack,
 		remarks: drawing.remarks,
+		drawingRemarks: drawing.drawingRemarks,
 		stepSeconds,
 		groupKeys,
 		times,
@@ -2005,7 +2009,8 @@ function buildSavedChart(saved: Saved, data: Json, warnings: string[], notes: st
 		}
 	}
 
-	const remarks: string[] = [...saved.lineRemarks];
+	const remarks: string[] = [];
+	const drawingRemarks: string[] = [...saved.lineRemarks];
 	let mark: Mark = "line";
 	let stack: Stack = "none";
 	if (saved.kind === AREA_PANEL) {
@@ -2016,14 +2021,14 @@ function buildSavedChart(saved: Saved, data: Json, warnings: string[], notes: st
 			mark = "bars";
 			stack = saved.stackedBars && all.length > 1 ? "normal" : "none";
 		} else {
-			remarks.push(`This bar chart panel is not stacked, so its ${all.length} series are drawn as lines to keep each one readable.`);
+			drawingRemarks.push(`This bar chart panel is not stacked, so its ${all.length} series are drawn as lines to keep each one readable.`);
 		}
 	}
 	// A stack adds heights up from zero, which a value below zero has none of.
 	if (stack !== "none" && all.some((series) => [...series.points.values()].some((point) => point.value !== null && point.value < 0))) {
 		stack = "none";
 		mark = mark === "bars" ? "line" : mark;
-		remarks.push("Some values are below zero, so the series are drawn as they are, not stacked.");
+		drawingRemarks.push("Some values are below zero, so the series are drawn as they are, not stacked.");
 	}
 
 	if (all.length === 0) {
@@ -2036,11 +2041,11 @@ function buildSavedChart(saved: Saved, data: Json, warnings: string[], notes: st
 	if (saved.kind === AREA_PANEL && saved.stack === "percent" && thresholds.length > 0) {
 		// The panel is saved as shares, so its thresholds are shares. They have no
 		// place on this chart's scale.
-		remarks.push(`The panel's ${thresholds.length === 1 ? "threshold is" : `${thresholds.length} thresholds are`} not drawn, because the panel is saved as shares of each bucket's total.`);
+		drawingRemarks.push(`The panel's ${thresholds.length === 1 ? "threshold is" : `${thresholds.length} thresholds are`} not drawn, because the panel is saved as shares of each bucket's total.`);
 		thresholds = [];
 	}
 
-	const panel = buildPanel("panel", title, step, all, { unit, decimals: saved.decimals, mark, stack, remarks, thresholds, line });
+	const panel = buildPanel("panel", title, step, all, { unit, decimals: saved.decimals, mark, stack, remarks, drawingRemarks, thresholds, line });
 	return { kind: "chart", title, panels: [panel], colorOrder: panel.series.map((series) => series.key), omittedPanels: 0, context, details, warnings, notes, unread: unread(unreadable, "series") };
 }
 

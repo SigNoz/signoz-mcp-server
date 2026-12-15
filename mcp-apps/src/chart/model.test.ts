@@ -632,7 +632,7 @@ test("an unstacked bar chart panel with several series is drawn as lines and say
 
 	assert.equal(panel.mark, "line");
 	assert.equal(panel.stack, "none");
-	assert.match(panel.remarks[0], /not stacked, so its 3 series are drawn as lines/);
+	assert.match(panel.drawingRemarks[0], /not stacked, so its 3 series are drawn as lines/);
 });
 
 test("a stack with a value below zero is drawn unstacked and says so", () => {
@@ -640,7 +640,7 @@ test("a stack with a value below zero is drawn unstacked and says so", () => {
 	const [panel] = view.panels;
 
 	assert.equal(panel.stack, "none");
-	assert.match(panel.remarks[0], /below zero/);
+	assert.match(panel.drawingRemarks[0], /below zero/);
 });
 
 const MINUTE_ONE = 1796575980000;
@@ -800,7 +800,7 @@ test("a saved gap duration draws lines across shorter gaps only, and never acros
 	// A duration that is not one crosses every gap, and the chart says why.
 	const unread = savedLines({ spanGaps: { fillOnlyBelow: true, fillLessThan: "5x" } }, buckets);
 	assert.equal(unread.line?.spans, "all");
-	assert.match(unread.remarks[0], /"5x" .* not a duration/);
+	assert.match(unread.drawingRemarks[0], /"5x" .* not a duration/);
 });
 
 test("a saved gap duration breaks a line between two values further apart, also with no empty bucket between them", () => {
@@ -1345,7 +1345,7 @@ test("a threshold the chart cannot place is left out, and the chart says so", ()
 	const [shares] = chart(withPanel("16-panel-area-chart-percent", (payload) => (payload.panel.options.thresholds = [{ value: 80, color: "red", label: "Peak" }]))).panels;
 	assert.equal(shares.stack, "percent");
 	assert.deepEqual(shares.thresholds, []);
-	assert.match(shares.remarks.join(" "), /threshold is not drawn/);
+	assert.match(shares.drawingRemarks.join(" "), /threshold is not drawn/);
 
 	// The same panel filtered down to one series is still drawn as shares, and still draws no threshold.
 	const [alone] = chart(
