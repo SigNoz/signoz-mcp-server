@@ -13,7 +13,7 @@ subgraph Startup["Server Initialization"]
     LOG --> OTEL["Init OpenTelemetry<br/>(Tracer, Meter; OTLP export only when configured)"]
     OTEL --> HANDLER["Handler with LRU clientCache"]
     HANDLER --> CHSCHEMA["dashboard.InitClickhouseSchema"]
-    CHSCHEMA --> MCPSRV["NewMCPServer<br/>official MCP Go SDK v1.8.0"]
+    CHSCHEMA --> MCPSRV["NewMCPServer<br/>official MCP Go SDK"]
     MCPSRV --> REGISTER["Register all tool handlers<br/>(Org Overview, Metrics, TopMetrics, MetricUsage, Alerts, Dashboards, Services,<br/>QueryBuilderV5, Logs, Docs, Traces)"]
     REGISTER --> MODE{"TransportMode?"}
 end
@@ -109,7 +109,7 @@ subgraph GetClient["GetClient — Unified for Both Transports"]
 end
 
 subgraph Cache["Bounded Cache (expirable LRU)"]
-    LRU_C["clientCache<br/>maxSize: 256, TTL: 30min"]
+    LRU_C["clientCache<br/>CLIENT_CACHE_SIZE, CLIENT_CACHE_TTL_MINUTES"]
 end
 
 subgraph APICall["SigNoz API Call"]
@@ -132,7 +132,7 @@ LOOKUP -.->|read/write| LRU_C
 `internal/client` is the only package that calls SigNoz. Every API call except credential
 validation goes through one transport, the `doer` in `internal/client/doer.go`, which stamps the auth and custom headers, retries
 replay-safe requests on transport errors and 429/502/503/504, and buffers each response under a
-64 MiB cap. Requests reach the `doer` in one of two ways:
+size cap (`maxResponseBytes`). Requests reach the `doer` in one of two ways:
 
 - **Generated client** (`internal/apiclient`): built by `make gen` with
   [skaff](https://github.com/SigNoz/skaff) from the operations in `skaff.yml` and the OpenAPI spec of
@@ -149,10 +149,8 @@ replay-safe requests on transport errors and 429/502/503/504, and buffers each r
   `pkg/*/examples.generated.md` files that the `signoz://*/examples` resources embed, rendered
   from the request examples the spec publishes on each operation. `make gen-spec` regenerates
   them without skaff; `make gen-check` fails when any generated file is stale.
-- **Hand-written requests** (`doRequest`): only for routes missing from the spec, today three:
-  the services list (`POST /api/v2/services`), a service's top operations
-  (`POST /api/v2/service/top_operations`), and the service dependency graph
-  (`POST /api/v1/dependency_graph`). It shares `callAPI`'s response path, so it rejects a 2xx
+- **Hand-written requests** (`doRequest`, `doReplaySafePost`): only for routes missing from the
+  spec, allowlisted in `HandWrittenUpstreamRoutes` in `guardrails/policy.go`. It shares `callAPI`'s response path, so it rejects a 2xx
   HTML page too.
   Query parameters the spec omits for a documented route, such as the Alertmanager filters of
   `GET /api/v1/alerts`, are appended to the generated request with a request editor. Credential
@@ -160,7 +158,9 @@ replay-safe requests on transport errors and 429/502/503/504, and buffers each r
   `doer`, because a credential check must not retry.
 
 The hand-written path is legacy, not a route for new tools: `CLAUDE.md` asks for new tools to use
-routes in the spec.
+routes in the spec. `TestGuardrail_HandWrittenUpstreamRoutesAreAllowlisted` flags a direct call to
+the shared hand-written request helpers, or a raw `http.NewRequest*`, in `internal/client` whose
+route is not allowlisted. It does not check the HTTP method, method values, or other packages.
 
 Both paths return the raw response body. Tools pass it through or parse only the fields they need,
 so fields the spec doesn't model still reach clients. Request bodies go through the generated
@@ -180,7 +180,7 @@ attributes in one labels set and a name with no context would read an intrinsic 
 
 ## MCP Runtime and Transports
 
-The runtime is `github.com/modelcontextprotocol/go-sdk` v1.8.0. The same
+The runtime is `github.com/modelcontextprotocol/go-sdk` (version in `go.mod`). The same
 production catalog supports both lifecycle models on HTTP and stdio:
 
 | Protocol era | Lifecycle and request identity |
@@ -222,9 +222,8 @@ catalog. API credentials, SigNoz URL, and default client source are seeded into
 the process context. SIGTERM/context cancellation is normalized as graceful
 shutdown. An invalid JSON frame terminates that one-client process under the
 official SDK; the server does not carry a custom framing layer solely to retain
-the previous parse-error-and-continue behavior. The SDK bounds inbound frames to
-16 MiB by default and rejects JSON nesting deeper than 1,000 levels. These
-transport rejections terminate the connection before handler dispatch.
+the previous parse-error-and-continue behavior. The SDK's own frame-size and
+JSON-nesting limits terminate the connection before handler dispatch.
 
 ## OAuth 2.1 — Stateless Token Design
 
@@ -272,16 +271,17 @@ A scheduled fallback skips page requests when the sitemap hash matches the curre
 If the hash changes, it conditionally revalidates each unique sitemap URL. A forced refresh
 can still fetch pages on a matching hash. Both paths use the same index rebuild thresholds.
 
-The search index builds in 64-page batches. Its in-memory segments retain their backing
-buffers, so the segment size estimate limits extra capacity to 16 pages.
+The search index builds in bounded batches (`indexBatchSize`). Its in-memory segments retain their
+backing buffers, so the segment size estimate bounds their extra capacity, and
+`TestGuardrail_DocsIndexBuildPeakHeap` holds a refresh inside its memory budget.
 
 ## Resource browser links
 
 SigNoz owns the browser URL in `global.external_url`. Before a resource operation
 that emits links, the request's existing tenant client reads
 `GET /api/v1/global/config` from its API backend. The client caches a valid or
-unconfigured value for 15 minutes and an unavailable or invalid response for
-one minute. Cache scope includes the backend URL, authentication header, and
+unconfigured value longer than an unavailable or invalid response
+(`internal/client/global_config.go`). Cache scope includes the backend URL, authentication header, and
 credential through the existing bounded tenant-client cache.
 
 Only absolute HTTP(S) browser URLs without user information, queries, fragments,

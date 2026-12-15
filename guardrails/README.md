@@ -6,7 +6,7 @@ access to unexported retry, registration, middleware, and server-composition hel
 
 ## Review-sensitive files
 
-- `policy.go` contains shared limits, official aliases, the parameter vocabulary, and explicitly grandfathered exceptions.
+- `policy.go` contains shared limits, official aliases, the parameter vocabulary, the client-text lint lists, the hand-written upstream route allowlist, and explicitly grandfathered exceptions.
 - `tests.txt` is the exact inventory executed by the `guardrails / contract` GitHub check.
 - `internal/mcp-server/testdata/wire-catalog/` records what the server sends over JSON-RPC. Update only the entries a change intends to alter, so each diff is reviewed.
 - `.github/workflows/guardrails.yaml` runs `make check-guardrails`, which verifies the inventory and runs the guarded tests.
@@ -18,6 +18,8 @@ access to unexported retry, registration, middleware, and server-composition hel
 
 - MCP names and descriptions stay within reviewed byte budgets; schema shape is constrained by reviewed property inventories and nesting depth.
 - Read-only tools take their top-level parameter names from one reviewed vocabulary, so a new name is an explicit entry with its meaning.
+- Go string literals in the client-visible packages `policy.go` lists, and `manifest.json` descriptions, carry no prose em dashes, banned words, empty phrases, or SigNoz version numbers; the README tool section names no SigNoz version. Literals split with `+`, other packages and files, and the rest of `docs/client-visible-writing-style.md` stay review judgment.
+- Direct calls to the shared hand-written request helpers in `internal/client`, and raw `http.NewRequest*` calls, use only the allowlisted SigNoz routes. The check does not cover the HTTP method, method values, or other packages.
 - Advertised `signoz://` pointers resolve to non-empty resources with matching metadata.
 - Tools, resources, templates, and prompts cannot silently overwrite duplicate registrations.
 - Mutating POST requests are not replayed after ambiguous failures; audited read-only POSTs may retry.
@@ -50,14 +52,13 @@ to stdio.
 The `protocol / inspector` check builds the real production binary. A bounded
 raw stdio smoke verifies both legacy `2025-11-25` initialize/initialized and
 modern `2026-07-28` discover/direct-call lifecycles. The script then starts the
-HTTP server on loopback and uses `@modelcontextprotocol/inspector-cli@1.0.0` as
-an independent initialized-client check for tools, resources, resource
+HTTP server on loopback and uses the Inspector CLI (pinned in
+`tools/mcp-ci/package.json`) as an independent initialized-client check for tools, resources, resource
 templates, and prompts. It runs on every pull request to `main` without
 credentials or a live SigNoz backend.
 
-The separate `protocol / conformance` check pins
-`@modelcontextprotocol/conformance@0.2.0-alpha.11` and runs selected official
-scenarios against the same real `cmd/server` HTTP binary. It supplies a fake
+The separate `protocol / conformance` check runs selected official scenarios with
+the pinned `@modelcontextprotocol/conformance` CLI against the same real `cmd/server` HTTP binary. It supplies a fake
 API key and `https://example.invalid`; the selected catalog operations do not
 contact a live SigNoz backend. Each scenario runs independently through the
 official CLI:
@@ -68,13 +69,7 @@ node tools/mcp-ci/node_modules/@modelcontextprotocol/conformance/dist/index.js \
   --scenario <name> --spec-version <version> --output-dir <temp>
 ```
 
-The exact selected scenarios are:
-
-- legacy `2025-11-25`: `server-initialize`, `ping`, `tools-list`,
-  `resources-list`, `prompts-list`, `dns-rebinding-protection`;
-- modern `2026-07-28`: `tools-list`, `resources-list`,
-  `sep-2164-resource-not-found`, `prompts-list`,
-  `dns-rebinding-protection`, `caching`.
+`scripts/test-mcp-conformance.sh` lists the selected scenarios for each protocol era.
 
 This is selected official conformance, not a claim that the full frozen
 requirements pass. The unselected requirements depend on diagnostic fixture
