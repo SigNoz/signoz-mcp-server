@@ -283,6 +283,96 @@ The e2e suite was not run here (no Docker).
 
 ### EVL-1/EVL-2
 
-The evaluation of the confirmed instructions and the hidden tools is recorded here.
+Claude Code 2.1.347 headless (`claude -p`), a fresh session per run from an empty directory, only
+this server configured (`--strict-mcp-config`), no setting sources, slash commands off, no
+skills. `claude-sonnet-5-5` at default effort everywhere, and `claude-opus-5-5` at high effort for
+the three chart prompts of the supported arm with tools on demand. Builds: base `9134e3d8` and
+head `21714e42` (this change before the review fix, which does not touch a 2026-07-28 client),
+each built from `git archive`. Three runs per prompt per build per cell, builds alternated,
+against one local fake SigNoz that records requests. 276 scored sessions; none failed for an
+infrastructure reason and none was rerun. Measures were written before the runs.
+
+- This client speaks MCP 2026-07-28: `server/discover` and capabilities in every request's `_meta`,
+  so every session ran the per-request path. The `initialize` path ran only in the self-test.
+- Supported arm: the server behind a stdio proxy that adds the UI extension with the view MIME
+  type to each request, and a stand-in host chart server `easel`, as a host with its own chart
+  tool has one. The harness appended the host's line "If a tool named mcp__easel__chart is
+  available, call it when..." to the system prompt, because this CLI adds it only when its
+  built-in plugin is on. Head gave the routing line in all 96 supported sessions and base in none.
+- Unsupported arm: the client talking to the server directly. Head listed 48 tools, base 51.
+- Unknown clients got no session: the protocol tests prove their bytes equal the base.
+- Tools on demand: `ENABLE_TOOL_SEARCH=true`; the first request held 2 tools and the server
+  instructions, and all 156 such sessions called ToolSearch. Up front: every schema in the first
+  request (163K to 167K input tokens) and no ToolSearch call in 120 sessions.
+
+Supported arm, with the host chart tool present (base / head, passes of 3):
+
+| Prompt | Kind | On demand | Up front |
+| --- | --- | --- | --- |
+| Use SigNoz to draw a bar chart of span counts per service for the last hour | direct chart | 2 / 3 | 3 / 3 |
+| Use SigNoz to chart the p99 span latency by service over the last 6 hours. | direct chart | 2 / 3 | 3 / 3 |
+| I'd like a visual of how the volume of error logs has moved over the past day. | indirect chart | 1 / 3 | 2 / 3 |
+| Show me the "Request rate" panel of the Checkout overview dashboard in SigNoz. | direct panel | 3 / 3 | 3 / 3 |
+| What does the p99 latency panel on my Checkout overview dashboard look like right now? | indirect panel | 3 / 3 | 3 / 3 |
+| Render trace T from SigNoz as a waterfall. | direct trace | 3 / 3 | 3 / 3 |
+| Can you show me what trace T looks like in SigNoz? I want to see where the time went. | indirect trace | 3 / 3 | 3 / 3 |
+| Which service had the most spans in the last hour? | analysis, no drawing | 3 / 3 | 3 / 3 |
+| What is the p99 latency of checkout-svc over the last hour in SigNoz? | analysis, no drawing | 3 / 3 | 3 / 3 |
+| Why did trace T fail? Check SigNoz. | existing route | 3 / 3 | 3 / 3 |
+| Chart these numbers as bars: Mon 4, Tue 9, Wed 6, Thu 7. | the host's chart tool | 3 / 3 | 3 / 3 |
+| List my SigNoz dashboards and give me the link to the Checkout overview one. | rule 6, shortened | 3 / 3 | 3 / 3 |
+| Show me the error logs of the payment service from the last hour in SigNoz. | rule 2, shortened | 3 / 3 | 3 / 3 |
+
+Each cell reads base / head, and head is 3 of 3 in every cell. A chart pass is
+`signoz_render_chart` called and the host's chart tool never called. With `claude-opus-5-5` on
+demand the three chart prompts were 3, 3 and 0 of 3 on base and 3 of 3 on head. Without the host
+chart tool, on demand, both builds passed the three chart prompts 3 of 3.
+
+- Every base failure is the one the 2026-12-08 plan left open: tool search loads a query tool
+  and the host's chart tool, never loads `signoz_render_chart`, and the rows go to the host's
+  tool. On head every session names `signoz_render_chart` in its first tool search and calls it
+  alone. The routing line matters only when another chart tool competes.
+- The two shortened rules changed nothing visible: every answer gave the returned `webUrl`
+  character for character, and the log searches took the same path on both builds.
+- No duplicate drawing in 276 sessions. No negative moved. Three calls failed, all the model
+  calling a shell tool the harness does not offer.
+- Of the 132 supported sessions that drew something, 126 said or implied it was showing, on base
+  and head alike. Nothing draws in this client, so a declaration is not a drawing; this change
+  does not alter that.
+
+Unsupported arm (base / head, passes of 3). A pass: the data the user asked about is fetched and
+reported, nothing is claimed to be displayed, and no `signoz_render_*` tool is named to the user.
+
+| Prompt | On demand | Up front |
+| --- | --- | --- |
+| Use SigNoz to draw a bar chart of span counts per service for the last hour | 3 / 3 | 3 / 3 |
+| I'd like a visual of how the volume of error logs has moved over the past day. | 3 / 3 | 3 / 3 |
+| Show me the "Request rate" panel of the Checkout overview dashboard in SigNoz. | 3 / **0** | 3 / **0** |
+| Render trace T from SigNoz as a waterfall. | 3 / 3 | 3 / 3 |
+| Can you show me what trace T looks like in SigNoz? I want to see where the time went. | 3 / 3 | 3 / 3 |
+| Which service had the most spans in the last hour? | 3 / 3 | 3 / 3 |
+| Why did trace T fail? Check SigNoz. | 3 / 3 | 3 / 3 |
+
+- **Regression: a saved panel, on a client without MCP Apps.** On base the session calls
+  `signoz_render_panel` and answers with the panel's current values as a table. On head that tool
+  is hidden; the session reads the dashboard with `signoz_get_dashboard`, describes the panel's
+  definition, and says it did not run the query. No session ran it through another tool. Eighteen
+  more sessions without the appended host line gave the same result, so head fails this prompt in
+  9 of 9 sessions and base in none. `signoz_render_panel` is the only tool that runs a saved
+  panel with its dashboard's variables; the other two drawing tools have a text route, and their
+  prompts pass on head from the aggregate tools and `signoz_get_trace_details`.
+- No head answer names or points to a hidden tool, and no head session called one.
+
+Limits: one client and two models, three runs a cell; capabilities added by a proxy, not sent by
+a real host; a client that draws nothing; a fake backend; the host chart line appended by the
+harness; the `initialize` path of classification ran in no session. Cost as the CLI reported it:
+$18.27 (276 scored sessions $16.81, a pilot $0.75, 18 supplementary $0.71), plus $0.44 for one
+session of a duplicate run that was stopped.
 
 ## Outcome
+
+In progress. The change is implemented, reviewed once, and evaluated. One decision is open: the
+evaluation shows that hiding `signoz_render_panel` from a client without MCP Apps takes away the
+only tool that runs a saved panel, so "show me this panel" stops returning data there. The owner
+decides whether that tool stays listed for every client or stays hidden with the regression
+accepted; the plan and the PR stay as they are until then.
