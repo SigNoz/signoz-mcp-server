@@ -64,8 +64,11 @@ func lintClientLine(pos, text string) []string {
 	var out []string
 	for _, line := range strings.Split(text, "\n") {
 		trimmed := strings.TrimSpace(line)
-		// Only the column separator itself is exempt; a dash in the description after it is prose.
-		prose := line[len(emDashColumnRE.FindString(line)):]
+		// Only the column separator itself is exempt; any other dash on the line is prose.
+		prose := line
+		if m := emDashColumnRE.FindString(line); m != "" {
+			prose = strings.TrimSuffix(m, "— ") + line[len(m):]
+		}
 		if strings.Contains(withoutGrandfathered(prose), "—") && !emDashHeadingRE.MatchString(trimmed) {
 			out = append(out, pos+": em dash in client-visible text: "+strconv.Quote(trimmed))
 		}

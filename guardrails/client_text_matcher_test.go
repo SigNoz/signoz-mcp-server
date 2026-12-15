@@ -19,6 +19,7 @@ func TestClientTextLintFlagsProseAndAllowsTablesAndHeadings(t *testing.T) {
 		{"Added in v0.144.", true},
 		{"has_error            bool      — whether the span has an error", false},
 		{"has_error  bool  — whether the span failed — useful for filters", true},
+		{"isRoot  — — root spans", true},
 		{"isRoot = true         — root spans, the first span of each trace", false},
 		{"response_status_code string    — HTTP response status", false},
 		{"db.system          string — database system", false},

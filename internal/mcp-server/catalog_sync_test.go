@@ -106,16 +106,16 @@ func admittedTypes(schema map[string]any) map[string]bool {
 var (
 	readmeToolHeadingRE = regexp.MustCompile("(?m)^#### `(signoz_\\w+)`\\s*$")
 	readmeToolRowRE     = regexp.MustCompile("(?m)^\\| `(signoz_\\w+)` \\|")
-	readmeParamItemRE   = regexp.MustCompile("(?m)^  - ((?:`[A-Za-z_]\\w*`(?: ?/ ?)?)+) \\(")
+	readmeParamItemRE   = regexp.MustCompile("(?m)^  - ((?:`[A-Za-z_]\\w*`(?:, | ?/ ?)?)+) \\(")
 	readmeCodeNameRE    = regexp.MustCompile("`([A-Za-z_]\\w*)`")
 )
 
 // README.md is the public reference for the tool catalog. Every registered tool
 // needs a "| `name` |" table row and a "#### `name`" section that mentions each
 // top-level parameter in inline code (bodyCarryingTools excepted; searchContext
-// once anywhere), and no section, row, or "  - `param` (" item may name what the
-// server does not register. Other Markdown forms go unread, and whether the
-// prose matches behavior is review's job.
+// once anywhere), and no section, row, or "  - `param` (" item (names joined by
+// "/" or ", " included) may name what the server does not register. Other
+// Markdown forms go unread, and whether the prose matches behavior is review's job.
 func TestIntegration_ReadmeDocumentsEveryToolAndParameter(t *testing.T) {
 	raw, err := os.ReadFile("../../README.md")
 	if err != nil {
