@@ -613,6 +613,13 @@ test("a result that leaves spans out shows SigNoz's highlights above the tree, o
 	assert.equal(Object.fromEntries(spanDetails(view.spans[1], view, "en-US"))["Highlighted as"], "a failure not marked as an error: SigNoz found an HTTP 5xx response");
 	assert.equal(Object.fromEntries(spanDetails(view.spans[0], view, "en-US"))["Highlighted as"], undefined);
 
+	// SigNoz's bounds are whole milliseconds. A highlighted span the tree does not hold, ending after them, still has its width.
+	const late = item({ id: "late", parent: "auth", level: 7, at: 5000, took: 0, name: "flush" });
+	(late.span as Record<string, unknown>).duration_nano = 800e3;
+	const past = trace(buildView({ traceId: TRACE }, result({ ...envelope, highlights: { errorOrigins: { items: [late], total: 1 } } })));
+	assert.equal(past.total, 5000e6 + 800e3);
+	assert.ok(placement((past.highlights as NonNullable<Trace["highlights"]>).items[0], past.total).width > 0);
+
 	// A result without highlights has none, and a highlighted span without an id is left out.
 	assert.equal(trace(buildView({ traceId: TRACE }, fromRoot(loaded, 300))).highlights, null);
 	const unnamed = trace(buildView({ traceId: TRACE }, result({ ...envelope, highlights: { errorOrigins: { items: [{ span: { name: "x" } }, charge], total: 2 } } })));

@@ -229,6 +229,13 @@ func (h *Handler) renderTraceFromRoot(ctx context.Context, client signozclient.C
 		return res, shown
 	}
 	res, shown := fit()
+	// The count above leaves the notes more room than a whole trace's take. When SigNoz
+	// listed every span, the whole trace is measured as it is before any span is left out.
+	if shown < len(items) && int64(len(items)) == total {
+		if whole := build(len(items)); traceResultTextSize(whole) <= traceResultLimit {
+			res, shown = whole, len(items)
+		}
+	}
 	// A drawing that leaves spans out shows where errors start and time went in the whole trace.
 	if int64(shown) < total && len(items) > 0 {
 		read, errResult := h.fetchRenderHighlights(ctx, client, call.traceID)
@@ -727,8 +734,9 @@ func fitFocusedSpan(original []byte, room int) focusedSpan {
 	cutFocusedValues(cutWhole, traceValueFloor, &discard)
 	for _, part := range traceDetailParts {
 		used := size()
+		names := detailEntries(cutWhole, part)
 		for at := range sizes[part] {
-			add := detailEntrySize(cutWhole, part, at)
+			add := detailEntrySize(cutWhole, part, names[at], at)
 			if len(kept[part]) > 0 {
 				add++
 			}
@@ -809,11 +817,11 @@ func keepDetailEntries(span map[string]any, part string, places []int) {
 }
 
 // detailEntrySize is the length one entry of a part adds to the span's JSON
-// as a client counts it, without the comma before it.
-func detailEntrySize(span map[string]any, part string, at int) int {
+// as a client counts it, without the comma before it: the entry at a place of
+// detailEntries, under the name it has there.
+func detailEntrySize(span map[string]any, part, name string, at int) int {
 	switch value := span[part].(type) {
 	case map[string]any:
-		name := detailEntries(span, part)[at]
 		return clientLen(encodeJSON(map[string]any{name: value[name]})) - clientLen([]byte("{}"))
 	case []any:
 		return clientLen(encodeJSON([]any{value[at]})) - clientLen([]byte("[]"))

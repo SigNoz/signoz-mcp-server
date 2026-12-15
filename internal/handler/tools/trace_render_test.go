@@ -150,6 +150,23 @@ func TestRenderTrace_SaysWhenItHoldsTheWholeTrace(t *testing.T) {
 	// Every span is drawn, so no highlights are asked for.
 	require.Equal(t, []string{testTraceBase + "/summary?", testTraceBase + "/spans?limit=200"}, *requests)
 	require.NotContains(t, payload, "highlights")
+
+	// So is a trace near the size limit: the room set aside for a partial trace's notes does not cost a whole one its last spans.
+	var many []any
+	for i := range 95 {
+		many = append(many, listItem(fmt.Sprintf("s%03d", i), "s000", min(i, 1), 0, fmt.Sprintf("operation %03d", i)))
+	}
+	server, requests, _ = renderTraceServer(t, map[string]traceRoute{
+		testTraceBase + "/summary": traceFixture(t, "summary.json"),
+		testTraceBase + "/spans":   traceJSON(map[string]any{"total": 95, "items": many}),
+	})
+	result, payload = renderTrace(t, testCtx(), server, map[string]any{"traceId": testTraceID})
+	require.False(t, result.IsError, allTextBlocks(result))
+	require.LessOrEqual(t, traceResultSize(result), traceResultLimit)
+	require.Len(t, payload["items"], 95)
+	require.Equal(t, map[string]any{"hasMore": false}, payload["pagination"])
+	require.Equal(t, []string{testTraceBase + "/summary?", testTraceBase + "/spans?limit=200"}, *requests)
+	require.NotContains(t, payload, "highlights")
 }
 
 // With spanId, the waterfall opens on that span: its parents from the root

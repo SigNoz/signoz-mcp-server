@@ -518,8 +518,12 @@ function buildTrace(envelope: Json, inputTraceId: string): View {
 	}
 
 	const highlights = marked ? placeHighlights(marked, spans, startMillis) : null;
-	// Highlights sit against SigNoz's bounds of the whole trace, as the spans do.
-	const lastEnd = spans.reduce((last, span) => Math.max(last, span.start + span.duration), 0);
+	// Highlights sit against SigNoz's bounds of the whole trace, as the spans do. Those bounds are whole
+	// milliseconds, so the ruler also reaches the end of a highlighted span the tree does not hold.
+	const lastEnd = Math.max(
+		spans.reduce((last, span) => Math.max(last, span.start + span.duration), 0),
+		(highlights?.items ?? []).reduce((last, item) => Math.max(last, item.start + item.duration), 0),
+	);
 	const boundLength = bounded ? ((boundEnd as number) - (boundStart as number)) * 1e6 : 0;
 	const totalSpans = finiteNumber(envelope.traceSpanCount) ?? finiteNumber(summary.totalSpansCount) ?? spans.length;
 	const focus = focusData ? ancestors.length : null;
