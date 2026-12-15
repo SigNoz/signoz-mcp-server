@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -81,15 +83,17 @@ func listItem(id, parent string, level, subtree int, name string) map[string]any
 // The rest is one signoz_get_trace_details call away, with a cursor that tool takes.
 func TestRenderTrace_DrawsATraceFromItsRootInTreeOrder(t *testing.T) {
 	server, requests, logs := renderTraceServer(t, map[string]traceRoute{
-		testTraceBase + "/summary": traceFixture(t, "summary.json"),
-		testTraceBase + "/spans":   traceFixture(t, "spans.json"),
+		testTraceBase + "/summary":    traceFixture(t, "summary.json"),
+		testTraceBase + "/spans":      traceFixture(t, "spans.json"),
+		testTraceBase + "/highlights": traceFixture(t, "highlights.json"),
 	})
 
 	// A traceparent header is read as the trace it names, as signoz_get_trace_details reads it.
 	result, payload := renderTrace(t, testCtx(), server, map[string]any{"traceId": "00-" + testTraceID + "-00f067aa0ba902b7-01", "searchContext": "show me this trace"})
 
 	require.False(t, result.IsError, allTextBlocks(result))
-	require.Equal(t, []string{testTraceBase + "/summary?", testTraceBase + "/spans?limit=200"}, *requests)
+	// The spans do not all fit, so SigNoz's highlights of the whole trace are read once, after the spans.
+	require.Equal(t, []string{testTraceBase + "/summary?", testTraceBase + "/spans?limit=200", testTraceBase + "/highlights?limit=3&views=error_origins&views=unmarked_failures&views=time_spent"}, *requests)
 	requireJSONEqual(t, mustJSON(t, fixtureData(t, "summary.json")), payload["summary"])
 	require.Equal(t, testTraceID, payload["traceId"])
 	require.EqualValues(t, 10, payload["traceSpanCount"], "the whole trace's span count")
@@ -104,6 +108,17 @@ func TestRenderTrace_DrawsATraceFromItsRootInTreeOrder(t *testing.T) {
 	require.Contains(t, structuredNotes(t, result), holds+" pagination.nextCall lists the spans that follow. To draw the spans below one span, call signoz_render_trace with its spanId.")
 	require.Empty(t, logs.String(), "a result the view reads logged a warning")
 
+	// highlights holds the views SigNoz recorded, each span compact as in items, with SigNoz's totals.
+	highlights := payload["highlights"].(map[string]any)
+	require.ElementsMatch(t, []string{"errorOrigins", "unmarkedFailures", "timeSpent"}, slices.Collect(maps.Keys(highlights)))
+	requireJSONEqual(t, `{"total":1,"items":[{"span":{"span_id":"03ad10a0d89b4150","parent_span_id":"9720b2d6d4ac4b5c","name":"ArchiveService.archive","service.name":"documents-api","kind_string":"Internal","time_unix":1795684155625,"duration_nano":402000000,"has_error":true,"status_code_string":"Error","status_message":"archive failed: storage lock conflict"},"treeStats":{"level":1,"childCount":5,"subtreeSpanCount":8,"ownTimeNano":189000000,"errorAncestorCount":1}}]}`, highlights["errorOrigins"])
+	unmarked := highlights["unmarkedFailures"].(map[string]any)
+	require.EqualValues(t, 4, unmarked["total"])
+	require.Equal(t, []string{"5f3f6fe2b48a4a5d", "30199f4817114f68"}, spanIDs(unmarked["items"]))
+	require.Equal(t, "http_4xx", unmarked["items"].([]any)[0].(map[string]any)["unmarkedFailureKind"])
+	require.Equal(t, []string{"03ad10a0d89b4150", "1640a75d0d5544a7"}, spanIDs(highlights["timeSpent"].(map[string]any)["items"]))
+	require.Contains(t, structuredNotes(t, result), `highlights holds where to look in the whole trace, also among the spans items leaves out. errorOrigins (1 of 1): error spans with no failing direct child, where an error starts, in start order. unmarkedFailures (2 of 4): spans not marked as errors that SigNoz found failing, in start order; unmarkedFailureKind says how. timeSpent (2 of 10): groups of same-name sibling spans, most summed own time first, each shown by its longest span; treeStats.sameNameSiblings gives the group's spanCount and ownTimeNano, and a span without it is a group of one with its own treeStats.ownTimeNano. Each list keeps SigNoz's order and total, and each span is compact, as in items. For more of a list, call signoz_get_trace_details with traceId, scope "all", and its view: "error_origins", "unmarked_failures", or "time_spent". To draw the spans around a highlighted span, call signoz_render_trace with its spanId.`)
+
 	// The next call is signoz_get_trace_details, and that tool takes it as its own next page.
 	next := payload["pagination"].(map[string]any)["nextCall"].(map[string]any)
 	require.Equal(t, "signoz_get_trace_details", next["tool"])
@@ -111,12 +126,18 @@ func TestRenderTrace_DrawsATraceFromItsRootInTreeOrder(t *testing.T) {
 	listed := callTool(testCtx(), t, server, "signoz_get_trace_details", mustJSON(t, next["arguments"]))
 	require.False(t, listed.IsError, allTextBlocks(listed))
 	require.Equal(t, []string{testTraceBase + "/spans?offset=3"}, *requests)
+
+	// More of a highlighted list, as the note names it: the details tool's list of that view.
+	*requests = nil
+	more := callTool(testCtx(), t, server, "signoz_get_trace_details", `{"traceId":"`+testTraceID+`","scope":"all","view":"error_origins"}`)
+	require.False(t, more.IsError, allTextBlocks(more))
+	require.Equal(t, []string{testTraceBase + "/spans?view=error_origins"}, *requests)
 }
 
 // A trace that fits whole says so, and says nothing follows.
 func TestRenderTrace_SaysWhenItHoldsTheWholeTrace(t *testing.T) {
 	whole := traceJSON(map[string]any{"total": 2, "items": []any{listItem("a1", "", 0, 1, "GET /orders"), listItem("b2", "a1", 1, 0, "SELECT orders")}})
-	server, _, _ := renderTraceServer(t, map[string]traceRoute{
+	server, requests, _ := renderTraceServer(t, map[string]traceRoute{
 		testTraceBase + "/summary": traceFixture(t, "summary.json"),
 		testTraceBase + "/spans":   whole,
 	})
@@ -126,6 +147,9 @@ func TestRenderTrace_SaysWhenItHoldsTheWholeTrace(t *testing.T) {
 	require.False(t, result.IsError, allTextBlocks(result))
 	require.Equal(t, map[string]any{"hasMore": false}, payload["pagination"])
 	require.Contains(t, structuredNotes(t, result), "items holds all 2 spans of the trace, in tree order from the root.")
+	// Every span is drawn, so no highlights are asked for.
+	require.Equal(t, []string{testTraceBase + "/summary?", testTraceBase + "/spans?limit=200"}, *requests)
+	require.NotContains(t, payload, "highlights")
 }
 
 // With spanId, the waterfall opens on that span: its parents from the root
@@ -145,7 +169,9 @@ func TestRenderTrace_CentersOnASpan(t *testing.T) {
 	result, payload := renderTrace(t, testCtx(), server, map[string]any{"traceId": testTraceID, "spanId": testSpanID})
 
 	require.False(t, result.IsError, allTextBlocks(result))
+	// Centered on a span, the drawing reads no highlights.
 	require.Equal(t, []string{testTraceBase + "/summary?", spans + "?", spans + "/ancestors?limit=1000", spans + "/descendants?limit=200"}, *requests)
+	require.NotContains(t, payload, "highlights")
 	require.Equal(t, testSpanID, payload["spanId"])
 	require.Equal(t, []string{"9720b2d6d4ac4b5c", "03ad10a0d89b4150"}, spanIDs(payload["ancestors"]), "parents are listed from the root down")
 	requireJSONEqual(t, mustJSON(t, fixtureData(t, "span.json")), payload["span"])
@@ -778,4 +804,203 @@ func TestRenderTrace_HoldsTheBudgetOnTheFinishedResult(t *testing.T) {
 			require.Equal(t, true, payload["pagination"].(map[string]any)["hasMore"])
 		})
 	}
+}
+
+// highlightItem is a highlighted span as SigNoz lists it: a list item with the
+// fields that say why it is highlighted.
+func highlightItem(id string, level int, name string, ownTime int, extra map[string]any) map[string]any {
+	item := listItem(id, "p"+id, level, 0, name)
+	item["treeStats"].(map[string]any)["ownTimeNano"] = ownTime
+	for key, value := range extra {
+		switch key {
+		case "has_error", "duration_nano":
+			item["span"].(map[string]any)[key] = value
+		case "sameNameSiblings":
+			item["treeStats"].(map[string]any)[key] = value
+		default:
+			item[key] = value
+		}
+	}
+	return item
+}
+
+// syntheticHighlights is SigNoz's highlights answer for the three views a
+// waterfall reads, with names made long by pad, and with everyString each
+// span's service, kind, status, and status message as well.
+func syntheticHighlights(pad string, everyString bool) traceRoute {
+	answer := map[string]any{
+		"services": []any{map[string]any{"serviceName": "documents-api", "spanCount": 5000, "errorSpanCount": 12, "ownTimeNano": 1}},
+		"errorOrigins": map[string]any{"total": 12, "items": []any{
+			highlightItem("e1", 7, "charge card"+pad, 1, map[string]any{"has_error": true}),
+			highlightItem("e2", 9, "reserve stock"+pad, 1, map[string]any{"has_error": true}),
+			highlightItem("e3", 4, "write ledger"+pad, 1, map[string]any{"has_error": true}),
+		}},
+		"unmarkedFailures": map[string]any{"total": 1, "items": []any{
+			highlightItem("u1", 3, "GET /inventory"+pad, 1, map[string]any{"unmarkedFailureKind": "http_5xx"}),
+		}},
+		"timeSpent": map[string]any{"total": 40, "items": []any{
+			highlightItem("t1", 2, "SELECT rows"+pad, 0, map[string]any{"sameNameSiblings": map[string]any{"spanCount": 140, "ownTimeNano": 280000000, "errorSpanCount": 0}}),
+			highlightItem("e1", 7, "charge card"+pad, 400000000, map[string]any{"has_error": true}),
+			highlightItem("t3", 6, "authorize"+pad, 140000000, nil),
+		}},
+	}
+	if everyString {
+		for _, key := range []string{"errorOrigins", "unmarkedFailures", "timeSpent"} {
+			for _, item := range answer[key].(map[string]any)["items"].([]any) {
+				span := item.(map[string]any)["span"].(map[string]any)
+				for _, field := range []string{"kind_string", "status_code_string", "status_message"} {
+					span[field] = field + pad
+				}
+				span["resource"] = map[string]any{"service.name": "documents-api" + pad}
+			}
+		}
+	}
+	return traceJSON(answer)
+}
+
+// The highlights take their room out of the result's budget, measured on the
+// finished result, and the spans give it up from the end of the tree order:
+// pagination.nextCall still starts at the span after the last one drawn.
+func TestRenderTrace_HighlightsTakeTheirRoomFromTheSpans(t *testing.T) {
+	var many []any
+	for i := range 200 {
+		many = append(many, listItem(fmt.Sprintf("s%03d", i), "s000", min(i, 1), 0, fmt.Sprintf("operation %03d %s", i, strings.Repeat("x", 300))))
+	}
+	routes := map[string]traceRoute{
+		testTraceBase + "/summary":    traceFixture(t, "summary.json"),
+		testTraceBase + "/spans":      traceJSON(map[string]any{"total": 5000, "items": many}),
+		testTraceBase + "/highlights": {http.StatusInternalServerError, `{"status":"error","error":{"code":"internal","message":"boom"}}`},
+	}
+	server, requests, _ := renderTraceServer(t, routes)
+	_, without := renderTrace(t, testCtx(), server, map[string]any{"traceId": testTraceID})
+	routes[testTraceBase+"/highlights"] = syntheticHighlights(strings.Repeat(" y", 100), false)
+
+	result, payload := renderTrace(t, testCtx(), server, map[string]any{"traceId": testTraceID})
+
+	require.False(t, result.IsError, allTextBlocks(result))
+	require.LessOrEqual(t, traceResultSize(result), traceResultLimit)
+	shown := len(payload["items"].([]any))
+	require.Less(t, shown, len(without["items"].([]any)), "the highlights took no room from the spans")
+	require.Positive(t, shown)
+	require.Equal(t, spanIDs(without["items"])[:shown], spanIDs(payload["items"]), "items is not the start of the tree order")
+	highlights := payload["highlights"].(map[string]any)
+	require.Equal(t, []string{"e1", "e2", "e3"}, spanIDs(highlights["errorOrigins"].(map[string]any)["items"]))
+	requireJSONEqual(t, `{"level":2,"childCount":1,"subtreeSpanCount":0,"ownTimeNano":0,"errorAncestorCount":0,"sameNameSiblings":{"spanCount":140,"ownTimeNano":280000000,"errorSpanCount":0}}`, highlights["timeSpent"].(map[string]any)["items"].([]any)[0].(map[string]any)["treeStats"])
+	require.Contains(t, allTextBlocks(result), fmt.Sprintf("items holds %d of the trace's 5000 spans", shown))
+	require.Contains(t, allTextBlocks(result), "errorOrigins (3 of 12): ")
+
+	// SigNoz's next page, from the span after the last one drawn.
+	routes[fmt.Sprintf("%s/spans?offset=%d", testTraceBase, shown)] = traceJSON(map[string]any{"total": 5000, "items": many[shown:]})
+	*requests = nil
+	next := callTool(testCtx(), t, server, "signoz_get_trace_details", mustJSON(t, payload["pagination"].(map[string]any)["nextCall"].(map[string]any)["arguments"]))
+	require.False(t, next.IsError, allTextBlocks(next))
+	require.Equal(t, []string{fmt.Sprintf("%s/spans?offset=%d", testTraceBase, shown)}, *requests)
+	var page map[string]any
+	require.NoError(t, json.Unmarshal([]byte(textContent(t, next)), &page))
+	require.Equal(t, fmt.Sprintf("s%03d", shown), spanIDs(page["items"])[0], "the next call skipped or repeated a span")
+}
+
+// Highlights too long for their share of the room give up spans, time spent
+// first and error origins last, and the result says which view is shortened.
+func TestRenderTrace_ShortensHighlightsThatOutgrowTheirRoom(t *testing.T) {
+	server, _, _ := renderTraceServer(t, map[string]traceRoute{
+		testTraceBase + "/summary":    traceFixture(t, "summary.json"),
+		testTraceBase + "/spans":      traceFixture(t, "spans.json"),
+		testTraceBase + "/highlights": syntheticHighlights(strings.Repeat(" long", 1200), true),
+	})
+
+	result, payload := renderTrace(t, testCtx(), server, map[string]any{"traceId": testTraceID})
+
+	require.False(t, result.IsError, allTextBlocks(result))
+	require.LessOrEqual(t, traceResultSize(result), traceResultLimit)
+	highlights := payload["highlights"].(map[string]any)
+	timeSpent := highlights["timeSpent"].(map[string]any)
+	require.Equal(t, true, timeSpent["shortened"])
+	require.Len(t, highlights["errorOrigins"].(map[string]any)["items"], 3, "error origins gave up spans before time spent")
+	require.NotContains(t, highlights["errorOrigins"], "shortened")
+	require.Contains(t, structuredNotes(t, result), fmt.Sprintf("highlights.timeSpent shows %d of 40 to fit the size limit.", len(timeSpent["items"].([]any))))
+	// A long name is cut as elsewhere, and named by its place in the result.
+	name := highlights["errorOrigins"].(map[string]any)["items"].([]any)[0].(map[string]any)["span"].(map[string]any)["name"].(string)
+	require.True(t, strings.HasSuffix(name, "… [cut: 6011 characters]"), name)
+	require.Contains(t, allTextBlocks(result), "highlights.errorOrigins.items[0].span.name (6011 characters)")
+}
+
+// SigNoz's 401 and 403 on the highlights fail the call, as on every route.
+// Any other failure draws the spans as without highlights, says so, and logs it.
+func TestRenderTrace_DrawsWithoutHighlightsWhenSigNozCannotGiveThem(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		reply traceRoute
+		code  string
+	}{
+		{"SigNoz does not know the key", traceRoute{http.StatusUnauthorized, `{"status":"error","error":{"code":"unauthenticated","message":"invalid api key"}}`}, CodeUnauthorized},
+		{"SigNoz refuses the key", traceRoute{http.StatusForbidden, `{"status":"error","error":{"code":"forbidden","message":"this key cannot read traces"}}`}, CodePermissionDenied},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server, _, _ := renderTraceServer(t, map[string]traceRoute{
+				testTraceBase + "/summary":    traceFixture(t, "summary.json"),
+				testTraceBase + "/spans":      traceFixture(t, "spans.json"),
+				testTraceBase + "/highlights": tc.reply,
+			})
+
+			result, _ := renderTrace(t, testCtx(), server, map[string]any{"traceId": testTraceID})
+
+			require.True(t, result.IsError, allTextBlocks(result))
+			require.Equal(t, tc.code, resultCode(t, result))
+		})
+	}
+
+	for _, tc := range []struct {
+		name  string
+		reply traceRoute
+	}{
+		{"a server error", traceRoute{http.StatusInternalServerError, `{"status":"error","error":{"code":"internal","message":"clickhouse timed out"}}`}},
+		{"a web page", traceRoute{http.StatusOK, "<!doctype html><html><body></body></html>"}},
+		{"an answer without services", traceJSON(map[string]any{"errorOrigins": map[string]any{"total": 0, "items": []any{}}})},
+		{"a view that is not a list", traceJSON(map[string]any{"services": []any{}, "errorOrigins": map[string]any{"total": 1, "items": "e1"}, "unmarkedFailures": map[string]any{"total": 0, "items": []any{}}, "timeSpent": map[string]any{"total": 0, "items": []any{}}})},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server, _, logs := renderTraceServer(t, map[string]traceRoute{
+				testTraceBase + "/summary":    traceFixture(t, "summary.json"),
+				testTraceBase + "/spans":      traceFixture(t, "spans.json"),
+				testTraceBase + "/highlights": tc.reply,
+			})
+
+			result, payload := renderTrace(t, testCtx(), server, map[string]any{"traceId": testTraceID})
+
+			require.False(t, result.IsError, allTextBlocks(result))
+			require.Equal(t, []string{"9720b2d6d4ac4b5c", "03ad10a0d89b4150", "9ddcfc2c88864c10"}, spanIDs(payload["items"]))
+			require.NotContains(t, payload, "highlights")
+			require.Contains(t, structuredNotes(t, result), `SigNoz's trace highlights could not be read, so this result has no highlights. For where errors start or where time went among the spans items leaves out, call signoz_get_trace_details with traceId, scope "all", and view "error_origins" or "time_spent".`)
+			require.Contains(t, logs.String(), traceHighlightsFailedMarker)
+			require.Contains(t, logs.String(), "traceId="+testTraceID)
+		})
+	}
+}
+
+// A highlighted span without a field the view reads stays in the result, and
+// the server logs it with the render drift marker: the view cannot report it.
+func TestRenderTrace_WarnsWhenAHighlightLacksAFieldTheViewReads(t *testing.T) {
+	unnamed := highlightItem("e1", 7, "charge card", 1, map[string]any{"has_error": true})
+	delete(unnamed["span"].(map[string]any), "span_id")
+	ungrouped := highlightItem("t1", 2, "SELECT rows", 0, nil)
+	delete(ungrouped["treeStats"].(map[string]any), "ownTimeNano")
+	server, _, logs := renderTraceServer(t, map[string]traceRoute{
+		testTraceBase + "/summary": traceFixture(t, "summary.json"),
+		testTraceBase + "/spans":   traceFixture(t, "spans.json"),
+		testTraceBase + "/highlights": traceJSON(map[string]any{
+			"services":         []any{},
+			"errorOrigins":     map[string]any{"total": 1, "items": []any{unnamed}},
+			"unmarkedFailures": map[string]any{"total": 0, "items": []any{}},
+			"timeSpent":        map[string]any{"total": 1, "items": []any{ungrouped}},
+		}),
+	})
+
+	result, payload := renderTrace(t, testCtx(), server, map[string]any{"traceId": testTraceID})
+
+	require.False(t, result.IsError, allTextBlocks(result))
+	require.Len(t, payload["highlights"].(map[string]any)["errorOrigins"].(map[string]any)["items"], 1)
+	require.Contains(t, logs.String(), traceRenderDriftMarker)
+	require.Contains(t, logs.String(), "unreadableHighlights=2")
+	require.Contains(t, allTextBlocks(result), "unmarkedFailures (none): ")
 }

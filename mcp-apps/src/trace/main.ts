@@ -10,8 +10,29 @@ import type { McpUiHostContext } from "@modelcontextprotocol/ext-apps";
 
 import { formatDuration, formatNumber, formatTimestamp } from "../chart/format.ts";
 import type { Locale } from "../chart/format.ts";
-import { MAX_ATTRIBUTES, MAX_ROWS, ROOT_WORDS, buildView, keyAction, labelSide, partCount, pendingTitle, placement, rowLabel, rowWindow, rulerMarks, spanDetails, unloadedWords, visibleRows, windowNote } from "./model.ts";
-import type { Row, Span, ToolInput, ToolResult, Trace } from "./model.ts";
+import {
+	MAX_ATTRIBUTES,
+	MAX_ROWS,
+	ROOT_WORDS,
+	buildView,
+	highlightDetails,
+	highlightLabel,
+	highlightsHeading,
+	keyAction,
+	labelSide,
+	partCount,
+	pendingTitle,
+	placement,
+	reasonLabel,
+	rowLabel,
+	rowWindow,
+	rulerMarks,
+	spanDetails,
+	unloadedWords,
+	visibleRows,
+	windowNote,
+} from "./model.ts";
+import type { Highlight, Highlights, Row, Span, ToolInput, ToolResult, Trace } from "./model.ts";
 
 /** Categorical color slots defined in the shared theme. Later services share one gray. */
 const SERVICE_SLOTS = 8;
@@ -32,6 +53,8 @@ let where: Locale = {};
 const collapsed = new Set<number>();
 /** The span whose details are open, and the row that has the keyboard focus. */
 let selected: number | null = null;
+/** The highlight whose details are open, when it is a span the tree does not load. */
+let selectedHighlight: number | null = null;
 let focused = 0;
 /** The first row drawn: the waterfall draws MAX_ROWS rows from here. */
 let windowFrom = 0;
@@ -131,6 +154,11 @@ function renderTrace(trace: Trace, title: string): () => void {
 	const waterfall = el("div", "waterfall");
 	const timeRuler = ruler(trace);
 	waterfall.append(timeRuler.node);
+	// SigNoz's highlights of the whole trace, on the same ruler: buttons, not rows of the tree, so the tree's keys and paging do not see them.
+	const marked = trace.highlights ? el("section", "highlights") : null;
+	if (marked) {
+		waterfall.append(marked);
+	}
 	const tree = el("div", "rows");
 	tree.setAttribute("role", "tree");
 	tree.setAttribute("aria-label", `Spans of the trace. Up and down arrow keys move between spans, right and left open and close a span's children, and Enter shows a span's details.`);
@@ -186,6 +214,106 @@ function renderTrace(trace: Trace, title: string): () => void {
 	earlier.addEventListener("click", () => page(-1));
 	later.addEventListener("click", () => page(1));
 
+	/** A span's lane: its bar placed by start and duration, and the duration where it does not cover the bar's ends. */
+	function lane(span: { start: number; duration: number; service: string }): HTMLElement {
+		const node = el("div", "lane");
+		const { left, width } = placement(span, trace.total);
+		const bar = el("span", "bar");
+		bar.style.left = `${left * 100}%`;
+		bar.style.width = `${width * 100}%`;
+		bar.style.setProperty("--key-color", serviceColor(trace, span.service));
+		const side = labelSide(span, trace.total);
+		const time = el("span", `duration ${side}`, formatDuration(span.duration, where.locale));
+		if (side === "after") {
+			time.style.left = `calc(${(left + width) * 100}% + 4px)`;
+		} else if (side === "before") {
+			time.style.right = `calc(${(1 - left) * 100}% + 4px)`;
+		} else {
+			// On the bar's middle, so both of its ends stay visible.
+			time.style.left = `${(left + width / 2) * 100}%`;
+		}
+		node.append(bar, time);
+		return node;
+	}
+
+	/** The highlights block: a heading with each view's counts, and a row per highlighted span. */
+	function drawHighlights(highlights: Highlights): void {
+		if (!marked) {
+			return;
+		}
+		marked.setAttribute("aria-label", "Highlights");
+		const head = el("div", "highlights-head");
+		head.append(el("h2", "highlights-title", "Highlights"), el("span", "highlights-counts", highlightsHeading(highlights, where.locale)));
+		const list = el("ul", "highlights-list");
+		list.append(
+			...highlights.items.map((highlight, at) => {
+				const entry = el("li");
+				entry.append(drawHighlight(highlight, at));
+				return entry;
+			}),
+		);
+		marked.replaceChildren(head, list);
+	}
+
+	function drawHighlight(highlight: Highlight, at: number): HTMLElement {
+		const chosen = at === selectedHighlight || (highlight.loaded !== null && highlight.loaded === selected);
+		const button = el("button", `highlight${highlight.error ? " error" : ""}${chosen ? " selected" : ""}`);
+		button.type = "button";
+		button.setAttribute("aria-label", highlightLabel(highlight, where.locale));
+		button.setAttribute("aria-pressed", String(chosen));
+		const name = el("span", "highlight-name");
+		const line = el("span", "highlight-line");
+		const key = el("span", "key block");
+		key.style.setProperty("--key-color", serviceColor(trace, highlight.service));
+		const labels = el("span", "labels");
+		labels.append(el("span", "service", highlight.service), el("span", "operation", highlight.name));
+		line.append(key, labels);
+		if (highlight.error) {
+			line.append(badge("error-badge", "!", "Error"));
+		}
+		const reasons = el("span", "reasons");
+		for (const reason of highlight.reasons) {
+			reasons.append(el("span", `reason ${reason.view}`, reasonLabel(reason, where.locale)));
+		}
+		name.append(line, reasons, el("span", "span-id", highlight.loaded === null ? `span ${highlight.id}, not loaded below` : `span ${highlight.id}`));
+		button.append(name, lane(highlight));
+		button.addEventListener("click", () => selectHighlight(at));
+		return button;
+	}
+
+	/** Selects a highlight: its row in the tree when the tree loads it, opening the spans above it; else its details. */
+	function selectHighlight(at: number): void {
+		const highlight = trace.highlights?.items[at];
+		if (!highlight) {
+			return;
+		}
+		if (highlight.loaded !== null) {
+			for (let up = trace.spans[highlight.loaded].parent; up !== null; up = trace.spans[up].parent) {
+				collapsed.delete(up);
+			}
+			select(trace.spans[highlight.loaded]);
+			return;
+		}
+		selected = null;
+		selectedHighlight = at;
+		drawRows();
+		if (trace.highlights) {
+			drawHighlights(trace.highlights);
+		}
+		(marked?.querySelectorAll(".highlight")[at] as HTMLElement | undefined)?.focus();
+		drawHighlightDetails(highlight);
+		readout.textContent = `Details of ${highlight.service}: ${highlight.name} are shown below the waterfall.`;
+	}
+
+	function drawHighlightDetails(highlight: Highlight): void {
+		details.replaceChildren(el("h2", "details-title", `${highlight.service}: ${highlight.name}`));
+		const fields = el("dl", "fields");
+		for (const [label, value] of highlightDetails(highlight, trace, where.locale)) {
+			fields.append(el("dt", undefined, label), el("dd", undefined, value));
+		}
+		details.append(fields);
+	}
+
 	function drawRow(span: Span, parent: boolean, expanded: boolean): HTMLElement {
 		const row = el("div", `row${span.error ? " error" : ""}${span.index === selected ? " selected" : ""}`);
 		row.setAttribute("role", "treeitem");
@@ -236,24 +364,7 @@ function renderTrace(trace: Trace, title: string): () => void {
 			name.append(mark);
 		}
 
-		const lane = el("div", "lane");
-		const { left, width } = placement(span, trace.total);
-		const bar = el("span", "bar");
-		bar.style.left = `${left * 100}%`;
-		bar.style.width = `${width * 100}%`;
-		bar.style.setProperty("--key-color", serviceColor(trace, span.service));
-		const side = labelSide(span, trace.total);
-		const time = el("span", `duration ${side}`, formatDuration(span.duration, where.locale));
-		if (side === "after") {
-			time.style.left = `calc(${(left + width) * 100}% + 4px)`;
-		} else if (side === "before") {
-			time.style.right = `calc(${(1 - left) * 100}% + 4px)`;
-		} else {
-			// On the bar's middle, so both of its ends stay visible.
-			time.style.left = `${(left + width / 2) * 100}%`;
-		}
-		lane.append(bar, time);
-		row.append(name, lane);
+		row.append(name, lane(span));
 		row.addEventListener("click", () => select(span));
 		return row;
 	}
@@ -284,8 +395,12 @@ function renderTrace(trace: Trace, title: string): () => void {
 
 	function select(span: Span): void {
 		selected = span.index;
+		selectedHighlight = null;
 		focused = span.index;
 		drawRows();
+		if (trace.highlights) {
+			drawHighlights(trace.highlights);
+		}
 		focusRow(span.index);
 		drawDetails(span);
 		readout.textContent = `Details of ${span.service}: ${span.name} are shown below the waterfall.`;
@@ -375,8 +490,14 @@ function renderTrace(trace: Trace, title: string): () => void {
 	});
 
 	drawRows();
+	if (trace.highlights) {
+		drawHighlights(trace.highlights);
+	}
+	const openHighlight = selectedHighlight === null ? undefined : trace.highlights?.items[selectedHighlight];
 	if (selected !== null && trace.spans[selected]) {
 		drawDetails(trace.spans[selected]);
+	} else if (openHighlight) {
+		drawHighlightDetails(openHighlight);
 	} else {
 		details.append(el("p", "message", "Select a span to see its ids, status, timing, attributes, and events."));
 	}
@@ -462,6 +583,7 @@ app.ontoolinput = (params) => {
 	cancelled = undefined;
 	collapsed.clear();
 	selected = null;
+	selectedHighlight = null;
 	focused = 0;
 	windowFrom = 0;
 	render();

@@ -353,3 +353,131 @@
 		top: calc(50% - 8px);
 	}
 }
+
+/*
+ * SigNoz's highlights of the whole trace, above the tree on the same ruler:
+ * one button per span, with why it is highlighted. Not part of the tree, so
+ * the tree's keys, paging, and counts do not see them.
+ */
+.highlights {
+	border-bottom: 2px solid var(--color-border-primary);
+}
+
+.highlights-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 2px 8px;
+	padding: 6px 4px 4px;
+	font-size: var(--font-text-xs-size);
+	line-height: var(--font-text-xs-line-height);
+}
+
+.highlights-title {
+	margin: 0;
+	font-size: inherit;
+	line-height: inherit;
+	font-weight: var(--font-weight-semibold);
+}
+
+.highlights-counts {
+	color: var(--color-text-secondary);
+}
+
+.highlights-list {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.highlight {
+	display: grid;
+	grid-template-columns: var(--name-width) minmax(0, 1fr);
+	align-items: stretch;
+	width: 100%;
+	min-height: 26px;
+	padding: 0;
+	border: 0;
+	border-top: var(--border-width-regular) solid var(--color-border-secondary);
+	background-color: transparent;
+	color: inherit;
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+	outline: none;
+}
+
+.highlight:hover {
+	background-color: var(--color-background-secondary);
+}
+
+.highlight:focus-visible {
+	box-shadow: inset 0 0 0 2px var(--color-ring-primary);
+}
+
+.highlight.selected {
+	background-color: color-mix(in srgb, var(--color-ring-primary) 12%, var(--color-background-primary));
+}
+
+.highlight-name {
+	display: grid;
+	gap: 2px;
+	min-width: 0;
+	padding: 4px 6px;
+	font-size: var(--font-text-xs-size);
+	line-height: var(--font-text-xs-line-height);
+}
+
+.highlight-line {
+	display: flex;
+	align-items: center;
+	gap: 5px;
+	min-width: 0;
+}
+
+.reasons {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 3px;
+}
+
+.reason {
+	max-width: 100%;
+	padding: 0 5px;
+	border: var(--border-width-regular) solid var(--color-border-primary);
+	border-radius: 7px;
+	color: var(--color-text-secondary);
+	font-size: 10px;
+	line-height: 14px;
+	overflow-wrap: anywhere;
+}
+
+.reason.errorOrigins {
+	border-color: var(--color-text-danger);
+	color: var(--color-text-danger);
+}
+
+.span-id {
+	color: var(--color-text-secondary);
+	font-family: var(--font-mono), ui-monospace, monospace;
+	font-size: 10px;
+	line-height: 14px;
+	overflow-wrap: anywhere;
+}
+
+.highlight .lane {
+	height: auto;
+}
+
+.highlight .bar {
+	top: calc(50% - 5px);
+}
+
+.highlight .duration {
+	top: calc(50% - 8px);
+}
+
+.highlight.error .bar {
+	background-color: var(--color-text-danger);
+	box-shadow: 0 0 0 1px var(--color-background-primary), 0 0 0 2px var(--color-text-danger);
+}

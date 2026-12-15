@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { MAX_ROWS, buildView, keyAction, labelSide, partCount, pendingTitle, placement, rowLabel, rowWindow, rulerMarks, rulerTicks, spanDetails, unloadedWords, visibleRows, windowNote } from "./model.ts";
+import { MAX_ROWS, buildView, highlightDetails, highlightLabel, highlightsHeading, keyAction, labelSide, partCount, pendingTitle, placement, reasonLabel, rowLabel, rowWindow, rulerMarks, rulerTicks, spanDetails, unloadedWords, visibleRows, windowNote } from "./model.ts";
 import type { ToolResult, Trace, View } from "./model.ts";
 
 const TRACE = "4bf92f3577b34da6a3ce929d0e0e4736";
@@ -563,4 +563,59 @@ test("a failed call, an empty trace, and a result of another shape each say what
 	assert.equal(buildView({ traceId: TRACE }, { content: [{ type: "text", text: "not json" }] }).kind, "unsupported");
 	// A host that hands over only structured content.
 	assert.equal(buildView({ traceId: TRACE }, { structuredContent: { summary: summary(1, 1), items: [item({ id: "root", level: 0, at: 0, took: 1 })], traceSpanCount: 1 } }).kind, "trace");
+});
+
+test("a result that leaves spans out shows SigNoz's highlights above the tree, one row per span with every reason", () => {
+	const loaded: SpanSpec[] = [
+		{ id: "root", level: 0, below: 299, at: 0, took: 5000 },
+		{ id: "inv", parent: "root", level: 1, at: 100, took: 40, service: "inventory-svc", unmarked: "http_5xx" },
+	];
+	const charge = { ...item({ id: "e1", parent: "auth", level: 7, at: 4000, took: 400, service: "payment-svc", name: "charge card", error: true }), treeStats: { level: 7, childCount: 0, subtreeSpanCount: 0, ownTimeNano: 400e6, errorAncestorCount: 0 } };
+	const rows = { ...item({ id: "t1", parent: "root", level: 1, at: 10, took: 2, service: "postgres", name: "SELECT rows" }), treeStats: { level: 1, childCount: 0, subtreeSpanCount: 0, ownTimeNano: 2e6, errorAncestorCount: 0, sameNameSiblings: { spanCount: 140, ownTimeNano: 280e6, errorSpanCount: 0 } } };
+	const envelope = {
+		summary: summary(300, 5000),
+		items: loaded.map(item),
+		traceSpanCount: 300,
+		pagination: { hasMore: true, nextCall: { tool: "signoz_get_trace_details", arguments: { traceId: TRACE, scope: "all", cursor: "c" } } },
+		highlights: {
+			errorOrigins: { items: [charge], total: 12 },
+			unmarkedFailures: { items: [item({ id: "inv", parent: "root", level: 1, at: 100, took: 40, service: "inventory-svc", unmarked: "http_5xx" })], total: 1 },
+			timeSpent: { items: [rows, charge], total: 40 },
+		},
+	};
+	const view = trace(buildView({ traceId: TRACE }, result(envelope)));
+
+	// The tree is as without highlights: they are not spans of it, nor counted as loaded.
+	assert.deepEqual(shape(view), ["root", "  inv"]);
+	assert.equal(view.spans.length, 2);
+	assert.equal(visibleRows(view, new Set()).length, 2);
+	const highlights = view.highlights;
+	assert.ok(highlights);
+	assert.equal(highlightsHeading(highlights, "en-US"), "1 of 12 error origins · 1 unmarked failure · 2 of 40 time-spent groups");
+	// One row per span, in the views' order, each with every reason SigNoz gives for it.
+	assert.deepEqual(
+		highlights.items.map((highlight) => [highlight.id, highlight.reasons.map((reason) => reasonLabel(reason, "en-US")), highlight.loaded]),
+		[
+			["e1", ["error origin", "time spent: 400 ms own"], null],
+			["inv", ["unmarked failure: HTTP 5xx"], 1],
+			["t1", ["time spent: 140 spans, 280 ms own"], null],
+		],
+	);
+	const [deep] = highlights.items;
+	assert.deepEqual(placement(deep, view.total), { left: 0.8, width: 0.08 });
+	assert.equal(deep.error, true);
+	assert.equal(highlightLabel(deep, "en-US"), "payment-svc: charge card. 400 ms, starting 4 s into the trace. error. highlighted as error origin and time spent: 400 ms own. not loaded in the waterfall below");
+	const details = Object.fromEntries(highlightDetails(deep, view, "en-US"));
+	assert.equal(details["Highlighted as"], "an error origin: an error span with no failing direct child, where an error starts; where time went: a span with no same-name sibling, with 400 ms of own time in all");
+	assert.equal(details["Not loaded"], `This span is not among the spans the waterfall loads. signoz_render_trace with traceId ${TRACE} and spanId e1 draws the spans around it, and signoz_get_trace_details with the same traceId and spanId returns the span whole.`);
+	assert.equal(details["Parent span ID"], "auth");
+	// A highlighted span the tree loads says why in its own details.
+	assert.equal(Object.fromEntries(spanDetails(view.spans[1], view, "en-US"))["Highlighted as"], "a failure not marked as an error: SigNoz found an HTTP 5xx response");
+	assert.equal(Object.fromEntries(spanDetails(view.spans[0], view, "en-US"))["Highlighted as"], undefined);
+
+	// A result without highlights has none, and a highlighted span without an id is left out.
+	assert.equal(trace(buildView({ traceId: TRACE }, fromRoot(loaded, 300))).highlights, null);
+	const unnamed = trace(buildView({ traceId: TRACE }, result({ ...envelope, highlights: { errorOrigins: { items: [{ span: { name: "x" } }, charge], total: 2 } } })));
+	assert.deepEqual(unnamed.highlights?.items.map((highlight) => highlight.id), ["e1"]);
+	assert.equal(highlightsHeading(unnamed.highlights as NonNullable<Trace["highlights"]>, "en-US"), "1 of 2 error origins");
 });

@@ -26,6 +26,13 @@
 //   ancestors[], ancestorCount                 the nearest parents, compact, listed from the root down
 //   ancestorPagination                         hasMore, and nextCall for the parents above them
 //   descendantCount                            the spans below the span; items lists the first of them
+//   highlights                                 only when items leaves spans out: SigNoz's highlights of the
+//                                              whole trace, each a list of compact items with its total
+//     .errorOrigins       error spans with no failing direct child
+//     .unmarkedFailures   failures not marked as errors (.unmarkedFailureKind)
+//     .timeSpent          the longest span of each group of same-name siblings, most summed own time
+//                         first (.treeStats.sameNameSiblings.spanCount and .ownTimeNano; a span
+//                         without sameNameSiblings is a group of one, with .treeStats.ownTimeNano)
 //
 // SigNoz puts a span at the top of its tree (level 0), keeping the parent's id
 // in parent_span_id, when it has no record of the parent or when it cuts the
@@ -138,6 +145,8 @@ export interface Trace {
 	ancestorsContinue: boolean;
 	/** What a reader should know about what the waterfall shows and leaves out. */
 	notes: string[];
+	/** SigNoz's highlights of the whole trace, drawn above the tree, or null when the result has none. */
+	highlights: Highlights | null;
 }
 
 /** What the focused span gave up to fit the result, as spanPagination says. */
@@ -148,6 +157,47 @@ export interface FocusCut {
 	cutValues: number;
 	/** Set when the call that returns the span whole returns its JSON in parts. */
 	inParts: boolean;
+}
+
+/** Why SigNoz highlights a span: the view it is in, and what that view says of it. */
+export type HighlightReason =
+	| { view: "errorOrigins" }
+	| { view: "unmarkedFailures"; kind: string }
+	/** The span is the longest of a group of same-name siblings: how many, and their own time in all, in nanoseconds (null when not given). */
+	| { view: "timeSpent"; spanCount: number; ownTime: number | null };
+
+/** A span SigNoz highlights, once however many views name it. */
+export interface Highlight {
+	id: string;
+	parentId: string;
+	name: string;
+	service: string;
+	kind: string;
+	/** Nanoseconds from the start of the trace, and whether the start could be read. */
+	start: number;
+	unknownStart: boolean;
+	timestamp: string;
+	duration: number;
+	error: boolean;
+	status: string;
+	statusMessage: string;
+	/** Every view that names the span, in the order of HIGHLIGHT_VIEWS. */
+	reasons: HighlightReason[];
+	/** The span's place in Trace.spans when the result loads it, else null. */
+	loaded: number | null;
+}
+
+/** A view of the highlights: how many of its spans the result holds, of SigNoz's total. */
+export interface HighlightList {
+	view: HighlightReason["view"];
+	shown: number;
+	total: number;
+}
+
+export interface Highlights {
+	/** In the order the views name them: error origins, then unmarked failures, then time spent. */
+	items: Highlight[];
+	lists: HighlightList[];
 }
 
 export type View =
@@ -255,6 +305,91 @@ const FAILURE_WORDS: Record<string, string> = {
 	exception_event: "an exception event",
 };
 
+/** The same failures, short, for a highlight's label. */
+const FAILURE_LABELS: Record<string, string> = { http_4xx: "HTTP 4xx", http_5xx: "HTTP 5xx", grpc_status: "gRPC status", exception_event: "exception event" };
+
+/** The highlights views, in the order a span's reasons and the rows are listed, with their words. */
+const HIGHLIGHT_VIEWS: { view: HighlightReason["view"]; one: string; many: string }[] = [
+	{ view: "errorOrigins", one: "error origin", many: "error origins" },
+	{ view: "unmarkedFailures", one: "unmarked failure", many: "unmarked failures" },
+	{ view: "timeSpent", one: "time-spent group", many: "time-spent groups" },
+];
+
+/** The highlights a result holds, before they are placed: each span's data with its reasons, and each view's counts. */
+interface MarkedSpans {
+	entries: { span: Json; reasons: HighlightReason[] }[];
+	lists: HighlightList[];
+}
+
+/** Reads the result's highlights, or null when it has none. A span without an id is left out. */
+function readHighlights(value: unknown): MarkedSpans | null {
+	if (!isObject(value)) {
+		return null;
+	}
+	const byId = new Map<string, { span: Json; reasons: HighlightReason[] }>();
+	const lists: HighlightList[] = [];
+	for (const { view } of HIGHLIGHT_VIEWS) {
+		const list = isObject(value[view]) ? value[view] : null;
+		if (!list) {
+			continue;
+		}
+		const items = asArray(list.items).filter((item): item is Json => isObject(item) && isObject(item.span) && asString(item.span.span_id) !== "");
+		lists.push({ view, shown: items.length, total: Math.max(items.length, nonNegative(list.total)) });
+		for (const item of items) {
+			const span = item.span as Json;
+			const stats = isObject(item.treeStats) ? item.treeStats : {};
+			const group = isObject(stats.sameNameSiblings) ? stats.sameNameSiblings : null;
+			const reason: HighlightReason =
+				view === "errorOrigins"
+					? { view }
+					: view === "unmarkedFailures"
+						? { view, kind: asString(item.unmarkedFailureKind) }
+						: { view, spanCount: group ? Math.max(1, nonNegative(group.spanCount)) : 1, ownTime: finiteNumber(group ? group.ownTimeNano : stats.ownTimeNano) };
+			const id = asString(span.span_id);
+			const known = byId.get(id);
+			if (known) {
+				known.reasons.push(reason);
+			} else {
+				byId.set(id, { span, reasons: [reason] });
+			}
+		}
+	}
+	return { entries: [...byId.values()], lists };
+}
+
+/** Places each highlighted span against the trace's start, and finds it among the spans the result loads. */
+function placeHighlights(marked: MarkedSpans, spans: Span[], startMillis: number | null): Highlights {
+	const loadedAt = new Map<string, number>();
+	for (const span of spans) {
+		if (!loadedAt.has(span.id)) {
+			loadedAt.set(span.id, span.index);
+		}
+	}
+	const items = marked.entries.map(({ span, reasons }): Highlight => {
+		const start = finiteNumber(span.time_unix);
+		const status = asString(span.status_code_string);
+		const resource = isObject(span.resource) ? span.resource : {};
+		const id = asString(span.span_id);
+		return {
+			id,
+			parentId: asString(span.parent_span_id),
+			name: asString(span.name) || "(no name)",
+			service: asString(span["service.name"]) || asString(resource["service.name"]) || "(unknown service)",
+			kind: asString(span.kind_string),
+			start: start === null || startMillis === null ? 0 : Math.max(0, (start - startMillis) * 1e6),
+			unknownStart: start === null,
+			timestamp: start === null ? "" : new Date(start).toISOString(),
+			duration: nonNegative(span.duration_nano),
+			error: span.has_error === true || status.toLowerCase() === "error",
+			status,
+			statusMessage: asString(span.status_message),
+			reasons,
+			loaded: loadedAt.get(id) ?? null,
+		};
+	});
+	return { items, lists: marked.lists };
+}
+
 /**
  * The waterfall of a signoz_render_trace result: its spans in SigNoz's tree
  * order, each under the nearest span above it one level up, placed against
@@ -290,6 +425,7 @@ function buildTrace(envelope: Json, inputTraceId: string): View {
 	}
 
 	const starts = entries.map((entry) => finiteNumber(entry.span.time_unix));
+	const marked = readHighlights(envelope.highlights);
 	// Reductions, not spreads: a result can hold more spans than a call takes arguments.
 	const firstMillis = starts.reduce<number | null>((first, start) => (start !== null && (first === null || start < first) ? start : first), null);
 	const boundStart = finiteNumber(summary.startTimestampMillis);
@@ -381,6 +517,8 @@ function buildTrace(envelope: Json, inputTraceId: string): View {
 		}
 	}
 
+	const highlights = marked ? placeHighlights(marked, spans, startMillis) : null;
+	// Highlights sit against SigNoz's bounds of the whole trace, as the spans do.
 	const lastEnd = spans.reduce((last, span) => Math.max(last, span.start + span.duration), 0);
 	const boundLength = bounded ? ((boundEnd as number) - (boundStart as number)) * 1e6 : 0;
 	const totalSpans = finiteNumber(envelope.traceSpanCount) ?? finiteNumber(summary.totalSpansCount) ?? spans.length;
@@ -466,6 +604,7 @@ function buildTrace(envelope: Json, inputTraceId: string): View {
 		listContinues,
 		ancestorsContinue,
 		notes,
+		highlights,
 	};
 	return { kind: "trace", title, trace };
 }
@@ -578,7 +717,7 @@ export function keyAction(rows: Row[], at: number, key: string): { focus: number
 }
 
 /** Where a span's bar sits on the trace's time line, as shares of its width. */
-export function placement(span: Span, total: number): { left: number; width: number } {
+export function placement(span: { start: number; duration: number }, total: number): { left: number; width: number } {
 	if (total <= 0) {
 		return { left: 0, width: 0 };
 	}
@@ -591,7 +730,7 @@ export function placement(span: Span, total: number): { left: number; width: num
  * is free there, else before it, else on the bar's middle, so the label never
  * covers where the bar ends.
  */
-export function labelSide(span: Span, total: number): "after" | "before" | "inside" {
+export function labelSide(span: { start: number; duration: number }, total: number): "after" | "before" | "inside" {
 	const { left, width } = placement(span, total);
 	if (1 - left - width >= 0.3) {
 		return "after";
@@ -766,6 +905,84 @@ export function partCount(span: Span, trace: Trace, part: "attributes" | "events
 	return { shown, total: shown + left };
 }
 
+/** The heading of the highlights: each view's count, of SigNoz's total when the result holds fewer. */
+export function highlightsHeading(highlights: Highlights, locale?: string): string {
+	return HIGHLIGHT_VIEWS.flatMap(({ view, one, many }) => {
+		const list = highlights.lists.find((entry) => entry.view === view);
+		if (!list) {
+			return [];
+		}
+		if (list.total === 0) {
+			return [`no ${many}`];
+		}
+		const noun = list.total === 1 ? one : many;
+		return [list.shown < list.total ? `${formatNumber(list.shown, locale, "exact")} of ${formatNumber(list.total, locale, "exact")} ${noun}` : `${formatNumber(list.total, locale, "exact")} ${noun}`];
+	}).join(" · ");
+}
+
+/** Why a span is highlighted, short, for the label on its row. */
+export function reasonLabel(reason: HighlightReason, locale?: string): string {
+	switch (reason.view) {
+		case "errorOrigins":
+			return "error origin";
+		case "unmarkedFailures":
+			return reason.kind === "" ? "unmarked failure" : `unmarked failure: ${FAILURE_LABELS[reason.kind] ?? reason.kind}`;
+		case "timeSpent": {
+			const own = reason.ownTime === null ? [] : [`${formatDuration(reason.ownTime, locale)} own`];
+			// A group of one is the span itself: its count says nothing.
+			const count = reason.spanCount > 1 ? [plural(reason.spanCount, "span", "spans")] : [];
+			const parts = [...count, ...own];
+			return parts.length === 0 ? "time spent" : `time spent: ${parts.join(", ")}`;
+		}
+	}
+}
+
+/** Why a span is highlighted, in a sentence's words. */
+export function reasonWords(reason: HighlightReason, locale?: string): string {
+	switch (reason.view) {
+		case "errorOrigins":
+			return "an error origin: an error span with no failing direct child, where an error starts";
+		case "unmarkedFailures":
+			return `a failure not marked as an error${reason.kind === "" ? "" : `: SigNoz found ${FAILURE_WORDS[reason.kind] ?? reason.kind}`}`;
+		case "timeSpent": {
+			const own = reason.ownTime === null ? "" : `, with ${formatDuration(reason.ownTime, locale)} of own time in all`;
+			return reason.spanCount > 1 ? `where time went: the longest of a group of ${formatNumber(reason.spanCount, locale, "exact")} same-name sibling spans${own}` : `where time went: a span with no same-name sibling${own}`;
+		}
+	}
+}
+
+/** A highlight's row read aloud: what the span is, how long it took, why it is highlighted, and what selecting it does. */
+export function highlightLabel(highlight: Highlight, locale?: string): string {
+	const start = highlight.start === 0 ? "at the start of the trace" : `${formatDuration(highlight.start, locale)} into the trace`;
+	const parts = [`${highlight.service}: ${highlight.name}`, `${formatDuration(highlight.duration, locale)}, starting ${start}`];
+	if (highlight.error) {
+		parts.push("error");
+	}
+	parts.push(`highlighted as ${joinWords(highlight.reasons.map((reason) => reasonLabel(reason, locale)))}`);
+	parts.push(highlight.loaded === null ? "not loaded in the waterfall below" : "selects its row in the waterfall below");
+	return parts.join(". ");
+}
+
+/** The details of a highlighted span the waterfall does not load, as label and value. */
+export function highlightDetails(highlight: Highlight, trace: Trace, locale?: string): [string, string][] {
+	return [
+		["Service", highlight.service],
+		["Span", highlight.name],
+		["Duration", formatDuration(highlight.duration, locale)],
+		["Start", `${highlight.unknownStart ? "unknown" : formatDuration(highlight.start, locale)} into the trace${highlight.timestamp === "" ? "" : ` (${highlight.timestamp})`}`],
+		["Kind", highlight.kind || "not recorded"],
+		["Status", `${highlight.status || "not recorded"}${highlight.statusMessage === "" ? "" : `: ${highlight.statusMessage}`}${highlight.error && highlight.status.toLowerCase() !== "error" ? " (marked as an error)" : ""}`],
+		["Span ID", highlight.id],
+		["Parent span ID", highlight.parentId === "" ? "none: a root span" : highlight.parentId],
+		["Trace ID", trace.traceId],
+		["Highlighted as", highlight.reasons.map((reason) => reasonWords(reason, locale)).join("; ")],
+		[
+			"Not loaded",
+			`This span is not among the spans the waterfall loads. signoz_render_trace with traceId ${trace.traceId} and spanId ${highlight.id} draws the spans around it, and signoz_get_trace_details with the same traceId and spanId returns the span whole.`,
+		],
+	];
+}
+
 /** The details of one span, as label and value, for the panel a selection opens. */
 export function spanDetails(span: Span, trace: Trace, locale?: string): [string, string][] {
 	const parent = span.parent === null ? null : trace.spans[span.parent];
@@ -787,6 +1004,10 @@ export function spanDetails(span: Span, trace: Trace, locale?: string): [string,
 	}
 	if (span.outside) {
 		details.push(["Timing", `This span ${OUTSIDE_WORDS[span.outside]}.`]);
+	}
+	const marked = trace.highlights?.items.find((highlight) => highlight.loaded === span.index);
+	if (marked) {
+		details.push(["Highlighted as", marked.reasons.map((reason) => reasonWords(reason, locale)).join("; ")]);
 	}
 	const traceId = span.traceId || trace.traceId;
 	const detailsCall = `signoz_get_trace_details with traceId ${traceId} and spanId ${span.id}`;

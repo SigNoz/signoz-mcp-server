@@ -173,6 +173,10 @@ func (h *Handler) renderTraceFromRoot(ctx context.Context, client signozclient.C
 		h.warnEmptyTracePage(ctx, 0, total)
 	}
 	base := map[string]any{"traceId": call.traceID, "summary": call.summary, "traceSpanCount": total}
+	// highlights is set when the spans did not all fit and SigNoz's highlights were read;
+	// highlightsFailed when they were asked for and could not be read.
+	var highlights *renderHighlights
+	highlightsFailed := false
 	build := func(shown int) *mcp.CallToolResult {
 		payload := maps.Clone(base)
 		kept, cut := compactItems(items[:shown], "items", false)
@@ -188,18 +192,225 @@ func (h *Handler) renderTraceFromRoot(ctx context.Context, client signozclient.C
 			notes = append(notes, fmt.Sprintf("items holds all %d spans of the trace, in tree order from the root.", total))
 		}
 		cut = append(slices.Clone(call.summaryCut), cut...)
+		if highlights != nil {
+			object, highlightCut, shortened := highlights.payload()
+			payload["highlights"] = object
+			notes = append(notes, highlights.note())
+			notes = append(notes, shortened...)
+			cut = append(cut, highlightCut...)
+		}
+		if highlightsFailed {
+			notes = append(notes, traceHighlightsFailedNote)
+		}
 		notes = append(notes, traceRenderCommonNotes(call.summary, "items", cut)...)
 		cut.record(payload)
 		return h.traceRenderResult(ctx, payload, call.webURL, notes)
 	}
-	shown := fitCompactCount(items, traceRenderRoom(base, call.webURL))
-	res := build(shown)
-	for traceResultTextSize(res) > traceResultLimit && shown > 0 {
-		shown--
-		res = build(shown)
+	// The spans fill the room the rest leaves; the finished result is then
+	// measured and gives up spans, then highlights, until it fits. Spans are
+	// always given up from the end, so items stays the start of the tree order.
+	fit := func() (*mcp.CallToolResult, int) {
+		room := traceRenderRoom(base, call.webURL)
+		if highlights != nil {
+			room -= highlights.size()
+		}
+		shown := fitCompactCount(items, room)
+		res := build(shown)
+		for traceResultTextSize(res) > traceResultLimit {
+			switch {
+			case shown > 0:
+				shown--
+			case highlights != nil && highlights.shrink():
+			default:
+				return res, shown
+			}
+			res = build(shown)
+		}
+		return res, shown
+	}
+	res, shown := fit()
+	// A drawing that leaves spans out shows where errors start and time went in the whole trace.
+	if int64(shown) < total && len(items) > 0 {
+		read, errResult := h.fetchRenderHighlights(ctx, client, call.traceID)
+		if errResult != nil {
+			return errResult
+		}
+		if read == nil {
+			highlightsFailed = true
+		} else {
+			highlights = read
+			// Highlights take at most half the room the spans would have.
+			for half := traceRenderRoom(base, call.webURL) / 2; highlights.size() > half; {
+				if !highlights.shrink() {
+					break
+				}
+			}
+		}
+		res, _ = fit()
 	}
 	h.checkTraceResultSize(ctx, res)
 	return res
+}
+
+const (
+	// traceHighlightsLimit is the spans asked of each highlights view.
+	traceHighlightsLimit = 3
+
+	// traceHighlightsFailedMarker is the static log marker for highlights that
+	// could not be read, so the waterfall went out without them.
+	traceHighlightsFailedMarker = "trace highlights could not be read; the waterfall is drawn without them"
+
+	traceHighlightsFailedNote = `SigNoz's trace highlights could not be read, so this result has no highlights. For where errors start or where time went among the spans items leaves out, call signoz_get_trace_details with traceId, scope "all", and view "error_origins" or "time_spent".`
+)
+
+// traceHighlightViews are the highlights a partial waterfall shows: the view
+// as the highlights route takes it, the key SigNoz answers under, and what the
+// view holds, in words.
+var traceHighlightViews = []struct{ view, key, meaning string }{
+	{"error_origins", "errorOrigins", "error spans with no failing direct child, where an error starts, in start order"},
+	{"unmarked_failures", "unmarkedFailures", "spans not marked as errors that SigNoz found failing, in start order; unmarkedFailureKind says how"},
+	{"time_spent", "timeSpent", "groups of same-name sibling spans, most summed own time first, each shown by its longest span; treeStats.sameNameSiblings gives the group's spanCount and ownTimeNano, and a span without it is a group of one with its own treeStats.ownTimeNano"},
+}
+
+// renderHighlights are SigNoz's highlights of a trace as a render result keeps
+// them: the first spans of each view, of SigNoz's total, and how many of them
+// fit the result.
+type renderHighlights struct {
+	items  map[string][]any
+	totals map[string]int64
+	kept   map[string]int
+}
+
+// fetchRenderHighlights reads SigNoz's highlights of a trace through the
+// route signoz_get_trace_details reads for its overview. SigNoz's 401 and 403
+// fail the call, as on every route. Any other failure, an answer of another
+// shape included, returns nil highlights and logs a WARN: the drawing goes out
+// without them.
+func (h *Handler) fetchRenderHighlights(ctx context.Context, client signozclient.Client, traceID string) (*renderHighlights, *mcp.CallToolResult) {
+	views := make([]string, 0, len(traceHighlightViews))
+	for _, v := range traceHighlightViews {
+		views = append(views, v.view)
+	}
+	var failed error
+	data, errResult := h.fetchTrace(ctx, traceID, "highlights", map[string]string{"services": "array"}, func() (json.RawMessage, error) {
+		body, err := client.GetTraceHighlights(ctx, traceID, views, traceHighlightsLimit)
+		failed = err
+		return body, err
+	})
+	var status *signozclient.HTTPStatusError
+	statusCode := 0
+	if errors.As(failed, &status) {
+		statusCode = status.StatusCode
+		if statusCode == http.StatusUnauthorized || statusCode == http.StatusForbidden {
+			return nil, errResult
+		}
+	}
+	read := &renderHighlights{items: map[string][]any{}, totals: map[string]int64{}, kept: map[string]int{}}
+	problem := ""
+	switch {
+	case failed != nil:
+		problem = "request failed"
+	case errResult != nil:
+		problem = "unexpected shape"
+	default:
+		for _, v := range traceHighlightViews {
+			list, _ := data[v.key].(map[string]any)
+			items, isList := list["items"].([]any)
+			total, _, valid := looseInt(list["total"])
+			if !isList || !valid || total < 0 {
+				problem = "unexpected shape of " + v.key
+				break
+			}
+			read.items[v.key], read.totals[v.key], read.kept[v.key] = items, total, len(items)
+		}
+	}
+	if problem != "" {
+		h.logger.WarnContext(ctx, traceHighlightsFailedMarker, slog.String("traceId", traceID), slog.Int("status", statusCode), slog.String("problem", problem))
+		return nil, nil
+	}
+	h.warnUnreadableHighlights(ctx, traceID, read)
+	return read, nil
+}
+
+// payload is the result's highlights field: each view's kept spans, compact
+// as the listed spans are, with SigNoz's total, and shortened when spans were
+// given up to fit; with the cut values and a note for each shortened view.
+func (highlights *renderHighlights) payload() (map[string]any, traceCuts, []string) {
+	object := make(map[string]any, len(traceHighlightViews))
+	var cut traceCuts
+	var notes []string
+	for _, v := range traceHighlightViews {
+		items, kept := highlights.items[v.key], highlights.kept[v.key]
+		compact, listCut := compactItems(items[:kept], "highlights."+v.key+".items", false)
+		list := map[string]any{"items": compact, "total": highlights.totals[v.key]}
+		if kept < len(items) {
+			list["shortened"] = true
+			notes = append(notes, fmt.Sprintf("highlights.%s shows %d of %d to fit the size limit.", v.key, kept, highlights.totals[v.key]))
+		}
+		object[v.key] = list
+		cut = append(cut, listCut...)
+	}
+	return object, cut, notes
+}
+
+// size is the room the highlights field takes in a result, as a client counts it.
+func (highlights *renderHighlights) size() int {
+	object, _, _ := highlights.payload()
+	return clientLen(encodeJSON(map[string]any{"highlights": object})) - clientLen([]byte("{}"))
+}
+
+// shrink gives up the last kept span of the first view in traceShortenFirst's
+// order that has one, and reports whether it gave one up.
+func (highlights *renderHighlights) shrink() bool {
+	for _, key := range traceShortenFirst {
+		if highlights.kept[key] > 0 {
+			highlights.kept[key]--
+			return true
+		}
+	}
+	return false
+}
+
+// note says what highlights holds, of how many, and where more of each view is.
+func (highlights *renderHighlights) note() string {
+	parts := make([]string, 0, len(traceHighlightViews))
+	for _, v := range traceHighlightViews {
+		count := fmt.Sprintf("%d of %d", highlights.kept[v.key], highlights.totals[v.key])
+		if highlights.totals[v.key] == 0 {
+			count = "none"
+		}
+		parts = append(parts, fmt.Sprintf("%s (%s): %s", v.key, count, v.meaning))
+	}
+	return "highlights holds where to look in the whole trace, also among the spans items leaves out. " + strings.Join(parts, ". ") +
+		`. Each list keeps SigNoz's order and total, and each span is compact, as in items. For more of a list, call signoz_get_trace_details with traceId, scope "all", and its view: "error_origins", "unmarked_failures", or "time_spent". To draw the spans around a highlighted span, call signoz_render_trace with its spanId.`
+}
+
+// warnUnreadableHighlights logs highlighted spans that lack a field the view
+// reads, with the drift marker of every render result: the view runs in the
+// user's browser and cannot report them. Such a span stays in the result.
+func (h *Handler) warnUnreadableHighlights(ctx context.Context, traceID string, highlights *renderHighlights) {
+	unreadable := 0
+	for _, v := range traceHighlightViews {
+		for _, item := range highlights.items[v.key] {
+			obj, _ := item.(map[string]any)
+			span, _ := obj["span"].(map[string]any)
+			stats, _ := obj["treeStats"].(map[string]any)
+			readable := jsonKind(span["span_id"]) == "string" && jsonKind(span["time_unix"]) == "number" && jsonKind(span["duration_nano"]) == "number"
+			switch v.key {
+			case "unmarkedFailures":
+				readable = readable && jsonKind(obj["unmarkedFailureKind"]) == "string"
+			case "timeSpent":
+				group, grouped := stats["sameNameSiblings"].(map[string]any)
+				readable = readable && (grouped && jsonKind(group["spanCount"]) == "number" && jsonKind(group["ownTimeNano"]) == "number" || !grouped && jsonKind(stats["ownTimeNano"]) == "number")
+			}
+			if !readable {
+				unreadable++
+			}
+		}
+	}
+	if unreadable > 0 {
+		h.logger.WarnContext(ctx, traceRenderDriftMarker, slog.String("traceId", traceID), slog.Int("unreadableHighlights", unreadable))
+	}
 }
 
 func (h *Handler) renderTraceAroundSpan(ctx context.Context, client signozclient.Client, call traceRender) *mcp.CallToolResult {
