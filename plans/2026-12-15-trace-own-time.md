@@ -1,8 +1,8 @@
 # Plan: Explain service own time in trace details
 
-Status: In Progress
+Status: Done
 Issue: SigNoz/nerve-pod#752
-PR:
+PR: https://github.com/SigNoz/signoz-mcp-server/pull/513
 
 ## Context
 
