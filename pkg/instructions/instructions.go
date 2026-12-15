@@ -1,6 +1,11 @@
 package instructions
 
-import "github.com/SigNoz/signoz-mcp-server/pkg/querybuilder"
+import (
+	"fmt"
+	"strings"
+
+	"github.com/SigNoz/signoz-mcp-server/pkg/querybuilder"
+)
 
 // ServerInstructions is sent to MCP clients during the initialize response.
 // The preamble before the first heading routes questions to tools, because
@@ -43,3 +48,27 @@ const ServerInstructions = `SigNoz tools query the user's metrics, logs, traces,
 
 10. **Send feedback.** Call signoz_submit_feedback once for an unexplained tool error, misleading result, missing capability, or the user's feedback about SigNoz, then continue.
 `
+
+// AppsServerInstructions is ServerInstructions for a client that declared it
+// draws MCP Apps views: one more routing line, for the tools that draw. Two
+// sentences give way so the text stays within the 4,096 bytes clients keep.
+// The preamble has no room for the line, so it goes in the routing list.
+var AppsServerInstructions = withViewRouting(ServerInstructions)
+
+const viewRoutingLine = "- Draw a chart: signoz_render_chart; a dashboard's panel: signoz_render_panel; a trace waterfall: signoz_render_trace.\n"
+
+func withViewRouting(text string) string {
+	text = replaceOnce(text, "Keys vary by workspace/signal; logs may lack standard resource fields. ", "")
+	text = replaceOnce(text, "Resource results include SigNoz deep links. ", "")
+	const lastRoute = "- If the question names no signal"
+	return replaceOnce(text, lastRoute, viewRoutingLine+lastRoute)
+}
+
+// replaceOnce panics at init when an edit no longer finds its one place in
+// ServerInstructions, so a reworded base text cannot ship a half-edited variant.
+func replaceOnce(text, old, replacement string) string {
+	if count := strings.Count(text, old); count != 1 {
+		panic(fmt.Sprintf("instructions: %q occurs %d times in ServerInstructions, want 1", old, count))
+	}
+	return strings.Replace(text, old, replacement, 1)
+}
