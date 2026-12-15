@@ -54,6 +54,12 @@ var appsDeclarations = []appsDeclaration{
 	{"mimeTypes holding only a non-string", appsExtension(map[string]any{"mimeTypes": []any{7}}), mcpapps.DiscoveryUnknown},
 	{"mimeTypes holding the view type and a non-string", appsExtension(map[string]any{"mimeTypes": []any{mcpapps.ResourceMIMEType, 7}}), mcpapps.DiscoveryUnknown},
 	{"extension settings that are not an object", appsExtension(true), mcpapps.DiscoveryUnknown},
+	{"mimeTypes null", appsExtension(map[string]any{"mimeTypes": nil}), mcpapps.DiscoveryUnknown},
+	{"mimeTypes an object", appsExtension(map[string]any{"mimeTypes": map[string]any{"0": mcpapps.ResourceMIMEType}}), mcpapps.DiscoveryUnknown},
+	// The view type matches only as written: hosts compare the one type MCP Apps defines as a string.
+	{"the view type in upper case", appsExtension(map[string]any{"mimeTypes": []any{"TEXT/HTML;PROFILE=MCP-APP"}}), mcpapps.DiscoveryUnsupported},
+	{"the view type with a space", appsExtension(map[string]any{"mimeTypes": []any{"text/html; profile=mcp-app"}}), mcpapps.DiscoveryUnsupported},
+	{"the view type after another type", appsExtension(map[string]any{"mimeTypes": []any{"text/html", mcpapps.ResourceMIMEType}}), mcpapps.DiscoveryConfirmed},
 }
 
 // discoveryClient speaks one transport and protocol era to one server.
@@ -370,8 +376,8 @@ func TestAppsDiscovery_FollowsWhatTheClientDeclared(t *testing.T) {
 }
 
 // The routing line names the drawing tools, so a client that is told to use
-// them must also be able to list them. The declarations go beyond the main
-// table: other spellings of the MIME type, and the extension under another key.
+// them must also be able to list them. The declarations add to the main table
+// a repeated view type and the extension under another key.
 func TestAppsDiscovery_RoutingLineOnlyReachesClientsThatListTheTools(t *testing.T) {
 	m, s := seriesServer(t)
 	handler := m.buildHTTP(s).Handler
@@ -386,12 +392,7 @@ func TestAppsDiscovery_RoutingLineOnlyReachesClientsThatListTheTools(t *testing.
 		}
 	}
 	declarations = append(declarations,
-		declared{"the view type in upper case", appsExtension(map[string]any{"mimeTypes": []any{"TEXT/HTML;PROFILE=MCP-APP"}})},
-		declared{"the view type with a space", appsExtension(map[string]any{"mimeTypes": []any{"text/html; profile=mcp-app"}})},
 		declared{"the view type twice", appsExtension(map[string]any{"mimeTypes": []any{mcpapps.ResourceMIMEType, mcpapps.ResourceMIMEType}})},
-		declared{"the view type after another type", appsExtension(map[string]any{"mimeTypes": []any{"text/html", mcpapps.ResourceMIMEType}})},
-		declared{"mimeTypes null", appsExtension(map[string]any{"mimeTypes": nil})},
-		declared{"mimeTypes an object", appsExtension(map[string]any{"mimeTypes": map[string]any{"0": mcpapps.ResourceMIMEType}})},
 		declared{"the extension under experimental", map[string]any{"experimental": map[string]any{mcpapps.ExtensionID: map[string]any{"mimeTypes": []any{mcpapps.ResourceMIMEType}}}}},
 		declared{"another extension only", map[string]any{"extensions": map[string]any{"io.modelcontextprotocol/other": map[string]any{}}}},
 	)

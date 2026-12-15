@@ -148,8 +148,8 @@ func (d Discovery) String() string {
 	}
 }
 
-// DiscoveryFrom reads a client's capabilities.extensions map. known is false
-// when the request carried no capabilities at all.
+// DiscoveryFrom reads a client's capabilities.extensions map, as decoded from
+// JSON. known is false when the request carried no capabilities at all.
 //
 //	extension not declared                          -> unsupported
 //	settings not an object, or no mimeTypes key     -> unknown
@@ -166,23 +166,19 @@ func DiscoveryFrom(extensions map[string]any, known bool) Discovery {
 		return DiscoveryUnsupported
 	}
 	object, _ := settings.(map[string]any)
-	var mimeTypes []string
-	switch listed := object["mimeTypes"].(type) {
-	case []string:
-		mimeTypes = listed
-	case []any:
-		mimeTypes = make([]string, 0, len(listed))
-		for _, entry := range listed {
-			mimeType, isString := entry.(string)
-			if !isString {
-				return DiscoveryUnknown
-			}
-			mimeTypes = append(mimeTypes, mimeType)
-		}
-	default:
+	listed, isList := object["mimeTypes"].([]any)
+	if !isList {
 		return DiscoveryUnknown
 	}
-	if slices.Contains(mimeTypes, ResourceMIMEType) {
+	confirmed := false
+	for _, entry := range listed {
+		mimeType, isString := entry.(string)
+		if !isString {
+			return DiscoveryUnknown
+		}
+		confirmed = confirmed || mimeType == ResourceMIMEType
+	}
+	if confirmed {
 		return DiscoveryConfirmed
 	}
 	return DiscoveryUnsupported
