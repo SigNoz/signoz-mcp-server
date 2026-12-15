@@ -40,7 +40,7 @@ The built file is committed because `go build` embeds it. After `make apps` chan
 
 Counts and geometry are asserted, never a stored image: the cases do not depend on fonts or on Chrome's antialiasing. A case waits for what it checks, never for a fixed time; the late-result cases move Playwright's clock instead of waiting 20 seconds.
 
-The tests drive Chrome with `playwright-core`, which downloads no browser. They use `CHROME_PATH`, else `CHROME_BIN` (set on GitHub's Ubuntu runners), else Chrome where it is usually installed; without one they fail and say so. Any Chrome, Chromium, or chrome-headless-shell works. `MCP_APPS_PAGES` names another directory of built pages, such as an earlier build to compare against.
+The tests drive Chrome with `playwright-core`, which downloads no browser. They use `CHROME_PATH`, else `CHROME_BIN`, else Chrome where it is usually installed (`/usr/bin/google-chrome` on Linux, `/Applications/Google Chrome.app` on macOS); without one they fail and say so. Any Chrome, Chromium, or chrome-headless-shell works. `MCP_APPS_PAGES` names another directory of built pages, such as an earlier build to compare against.
 
 ## Where the drawing differs from the SigNoz UI
 

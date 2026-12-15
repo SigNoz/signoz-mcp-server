@@ -16,7 +16,7 @@ import uPlot from "uplot";
 
 import { formatFull, formatExact, formatNumber, formatStep, formatTableValue, formatTick, formatTimestamp, formatValue, formatWindow, isPlainUnit, isWrittenOut, unitLabel } from "./format.ts";
 import type { Locale } from "./format.ts";
-import { FAULT_LABEL, FAULT_TEXT, resultWait, watchFaults } from "../shared/fallbacks.ts";
+import { FAULT_LABEL, FAULT_TEXT, LATE_RESULT, guarded, resultWait, watchFaults } from "../shared/fallbacks.ts";
 import { MAX_PANELS, TABLE_COLUMNS, bridgeNote, buildView, chartLabel, cursorBucket, donut, donutTotalSize, emptyMessage, listCellText, listRowsNote, emptyNote, modeAfterChange, modeAnswered, nextBucket, partialNote, pendingTitle, plotPanel, ruleText, screenControl, shareText, timeAxisRange, unreadNote, verdictText, zoomText, zoomTo } from "./model.ts";
 import type { DisplayMode, LineStyle, Paint, Panel, PanelState, PlotFill, Section, ToolInput, ToolResult, View, Zoom } from "./model.ts";
 
@@ -193,7 +193,12 @@ function rgba(color: string): Rgba | null {
 		const canvas = document.createElement("canvas");
 		canvas.width = 1;
 		canvas.height = 1;
-		pixel = canvas.getContext("2d", { willReadFrequently: true });
+		// A client can refuse a canvas by throwing: the colors then go unmeasured, as with null.
+		try {
+			pixel = canvas.getContext("2d", { willReadFrequently: true });
+		} catch {
+			pixel = null;
+		}
 	}
 	if (!pixel) {
 		return null;
@@ -354,8 +359,8 @@ function toggleFullscreen(): void {
 		syncScreenToggle();
 	};
 	app.requestDisplayMode({ mode: asked }).then(
-		(result) => answered(result.mode),
-		() => answered(null),
+		guarded(fault, (result: { mode: DisplayMode }) => answered(result.mode)),
+		guarded(fault, () => answered(null)),
 	);
 }
 
@@ -1778,7 +1783,7 @@ function draw(): void {
 		return;
 	}
 	if (!result) {
-		const text = late ? "The result has not arrived yet. It may still come, and the chart draws when it does. If it does not, ask for the chart again." : "Running the query…";
+		const text = late ? LATE_RESULT.chart : "Running the query…";
 		const message = el("p", late ? "message" : "message pending", text);
 		message.setAttribute("role", "status");
 		root.append(header(pendingTitle(input)), message);
@@ -1863,7 +1868,7 @@ const app = new App({ name: "SigNoz Chart", version: "1.0.0" }, { availableDispl
 
 // Handlers go on before connect(): a host may send the arguments and the
 // result as soon as the handshake completes.
-app.ontoolinput = (params) => {
+app.ontoolinput = guarded(fault, (params) => {
 	input = (params.arguments ?? {}) as ToolInput;
 	result = undefined;
 	cancelled = undefined;
@@ -1873,20 +1878,20 @@ app.ontoolinput = (params) => {
 	opened.clear();
 	zoom = null;
 	render();
-};
-app.ontoolresult = (params) => {
+});
+app.ontoolresult = guarded(fault, (params) => {
 	waiting.stop();
 	late = false;
 	result = params as ToolResult;
 	cancelled = undefined;
 	render();
-};
-app.ontoolcancelled = (params) => {
+});
+app.ontoolcancelled = guarded(fault, (params) => {
 	waiting.stop();
 	cancelled = params.reason ? `The query was cancelled: ${params.reason}` : "The query was cancelled.";
 	render();
-};
-app.onhostcontextchanged = (context) => {
+});
+app.onhostcontextchanged = guarded(fault, (context) => {
 	// Colors, fonts, and times are painted into the canvas, so a change to them redraws.
 	if (applyHostContext(context)) {
 		render();
@@ -1894,17 +1899,21 @@ app.onhostcontextchanged = (context) => {
 	// The host can enter or leave full screen by itself, but only a change that names a mode moves the view.
 	setDisplayMode(modeAfterChange(displayMode, context));
 	syncScreenToggle();
-};
+});
 app.onteardown = () => {
 	waiting.stop();
-	dispose?.();
+	try {
+		dispose?.();
+	} catch {
+		// The view is going away: nothing is left to say it in.
+	}
 	dispose = undefined;
 	return {};
 };
 
 render();
 app.connect().then(
-	() => {
+	guarded(fault, () => {
 		// The handshake is done: from now on the host owes the view a result.
 		if (!result && cancelled === undefined) {
 			waiting.start();
@@ -1914,7 +1923,7 @@ app.connect().then(
 		}
 		setDisplayMode(app.getHostContext()?.displayMode);
 		syncScreenToggle();
-	},
+	}),
 	(error: unknown) => {
 		root.replaceChildren(header("SigNoz chart"), callout("danger", "Could not reach the host", error instanceof Error ? error.message : String(error)));
 	},

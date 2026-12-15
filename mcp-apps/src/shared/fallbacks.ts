@@ -26,15 +26,22 @@ export function resultWait(onLate: () => void): { start(): void; stop(): void } 
 	};
 }
 
+/** What a view says when the result has not come within the wait. */
+export const LATE_RESULT = {
+	chart: "The result has not arrived yet. It may still come, and the chart draws when it does. If it does not, ask for the chart again.",
+	trace: "The result has not arrived yet. It may still come, and the waterfall draws when it does. If it does not, ask for the trace again.",
+} as const;
+
 /** What a view says when an error stopped part of it from drawing. */
 export const FAULT_LABEL = "Display error";
 export const FAULT_TEXT = "Part of this view could not be drawn, so what is shown may be incomplete. The tool result still has the data.";
 
 /**
  * Calls onFault for an exception nothing caught: in an event handler, an
- * observer, a timer, or a microtask, such as the one a chart draws in. A
- * notice with no error, such as the one a ResizeObserver loop raises, is not
- * a fault. The error still reaches the console.
+ * observer, a timer, or a microtask, such as the one a chart draws in, and for
+ * a promise left rejected, such as one a host's answer settles. A notice with
+ * no error, such as the one a ResizeObserver loop raises, is not a fault. The
+ * error still reaches the console.
  */
 export function watchFaults(onFault: () => void): void {
 	window.addEventListener("error", (event) => {
@@ -42,4 +49,20 @@ export function watchFaults(onFault: () => void): void {
 			onFault();
 		}
 	});
+	window.addEventListener("unhandledrejection", () => onFault());
+}
+
+/**
+ * A host message handler that ends in onFault when it throws. The SDK runs
+ * each handler in a promise chain and drops what it throws, so without this an
+ * error there leaves the page as it was, without a word.
+ */
+export function guarded<T extends unknown[]>(onFault: () => void, handler: (...args: T) => void): (...args: T) => void {
+	return (...args) => {
+		try {
+			handler(...args);
+		} catch {
+			onFault();
+		}
+	};
 }

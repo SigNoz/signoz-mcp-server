@@ -10,7 +10,7 @@ import type { McpUiHostContext } from "@modelcontextprotocol/ext-apps";
 
 import { formatDuration, formatNumber, formatTimestamp } from "../chart/format.ts";
 import type { Locale } from "../chart/format.ts";
-import { FAULT_LABEL, FAULT_TEXT, resultWait, watchFaults } from "../shared/fallbacks.ts";
+import { FAULT_LABEL, FAULT_TEXT, LATE_RESULT, guarded, resultWait, watchFaults } from "../shared/fallbacks.ts";
 import {
 	HIGHLIGHTS_UNREAD,
 	MAX_ATTRIBUTES,
@@ -113,7 +113,14 @@ let measurer: CanvasRenderingContext2D | null | undefined;
 
 /** The width of a ruler label in pixels, in the font the ruler draws it in. */
 function labelWidth(lane: HTMLElement, label: string): number {
-	measurer ??= document.createElement("canvas").getContext("2d");
+	if (measurer === undefined) {
+		// A client can refuse a canvas by throwing: labels are then measured by their length, as with null.
+		try {
+			measurer = document.createElement("canvas").getContext("2d");
+		} catch {
+			measurer = null;
+		}
+	}
 	if (!measurer) {
 		return label.length * 7;
 	}
@@ -566,7 +573,7 @@ function draw(): void {
 		return;
 	}
 	if (!result) {
-		const text = late ? "The result has not arrived yet. It may still come, and the waterfall draws when it does. If it does not, ask for the trace again." : "Reading the trace…";
+		const text = late ? LATE_RESULT.trace : "Reading the trace…";
 		const message = el("p", late ? "message" : "message pending", text);
 		message.setAttribute("role", "status");
 		root.append(header(pendingTitle(input)), message);
@@ -628,7 +635,7 @@ const app = new App({ name: "SigNoz Trace", version: "1.0.0" }, { availableDispl
 
 // Handlers go on before connect(): a host may send the arguments and the
 // result as soon as the handshake completes.
-app.ontoolinput = (params) => {
+app.ontoolinput = guarded(fault, (params) => {
 	input = (params.arguments ?? {}) as ToolInput;
 	result = undefined;
 	cancelled = undefined;
@@ -640,8 +647,8 @@ app.ontoolinput = (params) => {
 	focused = 0;
 	windowFrom = 0;
 	render();
-};
-app.ontoolresult = (params) => {
+});
+app.ontoolresult = guarded(fault, (params) => {
 	waiting.stop();
 	late = false;
 	result = params as ToolResult;
@@ -657,27 +664,31 @@ app.ontoolresult = (params) => {
 		// render() builds the view again and says what went wrong.
 	}
 	render();
-};
-app.ontoolcancelled = (params) => {
+});
+app.ontoolcancelled = guarded(fault, (params) => {
 	waiting.stop();
 	cancelled = params.reason ? `The trace was not read: ${params.reason}` : "The trace was not read: the call was cancelled.";
 	render();
-};
-app.onhostcontextchanged = (context) => {
+});
+app.onhostcontextchanged = guarded(fault, (context) => {
 	if (applyHostContext(context)) {
 		render();
 	}
-};
+});
 app.onteardown = () => {
 	waiting.stop();
-	dispose?.();
+	try {
+		dispose?.();
+	} catch {
+		// The view is going away: nothing is left to say it in.
+	}
 	dispose = undefined;
 	return {};
 };
 
 render();
 app.connect().then(
-	() => {
+	guarded(fault, () => {
 		// The handshake is done: from now on the host owes the view a result.
 		if (!result && cancelled === undefined) {
 			waiting.start();
@@ -685,7 +696,7 @@ app.connect().then(
 		if (applyHostContext(app.getHostContext())) {
 			render();
 		}
-	},
+	}),
 	(error: unknown) => {
 		root.replaceChildren(header("SigNoz trace"), el("p", "callout danger", `Could not reach the host: ${error instanceof Error ? error.message : String(error)}`));
 	},

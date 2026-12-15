@@ -7,9 +7,11 @@ import { after, test } from "node:test";
 
 import type { Frame as PageFrame } from "playwright-core";
 
+import { FAULT_TEXT, LATE_RESULT, RESULT_WAIT_MS } from "../src/shared/fallbacks.ts";
 import { TRACE, fromRoot, item, result, summary } from "../src/trace/fixtures.ts";
 import type { SpanSpec } from "../src/trace/fixtures.ts";
-import { closeBrowser, draw, inEachFrame, settle, show, texts } from "./harness.ts";
+import { HIGHLIGHTS_UNREAD } from "../src/trace/model.ts";
+import { THEME_FAILS, closeBrowser, draw, inEachFrame, settle, show, texts } from "./harness.ts";
 import type { Frame, Show } from "./harness.ts";
 
 after(closeBrowser);
@@ -106,13 +108,12 @@ test("the highlights block lists SigNoz's highlights, and one chosen with the ke
 	});
 });
 
-const NO_HIGHLIGHTS = /highlights of the whole trace could not be read, so errors and slow spans outside the loaded spans are not marked/i;
 
 test("a partial trace without highlights says they could not be read; a whole trace and one with them do not", async () => {
 	await inEachFrame(async (frame, label) => {
 		const without = await draw(traceIn(frame), { input, result: result(partial) as Record<string, unknown> });
 		await without.frame.waitForSelector(".rows .row");
-		assert.match((await texts(without.frame, "[role=status]")).join(" "), NO_HIGHLIGHTS, label);
+		assert.ok((await texts(without.frame, "[role=status]")).includes(`No highlights: ${HIGHLIGHTS_UNREAD}`), `${label}: no word that the highlights could not be read`);
 		await settle(without, `${label} without`);
 
 		for (const [name, call] of [
@@ -121,7 +122,7 @@ test("a partial trace without highlights says they could not be read; a whole tr
 		] as const) {
 			const shown = await draw(traceIn(frame), { input, result: call as Record<string, unknown> });
 			await shown.frame.waitForSelector(".rows .row");
-			assert.doesNotMatch(await shown.frame.evaluate(() => document.body.innerText), NO_HIGHLIGHTS, `${label} ${name}`);
+			assert.ok(!(await shown.frame.evaluate(() => document.body.innerText)).includes(HIGHLIGHTS_UNREAD), `${label} ${name}: says the highlights could not be read`);
 			await settle(shown, `${label} ${name}`);
 		}
 	});
@@ -146,8 +147,6 @@ test("a failed call, an empty trace, and a result of another shape each say what
 	});
 });
 
-/** How long the page waits for a result before it says it has not come, as src/shared/fallbacks.ts sets it. */
-const RESULT_WAIT_MS = 20_000;
 
 test("a host that connects and sends no result gets a late message, and the trace draws when it comes", async () => {
 	await inEachFrame(async (frame, label) => {
@@ -155,7 +154,7 @@ test("a host that connects and sends no result gets a late message, and the trac
 		const shown = await show(traceIn(frame, { clock: true }));
 		await shown.frame.waitForSelector(".pending");
 		await shown.page.clock.runFor(RESULT_WAIT_MS + 1_000);
-		assert.match((await texts(shown.frame, "[role=status].message")).join(" "), /has not arrived yet\. It may still come/, label);
+		assert.deepEqual(await texts(shown.frame, "[role=status].message"), [LATE_RESULT.trace], label);
 		await shown.input(input);
 		await shown.result(result({ ...partial, highlights }) as Record<string, unknown>);
 		await shown.frame.waitForSelector(".rows .row");
@@ -177,8 +176,21 @@ Element.prototype.setAttribute = function (name, value) {
 	await inEachFrame(async (frame, label) => {
 		const shown = await draw(traceIn(frame, { breakFrame: failingRow }), { input, result: result({ ...partial, highlights }) as Record<string, unknown> });
 		await shown.frame.waitForSelector("[role=alert]");
-		assert.match((await texts(shown.frame, "[role=alert]")).join(" "), /could not be drawn.*tool result still has/, label);
+		assert.deepEqual(await texts(shown.frame, "[role=alert]"), [`Display error: ${FAULT_TEXT}`], label);
 		assert.deepEqual(await texts(shown.frame, ".title"), [`Trace ${TRACE}`], label);
 		await settle(shown, label, /as the test asked/);
+	});
+});
+
+test("an error in a host message the waterfall handles ends in a visible message, and the waterfall stays", async () => {
+	await inEachFrame(async (frame, label) => {
+		const shown = await draw(traceIn(frame, { breakFrame: THEME_FAILS }), { input, result: result({ ...partial, highlights }) as Record<string, unknown> });
+		await shown.frame.waitForSelector(".rows .row");
+		await shown.frame.evaluate(() => Object.assign(window, { failTheme: true }));
+		await shown.change({ theme: frame.theme === "dark" ? "light" : "dark" });
+		await shown.frame.waitForSelector("[role=alert]");
+		assert.deepEqual(await texts(shown.frame, "[role=alert]"), [`Display error: ${FAULT_TEXT}`], label);
+		assert.equal((await texts(shown.frame, ".rows .row")).length, 4, label);
+		await settle(shown, label);
 	});
 });

@@ -89,6 +89,8 @@ export interface Shown {
 	input(args: Record<string, unknown>): Promise<void>;
 	result(result: Record<string, unknown>): Promise<void>;
 	cancel(reason?: string): Promise<void>;
+	/** Sends a host context change, such as a new theme. */
+	change(context: Record<string, unknown>): Promise<void>;
 	/** Uncaught errors, console errors, requests, and asks of the host the view made. A test expects none unless it caused them. */
 	problems(): Promise<string[]>;
 	close(): Promise<void>;
@@ -142,6 +144,7 @@ export async function show(spec: Show): Promise<Shown> {
 		input: (args) => page.evaluate((sent) => window.host.input(sent), args),
 		result: (result) => page.evaluate((sent) => window.host.result(sent), result),
 		cancel: (reason) => page.evaluate((sent) => window.host.cancel(sent), reason),
+		change: (context) => page.evaluate((sent) => window.host.change(sent), context),
 		async problems() {
 			const asked = await page.evaluate(() => window.host.asked());
 			return [...problems, ...asked.map((method) => `asked the host: ${method}`)];
@@ -149,6 +152,16 @@ export async function show(spec: Show): Promise<Shown> {
 		close: () => context.close(),
 	};
 }
+
+/** A break script for a host message handler: applying a theme fails once the test sets window.failTheme, after the page has drawn. */
+export const THEME_FAILS = `
+const real = Element.prototype.setAttribute;
+Element.prototype.setAttribute = function (name, value) {
+	if (name === "data-theme" && window.failTheme) {
+		throw new Error("the theme could not be applied, as the test asked");
+	}
+	return real.call(this, name, value);
+};`;
 
 /** Shows a view, sends it a call's arguments and result, and returns it. */
 export async function draw(spec: Show, call: { input: Record<string, unknown>; result: Record<string, unknown> }): Promise<Shown> {

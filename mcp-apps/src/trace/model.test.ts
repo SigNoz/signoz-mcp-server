@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { HIGHLIGHTS_UNREAD, MAX_ROWS, buildView, highlightDetails, highlightLabel, highlightsHeading, keyAction, labelSide, partCount, pendingTitle, placement, reasonLabel, rowLabel, rowWindow, rulerMarks, rulerTicks, spanDetails, unloadedWords, visibleRows, windowNote } from "./model.ts";
+import { MAX_ROWS, buildView, highlightDetails, highlightLabel, highlightsHeading, keyAction, labelSide, partCount, pendingTitle, placement, reasonLabel, rowLabel, rowWindow, rulerMarks, rulerTicks, spanDetails, unloadedWords, visibleRows, windowNote } from "./model.ts";
 import type { Trace, View } from "./model.ts";
 import { T0, TRACE, fromRoot, item, result, summary } from "./fixtures.ts";
 import type { SpanSpec } from "./fixtures.ts";
@@ -577,7 +577,6 @@ test("a drawing from the root that leaves spans out and holds no highlights says
 	];
 	const partial = { summary: summary(10, 100), items: loaded.map(item), traceSpanCount: 10, pagination: { hasMore: true, nextCall: { tool: "signoz_get_trace_details", arguments: { traceId: TRACE, scope: "all", cursor: "c" } } } };
 	assert.equal(trace(buildView({ traceId: TRACE }, result(partial))).highlightsUnread, true);
-	assert.equal(HIGHLIGHTS_UNREAD, "SigNoz's highlights of the whole trace could not be read, so errors and slow spans outside the loaded spans are not marked.");
 
 	// Highlights the server sent, even with every list shortened to nothing to fit the size limit.
 	const shortened = { errorOrigins: { items: [], total: 3 }, unmarkedFailures: { items: [], total: 0 }, timeSpent: { items: [], total: 5 } };
