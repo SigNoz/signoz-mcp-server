@@ -1,0 +1,97 @@
+{
+  "tool": "signoz_query_metrics",
+  "arguments": {
+    "metricName": "signoz_calls_total",
+    "timeRange": "15m",
+    "stepInterval": 60,
+    "limit": 3
+  },
+  "isError": false,
+  "payload": {
+    "status": "success",
+    "data": {
+      "type": "time_series",
+      "meta": {
+        "rowsScanned": 10343697,
+        "bytesScanned": 30459486,
+        "durationMs": 233,
+        "stepIntervals": {
+          "A": 60
+        }
+      },
+      "data": {
+        "results": [
+          {
+            "queryName": "A",
+            "aggregations": [
+              {
+                "index": 0,
+                "alias": "__result_0",
+                "meta": {},
+                "series": [
+                  {
+                    "values": [
+                      {
+                        "timestamp": 1796575980000,
+                        "partial": true,
+                        "value": 27840.583
+                      },
+                      {
+                        "timestamp": 1796576040000,
+                        "value": 27854.85
+                      },
+                      {
+                        "timestamp": 1796576100000,
+                        "value": 28552.617
+                      },
+                      {
+                        "timestamp": 1796576160000,
+                        "value": 28591.883
+                      },
+                      {
+                        "timestamp": 1796576220000,
+                        "value": 28574.167
+                      },
+                      {
+                        "timestamp": 1796576280000,
+                        "value": 27994.383
+                      },
+                      {
+                        "timestamp": 1796576340000,
+                        "value": 27972.167
+                      },
+                      {
+                        "timestamp": 1796576400000,
+                        "value": 29712
+                      },
+                      {
+                        "timestamp": 1796576460000,
+                        "value": 29351.35
+                      },
+                      {
+                        "timestamp": 1796576520000,
+                        "value": 28703.067
+                      },
+                      {
+                        "timestamp": 1796576580000,
+                        "value": 29034.55
+                      },
+                      {
+                        "timestamp": 1796576640000,
+                        "value": 28762.733
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "notes": [
+    "window queried: 2026-12-06T16:53:17.976Z to 2026-12-06T17:08:17.976Z (Unix ms 1796575997976 to 1796576897976)",
+    "[Decisions applied]\n  metricName: signoz_calls_total\n  metricType: sum (auto-fetched)\n  temporality: delta (auto-fetched)\n  isMonotonic: true (auto-fetched)\n  stepInterval: 60s (caller-provided)\n  timeAggregation: rate (default for monotonic counter: per-second rate of change)\n  spaceAggregation: sum (default for counter: sums rates across series)\n  requestType: time_series\n  result bounds: limit=3 groups, order=__result desc\n  time-series selection: top groups are ranked across the entire time range; a short-lived spike can fall outside the selected groups"
+  ]
+}

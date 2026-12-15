@@ -1,0 +1,50 @@
+{
+  "tool": "signoz_aggregate_logs",
+  "arguments": {
+    "aggregations": "count()",
+    "requestType": "scalar",
+    "timeRange": "15m"
+  },
+  "isError": false,
+  "payload": {
+    "status": "success",
+    "data": {
+      "type": "scalar",
+      "meta": {
+        "rowsScanned": 34902071,
+        "bytesScanned": 557503656,
+        "durationMs": 409,
+        "stepIntervals": {
+          "A": 5
+        }
+      },
+      "data": {
+        "results": [
+          {
+            "queryName": "A",
+            "columns": [
+              {
+                "name": "__result_0",
+                "signal": "",
+                "fieldContext": "",
+                "fieldDataType": "",
+                "queryName": "A",
+                "aggregationIndex": 0,
+                "meta": {},
+                "columnType": "aggregation"
+              }
+            ],
+            "data": [
+              [
+                58195253
+              ]
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "notes": [
+    "window queried: 2026-12-07T21:29:36.457Z to 2026-12-07T21:44:36.457Z (Unix ms 1796678976457 to 1796679876457)"
+  ]
+}

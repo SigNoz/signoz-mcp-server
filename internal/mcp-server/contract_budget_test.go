@@ -32,7 +32,7 @@ var advertisedResourcePattern = regexp.MustCompile("signoz://[^\\s\"'<>`]+")
 
 // advertisedToolNamePattern matches tool names by their verbs, so metric names
 // such as signoz_calls_total are not read as tools.
-var advertisedToolNamePattern = regexp.MustCompile(`\bsignoz_(?:aggregate|check|create|delete|execute|fetch|get|import|list|patch|query|search|submit|test|update)_[a-z_]+\b`)
+var advertisedToolNamePattern = regexp.MustCompile(`\bsignoz_(?:aggregate|check|create|delete|execute|fetch|get|import|list|patch|query|render|search|submit|test|update)_[a-z_]+\b`)
 
 // These are the server aliases published in first-party setup examples or
 // sent in initialize. Cursor combines alias + separator + tool name and caps

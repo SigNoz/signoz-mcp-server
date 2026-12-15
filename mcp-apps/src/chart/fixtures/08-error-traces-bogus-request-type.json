@@ -1,0 +1,14 @@
+{
+  "tool": "signoz_aggregate_traces",
+  "arguments": {
+    "aggregations": [
+      "count()"
+    ],
+    "requestType": "bogus",
+    "timeRange": "15m",
+    "limit": 3
+  },
+  "isError": true,
+  "payload": "parameter validation failed: \"requestType\" \"bogus\" is invalid. Valid values: \"scalar\" (one aggregate value) or \"time_series\" (one value per time bucket)",
+  "notes": []
+}

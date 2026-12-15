@@ -1,0 +1,44 @@
+{
+  "tool": "signoz_query_metrics",
+  "arguments": {
+    "metricName": "signoz_calls_total",
+    "timeRange": "15m",
+    "stepInterval": 60,
+    "groupBy": [
+      "service.name"
+    ],
+    "filter": "service.name = 'no-such-service-zzz'",
+    "requestType": "scalar",
+    "reduceTo": "avg",
+    "limit": 3
+  },
+  "isError": false,
+  "payload": {
+    "status": "success",
+    "data": {
+      "type": "scalar",
+      "meta": {
+        "rowsScanned": 3583138,
+        "bytesScanned": 15652250,
+        "durationMs": 217,
+        "stepIntervals": {
+          "A": 60
+        }
+      },
+      "data": {
+        "results": [
+          {
+            "queryName": "A",
+            "columns": null,
+            "data": []
+          }
+        ]
+      }
+    }
+  },
+  "notes": [
+    "window queried: 2026-12-06T16:54:27.906Z to 2026-12-06T17:09:27.906Z (Unix ms 1796576067906 to 1796576967906)",
+    "note: signoz_calls_total counts every span of service \"no-such-service-zzz\", one per span, so one request that records several spans counts several times. For the service's requests, use signoz_aggregate_traces with count() or rate(), service \"no-such-service-zzz\", and filter isEntryPoint = true OR isRoot = true, grouped by service.name, over the same window. Write those keys as span fields, not span-metric labels: operation is name, span.kind SPAN_KIND_SERVER is kind_string 'Server', and status.code STATUS_CODE_ERROR is status_code_string 'Error'.",
+    "[Decisions applied]\n  metricName: signoz_calls_total\n  metricType: sum (auto-fetched)\n  temporality: delta (auto-fetched)\n  isMonotonic: true (auto-fetched)\n  stepInterval: 60s (caller-provided)\n  timeAggregation: rate (default for monotonic counter: per-second rate of change)\n  spaceAggregation: sum (default for counter: sums rates across series)\n  reduceTo: avg (caller-provided)\n  requestType: scalar\n  groupBy: service.name\n  result bounds: limit=3 groups, order=__result desc"
+  ]
+}

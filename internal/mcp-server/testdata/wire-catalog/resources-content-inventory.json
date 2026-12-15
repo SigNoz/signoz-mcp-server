@@ -202,8 +202,8 @@
         "kind": "text",
         "uri": "signoz://dashboard/widgets-instructions",
         "mimeType": "text/markdown",
-        "serializedLength": 20642,
-        "sha256": "a2577503315b491953ce5a2ee93e0123497933b609e81756ac66af15e3804b09"
+        "serializedLength": 20566,
+        "sha256": "ca728192de112f652ec49bb173c75714e37318ecedc953e125e665d66aff2dad"
       }
     ]
   },
@@ -321,6 +321,28 @@
         "mimeType": "text/markdown",
         "serializedLength": 6235,
         "sha256": "c891e9822a5306f1bef5b57455b98ddf6076d9ae6906c3ca3fb0092c136287ff"
+      }
+    ]
+  },
+  {
+    "identity": "ui://signoz/chart-v4.html",
+    "contents": [
+      {
+        "index": 0,
+        "kind": "text",
+        "uri": "ui://signoz/chart-v4.html",
+        "mimeType": "text/html;profile=mcp-app",
+        "_meta": {
+          "ui": {
+            "csp": {
+              "connectDomains": [],
+              "resourceDomains": []
+            },
+            "prefersBorder": true
+          }
+        },
+        "serializedLength": 856197,
+        "sha256": "df25a898c12c5e829f44cebb470e74a8f3bf9b16b9d6e92e7d57deb6f273652e"
       }
     ]
   }
