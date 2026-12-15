@@ -262,3 +262,31 @@ was not rerun for the changed notes: they name the same next call as before
 (`signoz_execute_builder_query` with the result's query) and drop the search alternative, which
 agents did not take in the L1 to L3 sessions above; the change was checked by replaying the
 continuation in the handler tests instead.
+
+Rerun for the continuation notes (2026-12-15). Claude Code 2.1.347 headless with `claude-sonnet-5-5`, set up as above (a fresh empty directory per session, only this
+server, all 51 tools loaded up front, no MCP Apps support declared). Builds: base `82d61b51` (before the
+2026-12-15 changes) and head `95b68657`, each built from `git archive`. Three runs per prompt per build,
+builds alternated, against one local fake SigNoz that records requests.
+The fake serves dashboard D with a logs list panel "Recent errors" that saves three columns and no
+limit, over 60 records of about 4,200 characters each.
+
+| Prompt | Kind | Base | Head |
+| --- | --- | --- | --- |
+| Show the "Recent errors" panel of dashboard D, then get me its next page of rows. | direct | 3/3 | 3/3 |
+| (same) first continuation sets `selectFields` to the panel's columns | | 0/3 | 3/3 |
+| (same) first continuation's result, median characters | | 105,314 | 6,049 |
+| Dashboard D has a list of the latest error logs. I need to read the first 50 of them. | indirect | 0/3 | 0/3 |
+| Show me the "Recent errors" panel of dashboard D. I need its first 50 rows. | indirect, added after the others ran | 1/3 | 3/3 |
+| Show the "Recent errors" panel of dashboard D. | negative | 3/3 | 3/3 |
+| How many error logs did payment-svc write in the last hour? | negative | 3/3 | 3/3 |
+
+On the direct prompt every base session followed the old note, sent the query unchanged, and got
+105,314 characters, which the client replaced with an over-size error; each then added
+`selectFields` by itself and called again. Every head session set `selectFields` in its first
+continuation, as the note says, and read the page in one call. The first indirect prompt never
+reached the panel tool on either build: sessions read the dashboard and called `signoz_search_logs`
+with a limit of 50, which returned the right rows. The prompt added for that reason names the
+panel: head continued at offset 25 in 3 of 3; two base sessions re-ran the query from offset 0 with
+a limit of 50 and read rows 1 to 25 twice. No negative moved and no call failed. Limits: one client
+and model, a fake backend, records sized so that a whole-record page passes this client's result
+limit. The two reruns cost $8.24 as the CLI reported it.

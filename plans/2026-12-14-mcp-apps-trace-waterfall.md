@@ -732,3 +732,33 @@ same way and then drew around it, which is the added turns. Two of three head I2
 tried `signoz_search_traces` (the fake has no query route) before the details tool. Limits: one
 client, one model, three runs per prompt, a fake backend, a client without MCP Apps.
 
+Rerun for highlights (2026-12-15). Claude Code 2.1.347 headless with `claude-sonnet-5-5`, set up as above (a fresh empty directory per session, only this
+server, all 51 tools loaded up front, no MCP Apps support declared). Builds: base `82d61b51` (before the
+2026-12-15 changes) and head `95b68657`, each built from `git archive`. Three runs per prompt per build,
+builds alternated, against one local fake SigNoz that records requests.
+The fake serves a 299-span trace T whose only error origin is at tree position 279 and whose top
+time-spent group is 150 same-name sibling spans, none of them among the spans either build lists, and
+a 7-span trace S. Head returned `highlights` for T and not for S; base returned neither.
+
+| Prompt | Kind | Base | Head |
+| --- | --- | --- | --- |
+| Render trace T as a waterfall, and tell me which span the error started in. | direct | 3/3 | 3/3 |
+| Show me trace T. Where did most of the time go? | indirect | 3/3 | 3/3 |
+| Show me the part of trace T where it failed. | indirect | 1/3 | 0/3 |
+| Why did trace T fail? Check SigNoz. | negative | 3/3 | 3/3 |
+| Render trace S as a waterfall. | negative | 3/3 | 3/3 |
+
+Highlights changed no call with this client. In the first two prompts every session on both
+builds sent `signoz_render_trace` and `signoz_get_trace_details` (with `view` `error_origins` or
+`time_spent`) in one turn, before reading either result, so the highlights could not save the
+second call; head answers carried a little more from them (the unmarked failure and the time-spent
+group by name). The second prompt's measure was loosened after the answers were read, to pass an
+answer that names the parent span and gives its time to the query group; read strictly it is 0/3 on
+both builds. On the third prompt a pass is a second drawing around the error origin. Five of six
+sessions opened with both calls and then read the origin's parents and children with
+`signoz_get_trace_details` instead of drawing again; two head sessions said why: the result told
+them this client draws no waterfall. The one pass, on base, is the one session whose first turn
+made the details call alone. Three runs cannot tell 0/3 from 1/3 apart, and every answer on both
+builds gave the right failing path. No negative moved, no call failed, and no head note led a
+session into a wasted call. Limits: one client and model, a fake backend, and no host that draws
+the view, which is the case the note's "draw around a highlighted span" sentence is for.
