@@ -73,6 +73,9 @@ func planTemplate(slug string) string {
 func validateRepository(root string, opts options) []string {
 	var errs []string
 	plansDir := filepath.Join(root, "plans")
+	if _, err := os.Stat(filepath.Join(plansDir, "README.md")); err != nil {
+		errs = append(errs, "plans/README.md: missing")
+	}
 
 	ready := map[string]bool{}
 	for _, p := range opts.changed {

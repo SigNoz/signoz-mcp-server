@@ -35,7 +35,7 @@ How.
 
 ## Reference Links
 
-- [Analytics notes](analytics.md)
+- [Plans README](README.md)
 
 ## Verification
 
@@ -49,7 +49,7 @@ Shipped.
 func writeRepo(t *testing.T, files map[string]string) string {
 	t.Helper()
 	root := t.TempDir()
-	files["plans/analytics.md"] = "free-form\n"
+	files["plans/README.md"] = "# Plans\n"
 	for rel, body := range files {
 		path := filepath.Join(root, rel)
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -81,7 +81,6 @@ func TestValidPlanAndLegacyFilesPass(t *testing.T) {
 		"plans/old-feature.plan.md":    "free-form legacy plan",
 		"plans/old-feature.context.md": "free-form legacy log",
 		"plans/analytics.md":           "free-form",
-		"plans/README.md":              "# Implementation Plans",
 		"cmd/server/main.go":           "package main",
 	})
 	assertErrors(t, validateRepository(root, options{changed: []string{"plans/2026-09-23-example.md"}}))
@@ -149,7 +148,7 @@ func TestNewLegacyPlanFilesAreRejected(t *testing.T) {
 }
 
 func TestBrokenLinksAndStaleDocPaths(t *testing.T) {
-	plan := strings.Replace(donePlan, "[Analytics notes](analytics.md)", "[Gone](../docs/gone.md)", 1)
+	plan := strings.Replace(donePlan, "[Plans README](README.md)", "[Gone](../docs/gone.md)", 1)
 	root := writeRepo(t, map[string]string{
 		"plans/2026-09-23-example.md": plan,
 		"cmd/server/main.go":          "package main",

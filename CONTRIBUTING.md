@@ -26,7 +26,8 @@ If your PR adds, removes, or renames MCP tools/resources/config behavior, update
 This prevents drift between implementation, manifest metadata, and public docs.
 
 CI fails when `README.md` misses or names a stale tool or parameter, or `manifest.json` misses a
-tool name. It compares names, not meaning, so update the descriptions when behavior changes.
+tool name. It compares names, not meaning: a parameter named anywhere in its tool's section counts
+as documented, so keep the Parameters list and descriptions current yourself.
 
 ## Review standard
 

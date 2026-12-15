@@ -106,7 +106,7 @@ func admittedTypes(schema map[string]any) map[string]bool {
 var (
 	readmeToolHeadingRE = regexp.MustCompile("(?m)^#### `(signoz_\\w+)`\\s*$")
 	readmeToolRowRE     = regexp.MustCompile("(?m)^\\| `(signoz_\\w+)` \\|")
-	readmeParamItemRE   = regexp.MustCompile("(?m)^  - ((?:`[A-Za-z_]\\w*`/?)+) \\(")
+	readmeParamItemRE   = regexp.MustCompile("(?m)^  - ((?:`[A-Za-z_]\\w*`(?: ?/ ?)?)+) \\(")
 	readmeCodeNameRE    = regexp.MustCompile("`([A-Za-z_]\\w*)`")
 )
 

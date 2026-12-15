@@ -18,6 +18,7 @@ func TestClientTextLintFlagsProseAndAllowsTablesAndHeadings(t *testing.T) {
 		{"Needs SigNoz release v1.0.0.", true},
 		{"Added in v0.144.", true},
 		{"has_error            bool      — whether the span has an error", false},
+		{"has_error  bool  — whether the span failed — useful for filters", true},
 		{"isRoot = true         — root spans, the first span of each trace", false},
 		{"response_status_code string    — HTTP response status", false},
 		{"db.system          string — database system", false},
