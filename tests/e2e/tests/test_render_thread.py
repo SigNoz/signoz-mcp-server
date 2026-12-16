@@ -63,14 +63,28 @@ def test_a_rendered_thread_carries_the_fields_the_conversation_view_reads(
         assert isinstance(span["status_message"], str) and isinstance(span["formatterWarnings"], list), span
         assert not {"resource", "events", "references", "trace_id"} & set(span), sorted(span)
     assert ask["time_unix"] - agent["time_unix"] == 100 and ask["duration_nano"] == 200_000_000, ask
-    assert agent["attributes"] == {"gen_ai.agent.name": "e2e-agent"}, agent["attributes"]
+    # Only the attributes the view reads are kept. SigNoz may also stamp a cost when a pricing rule matches.
+    kept = {
+        "gen_ai.request.model",
+        "gen_ai.tool.name",
+        "gen_ai.agent.name",
+        "gen_ai.usage.input_tokens",
+        "gen_ai.usage.output_tokens",
+        "gen_ai.usage.cache_read.input_tokens",
+        "gen_ai.usage.cache_creation.input_tokens",
+        "gen_ai.usage.reasoning.output_tokens",
+        "signoz.gen_ai.usage.tokens.cost",
+    }
+    for span in payload["spans"]:
+        assert set(span["attributes"]) <= kept, sorted(span["attributes"])
+    assert agent["attributes"]["gen_ai.agent.name"] == "e2e-agent", agent["attributes"]
     assert (agent["formattedInput"], agent["formattedOutput"]) == ([], []), agent
-    assert ask["attributes"] == {
-        "gen_ai.request.model": "gpt-4o-mini",
-        "gen_ai.usage.input_tokens": 300,
-        "gen_ai.usage.output_tokens": 20,
-    }, ask["attributes"]
-    assert tool["attributes"] == {"gen_ai.tool.name": "lookup_order"}, tool["attributes"]
+    assert ask["attributes"]["gen_ai.request.model"] == "gpt-4o-mini", ask["attributes"]
+    assert (ask["attributes"]["gen_ai.usage.input_tokens"], ask["attributes"]["gen_ai.usage.output_tokens"]) == (
+        300,
+        20,
+    )
+    assert tool["attributes"]["gen_ai.tool.name"] == "lookup_order", tool["attributes"]
 
     # The messages, as SigNoz formats them: roles, parts by type, and the finish reason it maps.
     lookup = {"type": "tool_call", "id": "call_e2e_1", "name": "lookup_order", "arguments": {"order_id": "ord_7719"}}
