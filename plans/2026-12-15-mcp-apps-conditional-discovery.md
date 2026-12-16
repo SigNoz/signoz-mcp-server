@@ -561,6 +561,14 @@ Not verified, and left open:
   routing line does not close either.
 - The base instructions name no route for the panel tool (SUR-11 exception, 5 bytes free). Its
   name was found in 33 of 33 sessions without one.
+- On a host with MCP Apps a question about a panel's values now draws the panel too, since
+  the description sends such questions to a tool that links a view. No session could show
+  whether that reads well; nothing draws in the evaluation's client.
+- The tool still rejects the panel kinds the view cannot draw (histogram, heatmap, scatter,
+  geo map, text), although a client without MCP Apps could read their data. Returning that
+  data is its own change.
+- The two reworded errors ("does not run", "runs") had no prompt: none of the evaluation's
+  panels is of a rejected kind. Handler tests pin the text.
 - SigNoz/signoz-mcp-server#515 reads the old tool name in `mcp-apps/browser/harness.ts`;
   whichever of the two merges second takes the other's change there, and the browser tests fail
   until it does.

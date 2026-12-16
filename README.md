@@ -1040,7 +1040,7 @@ Charts a metric, a log count, or a span statistic: over time, as one total, or a
 
 #### `signoz_query_dashboard_panel`
 
-Runs one panel of a saved dashboard and returns its result, so a user can see a panel without opening SigNoz. It builds the request the SigNoz UI sends for the panel: the panel's saved query, the request type of its kind, and the dashboard's variables. Hosts that support [MCP Apps](#mcp-apps) also draw the result with the chart view; every client lists the tool, and one without MCP Apps gets the same result and draws nothing. Use it only when the user asks about a saved panel: to see it, or for the values it shows. `signoz_get_dashboard` lists a dashboard's panels and their definitions, and the query tools answer what no panel saves.
+Runs one panel of a saved dashboard and returns its result, so a user can see a panel without opening SigNoz. It builds the request the SigNoz UI sends for the panel: the panel's saved query, the request type of its kind, and the dashboard's variables. Hosts that support [MCP Apps](#mcp-apps) also draw the result with the chart view; every client lists the tool, and one without MCP Apps gets the same result and draws nothing. Use it only when the user asks about a saved panel: to see it, or for the values it shows. A host with MCP Apps draws the panel on every call, also when the question was only about its values. `signoz_get_dashboard` lists a dashboard's panels and their definitions, and the query tools answer what no panel saves.
 
 - **Parameters**:
   - `dashboardId` (required) - Dashboard id from `signoz_list_dashboards`
