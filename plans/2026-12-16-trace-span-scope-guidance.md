@@ -1,8 +1,8 @@
 # Plan: Compare trace roots and service entries with filters
 
-Status: In Progress
+Status: Done
 Issue: https://github.com/SigNoz/nerve-pod/issues/685
-PR:
+PR: https://github.com/SigNoz/signoz-mcp-server/pull/520
 
 ## Context
 
@@ -31,7 +31,7 @@ Teach the current filter syntax in MCP. A local rejection would keep blocking qu
 
 ## Verification
 
-- `make ci` passed, including the protocol checks and all 21 headless browser tests. Rechecked lint, the wire catalog and the trace handler tests after refining the wording.
+- `make ci` and `make check-repo-docs READY=1` passed. The suite included the protocol checks and all 21 headless browser tests. Rechecked lint, the wire catalog and the trace handler tests after refining the wording.
 - The registered trace aggregation, Query Builder and chart tools expose the new guidance. The wire catalog diff covers those three descriptions and the trace guide's size and content digest.
 - Both trace filter tests passed through the MCP HTTP server against SigNoz v0.154.0. Three calls gave the caller three roots and zero non-root entries, and the callee zero roots and three non-root entries. The combined filter counted three requests at each service.
 - Skipped EVL-1 because this session has no isolated model evaluation harness. The tests check the suggested queries and their results. They do not measure how often an agent chooses them.
