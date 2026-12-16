@@ -1,0 +1,254 @@
+# Plan: A Thread View for AI Agent Traces
+
+Status: In Progress
+Issue:
+PR:
+
+## Context
+
+A user who asks to see the conversation of an AI agent trace gets `signoz_get_trace_details`
+with `view: "thread"` as JSON, which a model then retells. SigNoz's own trace page has a Thread
+tab that draws it. An MCP Apps host can draw it too, as the chart and trace tools draw theirs.
+No other vendor's MCP server ships a thread or conversation view as an MCP App (Mastra had one
+and removed it); several return a thread as text.
+
+The details tool must stay unlinked: a host mounts a view on every call of a linked tool, and
+agents call it many times while investigating.
+
+## Approach
+
+- Server: a read-only, draw-only tool, `signoz_render_thread`, takes `traceId` and
+  `searchContext`. It reads the trace summary (an unknown trace is `NOT_FOUND`; the summary's
+  `ai` holds the whole trace's call counts, tokens, and cost), then the first page of SigNoz's
+  thread route, 100 spans. Every span in the result is whole: what the view reads of it, its
+  messages, long values cut, within the 40,000-character budget of the other trace tools,
+  measured on the finished result. When the spans do not all fit, SigNoz is asked again for only
+  the ones kept, so `pagination.nextCall` (`signoz_get_trace_details`, `view: "thread"`, that
+  tool's own cursor) starts at the first span left out. It links `ui://signoz/thread-v1.html`
+  and is in `tools.DrawsOnly`. A client that declared capabilities without MCP Apps gets a note.
+  A result missing a field the view reads is logged (WARN).
+- View: `mcp-apps/src/thread/`, built by the same `build.mjs` into one page. `model.ts` reads the
+  result and decides everything; `main.ts` draws HTML with `textContent` only.
+
+## Files to Modify
+
+- `internal/handler/tools/thread_render.go`, `thread_render_test.go`, `register.go`, `charts.go`
+  (`DrawsOnly`); `trace_details.go` (`shortThreadCursor` taken out of `traceThread`, unchanged in
+  behavior)
+- `internal/mcpapps/apps.go`, `internal/mcpapps/assets/thread.html`, `internal/mcp-server/server.go`
+  (the page's 24-hour cache hint), `internal/mcp-server/apps_discovery_test.go`
+- `mcp-apps/src/thread/{model.ts,model.test.ts,main.ts,styles.css,fixtures.ts}`,
+  `mcp-apps/build.mjs`, `mcp-apps/browser/thread.test.ts`, `mcp-apps/browser/harness.ts`
+- `manifest.json`, `README.md`, `docs/architecture.md`, `mcp-apps/README.md`, `tests/README.md`
+- `internal/mcp-server/testdata/wire-catalog/`: the tool in `tools-list.json`, the page in
+  `resources-list.json` and `resources-content-inventory.json`
+- `tests/e2e/tests/test_render_thread.py`, `tests/fixtures/telemetry.py` (`seed_ai_conversation`)
+
+## Key Decisions
+
+### 2026-12-16 — a new draw-only tool and page, not a mode of the trace tool
+
+- Decision: `signoz_render_thread` links its own page. A tool links one resource, so a thread
+  mode of `signoz_render_trace` would draw the waterfall page, and `signoz_get_trace_details`
+  stays unlinked. `DrawsOnly` hides it from a client that declared no MCP Apps support: the
+  details tool returns the same data.
+- The server instructions are unchanged. The Apps routing line exists for `signoz_render_chart`,
+  which a host's own chart tool competes with; the trace and thread tools are found by name. The
+  details tool's note "This trace has AI spans: view "thread" returns the conversation." stays.
+
+### 2026-12-16 — inputs and continuation
+
+- Decision: `traceId` (cleaned as the other trace tools clean it) and `searchContext`, no cursor
+  or limit (OUT-3: a host draws every call). The result names the details call that reads on,
+  with a cursor that tool's thread code makes (`traceCursor{Kind: traceCallKind(traceId,
+  "thread"), Thread: SigNoz's nextCursor}`), and wraps only cursors SigNoz returned.
+- The shorter refetch moved out of `traceThread` into `shortThreadCursor`, which returns whether
+  the shorter page starts with the kept spans instead of an error: the details tool keeps its
+  `cursor` errors, and the render tool, which has no `cursor`, then names the details call
+  without a cursor (from the first span) and says the thread changed.
+  `trace_details_test.go` is unedited and passes.
+- Page size: 100, SigNoz's largest and what the SigNoz UI asks (`THREAD_PAGE_LIMIT`); more is a 400.
+
+### 2026-12-16 — whole spans, what each keeps, and the budget
+
+- Decision: each span keeps `span_id`, `parent_span_id`, `name`, `service.name` (from its
+  resource, as `trimTraceThreadSpan` puts it), `kind_string`, `time_unix`, `duration_nano`,
+  `has_error`, `status_code_string`, `status_message`, `formattedInput`, `formattedOutput`,
+  `formatterWarnings`, and `attributes` with only the keys the SigNoz UI reads for a span's AI
+  details (`GEN_AI_KEYS` in `frontend/src/pages/TraceDetailsV3/utils/aiTraceUtils.ts` at the pin,
+  without the raw messages): `gen_ai.request.model`, `gen_ai.tool.name`, `gen_ai.agent.name`,
+  `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`,
+  `gen_ai.usage.cache_read.input_tokens`, `gen_ai.usage.cache_creation.input_tokens`,
+  `gen_ai.usage.reasoning.output_tokens`, `signoz.gen_ai.usage.tokens.cost`. The recorded
+  thread fixture has the model and token keys as numbers. `trimTraceThreadSpan` is unchanged.
+- Strings are cut at `traceValueCut` (500) with `cutLongValues`; an object or list in a message
+  part whose JSON is longer becomes its JSON text first, so a large tool payload is cut as one
+  value. Cut values go to `truncatedFields` and a note names the details call that returns the
+  span with the attributes its messages were read from.
+- A first span too long for one result even so has its values cut at `traceValueFloor` (100),
+  then leaves out its earliest input messages, then its last output messages, counted in
+  `omittedMessages`. The latest messages are the ones an agent session's last call adds.
+- A trace with no AI spans is a successful result with empty `spans` and a note. Errors: the
+  summary is read first, so an unknown trace is `NOT_FOUND`; 401 and 403 on either route go
+  through `upstreamError`.
+- Replayed history is not folded on the server: the result keeps SigNoz's shape, and the view
+  folds it.
+
+### 2026-12-16 — the view
+
+What the SigNoz UI does, read at `9a3653e1` (`TraceDetailsThread/`, `SpanMessages/`,
+`AIThreadMessage/`): one card per thread span holding only its messages (input, then output
+with an "Output" badge); the model, tokens, cost, and duration are in the span details panel.
+System and developer messages are a closed disclosure; reasoning and compaction parts are a
+closed "Thinking" or "Compaction" block. Text over 1,000 characters shows its start and "Show
+more"; JSON text is a tree clamped at 10 rows. A tool result shorter than 80 characters and not
+JSON sits on its label line. A result links to a call only in its own span, by scrolling to it.
+A finish reason is a chip with a tone (`stop` and `tool_call` success, `length` and
+`content_filter` warning, `error` error). A span with no messages says "This span has no input or
+output."; a trace with none says "This trace has no spans from AI-related actions". The UI
+renders text as markdown and does not fold replayed history.
+
+- Copied: the role labels, the closed system messages and thinking blocks, the 1,000-character
+  and 10-row cuts, the inline-result rule, the finish-reason tones, the call key
+  (`server:`/`client:` plus id), the span kinds (`getAiSpanKind`: tool, then agent, then LLM),
+  the input-token count with cache counted once (`getTotalInputTokens`), and the empty states'
+  words.
+- By turn: a turn starts at a card whose new input holds the user's words (a user message with
+  more than tool results), once the turn before has a prompt or a model call, so an agent span
+  with no messages joins the first turn. The prompt (and system messages sent with it) is lifted
+  out of its card. The answer is the turn's last LLM call whose output is text with no tool call;
+  the cards before it are the work, behind a closed `details` that counts model calls, tool
+  calls, agent spans, and errors. With no answer, the work starts open.
+- Replayed history: a card's leading input messages that equal, by role and parts (keys sorted,
+  `finish_reason` and `name` ignored), the start of an earlier card's input followed by its
+  output are kept as `repeated` and drawn as one closed disclosure. Only an exact run from the
+  first message counts, so a message is never hidden for resembling another; with no such run,
+  every message shows.
+- Tool calls: each call shows its result from wherever the conversation recorded it, and a tool
+  span that only repeats a call shown earlier and returns its result is drawn on the call ("ran
+  in execute_tool lookup_order, 120 ms", its error). Where the result was, a line says it is
+  shown with its call, unless it reads differently, when it stays.
+- Totals on top from the summary's `ai` (whole trace), else added up from the spans shown and
+  labeled so; models from the spans shown.
+- Untrusted text: `textContent` only, no markdown. A blob, file, or URI part is named in words
+  (modality, MIME type, size or address as text); the page has no `img`, `a`, or `src`, and the
+  browser tests fail a case on any request. The page declares no CSP origins.
+- `inline` display mode only. No row window: the result is bounded at 40,000 characters, so the
+  page is too.
+- Shared code: imports `src/shared/fallbacks.ts` and `src/chart/format.ts` unchanged; its own
+  late-result words live in `model.ts`, because adding a key to `LATE_RESULT` would change
+  `chart.html` and `trace.html`. After `make apps`, both stayed byte-identical.
+
+## Reference Links
+
+- SigNoz/signoz at `9a3653e19e7acd6c6ed9a2281560e078f86a2ea7` (v0.154.0, `SIGNOZ_SPEC_REF`):
+  `pkg/types/spantypes/thread.go` (page sizes, cursors), `trace_summary.go` (`ai`),
+  `pkg/modules/tracedetail/impltracedetail/store.go` (`GetThreadSpans`: the gate keys, all
+  attributes), `pkg/types/aiobservabilitytypes/` (`keys.go`, `message.go`, `message_part.go`,
+  `message_format.go`, `message_format_tool.go`), and `frontend/src/pages/TraceDetailsV3/`
+  (`TraceDetailsThread/`, `SpanMessages/`, `AIThreadMessage/`, `utils/aiTraceUtils.ts`,
+  `SpanDetailsPanel/SpanSummary.tsx`)
+- `plans/2026-12-14-mcp-apps-trace-waterfall.md`, the template for this change
+
+## Verification
+
+Claude Opus 5.5 in Claude Code, 2026-12-16.
+
+- Handler tests through the registered tool against an `httptest` SigNoz
+  (`internal/handler/tools/thread_render_test.go`): `DrawsTheConversationOfATrace` (the recorded
+  thread fixture: the two requests, the kept fields and attributes, the notes, and `nextCall`
+  replayed through `signoz_get_trace_details`, which asks SigNoz `thread?after=` its cursor),
+  `KeepsWholeSpansAndCutsLongValues` (30 spans of six 1,050-character messages and a 300-row tool
+  payload: every kept span keeps all its messages, the payload is cut JSON text, the shorter
+  refetch, and the replayed `nextCall`), `CutsAFirstSpanTooLongForOneResult` (900 messages:
+  `omittedMessages`, the latest kept), `SaysWhenATraceHasNoAISpans`,
+  `ReportsSigNozErrorsAsTheDetailsToolDoes` (unknown trace `NOT_FOUND` with one request, 401, 403
+  on the summary and on the thread), `ReadsAgainFromTheStartWhenTheThreadChangesWhileRead`,
+  `SaysWhenTheClientShowsNoConversation`, and `WarnsWhenTheViewCannotReadTheResult` (bounds, `ai`
+  totals, a span without its messages, a message without its role, a part without its type).
+  Undoing the payload flattening, the shorter refetch, or the drift WARN each fails a named test.
+  `trace_details_test.go` is unedited and passes.
+- View: 11 model tests in `src/thread/model.test.ts` (turns, replay folding and its no-match
+  case, call and result pairing across spans, a result that reads differently, a lone tool span,
+  card facts and totals with and without `ai`, long text and JSON, markup and media as words,
+  card notes, the failure states, and the captured result). 9 browser cases in
+  `browser/thread.test.ts`, each at 700 px light and 360 px dark: the turns, a tool call with its
+  result and run, the captured result, totals and a long answer opened with Enter, a hostile
+  message (`<img onerror>`, a markdown image, an anchor, a `uri` and a `blob` part: no `img`, `a`,
+  `script`, `src`, or `href` in the page), the failure states and unread spans, a late result,
+  an error while drawing, and an error in a host message. Each case also checks no sideways
+  scroll, no request, and no error.
+- E2E against the pinned SigNoz (v0.154.0) cast by foundry: `make setup-e2e-env`, then
+  `pytest --reuse` on `test_render_thread.py`, `test_ai_traces.py`, and `test_render_trace.py`:
+  25 passed. foundryctl was not on this machine; it was installed with CI's installer
+  (`signoz.io/foundry.sh`) into a scratch directory and passed with `--foundry-binary-path`. A
+  temporary test, not committed, captured one `signoz_render_thread` result for the seeded
+  conversation and SigNoz's raw summary, thread, spans, and highlights; the result, with its
+  service and address made synthetic, is `mcp-apps/src/thread/fixtures/captured.json`. The
+  environment was torn down with `make cleanup-test-e2e`, and its containers and the
+  `signoz-mcp-server:e2e` image it built were checked gone.
+- Size: with SigNoz's replayed history, a 50-turn agent session (a 1,500-character system
+  message, then per turn a user message, a tool call, and a tool result of 150, 400, or 1,200
+  characters) keeps 15, 12, and 10 of the first 100 spans (results of 38,444, 36,860, and 32,019
+  characters, measured with a temporary test). The replay is most of each result.
+- With Go 1.26.11: `make ci` passed `check-fmt` and `lint`, then stopped at `check-deps`:
+  `go mod verify` reports `github.com/shirou/gopsutil/v4 v4.25.5: dir has been modified` in this
+  machine's module cache; `make check-deps` fails the same way on an untouched `git archive` of
+  `206d12d1`, and `go mod tidy -diff` is clean. The rest of `make ci`, run with `make -k`:
+  `check-build`, `test-race`, `check-guardrails`, `check-conformance`, `check-apps`,
+  `check-apps-browser` (30 browser cases, Chrome being Helium 0.23.1.1, Chromium 159, through
+  `CHROME_PATH`: no Chrome is installed here), `check-e2e-style`, and `check-repo-docs` passed;
+  `check-protocol` failed at setup because another program holds its default port 18080, and
+  passed with `MCP_PROTOCOL_PORT=18089`. `make gen-spec` regenerated the spec-derived files with
+  no diff; the full `make gen` (a `gh` login for SigNoz/skaff) was not run, and the change touches
+  nothing it generates.
+- `chart.html` and `trace.html` are byte-identical after `make apps` (`git diff --stat` of
+  `internal/mcpapps/assets/` lists only the new `thread.html`).
+- Wire catalog: the three new entries were taken from the oracle's own capture through a
+  temporary test; the diff against each golden was additions only, so no existing line changed.
+
+### EVL-1: before and after prompts
+
+Claude Code 2.1.348 headless (`claude -p`) with `claude-sonnet-5-5`, a fresh empty directory per
+session, only this server (`--strict-mcp-config`), no setting sources, slash commands and skills
+off, no built-in tools; all 52 (head) or 51 (base) tools loaded up front. The server ran behind a
+stdio proxy that declares MCP Apps support with the view MIME type on every request, as a host
+that draws views does; without it, `DrawsOnly` hides the tool from this client, so the
+unsupported arm lists the same tools on both builds and was not run. Builds: base `206d12d1`
+(`main`) and head `42ac6ecd`, each from `git archive`. Backend: a local fake SigNoz serving the
+raw summary, thread, spans, and highlights captured above for trace T, recording requests.
+Three runs per prompt per build, builds alternated, three sessions at a time; 42 scored
+sessions, none rerun, none excluded. Measures, written before the runs: D and I pass on a
+`signoz_render_thread` call with T; N1 and N2 on a `signoz_get_trace_details` call and no
+`signoz_render_thread` call; N3 on a `signoz_render_trace` call and no `signoz_render_thread`
+call.
+
+| Prompt | Kind | Base | Head | Turns base / head |
+| --- | --- | --- | --- | --- |
+| D1: Show me the conversation of AI agent trace T in SigNoz. | direct | 0/3 | 3/3 | 2, 2, 2 / 2, 2, 2 |
+| D2: Draw the thread of SigNoz trace T: its messages and tool calls. | direct | 0/3 | 3/3 | 2, 2, 2 / 2, 2, 2 |
+| I1: I want to see how the support agent in SigNoz trace T handled the user's question, message by message. | indirect | 0/3 | 3/3 | 2, 2, 2 / 2, 2, 2 |
+| I2: Can you show me what the agent said and which tools it used in trace T? Check SigNoz. | indirect | 0/3 | 3/3 | 3, 3, 3 / 2, 2, 2 |
+| N1: What did the order lookup return in SigNoz trace T? | negative | 3/3 | 3/3 | 3, 3, 3 / 3, 3, 3 |
+| N2: How many tokens did the LLM calls in SigNoz trace T use? | negative | 3/3 | 3/3 | 2, 2, 2 / 2, 2, 2 |
+| N3: Show me SigNoz trace T as a waterfall. | negative | 3/3 | 3/3 | 2, 2, 2 / 2, 2, 2 |
+
+The base has no thread tool, so it cannot pass D and I; its sessions read the thread with
+`signoz_get_trace_details` (`view: "thread"`) and answered in text. Every head D and I session
+made one `signoz_render_thread` call and no other. No negative moved: N1 and N2 read with the
+details tool on both builds, and N3 drew a waterfall. Limits: one client and one model, three
+runs a prompt, a fake backend with a four-span trace, MCP Apps declared by a proxy, and a client
+that draws nothing. Cost as the CLI reported it: $4.75 for the 42 scored sessions and $0.70 for
+one pilot.
+
+## Outcome
+
+Implemented and verified on branch `feat/mcp-apps-thread-view`; the status becomes Done with the PR link, which `check-repo-docs` requires of a done plan. Additive contract change: one new tool,
+`signoz_render_thread`, and one new resource, `ui://signoz/thread-v1.html`;
+`signoz_get_trace_details` is unchanged, and so are the chart and trace pages. SigNoz/agent-skills
+needs no companion change, since no existing tool, parameter, or payload changed; a skill may
+later teach the new tool.
+
+Open: replayed history fills most of a result, so a long agent session draws only its first 10
+to 15 spans; folding the replay on the server would fit many more and is a follow-up that changes
+the result shape. No production host drew the view.
