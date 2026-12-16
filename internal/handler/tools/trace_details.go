@@ -419,19 +419,58 @@ func decodeTraceObject(data []byte) map[string]any {
 	return object
 }
 
-func (h *Handler) traceSpanList(ctx context.Context, client signozclient.Client, call *traceDetailsCall, webURL string) *mcp.CallToolResult {
-	scope := call.scope
+// traceListPlan is the list a call reads: its scope, its view, and the kind its
+// cursors carry, so a cursor made for one list is refused by another.
+func traceListPlan(call *traceDetailsCall) (scope, view, kind string) {
+	scope = call.scope
 	if scope == "" {
 		scope = traceScopeAll
 		if call.spanID != "" {
 			scope = "descendants"
 		}
 	}
-	view := ""
 	if len(call.views) > 0 {
 		view = call.views[0]
 	}
-	kind := traceCallKind(call.traceID, call.spanID, scope, view, call.filter, call.selectFields)
+	return scope, view, traceCallKind(call.traceID, call.spanID, scope, view, call.filter, call.selectFields)
+}
+
+// fitTraceItems keeps the leading items of a span list that fit within room,
+// each with its long values cut. A first item too long by itself has its span
+// fitted instead, and notes say what it lost.
+func fitTraceItems(items []any, field string, room int) (shown []any, cut traceCuts, notes []string, firstShortened bool) {
+	shown = make([]any, 0, len(items))
+	size := 0
+	for i, item := range items {
+		var itemCuts traceCuts
+		path := fmt.Sprintf("%s[%d]", field, i)
+		obj, _ := item.(map[string]any)
+		span, _ := obj["span"].(map[string]any)
+		if i == 0 && span != nil && clientLen(encodeJSON(item)) >= room {
+			original := encodeJSON(span)
+			overhead := clientLen(encodeJSON(item)) - clientLen(original) + 1
+			itemCuts, notes = fitTraceSpan(span, path+".span", original, room-overhead, traceValueCut)
+			if len(notes) > 0 {
+				firstShortened = true
+				if len(itemCuts) == 0 {
+					notes = append(notes, "Open the span with spanId to read more.")
+				}
+			}
+		} else {
+			cutLongValues(item, path, traceValueCut, &itemCuts)
+		}
+		size += clientLen(encodeJSON(item)) + 1
+		if len(shown) > 0 && size > room {
+			break
+		}
+		cut = append(cut, itemCuts...)
+		shown = append(shown, item)
+	}
+	return shown, cut, notes, firstShortened
+}
+
+func (h *Handler) traceSpanList(ctx context.Context, client signozclient.Client, call *traceDetailsCall, webURL string) *mcp.CallToolResult {
+	scope, view, kind := traceListPlan(call)
 	position, errResult := decodeTraceCursor(call.cursor, kind)
 	if errResult != nil {
 		return errResult
@@ -443,42 +482,16 @@ func (h *Handler) traceSpanList(ctx context.Context, client signozclient.Client,
 		return errResult
 	}
 
-	total, _, valid := looseInt(data["total"])
-	if !valid || total < 0 {
-		return h.traceShapeError(ctx, call.traceID, "spans", "data.total must be a non-negative integer")
+	total, errResult := h.traceListTotal(ctx, call.traceID, data)
+	if errResult != nil {
+		return errResult
 	}
-	var cut traceCuts
-	var notes []string
 	items, _ := data["items"].([]any)
-	shown := make([]any, 0, len(items))
 	delete(data, "items")
 	room := traceResultLimit - traceNoteRoom - clientLen(encodeJSON(data))
-	size := 0
-	for i, item := range items {
-		var itemCuts traceCuts
-		path := fmt.Sprintf("items[%d]", i)
-		obj, _ := item.(map[string]any)
-		span, _ := obj["span"].(map[string]any)
-		if i == 0 && span != nil && clientLen(encodeJSON(item)) >= room {
-			original := encodeJSON(span)
-			overhead := clientLen(encodeJSON(item)) - clientLen(original) + 1
-			itemCuts, notes = fitTraceSpan(span, path+".span", original, room-overhead, traceValueCut)
-			if len(notes) > 0 {
-				data["firstSpanShortened"] = true
-				if len(itemCuts) == 0 {
-					notes = append(notes, "Open the span with spanId to read more.")
-				}
-			}
-		} else {
-			cutLongValues(item, path, traceValueCut, &itemCuts)
-		}
-		itemSize := clientLen(encodeJSON(item)) + 1
-		size += itemSize
-		if len(shown) > 0 && size > room {
-			break
-		}
-		cut = append(cut, itemCuts...)
-		shown = append(shown, item)
+	shown, cut, notes, firstShortened := fitTraceItems(items, "items", room)
+	if firstShortened {
+		data["firstSpanShortened"] = true
 	}
 	data["items"] = shown
 
@@ -488,7 +501,7 @@ func (h *Handler) traceSpanList(ctx context.Context, client signozclient.Client,
 	case len(shown) == 0:
 		if int64(last) < total {
 			pagination["incomplete"] = true
-			h.logger.WarnContext(ctx, "Empty trace page before the reported total", slog.Int("offset", last), slog.Int64("total", total))
+			h.warnEmptyTracePage(ctx, last, total)
 			notes = append(notes, "SigNoz reported more spans but returned an empty page. Retry without cursor.")
 		}
 		notes = append(notes, fmt.Sprintf("No spans on this page; %d match in all.", total))
@@ -525,6 +538,21 @@ func (h *Handler) traceSpanList(ctx context.Context, client signozclient.Client,
 		}
 	}
 	return h.traceResult(ctx, data, webURL, notes)
+}
+
+// traceListTotal reads the total of a span list, which pages and notes count
+// from: a non-negative integer, or the list is SigNoz's answer in an unexpected shape.
+func (h *Handler) traceListTotal(ctx context.Context, traceID string, data map[string]any) (int64, *mcp.CallToolResult) {
+	total, _, valid := looseInt(data["total"])
+	if !valid || total < 0 {
+		return 0, h.traceShapeError(ctx, traceID, "spans", "data.total must be a non-negative integer")
+	}
+	return total, nil
+}
+
+// warnEmptyTracePage logs a span list page SigNoz returned empty below its own total.
+func (h *Handler) warnEmptyTracePage(ctx context.Context, offset int, total int64) {
+	h.logger.WarnContext(ctx, "Empty trace page before the reported total", slog.Int("offset", offset), slog.Int64("total", total))
 }
 
 func (h *Handler) traceThread(ctx context.Context, client signozclient.Client, call *traceDetailsCall, webURL string) *mcp.CallToolResult {
@@ -680,17 +708,28 @@ func (h *Handler) traceResult(ctx context.Context, payload map[string]any, webUR
 		payload["webUrl"] = webURL
 	}
 	res := structuredResultWithNotes(ctx, h.logger, encodeJSON(payload), notes...)
+	h.checkTraceResultSize(ctx, res)
+	return res
+}
+
+// traceResultTextSize is the size of a result's text blocks as a client counts them.
+func traceResultTextSize(res *mcp.CallToolResult) int {
 	size := 0
 	for _, block := range res.Content {
 		if text, ok := mcp.AsTextContent(block); ok {
 			size += clientLen([]byte(text.Text))
 		}
 	}
+	return size
+}
+
+// checkTraceResultSize logs and notes a result over traceResultLimit, as a client counts it.
+func (h *Handler) checkTraceResultSize(ctx context.Context, res *mcp.CallToolResult) {
+	size := traceResultTextSize(res)
 	if size > traceResultLimit {
 		h.logger.WarnContext(ctx, "Trace details result is over the size limit", slog.Int("size", size), slog.Int("limit", traceResultLimit))
 		appendNotes(ctx, h.logger, res, "This result exceeds the size target. Your client may shorten it.")
 	}
-	return res
 }
 
 func jsonKind(value any) string {

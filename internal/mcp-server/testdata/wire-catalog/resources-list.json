@@ -190,14 +190,30 @@
           "description": "HTML view that an MCP Apps host draws for a signoz_render_chart or signoz_render_panel result. A host loads it by itself; an agent has no reason to read it.",
           "mimeType": "text/html;profile=mcp-app",
           "name": "SigNoz Chart View",
-          "size": 782726,
-          "uri": "ui://signoz/chart-v4.html"
+          "size": 807497,
+          "uri": "ui://signoz/chart-v5.html"
         },
         {
           "description": "Use this resource when an MCP client needs the indexed official SigNoz documentation catalog and page URLs. Use signoz_search_docs for topical discovery and signoz_fetch_doc for page content.",
           "mimeType": "text/markdown",
           "name": "SigNoz Docs Sitemap",
           "uri": "signoz://docs/sitemap"
+        },
+        {
+          "_meta": {
+            "ui": {
+              "csp": {
+                "connectDomains": [],
+                "resourceDomains": []
+              },
+              "prefersBorder": true
+            }
+          },
+          "description": "HTML view that an MCP Apps host draws for a signoz_render_trace result. A host loads it by itself; an agent has no reason to read it.",
+          "mimeType": "text/html;profile=mcp-app",
+          "name": "SigNoz Trace View",
+          "size": 712890,
+          "uri": "ui://signoz/trace-v1.html"
         },
         {
           "description": "Read this before writing Query Builder v5 JSON for traces or filtering on unfamiliar trace fields. It explains filter syntax, field discovery, built-in span fields, row and aggregate queries, limits, ordering, timestamps, and examples for rows, single values, and time series.",

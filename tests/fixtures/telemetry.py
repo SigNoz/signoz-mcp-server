@@ -160,6 +160,62 @@ def seed_traces(
     return trace_ids
 
 
+def seed_trace_with_deep_error(service_name: str, *, selects: int = 140) -> tuple[str, dict[str, str]]:
+    """Push one trace too large for one render result, its only error deep in it; return its id and span ids.
+
+    A root span of 1 s has `selects` sequential "SELECT rows" children (the first 3 ms, the rest
+    2 ms each, from 10 ms) and then a chain "process" > "validate" > "reserve" > "authorize" >
+    "charge card", from 300 ms to 900 ms. Only "charge card" (400 ms to 800 ms, level 5) is an
+    error, so it is the trace's one error origin, and it comes last in tree order. By own time the
+    sibling groups rank "charge card" (400 ms), the SELECT group (3 + 2 * (selects - 1) ms), then
+    "authorize" (140 ms). The returned ids are keyed root, select, authorize, and charge.
+    """
+    now = time.time_ns()
+    trace_id = uuid.uuid4().hex
+    start = now - 5_000_000_000
+    ids = {"root": uuid.uuid4().hex[:16]}
+
+    def span(name: str, parent: str, begin_ms: float, end_ms: float, *, span_id: str = "", error: bool = False) -> dict:
+        return {
+            "traceId": trace_id,
+            "spanId": span_id or uuid.uuid4().hex[:16],
+            "parentSpanId": parent,
+            "name": name,
+            "kind": 1,  # SPAN_KIND_INTERNAL
+            "startTimeUnixNano": str(start + int(begin_ms * 1_000_000)),
+            "endTimeUnixNano": str(start + int(end_ms * 1_000_000)),
+            "status": {"code": 2 if error else 1},
+        }
+
+    spans = [span("POST /checkout", "", 0, 1000, span_id=ids["root"])]
+    ids["select"] = uuid.uuid4().hex[:16]
+    spans.append(span("SELECT rows", ids["root"], 10, 13, span_id=ids["select"]))
+    for i in range(selects - 1):
+        spans.append(span("SELECT rows", ids["root"], 13 + i * 2, 15 + i * 2))
+    parent = ids["root"]
+    for depth, name in enumerate(["process", "validate", "reserve", "authorize"]):
+        span_id = uuid.uuid4().hex[:16]
+        spans.append(span(name, parent, 300 + depth * 10, 900 - depth * 10, span_id=span_id))
+        parent = span_id
+    ids["authorize"] = parent
+    ids["charge"] = uuid.uuid4().hex[:16]
+    spans.append(span("charge card", parent, 400, 800, span_id=ids["charge"], error=True))
+    payload = {
+        "resourceSpans": [
+            {
+                "resource": {
+                    "attributes": [_attr("service.name", service_name), _attr("telemetry.sdk.language", "e2e")]
+                },
+                "scopeSpans": [{"scope": {"name": "signoz-mcp-e2e"}, "spans": spans}],
+            }
+        ]
+    }
+    resp = requests.post(f"{OTLP_ENDPOINT}/v1/traces", json=payload, timeout=30)
+    resp.raise_for_status()
+    logger.info("seeded trace %s (%d spans) with a deep error for service %s", trace_id, len(spans), service_name)
+    return trace_id, ids
+
+
 def seed_service_calls(
     caller: str,
     callee: str,
