@@ -203,28 +203,33 @@ func (h *Handler) handleRenderThread(ctx context.Context, req mcp.CallToolReques
 	// short conversation reads whole. At the shortest cut the result gives up
 	// spans from the end, and a first span too long alone gives up messages.
 	shown := len(spans)
+	whole := false
 	for _, limit := range threadValueLimits {
 		prepared = make([]threadSpan, len(spans))
+		size := 0
 		for i, span := range spans {
 			prepared[i] = cutThreadSpan(span, fmt.Sprintf("spans[%d]", i), limit, 0, 0)
+			size += prepared[i].size + 1
 		}
-		if fits(shown) {
+		if whole = size <= traceResultLimit && fits(shown); whole {
 			break
 		}
 	}
-	if !fits(shown) {
+	if !whole && len(spans) > 0 {
 		shown = 0
 		for used := 0; shown < len(prepared); shown++ {
 			if used += prepared[shown].size + 1; used > traceResultLimit {
 				break
 			}
 		}
-		for shown = max(shown, 1); shown > 1 && !fits(shown); {
+		shown = max(shown, 1)
+		for !fits(shown) {
+			if shown == 1 {
+				room := traceRenderRoom(map[string]any{"traceId": traceID, "summary": summary, "spans": []any{}, "pagination": map[string]any{}}, webURL)
+				prepared[0], omitted = fitFirstThreadSpan(spans[0], room)
+				break
+			}
 			shown--
-		}
-		if !fits(shown) {
-			room := traceRenderRoom(map[string]any{"traceId": traceID, "summary": summary, "spans": []any{}, "pagination": map[string]any{}}, webURL)
-			prepared[0], omitted = fitFirstThreadSpan(spans[0], room)
 		}
 	}
 
@@ -405,7 +410,8 @@ func decodeTraceValue(data []byte) any {
 func (h *Handler) warnUnreadableThread(ctx context.Context, traceID string, summary map[string]any, spans []any) {
 	bounds := jsonKind(summary["startTimestampMillis"]) == "number" && jsonKind(summary["endTimestampMillis"]) == "number"
 	ai, _ := summary["ai"].(map[string]any)
-	totals := len(spans) == 0 || (jsonKind(ai["llmCallCount"]) == "number" && jsonKind(ai["toolCallCount"]) == "number" && jsonKind(ai["tokens"]) == "object")
+	tokens, _ := ai["tokens"].(map[string]any)
+	totals := len(spans) == 0 || (jsonKind(ai["llmCallCount"]) == "number" && jsonKind(ai["toolCallCount"]) == "number" && jsonKind(tokens["input"]) == "number" && jsonKind(tokens["output"]) == "number")
 	unreadableSpans, unreadableMessages := 0, 0
 	for _, raw := range spans {
 		span, _ := raw.(map[string]any)

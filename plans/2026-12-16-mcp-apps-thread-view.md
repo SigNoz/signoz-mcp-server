@@ -145,22 +145,26 @@ renders text as markdown and does not fold replayed history.
   late-result words live in `model.ts`, because adding a key to `LATE_RESULT` would change
   `chart.html` and `trace.html`. After `make apps`, both stayed byte-identical.
 
-### 2026-12-17 — review round 1 (GPT 6.3 Astra) and whole messages
+### 2026-12-17 — review rounds 1 and 2 (GPT 6.3 Astra) and whole messages
 
 - Values were cut at 500 characters in every result, so a short conversation drew every long
   answer cut, and the view's "Show more" for text could never show more. Now the result keeps
   the longest cut that lets every span of the page fit, measured on the finished result, and
   only at 500 gives up spans. The measured fit also replaces the first pass against the
   conservative room estimate, which cut a first span that fit (finding C5).
-- View: a call without an id pairs with a result only inside a tool span (C1). User's words
-  after a whole conversation shown before start a turn even when they read the same, such as
-  "Continue" twice (C2). A call sent again in an input that was not folded shows the result of
-  the call it repeats (C3). An id used again for another tool's call is a new call; a tool span
-  merges only onto a call of its own tool (C4). A span whose messages were all left out no
-  longer says none were recorded (C9).
+- View: a call without an id pairs with a result only inside a tool span (C1). The same words
+  start a turn when a card's input, folded history included, holds them more times than they
+  were asked before, such as "Continue" twice (C2; round 2 replaced a first fix that a changed
+  system message defeated). Calls are linked in order (C3, C4, C11): a call in a model's output
+  is always a new call; the nth call of an id in a model's input is the nth recorded with that
+  id, so a call sent again, folded or not, reads as the one it repeats; a tool span runs the
+  latest call of its id and tool. A span whose messages were all left out no longer says none
+  were recorded (C9).
 - Server: a thread that changed while read gets one note that says `nextCall` reads again, not
   on (C7). The drift WARN also covers a span without `attributes` and `ai` totals without their
-  counts or tokens (C8).
+  counts or token counts (C8). A trace with no AI spans and a summary over the budget no
+  longer indexes an empty list (C12), and a cut whose spans alone exceed the budget is not
+  measured (C13).
 - Declined: bounding `formatterWarnings` and the other lists of a first span that cannot fit
   even with no messages (C6). It needs hundreds of warnings on one span; the size check logs
   it and the result says it is over, as the other trace results do. C10 (the text preview is

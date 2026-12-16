@@ -378,9 +378,9 @@ func TestRenderThread_WarnsWhenTheViewCannotReadTheResult(t *testing.T) {
 		{"recorded responses", aiSummary(t), traceJSON(recorded), false},
 		{"a summary without the trace's end", traceJSON(noEnd), traceJSON(recorded), true},
 		{"AI spans and a summary without ai totals", traceFixture(t, "summary.json"), traceJSON(recorded), true},
-		{"AI totals without their counts", traceJSON(func() map[string]any {
+		{"AI totals without their token counts", traceJSON(func() map[string]any {
 			summary := fixtureData(t, "summary.json")
-			summary["ai"] = map[string]any{}
+			summary["ai"] = map[string]any{"llmCallCount": 1, "toolCallCount": 0, "tokens": map[string]any{}}
 			return summary
 		}()), traceJSON(recorded), true},
 		{"a span without its attributes", aiSummary(t), withSpan(func(span map[string]any) { delete(span, "attributes") }), true},

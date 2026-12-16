@@ -176,6 +176,26 @@ test("an id used again for another tool's call is a new call, with its own resul
 	assert.deepEqual([second.result?.content.text, second.ran?.name], ["shipped", "execute_tool lookup_order"]);
 });
 
+test("an id used again for the same tool is a new call too, and folded history keeps each call with its own result", () => {
+	const ask = message("user", text("Search twice."));
+	const one = call("0", "search", { q: "order" });
+	const two = call("0", "search", { q: "refund" });
+	const history = [ask, message("assistant", one), message("tool", answer("0", "hits")), message("assistant", two), message("tool", answer("0", "none"))];
+	const view = draw([
+		span({ id: "a", name: "chat", at: 0, took: 10, attributes: llm(1, 1), input: [ask], output: [output("tool_call", one)] }),
+		span({ id: "b", name: "chat", at: 20, took: 10, attributes: llm(1, 1), input: history.slice(0, 3), output: [output("tool_call", two)] }),
+		span({ id: "c", name: "chat", at: 40, took: 10, attributes: llm(1, 1), input: history, output: [output("stop", text("Done."))] }),
+	]);
+
+	assert.equal((partsOf(byId(view, "a").output)[0] as CallPart).result?.content.text, "hits");
+	assert.equal((partsOf(byId(view, "b").output)[0] as CallPart).result?.content.text, "none");
+	// The last call folds all but the newest result; its folded calls read as the ones they repeat.
+	const folded = partsOf(byId(view, "c").repeated).filter((part): part is CallPart => part.kind === "call");
+	assert.deepEqual(folded.map((part) => part.result?.content.text), ["hits", "none"]);
+	const results = [...partsOf(byId(view, "c").repeated), ...partsOf(byId(view, "c").input)].filter((part): part is ResultPart => part.kind === "result");
+	assert.deepEqual(results.map((part) => [part.callName, part.shownWithCall]), [["search", true], ["search", true]]);
+});
+
 test("a user message sent again with a changed system message does not start a turn of its own", () => {
 	// Some agents put the time in the system message, so a call's input does not repeat the one before from its first message.
 	const ask = message("user", text("Where is my order?"));
@@ -207,6 +227,13 @@ test("the same words asked again after an answer start a new turn", () => {
 		[["User: Continue"], "a", 0],
 		[["User: Continue"], "b", 0],
 	]);
+
+	// The same when a changed system message keeps the second input from folding.
+	const unfolded = draw([
+		span({ id: "a", name: "chat", at: 0, took: 10, attributes: llm(1, 1), input: [message("system", text("It is 10:00.")), again], output: [output("stop", text("Part one."))] }),
+		span({ id: "b", name: "chat", at: 20, took: 10, attributes: llm(1, 1), input: [message("system", text("It is 10:01.")), again, message("assistant", text("Part one.")), again], output: [output("stop", text("Part two."))] }),
+	]);
+	assert.deepEqual(unfolded.turns.map((turn) => turn.answer?.id), ["a", "b"]);
 });
 
 test("a card shows its model, duration, tokens, and cost, and the totals are SigNoz's for the whole trace", () => {
