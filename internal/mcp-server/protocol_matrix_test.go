@@ -131,7 +131,7 @@ func assertModernResultEnvelope(t *testing.T, response protocolHTTPResponse, dis
 		t.Fatalf("serverInfo = %#v, want SigNozMCP", meta["io.modelcontextprotocol/serverInfo"])
 	}
 	if discover {
-		if result["ttlMs"] != float64(0) || result["cacheScope"] != "public" {
+		if result["ttlMs"] != float64(0) || result["cacheScope"] != "private" {
 			t.Fatalf("discover cache envelope = ttlMs:%#v cacheScope:%#v", result["ttlMs"], result["cacheScope"])
 		}
 	}
@@ -223,9 +223,16 @@ type rawIOProtocolSession struct {
 
 func newRawIOProtocolSession(t *testing.T, server *mcp.Server) *rawIOProtocolSession {
 	t.Helper()
+	return newRawIOProtocolSessionContext(t, context.Background(), server)
+}
+
+// newRawIOProtocolSessionContext serves the session under ctx, as the stdio
+// transport serves it under a context that carries the tenant.
+func newRawIOProtocolSessionContext(t *testing.T, ctx context.Context, server *mcp.Server) *rawIOProtocolSession {
+	t.Helper()
 	clientToServerReader, clientToServerWriter := io.Pipe()
 	serverToClientReader, serverToClientWriter := io.Pipe()
-	serverSession, err := server.Connect(context.Background(), &mcp.IOTransport{
+	serverSession, err := server.Connect(ctx, &mcp.IOTransport{
 		Reader: clientToServerReader,
 		Writer: serverToClientWriter,
 	}, nil)

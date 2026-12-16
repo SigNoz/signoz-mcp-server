@@ -1,5 +1,5 @@
 // The chart view: what an MCP Apps host shows for a signoz_render_chart or
-// signoz_render_panel call.
+// signoz_query_dashboard_panel call.
 //
 // The host loads this page in a sandboxed iframe and sends it the call's
 // arguments and result over postMessage. The page draws them and asks the

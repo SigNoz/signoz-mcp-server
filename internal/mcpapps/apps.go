@@ -118,6 +118,65 @@ func SupportFrom(extensions map[string]any, known bool) Support {
 	return SupportPresent
 }
 
+// Discovery is what a client declared about MCP Apps, as discovery reads it.
+// Support stays separate: it decides a tool result's note, where a wrong
+// "no chart is shown" is the worse mistake.
+type Discovery int
+
+const (
+	// DiscoveryUnknown: no capabilities reached the request, or the extension
+	// is declared with mimeTypes missing or malformed. The client may draw
+	// views, so it keeps the tools.
+	DiscoveryUnknown Discovery = iota
+	// DiscoveryConfirmed: the extension's mimeTypes list holds the view type.
+	DiscoveryConfirmed
+	// DiscoveryUnsupported: capabilities arrived without the extension, or
+	// with a list of MIME types that leaves the view type out.
+	DiscoveryUnsupported
+)
+
+// String names the state for telemetry. The three values are fixed.
+func (d Discovery) String() string {
+	switch d {
+	case DiscoveryConfirmed:
+		return "confirmed"
+	case DiscoveryUnsupported:
+		return "unsupported"
+	default:
+		return "unknown"
+	}
+}
+
+// DiscoveryFrom reads a client's capabilities.extensions map, as decoded from
+// JSON; known is false when the request carried no capabilities. Settings it
+// cannot read as a list of strings are unknown, never unsupported.
+func DiscoveryFrom(extensions map[string]any, known bool) Discovery {
+	if !known {
+		return DiscoveryUnknown
+	}
+	settings, declared := extensions[ExtensionID]
+	if !declared {
+		return DiscoveryUnsupported
+	}
+	object, _ := settings.(map[string]any)
+	listed, isList := object["mimeTypes"].([]any)
+	if !isList {
+		return DiscoveryUnknown
+	}
+	confirmed := false
+	for _, entry := range listed {
+		mimeType, isString := entry.(string)
+		if !isString {
+			return DiscoveryUnknown
+		}
+		confirmed = confirmed || mimeType == ResourceMIMEType
+	}
+	if confirmed {
+		return DiscoveryConfirmed
+	}
+	return DiscoveryUnsupported
+}
+
 type supportKey struct{}
 
 // WithSupport records what the calling client declared, for the handler of a

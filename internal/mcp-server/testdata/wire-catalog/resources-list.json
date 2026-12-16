@@ -187,7 +187,7 @@
               "prefersBorder": true
             }
           },
-          "description": "HTML view that an MCP Apps host draws for a signoz_render_chart or signoz_render_panel result. A host loads it by itself; an agent has no reason to read it.",
+          "description": "HTML view that an MCP Apps host draws for a signoz_render_chart or signoz_query_dashboard_panel result. A host loads it by itself; an agent has no reason to read it.",
           "mimeType": "text/html;profile=mcp-app",
           "name": "SigNoz Chart View",
           "size": 811199,

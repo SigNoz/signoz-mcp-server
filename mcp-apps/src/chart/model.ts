@@ -29,7 +29,7 @@
 // Series and points arrive in no fixed order, and the result never repeats the
 // aggregation expression, so names come from the call's arguments.
 //
-// signoz_render_panel returns that envelope inside an object that also names
+// signoz_query_dashboard_panel returns that envelope inside an object that also names
 // the saved panel and holds the request that ran:
 //
 //   dashboard.title
@@ -53,7 +53,7 @@ export interface ToolInput {
 	queryTool?: unknown;
 	queryArguments?: unknown;
 	title?: unknown;
-	/** The panel signoz_render_panel was asked for: an id or a title. */
+	/** The panel signoz_query_dashboard_panel was asked for: an id or a title. */
 	panel?: unknown;
 }
 
@@ -1567,7 +1567,7 @@ interface Saved {
 	call: ToolInput;
 }
 
-/** Reads a signoz_render_panel result: the saved panel and the envelope inside it. */
+/** Reads a signoz_query_dashboard_panel result: the saved panel and the envelope inside it. */
 function readSaved(first: Json | null): { saved: Saved; envelope: Json } | null {
 	if (!first || !isObject(first.panel) || !isObject(first.result)) {
 		return null;

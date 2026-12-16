@@ -32,6 +32,7 @@ const (
 	AttrGrantType            = "grantType"
 	AttrErrorType            = "errorType"
 	AttrClientSource         = "clientSource"
+	AttrClientApps           = "clientApps"
 	AttrAssistantThreadID    = "assistantThreadId"
 	AttrAssistantExecutionID = "assistantExecutionId"
 	AttrFeedbackMessage      = "feedbackMessage"

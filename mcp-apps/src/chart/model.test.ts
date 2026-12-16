@@ -3,8 +3,8 @@
 // Each holds the query tool, the arguments sent to it, the JSON of the first
 // result block, and the text of the blocks after it.
 //
-// The panel-* fixtures are results of signoz_render_panel for the dashboard in
-// internal/handler/tools/testdata/render_panel_dashboard.json. The tool built
+// The panel-* fixtures are results of signoz_query_dashboard_panel for the dashboard in
+// internal/handler/tools/testdata/query_panel_dashboard.json. The tool built
 // each one; the SigNoz answer inside it is synthetic, in the captured shape.
 
 import assert from "node:assert/strict";
@@ -26,7 +26,7 @@ function load(name: string): { input: ToolInput; result: ToolResult } {
 	const fixture = JSON.parse(readFileSync(new URL(`./fixtures/${name}.json`, import.meta.url), "utf8")) as Fixture;
 	const first = typeof fixture.payload === "string" ? fixture.payload : JSON.stringify(fixture.payload);
 	return {
-		input: fixture.tool === "signoz_render_panel" ? (fixture.arguments as ToolInput) : { queryTool: fixture.tool, queryArguments: fixture.arguments },
+		input: fixture.tool === "signoz_query_dashboard_panel" ? (fixture.arguments as ToolInput) : { queryTool: fixture.tool, queryArguments: fixture.arguments },
 		result: {
 			content: [first, ...fixture.notes].map((text) => ({ type: "text", text })),
 			isError: fixture.isError,
@@ -531,7 +531,7 @@ test("only a value aggregate over duration_nano reads as a duration", () => {
 	}
 });
 
-// signoz_render_panel: the saved panel decides the title, the unit, and the marks.
+// signoz_query_dashboard_panel: the saved panel decides the title, the unit, and the marks.
 
 test("a saved time series panel is one chart under the panel's title and the dashboard's name", () => {
 	const { input, result } = load("13-panel-time-series-grouped");
@@ -1821,7 +1821,7 @@ test("the total in the hole shrinks as it grows, and a share reads to a tenth of
 	assert.equal(shareText(0.0004, "en-US"), "<0.1%");
 });
 
-/** A signoz_render_panel result for a list panel, as the server returns it. */
+/** A signoz_query_dashboard_panel result for a list panel, as the server returns it. */
 function listResult(signal: string, selectFields: string[], rows: unknown[], pagination?: Record<string, unknown>): ToolResult {
 	const payload = {
 		dashboard: { id: "d1", title: "Checkout overview" },
