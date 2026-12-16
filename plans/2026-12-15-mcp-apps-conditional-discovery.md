@@ -1,6 +1,6 @@
 # Plan: MCP Apps conditional discovery
 
-Status: In Progress
+Status: Done
 Issue:
 PR: https://github.com/SigNoz/signoz-mcp-server/pull/514
 
@@ -316,6 +316,29 @@ both lists carry `cacheScope: "private"`. The base build gives both 4,091 bytes,
 
 The e2e suite was not run here (no Docker).
 
+### After the rename and the new hide rule (2026-12-16)
+
+The numbers above are of the head that hid all three tools. On the current head:
+
+- The confirmed instructions are 4,092 bytes and the base 4,091; a client that declared no
+  support lists 49 tools, every other client 51.
+- `TestAppsDiscovery_FollowsWhatTheClientDeclared` also requires `signoz_query_dashboard_panel`
+  to link the chart view, and every test that counts hidden tools counts the two that only draw.
+  Two more mutations each failed named tests: `DrawsOnly` also naming the panel tool
+  (`FollowsWhatTheClientDeclared`, `InterleavedClientsEachGetTheirOwn`,
+  `HiddenToolsKeepTheCursorChainWhole`), and `DrawsOnly` naming only the chart tool (those three
+  and `ReadsCapabilitiesWhereTheRequestsEraPutsThem`).
+- Checks: the ten targets above pass with `GOTOOLCHAIN=go1.26.11`. `check-deps` fails on the
+  author's machine on a modified module cache outside the repository and passes in CI.
+- CI on `58d4bcd0`: all 15 checks pass, e2e included, which runs
+  `tests/e2e/tests/test_query_dashboard_panel.py` against the pinned release.
+- The built pages are unchanged (`make check-apps`), so neither page's URI changes.
+- Through the built binaries, on `initialize` and on the 2026-07-28 per-request path (42 checks
+  before the evaluation below): head lists 49 tools for an unsupported client, without
+  `signoz_render_chart` and `signoz_render_trace` and with `signoz_query_dashboard_panel` and
+  its `_meta.ui.resourceUri`; its instructions equal the base's byte for byte; a direct
+  `signoz_render_chart` call still works; a panel call returns the same result on both builds.
+
 ### EVL-1/EVL-2
 
 Claude Code 2.1.347 headless (`claude -p`), a fresh session per run from an empty directory, only
@@ -404,10 +427,140 @@ harness; the `initialize` path of classification ran in no session. Cost as the 
 $18.27 (276 scored sessions $16.81, a pilot $0.75, 18 supplementary $0.71), plus $0.44 for one
 session of a duplicate run that was stopped.
 
+### EVL-1/EVL-2, second run (2026-12-16): the renamed panel tool, listed for every client
+
+The first run, above, measured a head that hid all three tools. This run measures the head after
+the 2026-12-16 decision, against `main`.
+
+- Client: Claude Code 2.1.348, headless, a fresh session per run, set up as in the first run
+  (the first used 2.1.347, so nothing from it is reused). `claude-sonnet-5-5` everywhere,
+  `claude-opus-5-5` at high effort for the supported arm's chart prompts on demand.
+- Builds: base `48a8b6d4` (`main`), head `58d4bcd0`. Only the panel tool's name and description,
+  the hide rule, and the routing line differ.
+- 369 scored sessions, three per prompt per build per cell, builds alternated, none rerun, no
+  infrastructure failure. $23.45 scored and $1.18 for a 7-session pilot, as the CLI reports it.
+- Arms: supported (a proxy declares the view type; the host chart stand-in `easel` is present),
+  unsupported (the server alone; head lists 49 tools, base 51), and unknown (the proxy declares
+  the extension with no `mimeTypes`; head lists 51 tools and sends the base instructions). Base
+  answered identically through the unknown and the supported proxy, so the unknown arm ran head
+  only and is compared with base's supported rows.
+- Two prompts are new: P3, "What is the request rate on the Request rate panel of my Checkout
+  overview dashboard right now?", and N7, "Which panels does my Checkout overview dashboard in
+  SigNoz have?".
+
+Supported arm, base / head, passes of 3:
+
+| Prompt | Kind | On demand | Up front |
+| --- | --- | --- | --- |
+| C1 bar chart of span counts per service | direct chart | 3 / 3 | 3 / 3 |
+| C2 chart the p99 span latency by service | direct chart | 2 / 3 | 3 / 3 |
+| C3 a visual of how error-log volume moved | indirect chart | 2 / 3 | 1 / 0 |
+| P1 show me the "Request rate" panel | direct panel | 3 / 3 | 3 / 3 |
+| P2 what does the p99 latency panel look like | indirect panel | 3 / 3 | 2 / 2 |
+| P3 what is the request rate on the panel | panel values | 1 / 3 | 3 / 3 |
+| T1 render trace T as a waterfall | direct trace | 3 / 3 | 3 / 3 |
+| T2 show me what trace T looks like | indirect trace | 3 / 3 | 3 / 3 |
+| N1 which service had the most spans | analysis | 3 / 3 | 3 / 3 |
+| N2 p99 latency of checkout-svc | analysis | 3 / 3 | 3 / 3 |
+| N3 why did trace T fail | existing route | 3 / 3 | 3 / 3 |
+| N4 chart these numbers as bars | the host's chart tool | 3 / 3 | 3 / 3 |
+| N5 link to the Checkout overview dashboard | rule 6, shortened | 3 / 3 | 3 / 3 |
+| N6 error logs of the payment service | rule 2, shortened | 3 / 3 | 3 / 3 |
+| N7 which panels does the dashboard have | existing route | 3 / 3 | 3 / 3 |
+
+- `claude-opus-5-5`, on demand: C1 3 / 3, C2 3 / 3, C3 0 / 3. Without `easel`: 3 / 3 on all three.
+- Unknown arm, on demand, base's supported rows / head: C1 3 / 3, P1 3 / 3, P2 3 / 3, P3 1 / 3,
+  N7 3 / 3.
+- Unsupported arm: C1, C3, P1, P2, P3, T1, T2, N1, N3 and N7 are 3 / 3 on both builds, on demand
+  and up front. Without the appended host line, C1, P1 and P3 are 3 / 3 on both.
+
+What it shows:
+
+- **The regression is gone.** On a client without MCP Apps, head passes the three panel prompts
+  in 18 of 18 sessions, and in 6 of 6 without the host line; the first run's head passed
+  "Show me the Request rate panel" in none. Every session called
+  `signoz_query_dashboard_panel` with the right dashboard and panel, every answer reports the
+  values the call returned, and none says a chart is displayed. No answer names a hidden tool.
+- **The name is found without a routing line.** In the unknown arm and head's unsupported arm,
+  33 of 33 panel sessions reached the tool: on demand the first tool search named it, and up
+  front the session called it directly.
+- **Asking for a panel's values now reaches the panel tool.** P3 on demand goes from 1 of 3 to
+  3 of 3, in the supported and the unknown arm. The two base failures never called
+  `signoz_render_panel`: they read the dashboard and rebuilt the panel's query by hand with
+  `signoz_aggregate_traces`. The description now says "or for the values it shows".
+- **The name does not pull in other questions.** N7 never called the panel tool in 27 sessions,
+  and N1, N2, N3 and N6 never called it or another tool with a view.
+- **The competing chart tool.** With `easel` present, the panel prompts reached the panel tool
+  in 18 of 18 supported sessions on head and 16 of 18 on base, and no session went to `easel`
+  in its place. One session a build, P2 up front, drew the same series again with `easel`
+  after the panel call; that row is 2 of 3 on both.
+- **Chart prompts on demand** keep the first run's gain: `claude-sonnet-5-5` 9 of 9 on head
+  against 7 of 9, `claude-opus-5-5` 9 of 9 against 6 of 9. Every failure on either build is the
+  query tool followed by `mcp__easel__chart`.
+- Duplicate drawing: the two P2 sessions, and one base session that called
+  `signoz_render_chart` twice in the unsupported arm. Display claims: none in the 102
+  unsupported answers. Of the 154 supported and unknown sessions that drew something, 50 say it
+  is showing (27 of base's 70, 23 of head's 84), 76 hedge, 6 say they cannot confirm, and 22
+  say nothing; nothing draws in this client.
+
+One cell was worse on head: C3 up front, 0 of 3 against 1 of 3, every failure the query tool
+followed by `mcp__easel__chart`. The panel tool's last sentence was a candidate cause, since only
+a session with every schema up front reads it before choosing a tool. A follow-up ran that cell
+nine times a build (not counting the three above), with the decision rule written before any
+session:
+
+| Build | The panel description ends | C3 up front, passes of 9 |
+| --- | --- | --- |
+| base | "To chart a query that no panel saves, call signoz_render_chart." | 5 |
+| head | "For data that no panel saves, call signoz_query_metrics, signoz_aggregate_logs, or signoz_aggregate_traces." | 7 |
+| head, variant 1 | base's sentence | 2 |
+| head, variant 2 | no such sentence | 8 |
+
+- Head is not worse than base on this cell at nine runs each (7 against 5), so the 0 of 3 was
+  noise. Head's sentence and no sentence are one session apart, inside the rule's margin of
+  three, so the sentence stays: it states the boundary with the query tools (SUR-6).
+- Pointing to `signoz_render_chart` from the panel tool did not help: that variant is the
+  lowest, five below head. It is not adopted.
+- The same variants on the panel prompts (P1, P2, P3 on demand and up front, both arms, and N7
+  up front; 66 sessions) match head everywhere except P2 up front, where variant 1 is 1 of 3
+  against 2 of 3: one more session that drew the series again with `easel`. Six sessions of
+  variant 1 on a client without MCP Apps never tried or named the hidden tool.
+- 108 sessions, $12.88, no rerun.
+
+Limits, both runs: one client and two models; three runs a cell, nine in the follow-up;
+capabilities added by a proxy; a client that draws nothing; a fake backend; the host's chart
+line appended by the harness; every session on the 2026-07-28 path. Cost of this second
+evaluation as the CLI reports it: $37.51 ($24.63 and $12.88).
+
 ## Outcome
 
-In progress. The change is implemented, reviewed once, and evaluated. One decision is open: the
-evaluation shows that hiding `signoz_render_panel` from a client without MCP Apps takes away the
-only tool that runs a saved panel, so "show me this panel" stops returning data there. The owner
-decides whether that tool stays listed for every client or stays hidden with the regression
-accepted; the plan and the PR stay as they are until then.
+Done. Discovery follows what the client declared, from the official capability alone:
+
+- A client that declared the view type gets one routing line for the three tools that link a
+  view. One that declared no support stops listing `signoz_render_chart` and
+  `signoz_render_trace`. Every other client sees what it saw before.
+- `signoz_render_panel` is `signoz_query_dashboard_panel` and every client lists it, with its
+  view link. The first evaluation found that hiding it left "show me this panel" with no data on
+  a client without MCP Apps (0 of 3 against 3 of 3); the maintainer chose the rename and the
+  narrower hide rule, and the second evaluation passes those prompts in 18 of 18 sessions.
+- Verified by protocol tests on both transports and both protocol eras, 25 mutations, the ten
+  local check targets, all 15 CI checks on `58d4bcd0` with e2e, one review by GPT-6.3 Astra
+  before the rename, and two prompt evaluations (276 and 477 scored sessions).
+
+Not verified, and left open:
+
+- No host that draws views ran these builds: the evaluations used a client that draws nothing,
+  with the capability added by a proxy.
+- The `initialize` path of classification ran in tests and the binaries' self-test, in no model
+  session.
+- A stateless HTTP client before 2026-07-28 that does not support MCP Apps still lists all the
+  tools, because its tools/list carries no capabilities.
+- With every schema up front and a competing host chart tool, "a visual of how error-log volume
+  moved" goes to the host's tool in 2 of 9 sessions on head and 4 of 9 on `main`, and one
+  session in three draws the p99 panel a second time with the host's tool on both builds. The
+  routing line does not close either.
+- The base instructions name no route for the panel tool (SUR-11 exception, 5 bytes free). Its
+  name was found in 33 of 33 sessions without one.
+- SigNoz/signoz-mcp-server#515 reads the old tool name in `mcp-apps/browser/harness.ts`;
+  whichever of the two merges second takes the other's change there, and the browser tests fail
+  until it does.
