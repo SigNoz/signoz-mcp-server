@@ -1,8 +1,8 @@
 # Plan: Help agents read trace fields in the right place
 
-Status: In Progress
+Status: Done
 Issue: https://github.com/SigNoz/nerve-pod/issues/656
-PR:
+PR: https://github.com/SigNoz/signoz-mcp-server/pull/516
 
 ## Context
 
@@ -34,6 +34,7 @@ Explain how to read both values on a complete span and how to compare durations 
 
 ## Verification
 
+- `make ci` and `make check-repo-docs READY=1` passed. The chart zoom and trace ruler browser tests were timing-sensitive on macOS. The full run passed with headless Chromium using `--disable-gpu --disable-frame-rate-limit`.
 - The registered handler returned `VALIDATION_FAILED` and told the caller to omit `selectFields`. The wire catalog and race tests passed.
 - Both affected AI trace e2e tests passed on the pinned SigNoz. The same span returned different `e2e.context` values in the resource and attribute maps. The looping trace had a larger `trace_duration_nano` than the shorter trace.
 - The SigNoz statement builder rejected a filter on `trace.trace_duration_nano` and accepted filters on `duration_nano` and `trace.max_llm_duration_nano`.
