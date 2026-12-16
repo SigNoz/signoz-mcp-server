@@ -535,7 +535,15 @@ function linkCalls(cards: Card[]): void {
 	for (const card of cards) {
 		const asked = partsOf(card.input);
 		const answered = partsOf(card.output);
-		const only = asked.length === 1 && asked[0].kind === "call" && asked[0].id !== "" ? asked[0] : null;
+		// SigNoz's tool formatter leaves the id out when a tool span has none: its one call and one result go together.
+		const looseCalls = [...asked, ...answered].filter((part): part is CallPart => part.kind === "call" && part.id === "");
+		const looseResults = [...asked, ...answered].filter((part): part is ResultPart => part.kind === "result" && part.id === "");
+		if (looseCalls.length === 1 && looseResults.length === 1 && looseCalls[0].server === looseResults[0].server) {
+			looseCalls[0].result = looseResults[0].result;
+			looseResults[0].callName = looseCalls[0].name;
+			looseResults[0].shownWithCall = true;
+		}
+		const only =asked.length === 1 && asked[0].kind === "call" && asked[0].id !== "" ? asked[0] : null;
 		const call = only ? calls.get(callKey(only.id, only.server)) : undefined;
 		if (card.kind === "tool" && only && call && card.repeated.length === 0 && answered.every((part) => part.kind === "result" && part.id === only.id && part.server === only.server)) {
 			card.merged = true;
@@ -596,16 +604,21 @@ function answers(card: Card): boolean {
 
 /**
  * Lays the cards out by turn. A turn starts at a card whose new input holds
- * the user's words, once the turn before it has a prompt or a model call; its
- * prompt, and the system messages sent with it, are lifted out of that card.
- * Its answer is its last model call whose output is text with no tool call;
- * the cards before that are its work. A tool span drawn on its call is in no
- * turn's list.
+ * user's words not lifted before, once the turn before it has a prompt or a
+ * model call; that prompt, and the system messages sent with it, are lifted
+ * out of the card. Words lifted before do not start a turn: a call whose
+ * input does not repeat the one before from its first message (a system
+ * message with the time in it) sends them again. Its answer is its last
+ * model call whose output is text with no tool call; the cards before that
+ * are its work. A tool span drawn on its call is in no turn's list.
  */
 function layTurns(cards: Card[]): Turn[] {
 	const groups: { prompt: Message[]; cards: Card[] }[] = [];
+	const asked = new Set<string>();
+	const said = (message: Message): string => JSON.stringify([message.role, message.parts]);
 	for (const card of cards) {
-		const lifts = card.input.some(isPrompt);
+		const fresh = card.input.filter((message) => isPrompt(message) && !asked.has(said(message)));
+		const lifts = fresh.length > 0;
 		let current = groups.at(-1);
 		const busy = current !== undefined && (current.prompt.length > 0 || current.cards.some((each) => each.kind === "llm"));
 		if (current === undefined || (lifts && busy)) {
@@ -613,9 +626,12 @@ function layTurns(cards: Card[]): Turn[] {
 			groups.push(current);
 		}
 		if (lifts) {
-			const lifted = card.input.filter((message) => isPrompt(message) || message.role === "system" || message.role === "developer");
+			const lifted = card.input.filter((message) => fresh.includes(message) || message.role === "system" || message.role === "developer");
 			current.prompt.push(...lifted);
 			card.input = card.input.filter((message) => !lifted.includes(message));
+			for (const message of fresh) {
+				asked.add(said(message));
+			}
 		}
 		current.cards.push(card);
 	}

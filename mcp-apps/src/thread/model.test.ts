@@ -73,7 +73,7 @@ test("an LLM call's replay of the conversation so far is kept apart, not drawn a
 		span({ id: "b", name: "chat", at: 20, took: 10, attributes: llm(1, 1), input: [message("system", text("be brief")), echo], output: [output("stop", text("hi again"))] }),
 	]);
 	assert.equal(byId(shuffled, "b").repeated.length, 0);
-	assert.deepEqual(words(shuffled.turns[1].prompt), ["System: be brief", "User: hello"]);
+	assert.deepEqual(words(byId(shuffled, "b").input), ["System: be brief", "User: hello"]);
 });
 
 test("each tool call is drawn with its result and the span that ran it, and the result's own place keeps a mark", () => {
@@ -126,6 +126,32 @@ test("a tool span with no call drawn before it is a card of its own, its call an
 	assert.deepEqual(view.turns[0].work.map((each) => each.id), ["t"]);
 	assert.equal(view.turns[0].answer, null);
 	assert.equal(workLabel(view.turns[0].work), "Work: 1 tool call");
+});
+
+test("a tool span whose call has no id shows its own result under the call", () => {
+	// SigNoz's tool formatter leaves the id out when the span has no gen_ai.tool.call.id.
+	const view = draw([span({ id: "t", name: "execute_tool search", at: 0, took: 5, attributes: { "gen_ai.tool.name": "search" }, input: [message("assistant", { type: "tool_call", name: "search", arguments: { q: "x" } })], output: [message("tool", { type: "tool_call_response", response: "hits" })] })]);
+
+	const card = byId(view, "t");
+	const searched = partsOf(card.input)[0] as CallPart;
+	assert.equal(searched.result?.content.text, "hits");
+	assert.equal((partsOf(card.output)[0] as ResultPart).shownWithCall, true);
+});
+
+test("a user message sent again with a changed system message does not start a turn of its own", () => {
+	// Some agents put the time in the system message, so a call's input does not repeat the one before from its first message.
+	const ask = message("user", text("Where is my order?"));
+	const lookup = call("c1", "lookup_order", { order_id: "o1" });
+	const view = draw([
+		span({ id: "a", name: "chat", at: 0, took: 10, attributes: llm(1, 1), input: [message("system", text("It is 10:00.")), ask], output: [output("tool_call", lookup)] }),
+		span({ id: "b", name: "chat", at: 20, took: 10, attributes: llm(1, 1), input: [message("system", text("It is 10:01.")), ask, message("assistant", lookup), message("tool", answer("c1", "shipped"))], output: [output("stop", text("It has shipped."))] }),
+	]);
+
+	assert.equal(view.turns.length, 1);
+	assert.deepEqual(words(view.turns[0].prompt), ["System: It is 10:00.", "User: Where is my order?"]);
+	assert.equal(view.turns[0].answer?.id, "b");
+	// The second call's input is all drawn, as it was sent: nothing is hidden for resembling an earlier message.
+	assert.deepEqual(words(byId(view, "b").input), ["System: It is 10:01.", "User: Where is my order?", "Assistant: call", "Tool: result"]);
 });
 
 test("a card shows its model, duration, tokens, and cost, and the totals are SigNoz's for the whole trace", () => {

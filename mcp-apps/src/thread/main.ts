@@ -147,7 +147,8 @@ function drawCall(part: CallPart): HTMLElement {
 	}
 	if (part.result) {
 		box.append(drawResult(part.result, "Result"));
-	} else {
+	} else if (part.id !== "") {
+		// Without an id, a result elsewhere cannot be told apart from another call's, so nothing is claimed.
 		box.append(el("p", "quiet", "No result for this call in the spans shown."));
 	}
 	return box;
