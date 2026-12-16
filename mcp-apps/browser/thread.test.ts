@@ -3,6 +3,7 @@
 // runs in a 700 px frame in the light theme and a 360 px frame in the dark one.
 
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { after, test } from "node:test";
 
 import { FAULT_TEXT, RESULT_WAIT_MS } from "../src/shared/fallbacks.ts";
@@ -65,6 +66,21 @@ test("a tool call sits with its result and the span that ran it, and an error is
 		assert.deepEqual(await texts(shown.frame, ".work .card > .message .moved"), ["Result of lookup_order: shown with its call."], label);
 		// The replayed conversation is one closed disclosure per call.
 		assert.deepEqual(await texts(shown.frame, ".work .card .repeated > summary"), ["3 earlier messages, repeated from above"], label);
+		await settle(shown, label);
+	});
+});
+
+test("a result captured from SigNoz draws its prompt, its tool call with the result, and its answer", async () => {
+	const captured = JSON.parse(readFileSync(new URL("../src/thread/fixtures/captured.json", import.meta.url), "utf8")) as Record<string, unknown>;
+	await inEachFrame(async (frame, label) => {
+		const shown = await draw(threadIn(frame), { input: { traceId: "0b84fef47beb49a6a6a5bda4f72ffa26" }, result: captured });
+		await shown.frame.waitForSelector(".turn");
+		assert.deepEqual(await texts(shown.frame, ".prompt .role-user .text"), ["Where is order ord_7719?"], label);
+		assert.deepEqual(await texts(shown.frame, ".card.answer > .message .text"), ["Order ord_7719 has shipped."], label);
+		await shown.frame.click(".work > summary");
+		await shown.frame.waitForSelector(".work[open] .card > .message .call");
+		assert.deepEqual(await texts(shown.frame, ".work .card > .message .call .tool-name"), ["lookup_order"], label);
+		assert.ok((await texts(shown.frame, ".work .card > .message .call .call-result"))[0].includes(`"status": "shipped"`), label);
 		await settle(shown, label);
 	});
 });

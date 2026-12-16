@@ -2,6 +2,7 @@
 // fixtures.ts as the server builds them from SigNoz's thread route.
 
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import { MAX_TEXT_LENGTH, NO_AI_SPANS, buildView, cardFacts, cardNotes, pendingTitle, textOf, totalsRows, workLabel } from "./model.ts";
@@ -211,6 +212,38 @@ test("a span with no messages, warnings from SigNoz, and messages left out to fi
 	assert.deepEqual(cardNotes(byId(view, "b")), [
 		"To fit the result, this span leaves out its 412 earliest input messages. signoz_get_trace_details with the trace ID and span b returns it whole.",
 		`SigNoz could not read all of this span's messages: gen_ai.output.messages: unknown part type "audio_delta"`,
+	]);
+});
+
+test("a result captured from SigNoz reads as one turn, its tool call drawn with its result and the replay folded", () => {
+	// fixtures/captured.json: a signoz_render_thread result from the pinned SigNoz for test_render_thread.py's
+	// seeded conversation, with the service and the SigNoz address replaced by synthetic ones.
+	const captured = JSON.parse(readFileSync(new URL("./fixtures/captured.json", import.meta.url), "utf8")) as Record<string, unknown>;
+	const view = thread(buildView({ traceId: "0b84fef47beb49a6a6a5bda4f72ffa26" }, captured));
+
+	assert.equal(view.turns.length, 1);
+	const [turn] = view.turns;
+	assert.deepEqual(words(turn.prompt), ["System: You are a support agent. Use the tools to look up orders.", "User: Where is order ord_7719?"]);
+	assert.deepEqual(
+		turn.work.map((card) => card.kind),
+		["agent", "llm"],
+	);
+	assert.equal(turn.answer?.name, "chat gpt-4o-mini");
+	assert.equal(turn.answer?.repeated.length, 3);
+	assert.deepEqual(words(turn.answer?.output ?? []), ["Assistant: Order ord_7719 has shipped."]);
+	const lookup = partsOf(turn.work[1].output)[0] as CallPart;
+	assert.equal(lookup.name, "lookup_order");
+	assert.equal(lookup.ran?.name, "execute_tool lookup_order");
+	assert.equal(lookup.result?.content.text, `{\n  "order_id": "ord_7719",\n  "status": "shipped"\n}`);
+	assert.equal((partsOf(turn.answer?.input ?? [])[0] as ResultPart).shownWithCall, true);
+	// SigNoz recorded no cost for these spans, so no cost is shown.
+	assert.deepEqual(totalsRows(view.totals, "en-US"), [
+		["Spans shown", "4"],
+		["LLM calls", "2"],
+		["Tool calls", "1"],
+		["Models", "gpt-4o-mini"],
+		["Tokens", "700 in / 50 out"],
+		["Duration", "900 ms"],
 	]);
 });
 
