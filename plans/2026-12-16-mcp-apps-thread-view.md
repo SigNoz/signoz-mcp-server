@@ -210,6 +210,12 @@ Claude Opus 5.5 in Claude Code, 2026-12-16.
   nothing it generates.
 - `chart.html` and `trace.html` are byte-identical after `make apps` (`git diff --stat` of
   `internal/mcpapps/assets/` lists only the new `thread.html`).
+- Live SigNoz, read-only, by one subagent through the connected SigNoz MCP tools: the thread,
+  summary, and kept attributes of 3 AI agent traces (135, 317, and 319 spans; 5, 10, and 9 AI
+  spans) were run through `buildView` and only counts kept. The span kinds came out as SigNoz's
+  summary counts them (1 agent, 2 to 4 LLM calls, 2 to 5 tool calls each), one turn each, and
+  every card said it has no messages recorded: no span on that instance records messages, so
+  folding, pairing, and turns were not checked on real messages. The samples were deleted.
 - Wire catalog: the three new entries were taken from the oracle's own capture through a
   temporary test; the diff against each golden was additions only, so no existing line changed.
 
