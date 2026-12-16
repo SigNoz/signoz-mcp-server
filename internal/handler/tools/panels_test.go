@@ -22,7 +22,7 @@ import (
 	"github.com/SigNoz/signoz-mcp-server/pkg/util"
 )
 
-// panelDashboardID is the id of testdata/render_panel_dashboard.json, a
+// panelDashboardID is the id of testdata/query_panel_dashboard.json, a
 // dashboard with one panel of each kind and one variable of each resolution.
 const panelDashboardID = "019b1e3a-7c5d-7a10-9f6e-2b8f4c1d0a01"
 
@@ -33,7 +33,7 @@ const panelScalarResponse = `{"status":"success","data":{"type":"scalar","meta":
 // request type. It records each query_range request.
 func panelCatalog(t *testing.T) (*Handler, *mcp.Server, *[]map[string]any) {
 	t.Helper()
-	dashboard, err := os.ReadFile("testdata/render_panel_dashboard.json")
+	dashboard, err := os.ReadFile("testdata/query_panel_dashboard.json")
 	require.NoError(t, err)
 	return panelCatalogWithDashboard(t, dashboard)
 }
@@ -88,7 +88,7 @@ func panelCatalogAnswering(t *testing.T, dashboard []byte, rows string) (*Handle
 // savedPanelFilter is the filter of a panel's first query in the test dashboard.
 func savedPanelFilter(t *testing.T, panel string) string {
 	t.Helper()
-	raw, err := os.ReadFile("testdata/render_panel_dashboard.json")
+	raw, err := os.ReadFile("testdata/query_panel_dashboard.json")
 	require.NoError(t, err)
 	dashboard, err := decodeSavedDashboard(raw)
 	require.NoError(t, err)
@@ -106,9 +106,9 @@ func savedPanelFilter(t *testing.T, panel string) string {
 	return spec.Filter.Expression
 }
 
-func renderPanel(t *testing.T, server *mcp.Server, arguments string) *mcp.CallToolResult {
+func queryPanel(t *testing.T, server *mcp.Server, arguments string) *mcp.CallToolResult {
 	t.Helper()
-	return callTool(testCtx(), t, server, renderPanelToolName, arguments)
+	return callTool(testCtx(), t, server, queryPanelToolName, arguments)
 }
 
 func panelArguments(panel string, extra string) string {
@@ -122,7 +122,7 @@ func panelArguments(panel string, extra string) string {
 // A panel is drawn from the request the SigNoz UI sends for it: the request
 // type and options of its kind, its saved query inside the right envelope, and
 // the dashboard's variables.
-func TestRenderPanel_SendsTheRequestTheUISendsForEachPanelKind(t *testing.T) {
+func TestQueryPanel_SendsTheRequestTheUISendsForEachPanelKind(t *testing.T) {
 	const allServices = `{"type":"dynamic","value":"__all__"}`
 	tests := []struct {
 		panel           string
@@ -168,7 +168,7 @@ func TestRenderPanel_SendsTheRequestTheUISendsForEachPanelKind(t *testing.T) {
 		t.Run(tc.panel, func(t *testing.T) {
 			_, server, bodies := panelCatalog(t)
 
-			result := renderPanel(t, server, panelArguments(tc.panel, `"start":1796575980000,"end":1796579580000`))
+			result := queryPanel(t, server, panelArguments(tc.panel, `"start":1796575980000,"end":1796579580000`))
 
 			require.False(t, result.IsError, allTextBlocks(result))
 			require.Len(t, *bodies, 1)
@@ -200,12 +200,12 @@ func TestRenderPanel_SendsTheRequestTheUISendsForEachPanelKind(t *testing.T) {
 // The result names the panel that was drawn and carries the request that ran
 // beside SigNoz's answer, so a model can read the numbers and run the query
 // again, and the view can name what it draws.
-func TestRenderPanel_ReturnsThePanelTheRequestAndSigNozsResult(t *testing.T) {
+func TestQueryPanel_ReturnsThePanelTheRequestAndSigNozsResult(t *testing.T) {
 	_, server, bodies := panelCatalog(t)
 
 	// The dashboard link is built on the SigNoz URL of the request's tenant.
 	ctx := util.SetSigNozURL(testCtx(), "https://signoz.example.com")
-	result := callTool(ctx, t, server, renderPanelToolName, panelArguments("Errors", `"timeRange":"6h"`))
+	result := callTool(ctx, t, server, queryPanelToolName, panelArguments("Errors", `"timeRange":"6h"`))
 
 	require.False(t, result.IsError, allTextBlocks(result))
 	var payload struct {
@@ -241,7 +241,7 @@ func TestRenderPanel_ReturnsThePanelTheRequestAndSigNozsResult(t *testing.T) {
 	require.JSONEq(t, textContent(t, result), string(structured))
 
 	// A panel's saved description comes with it.
-	described := renderPanel(t, server, panelArguments("request-rate", ""))
+	described := queryPanel(t, server, panelArguments("request-rate", ""))
 	require.False(t, described.IsError, allTextBlocks(described))
 	require.NoError(t, json.Unmarshal([]byte(textContent(t, described)), &payload))
 	require.Equal(t, "Requests per second for each service.", payload.Panel.Description)
@@ -251,7 +251,7 @@ func TestRenderPanel_ReturnsThePanelTheRequestAndSigNozsResult(t *testing.T) {
 
 // A variable takes the caller's value, or else the selection the dashboard
 // opens with: its saved default, or every value when it allows that.
-func TestRenderPanel_FillsTheDashboardsVariables(t *testing.T) {
+func TestQueryPanel_FillsTheDashboardsVariables(t *testing.T) {
 	tests := []struct {
 		name      string
 		panel     string
@@ -276,7 +276,7 @@ func TestRenderPanel_FillsTheDashboardsVariables(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			_, server, bodies := panelCatalog(t)
 
-			result := renderPanel(t, server, panelArguments(tc.panel, tc.variables))
+			result := queryPanel(t, server, panelArguments(tc.panel, tc.variables))
 
 			require.False(t, result.IsError, allTextBlocks(result))
 			require.Len(t, *bodies, 1)
@@ -295,7 +295,7 @@ func TestRenderPanel_FillsTheDashboardsVariables(t *testing.T) {
 // The window is the call's when it gives one, then the panel's own saved
 // range, then the default. A panel's own range that was used or replaced is
 // said, because it differs from what the caller may expect.
-func TestRenderPanel_ResolvesTheWindow(t *testing.T) {
+func TestQueryPanel_ResolvesTheWindow(t *testing.T) {
 	const hour = 60 * 60 * 1000
 	tests := []struct {
 		name       string
@@ -313,7 +313,7 @@ func TestRenderPanel_ResolvesTheWindow(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			_, server, bodies := panelCatalog(t)
 
-			result := renderPanel(t, server, panelArguments(tc.panel, tc.arguments))
+			result := queryPanel(t, server, panelArguments(tc.panel, tc.arguments))
 
 			require.False(t, result.IsError, allTextBlocks(result))
 			body := (*bodies)[0]
@@ -329,27 +329,27 @@ func TestRenderPanel_ResolvesTheWindow(t *testing.T) {
 
 // The dashboard's own default range applies when neither the call nor the
 // panel names one, and a custom variable with no default lists its values.
-func TestRenderPanel_ReadsTheDashboardsDefaultRangeAndCustomValues(t *testing.T) {
-	saved, err := os.ReadFile("testdata/render_panel_dashboard.json")
+func TestQueryPanel_ReadsTheDashboardsDefaultRangeAndCustomValues(t *testing.T) {
+	saved, err := os.ReadFile("testdata/query_panel_dashboard.json")
 	require.NoError(t, err)
 	changed := strings.Replace(string(saved), `"duration": ""`, `"duration": "6h"`, 1)
 	changed = strings.Replace(changed, `"defaultValue": "us",`, ``, 1)
 	require.NotEqual(t, string(saved), changed)
 	_, server, bodies := panelCatalogWithDashboard(t, []byte(changed))
 
-	result := renderPanel(t, server, panelArguments("request-rate", ""))
+	result := queryPanel(t, server, panelArguments("request-rate", ""))
 	require.False(t, result.IsError, allTextBlocks(result))
 	body := (*bodies)[0]
 	require.EqualValues(t, 6*60*60*1000, body["end"].(float64)-body["start"].(float64))
 
-	result = renderPanel(t, server, panelArguments("regional-requests", `"variables":{"host":"web-1"}`))
+	result = queryPanel(t, server, panelArguments("regional-requests", `"variables":{"host":"web-1"}`))
 	require.True(t, result.IsError)
 	require.Contains(t, allTextBlocks(result), `"variables.region" is required for this panel: the dashboard saves no default for it. Its values: us, eu, in`)
 }
 
 // A request that cannot be drawn is rejected before any query runs, with the
 // field and the way out named.
-func TestRenderPanel_RejectsWhatItCannotDraw(t *testing.T) {
+func TestQueryPanel_RejectsWhatItCannotDraw(t *testing.T) {
 	tests := []struct {
 		name      string
 		arguments string
@@ -380,7 +380,7 @@ func TestRenderPanel_RejectsWhatItCannotDraw(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			_, server, bodies := panelCatalog(t)
 
-			result := renderPanel(t, server, tc.arguments)
+			result := queryPanel(t, server, tc.arguments)
 
 			require.True(t, result.IsError, allTextBlocks(result))
 			require.Equal(t, CodeValidationFailed, resultCode(t, result))
@@ -392,11 +392,11 @@ func TestRenderPanel_RejectsWhatItCannotDraw(t *testing.T) {
 
 // SigNoz's own errors come back with their code: a dashboard that does not
 // exist, and a query SigNoz refuses.
-func TestRenderPanel_KeepsSigNozsErrors(t *testing.T) {
+func TestQueryPanel_KeepsSigNozsErrors(t *testing.T) {
 	t.Run("an unknown dashboard", func(t *testing.T) {
 		_, server, bodies := panelCatalog(t)
 
-		result := renderPanel(t, server, `{"dashboardId":"019b1e3a-0000-7000-8000-000000000000","panel":"Errors"}`)
+		result := queryPanel(t, server, `{"dashboardId":"019b1e3a-0000-7000-8000-000000000000","panel":"Errors"}`)
 
 		require.True(t, result.IsError)
 		require.Equal(t, CodeNotFound, resultCode(t, result))
@@ -404,7 +404,7 @@ func TestRenderPanel_KeepsSigNozsErrors(t *testing.T) {
 	})
 
 	t.Run("a query SigNoz refuses", func(t *testing.T) {
-		dashboard, err := os.ReadFile("testdata/render_panel_dashboard.json")
+		dashboard, err := os.ReadFile("testdata/query_panel_dashboard.json")
 		require.NoError(t, err)
 		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
@@ -420,7 +420,7 @@ func TestRenderPanel_KeepsSigNozsErrors(t *testing.T) {
 		server := newMCPTestServer()
 		h.RegisterAllToolHandlers(server)
 
-		result := renderPanel(t, server, panelArguments("Errors", ""))
+		result := queryPanel(t, server, panelArguments("Errors", ""))
 
 		require.True(t, result.IsError)
 		require.Equal(t, CodeValidationFailed, resultCode(t, result))
@@ -430,8 +430,8 @@ func TestRenderPanel_KeepsSigNozsErrors(t *testing.T) {
 
 // A legend uses group labels. Only an actual query reference should require
 // a value for a variable with no saved selection.
-func TestRenderPanel_UsesOnlyVariablesReferencedByTheQuery(t *testing.T) {
-	dashboard, err := os.ReadFile("testdata/render_panel_dashboard.json")
+func TestQueryPanel_UsesOnlyVariablesReferencedByTheQuery(t *testing.T) {
+	dashboard, err := os.ReadFile("testdata/query_panel_dashboard.json")
 	require.NoError(t, err)
 	saved, err := decodeSavedDashboard(dashboard)
 	require.NoError(t, err)
@@ -442,7 +442,7 @@ func TestRenderPanel_UsesOnlyVariablesReferencedByTheQuery(t *testing.T) {
 	withLegend, err := json.Marshal(saved)
 	require.NoError(t, err)
 	_, server, bodies := panelCatalogWithDashboard(t, withLegend)
-	result := renderPanel(t, server, panelArguments("request-rate", `"variables":{"service":["cart","checkout"]}`))
+	result := queryPanel(t, server, panelArguments("request-rate", `"variables":{"service":["cart","checkout"]}`))
 	require.False(t, result.IsError, allTextBlocks(result))
 	_, query := sentEnvelope(t, (*bodies)[0])
 	spec := query["spec"].(map[string]any)
@@ -459,7 +459,7 @@ func TestRenderPanel_UsesOnlyVariablesReferencedByTheQuery(t *testing.T) {
 		encoded, err := json.Marshal(saved)
 		require.NoError(t, err)
 		_, server, bodies := panelCatalogWithDashboard(t, encoded)
-		result := renderPanel(t, server, panelArguments("request-rate", ""))
+		result := queryPanel(t, server, panelArguments("request-rate", ""))
 		require.Equal(t, CodeValidationFailed, resultCode(t, result))
 		require.Contains(t, textContent(t, result), "variables.service")
 		require.Empty(t, *bodies)
@@ -475,7 +475,7 @@ func TestRenderPanel_UsesOnlyVariablesReferencedByTheQuery(t *testing.T) {
 			encoded, err := json.Marshal(saved)
 			require.NoError(t, err)
 			_, server, bodies := panelCatalogWithDashboard(t, encoded)
-			result := renderPanel(t, server, panelArguments("request-rate", ""))
+			result := queryPanel(t, server, panelArguments("request-rate", ""))
 			require.True(t, result.IsError, allTextBlocks(result))
 			require.Equal(t, CodeValidationFailed, resultCode(t, result))
 			require.Contains(t, textContent(t, result), "variables.host")
@@ -484,15 +484,15 @@ func TestRenderPanel_UsesOnlyVariablesReferencedByTheQuery(t *testing.T) {
 	}
 }
 
-func TestRenderPanel_WarnsWhenSavedOptionsCannotBeRead(t *testing.T) {
-	dashboard, err := os.ReadFile("testdata/render_panel_dashboard.json")
+func TestQueryPanel_WarnsWhenSavedOptionsCannotBeRead(t *testing.T) {
+	dashboard, err := os.ReadFile("testdata/query_panel_dashboard.json")
 	require.NoError(t, err)
 	unreadable := bytes.Replace(dashboard, []byte(`"fillSpans": false`), []byte(`"fillSpans": "invalid"`), 1)
 	h, server, bodies := panelCatalogWithDashboard(t, unreadable)
 	var logs bytes.Buffer
 	h.logger = slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelWarn}))
 
-	result := renderPanel(t, server, panelArguments("request-rate", ""))
+	result := queryPanel(t, server, panelArguments("request-rate", ""))
 
 	require.False(t, result.IsError, allTextBlocks(result))
 	require.Equal(t, false, (*bodies)[0]["formatOptions"].(map[string]any)["fillGaps"])
@@ -501,15 +501,15 @@ func TestRenderPanel_WarnsWhenSavedOptionsCannotBeRead(t *testing.T) {
 }
 
 // An unset variable still needs a warning when a shorter name is defined.
-func TestRenderPanel_SaysWhenAFilterNamesAVariableNobodySet(t *testing.T) {
-	dashboard, err := os.ReadFile("testdata/render_panel_dashboard.json")
+func TestQueryPanel_SaysWhenAFilterNamesAVariableNobodySet(t *testing.T) {
+	dashboard, err := os.ReadFile("testdata/query_panel_dashboard.json")
 	require.NoError(t, err)
 	orphaned := bytes.Replace(dashboard, []byte(`"name": "service",`), []byte(`"name": "serv",`), 1)
 	h, server, _ := panelCatalogWithDashboard(t, orphaned)
 	var logs bytes.Buffer
 	h.logger = slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelWarn}))
 
-	result := renderPanel(t, server, panelArguments("request-rate", ""))
+	result := queryPanel(t, server, panelArguments("request-rate", ""))
 
 	require.False(t, result.IsError, allTextBlocks(result))
 	require.Contains(t, allTextBlocks(result), "the panel's filter refers to $service, which this request gave no value for")
@@ -519,7 +519,7 @@ func TestRenderPanel_SaysWhenAFilterNamesAVariableNobodySet(t *testing.T) {
 	logs.Reset()
 	h, declared, _ := panelCatalog(t)
 	h.logger = slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelWarn}))
-	valid := renderPanel(t, declared, panelArguments("request-rate", ""))
+	valid := queryPanel(t, declared, panelArguments("request-rate", ""))
 	require.False(t, valid.IsError, allTextBlocks(valid))
 	require.NotContains(t, allTextBlocks(valid), "refers to $")
 	require.NotContains(t, logs.String(), panelUnknownReferenceMarker)
@@ -527,7 +527,7 @@ func TestRenderPanel_SaysWhenAFilterNamesAVariableNobodySet(t *testing.T) {
 
 // A client that declared its capabilities without MCP Apps draws nothing, so
 // the model is told not to promise a chart.
-func TestRenderPanel_SaysWhenTheClientShowsNoChart(t *testing.T) {
+func TestQueryPanel_SaysWhenTheClientShowsNoChart(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
 		support  mcpapps.Support
@@ -539,9 +539,9 @@ func TestRenderPanel_SaysWhenTheClientShowsNoChart(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h, _, _ := panelCatalog(t)
-			request := makeToolRequest(renderPanelToolName, map[string]any{"dashboardId": panelDashboardID, "panel": "Errors"})
+			request := makeToolRequest(queryPanelToolName, map[string]any{"dashboardId": panelDashboardID, "panel": "Errors"})
 
-			result, err := h.handleRenderPanel(mcpapps.WithSupport(testCtx(), tc.support), request)
+			result, err := h.handleQueryPanel(mcpapps.WithSupport(testCtx(), tc.support), request)
 
 			require.NoError(t, err)
 			require.False(t, result.IsError, allTextBlocks(result))
@@ -552,7 +552,7 @@ func TestRenderPanel_SaysWhenTheClientShowsNoChart(t *testing.T) {
 
 // The step of a bar chart follows the window, as it does in the SigNoz UI, so
 // a week of bars is not ten thousand of them.
-func TestRenderPanel_BarChartStepFollowsTheWindow(t *testing.T) {
+func TestQueryPanel_BarChartStepFollowsTheWindow(t *testing.T) {
 	for _, tc := range []struct {
 		timeRange string
 		wantStep  int
@@ -567,7 +567,7 @@ func TestRenderPanel_BarChartStepFollowsTheWindow(t *testing.T) {
 		t.Run(tc.timeRange, func(t *testing.T) {
 			_, server, bodies := panelCatalog(t)
 
-			result := renderPanel(t, server, panelArguments("requests-by-service", `"timeRange":"`+tc.timeRange+`"`))
+			result := queryPanel(t, server, panelArguments("requests-by-service", `"timeRange":"`+tc.timeRange+`"`))
 
 			require.False(t, result.IsError, allTextBlocks(result))
 			_, envelope := sentEnvelope(t, (*bodies)[0])
@@ -586,8 +586,8 @@ const recentErrorsFilter = `"expression": "service.name IN $service AND severity
 // signoz_execute_builder_query with the result's query from nextOffset.
 // SigNoz's own cursor would start after the last row it returned, past the
 // rows the result left out, so it is not passed on.
-func TestRenderPanel_ListPanelRowsStayWithinTheSizeLimit(t *testing.T) {
-	dashboard, err := os.ReadFile("testdata/render_panel_dashboard.json")
+func TestQueryPanel_ListPanelRowsStayWithinTheSizeLimit(t *testing.T) {
+	dashboard, err := os.ReadFile("testdata/query_panel_dashboard.json")
 	require.NoError(t, err)
 	// A saved limit of 100 rows, more than fit.
 	dashboard = bytes.Replace(dashboard, []byte(recentErrorsFilter), []byte(recentErrorsFilter+`
@@ -601,7 +601,7 @@ func TestRenderPanel_ListPanelRowsStayWithinTheSizeLimit(t *testing.T) {
 	_, server, bodies := panelCatalogAnswering(t, dashboard, raw)
 
 	// A client without MCP Apps adds a note; the size limit holds with it.
-	result := callTool(mcpapps.WithSupport(testCtx(), mcpapps.SupportAbsent), t, server, renderPanelToolName, panelArguments("recent-errors", ""))
+	result := callTool(mcpapps.WithSupport(testCtx(), mcpapps.SupportAbsent), t, server, queryPanelToolName, panelArguments("recent-errors", ""))
 
 	require.False(t, result.IsError, allTextBlocks(result))
 	require.LessOrEqual(t, traceResultSize(result), traceResultLimit)
@@ -677,8 +677,8 @@ func TestRenderPanel_ListPanelRowsStayWithinTheSizeLimit(t *testing.T) {
 // The rows are fitted against the finished result, notes included, which a
 // client reads twice (in structured content and as text). A note that repeats
 // long input, here the panel's column names, costs rows, never the limit.
-func TestRenderPanel_ListPanelStaysWithinTheSizeLimitWithItsNotes(t *testing.T) {
-	dashboard, err := os.ReadFile("testdata/render_panel_dashboard.json")
+func TestQueryPanel_ListPanelStaysWithinTheSizeLimitWithItsNotes(t *testing.T) {
+	dashboard, err := os.ReadFile("testdata/query_panel_dashboard.json")
 	require.NoError(t, err)
 	dashboard = bytes.Replace(dashboard, []byte(recentErrorsFilter), []byte(recentErrorsFilter+`
                       "limit": 100,`), 1)
@@ -698,7 +698,7 @@ func TestRenderPanel_ListPanelStaysWithinTheSizeLimitWithItsNotes(t *testing.T) 
 	raw := `{"status":"success","data":{"type":"raw","meta":{},"data":{"results":[{"queryName":"A","nextCursor":"","rows":[` + strings.Join(rows, ",") + `]}]}}}`
 	_, server, _ := panelCatalogAnswering(t, longColumns, raw)
 
-	result := renderPanel(t, server, panelArguments("recent-errors", ""))
+	result := queryPanel(t, server, panelArguments("recent-errors", ""))
 
 	require.False(t, result.IsError, allTextBlocks(result))
 	require.LessOrEqual(t, traceResultSize(result), traceResultLimit, "the notes pushed the result over the limit")
@@ -724,7 +724,7 @@ func TestRenderPanel_ListPanelStaysWithinTheSizeLimitWithItsNotes(t *testing.T) 
 // lifts each map of the record one level, with the fields that name the record
 // and say when it happened. The request SigNoz receives is the panel's query
 // as saved, without the columns, and the result keeps it to read whole records.
-func TestRenderPanel_ListPanelRowsHoldThePanelsColumns(t *testing.T) {
+func TestQueryPanel_ListPanelRowsHoldThePanelsColumns(t *testing.T) {
 	// One log record with 96 attributes of 620 characters, which did not fit a result whole.
 	// The record's own fields win over an attribute of the same name: an attribute named id does not name the record.
 	attributes := map[string]string{"service.name": "attribute-svc", "id": "invoice-123", "timestamp": "yesterday", "body": "an attribute"}
@@ -737,11 +737,11 @@ func TestRenderPanel_ListPanelRowsHoldThePanelsColumns(t *testing.T) {
 		"resources_string": map[string]any{"service.name": "payment-svc"}, "attributes_string": attributes,
 	}}
 	raw := `{"status":"success","data":{"type":"raw","meta":{},"data":{"results":[{"queryName":"A","nextCursor":"","rows":[` + mustJSON(t, row) + `]}]}}}`
-	dashboard, err := os.ReadFile("testdata/render_panel_dashboard.json")
+	dashboard, err := os.ReadFile("testdata/query_panel_dashboard.json")
 	require.NoError(t, err)
 	_, server, bodies := panelCatalogAnswering(t, dashboard, raw)
 
-	result := renderPanel(t, server, panelArguments("recent-errors", ""))
+	result := queryPanel(t, server, panelArguments("recent-errors", ""))
 
 	require.False(t, result.IsError, allTextBlocks(result))
 	require.LessOrEqual(t, traceResultSize(result), traceResultLimit)
@@ -768,7 +768,7 @@ func TestRenderPanel_ListPanelRowsHoldThePanelsColumns(t *testing.T) {
                       "selectFields": [{"name": "body"}, {"name": "severity_text"}],`), 1)
 	require.NotEqual(t, dashboard, selecting, "the test dashboard's logs list moved")
 	_, selected, sentSelect := panelCatalogAnswering(t, selecting, raw)
-	result = renderPanel(t, selected, panelArguments("recent-errors", ""))
+	result = queryPanel(t, selected, panelArguments("recent-errors", ""))
 	require.False(t, result.IsError, allTextBlocks(result))
 	requireJSONEqual(t, `[{"name":"body"},{"name":"severity_text"}]`, (*sentSelect)[0]["compositeQuery"].(map[string]any)["queries"].([]any)[0].(map[string]any)["spec"].(map[string]any)["selectFields"])
 	require.Contains(t, structuredNotes(t, result), "Each row holds the panel's columns (timestamp, service.name, severity_text, body) and the record's id, not the whole record. signoz_execute_builder_query with this result's query returns only the fields its compositeQuery.queries[0].spec.selectFields names.")
@@ -776,7 +776,7 @@ func TestRenderPanel_ListPanelRowsHoldThePanelsColumns(t *testing.T) {
 	// A traces list keeps its spans' trace and span ids, and a span's name is not its scope's.
 	spans := `{"status":"success","data":{"type":"raw","meta":{},"data":{"results":[{"queryName":"A","nextCursor":"","rows":[{"timestamp":"2026-12-06T16:58:00Z","data":{"trace_id":"4bf92f35","span_id":"00f067aa","name":"POST /charge","duration_nano":250000000,"kind_string":"Server","http_method":"POST","resources_string":{"service.name":"payment-svc"},"response_status_code":"402","attributes_string":{"http.request.body":"{}"},"scope":{"name":"payment-lib"}}}]}]}}}`
 	_, traced, _ := panelCatalogAnswering(t, dashboard, spans)
-	result = renderPanel(t, traced, panelArguments("slow-spans", ""))
+	result = queryPanel(t, traced, panelArguments("slow-spans", ""))
 	require.False(t, result.IsError, allTextBlocks(result))
 	require.NoError(t, json.Unmarshal([]byte(textContent(t, result)), &payload))
 	requireJSONEqual(t, `{"timestamp":"2026-12-06T16:58:00Z","data":{"trace_id":"4bf92f35","span_id":"00f067aa","timestamp":"2026-12-06T16:58:00Z","service.name":"payment-svc","name":"POST /charge","duration_nano":250000000,"response_status_code":"402"}}`, payload.Result.Data.Data.Results[0].Rows[0])
@@ -806,7 +806,7 @@ func TestRenderPanel_ListPanelRowsHoldThePanelsColumns(t *testing.T) {
 		legacy = renamed
 	}
 	_, old, _ := panelCatalogAnswering(t, legacy, spans)
-	result = renderPanel(t, old, panelArguments("slow-spans", ""))
+	result = queryPanel(t, old, panelArguments("slow-spans", ""))
 	require.False(t, result.IsError, allTextBlocks(result))
 	require.NoError(t, json.Unmarshal([]byte(textContent(t, result)), &payload))
 	requireJSONEqual(t, `{"timestamp":"2026-12-06T16:58:00Z","data":{"trace_id":"4bf92f35","span_id":"00f067aa","timestamp":"2026-12-06T16:58:00Z","serviceName":"payment-svc","httpMethod":"POST","durationNano":250000000,"responseStatusCode":"402"}}`, payload.Result.Data.Data.Results[0].Rows[0])
@@ -817,8 +817,8 @@ func TestRenderPanel_ListPanelRowsHoldThePanelsColumns(t *testing.T) {
 // the result by itself is shown as a preview: its values cut shorter and then
 // fields left out, the record's id and timestamp last, with the count in
 // pagination and the call that returns it whole.
-func TestRenderPanel_ListPanelShowsAFirstRowTooLongForTheResultAsAPreview(t *testing.T) {
-	dashboard, err := os.ReadFile("testdata/render_panel_dashboard.json")
+func TestQueryPanel_ListPanelShowsAFirstRowTooLongForTheResultAsAPreview(t *testing.T) {
+	dashboard, err := os.ReadFile("testdata/query_panel_dashboard.json")
 	require.NoError(t, err)
 	start := bytes.Index(dashboard, []byte(`"kind": "signoz/ListPanel",`))
 	end := bytes.Index(dashboard[start:], []byte(`"queries"`))
@@ -840,7 +840,7 @@ func TestRenderPanel_ListPanelShowsAFirstRowTooLongForTheResultAsAPreview(t *tes
 			raw := `{"status":"success","data":{"type":"raw","meta":{},"data":{"results":[{"queryName":"A","nextCursor":"","rows":[` + mustJSON(t, row) + `]}]}}}`
 			_, server, _ := panelCatalogAnswering(t, noColumns, raw)
 
-			result := renderPanel(t, server, panelArguments("recent-errors", ""))
+			result := queryPanel(t, server, panelArguments("recent-errors", ""))
 
 			require.False(t, result.IsError, allTextBlocks(result))
 			require.LessOrEqual(t, traceResultSize(result), traceResultLimit, "the first row is held to the size limit too")
@@ -880,10 +880,10 @@ func TestRenderPanel_ListPanelShowsAFirstRowTooLongForTheResultAsAPreview(t *tes
 }
 
 // A list that fits says how many rows came back, and that the panel's query asked for no more.
-func TestRenderPanel_ListPanelSaysHowManyRowsCameBack(t *testing.T) {
+func TestQueryPanel_ListPanelSaysHowManyRowsCameBack(t *testing.T) {
 	_, server, _ := panelCatalog(t)
 
-	result := renderPanel(t, server, panelArguments("slow-spans", ""))
+	result := queryPanel(t, server, panelArguments("slow-spans", ""))
 
 	require.False(t, result.IsError, allTextBlocks(result))
 	var payload struct {
@@ -895,10 +895,10 @@ func TestRenderPanel_ListPanelSaysHowManyRowsCameBack(t *testing.T) {
 	require.NotContains(t, allTextBlocks(result), "More rows may exist")
 
 	// A saved limit past the cap is read as the cap, and said.
-	dashboard, err := os.ReadFile("testdata/render_panel_dashboard.json")
+	dashboard, err := os.ReadFile("testdata/query_panel_dashboard.json")
 	require.NoError(t, err)
 	_, capped, bodies := panelCatalogWithDashboard(t, bytes.Replace(dashboard, []byte(`"limit": 10,`), []byte(`"limit": 500,`), 1))
-	result = renderPanel(t, capped, panelArguments("slow-spans", ""))
+	result = queryPanel(t, capped, panelArguments("slow-spans", ""))
 	require.False(t, result.IsError, allTextBlocks(result))
 	spec := (*bodies)[0]["compositeQuery"].(map[string]any)["queries"].([]any)[0].(map[string]any)["spec"].(map[string]any)
 	require.EqualValues(t, 100, spec["limit"])
@@ -913,7 +913,7 @@ func TestRenderPanel_ListPanelSaysHowManyRowsCameBack(t *testing.T) {
                       "order"`), 1)
 	require.NotEqual(t, dashboard, unfiltered, "the test dashboard's traces list moved")
 	_, full, _ := panelCatalogWithDashboard(t, unfiltered)
-	result = renderPanel(t, full, panelArguments("slow-spans", ""))
+	result = queryPanel(t, full, panelArguments("slow-spans", ""))
 	require.False(t, result.IsError, allTextBlocks(result))
 	notes := strings.Join(structuredNotes(t, result), "\n")
 	require.Contains(t, notes, "More rows may exist. To read them, call signoz_execute_builder_query with this result's query, its compositeQuery.queries[0].spec.offset set to pagination.nextOffset (2).")
@@ -926,7 +926,7 @@ func TestRenderPanel_ListPanelSaysHowManyRowsCameBack(t *testing.T) {
                       "order": [{"key": {"name": "severity_text"}, "direction": "asc"}],`), 1)
 	require.NotEqual(t, dashboard, ordered, "the test dashboard's logs list moved")
 	_, sorted, sent := panelCatalogWithDashboard(t, ordered)
-	result = renderPanel(t, sorted, panelArguments("recent-errors", ""))
+	result = queryPanel(t, sorted, panelArguments("recent-errors", ""))
 	require.False(t, result.IsError, allTextBlocks(result))
 	order := (*sent)[0]["compositeQuery"].(map[string]any)["queries"].([]any)[0].(map[string]any)["spec"].(map[string]any)["order"]
 	requireJSONEqual(t, `[{"key":{"name":"severity_text"},"direction":"asc"},{"key":{"name":"id"},"direction":"asc"}]`, order)
@@ -935,7 +935,7 @@ func TestRenderPanel_ListPanelSaysHowManyRowsCameBack(t *testing.T) {
 	h, moved, _ := panelCatalogAnswering(t, dashboard, `{"status":"success","data":{"type":"raw","meta":{},"data":{"results":[{"queryName":"A","items":[]}]}}}`)
 	var logs bytes.Buffer
 	h.logger = slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelWarn}))
-	result = renderPanel(t, moved, panelArguments("slow-spans", ""))
+	result = queryPanel(t, moved, panelArguments("slow-spans", ""))
 	require.False(t, result.IsError, allTextBlocks(result))
 	require.NotContains(t, allTextBlocks(result), "SigNoz returned no rows")
 	require.Contains(t, structuredNotes(t, result), "This list panel's result does not hold its rows where SigNoz's raw result keeps them, so this tool cannot say how many came back.")

@@ -55,7 +55,7 @@ const ServerInstructions = `SigNoz tools query the user's metrics, logs, traces,
 // The preamble has no room for the line, so it goes in the routing list.
 var AppsServerInstructions = withViewRouting(ServerInstructions)
 
-const viewRoutingLine = "- Draw a chart: signoz_render_chart; a dashboard's panel: signoz_render_panel; a trace waterfall: signoz_render_trace.\n"
+const viewRoutingLine = "- Draw a chart: signoz_render_chart; a panel: signoz_query_dashboard_panel; a trace waterfall: signoz_render_trace.\n"
 
 func withViewRouting(text string) string {
 	text = replaceOnce(text, "Keys vary by workspace/signal; logs may lack standard resource fields. ", "")

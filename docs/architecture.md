@@ -351,7 +351,7 @@ of the host is the chart view's request to enter or leave full screen, made only
 lists that display mode. The model that turns a result into what the page draws is plain
 TypeScript tested with `node --test`: the chart's against results captured from SigNoz, the
 trace's against synthetic span list items in the shape SigNoz returns. `tests/e2e/tests/` has
-`test_render_chart.py`, `test_render_panel.py`, and `test_render_trace.py`, which check the
+`test_render_chart.py`, `test_query_dashboard_panel.py`, and `test_render_trace.py`, which check the
 fields the views read against the pinned release. For these two pages, `resources/read` sets
 `ttlMs` to 86,400,000 so hosts can reuse the HTML for 24 hours. Each revision gets a new
 `chart-vN.html` or `trace-vN.html` URI. Tool results have no such cache hint.
@@ -376,7 +376,7 @@ takes no cursor of its own, because a host draws every call of it (OUT-3 in
 view (`mcp-apps/src/trace/model.ts`) draws the spans in SigNoz's tree order and levels;
 `tests/e2e/tests/test_render_trace.py` checks the fields it reads against the pinned release.
 
-`signoz_render_panel` (`internal/handler/tools/panels.go`) draws one panel of a saved dashboard.
+`signoz_query_dashboard_panel` (`internal/handler/tools/panels.go`) draws one panel of a saved dashboard.
 It reads the dashboard, builds the `query_range` request the SigNoz UI sends for that panel, and
 runs it through the handler of `signoz_execute_builder_query`, so the same result bounds, notes,
 and error texts apply. The request follows the panel's kind (request type, table merging, gap
@@ -392,7 +392,7 @@ saved columns and the fields that name each record, as the SigNoz UI applies the
 query (the request asks for whole records), and are bounded with the helpers of
 `signoz_get_trace_details` (`cutLongValues`, its 40,000-character budget, measured on the finished
 result). The result's `pagination` says how many rows came back and the offset of the next ones.
-`tests/e2e/tests/test_render_panel.py` checks the request against the pinned release.
+`tests/e2e/tests/test_query_dashboard_panel.py` checks the request against the pinned release.
 
 Over stateless HTTP a request carries the client's capabilities only on protocol version
 `2026-07-28` and later. A client on an older version declared them in an `initialize` that later

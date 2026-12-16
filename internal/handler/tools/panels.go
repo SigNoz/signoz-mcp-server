@@ -22,19 +22,19 @@ import (
 )
 
 const (
-	renderPanelToolName = "signoz_render_panel"
+	queryPanelToolName = "signoz_query_dashboard_panel"
 
 	// panelDefaultRange is the window when neither the call, the panel, nor the
 	// dashboard gives one. It is the default of the query tools.
 	panelDefaultRange = "1h"
 
-	renderPanelDashboardIDParamDescription = "Dashboard id from signoz_list_dashboards."
+	queryPanelDashboardIDParamDescription = "Dashboard id from signoz_list_dashboards."
 
-	renderPanelPanelParamDescription = "The panel to draw: its id (its key under spec.panels in signoz_get_dashboard) or its exact title. Time series, area chart, bar chart, number, table, top list, pie chart, and list panels of logs or traces are drawn. When nothing matches, the error lists the dashboard's panels."
+	queryPanelPanelParamDescription = "The panel to draw: its id (its key under spec.panels in signoz_get_dashboard) or its exact title. Time series, area chart, bar chart, number, table, top list, pie chart, and list panels of logs or traces are drawn. When nothing matches, the error lists the dashboard's panels."
 
-	renderPanelVariablesParamDescription = "Values for the dashboard's variables, keyed by the name the dashboard gives each variable (spec.variables[].spec.name, the $name its queries use), which is often not the attribute it filters. Pass a string, number, or boolean, or an array to select several values. In builder filters, multiple values require IN or NOT IN. Omit a variable to use its saved selection. For service.name IN $service, pass {\"service\": \"checkout\"}."
+	queryPanelVariablesParamDescription = "Values for the dashboard's variables, keyed by the name the dashboard gives each variable (spec.variables[].spec.name, the $name its queries use), which is often not the attribute it filters. Pass a string, number, or boolean, or an array to select several values. In builder filters, multiple values require IN or NOT IN. Omit a variable to use its saved selection. For service.name IN $service, pass {\"service\": \"checkout\"}."
 
-	renderPanelTimeRangeDefault = "Defaults to the panel's own saved range when it has one, then the dashboard's, then 1h."
+	queryPanelTimeRangeDefault = "Defaults to the panel's own saved range when it has one, then the dashboard's, then 1h."
 
 	panelUnknownReferenceMarker = "panel filter refers to a variable with no value in the request"
 
@@ -185,7 +185,7 @@ type panelResultPanel struct {
 	Options     json.RawMessage `json:"options,omitempty"`
 }
 
-// panelResult is the result of signoz_render_panel: what was drawn, the
+// panelResult is the result of signoz_query_dashboard_panel: what was drawn, the
 // request that ran, and SigNoz's answer to it as returned.
 type panelResult struct {
 	Dashboard panelResultDashboard `json:"dashboard"`
@@ -210,32 +210,32 @@ type panelRowPagination struct {
 	FirstRowOmittedFields int `json:"firstRowOmittedFields,omitempty"`
 }
 
-// RegisterPanelHandlers registers signoz_render_panel, which draws one panel
+// RegisterPanelHandlers registers signoz_query_dashboard_panel, which draws one panel
 // of a saved dashboard with the chart view of signoz_render_chart.
 func (h *Handler) RegisterPanelHandlers(s *mcp.Server) {
 	h.logger.Debug("Registering panel handlers")
 
-	renderPanelTool := mcp.NewTool(renderPanelToolName,
+	queryPanelTool := mcp.NewTool(queryPanelToolName,
 		withReadOnlyToolAnnotations(),
 		mcp.WithMeta(mcpapps.ToolMeta(mcpapps.ChartResourceURI)),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
 		mcp.WithDescription(
 			"Use this only when the user asks to see, show, or render a panel of a saved SigNoz dashboard. It runs the panel's saved query over the panel's time range, with the dashboard's variables filled in, and returns the panel, the request that ran, and SigNoz's result. A client that supports MCP Apps draws it for the user as the panel's type asks: lines, areas, or bars over time, a number, a bar per row, a donut, a table, or a list panel's log or span rows. "+chartShownRule+" To list a dashboard's panels or read their definitions, call signoz_get_dashboard. To chart a query that no panel saves, call signoz_render_chart."),
-		mcp.WithString("dashboardId", mcp.Required(), mcp.Description(renderPanelDashboardIDParamDescription)),
-		mcp.WithString("panel", mcp.Required(), mcp.Description(renderPanelPanelParamDescription)),
-		mcp.WithObject("variables", openObject(), mcp.Description(renderPanelVariablesParamDescription)),
-		mcp.WithString("timeRange", mcp.Description(timeRangeParamDescription(renderPanelTimeRangeDefault))),
+		mcp.WithString("dashboardId", mcp.Required(), mcp.Description(queryPanelDashboardIDParamDescription)),
+		mcp.WithString("panel", mcp.Required(), mcp.Description(queryPanelPanelParamDescription)),
+		mcp.WithObject("variables", openObject(), mcp.Description(queryPanelVariablesParamDescription)),
+		mcp.WithString("timeRange", mcp.Description(timeRangeParamDescription(queryPanelTimeRangeDefault))),
 		mcp.WithString("start", intOrStringType(), mcp.Description(startParamDescription)),
 		mcp.WithString("end", intOrStringType(), mcp.Description(endParamDescription)),
 	)
 
-	h.addTool(s, renderPanelTool, h.handleRenderPanel)
+	h.addTool(s, queryPanelTool, h.handleQueryPanel)
 }
 
-// handleRenderPanel builds the query_range request the SigNoz UI sends for a
+// handleQueryPanel builds the query_range request the SigNoz UI sends for a
 // saved panel, runs it as signoz_execute_builder_query would, and returns
 // SigNoz's result beside the panel it belongs to.
-func (h *Handler) handleRenderPanel(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+func (h *Handler) handleQueryPanel(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	args, errResult := requireArgsMap(req.Params.Arguments)
 	if errResult != nil {
 		return errResult, nil
@@ -253,7 +253,7 @@ func (h *Handler) handleRenderPanel(ctx context.Context, req mcp.CallToolRequest
 		return errResult, nil
 	}
 
-	h.logger.DebugContext(ctx, "Tool called: signoz_render_panel", slog.String("dashboardId", dashboardID))
+	h.logger.DebugContext(ctx, "Tool called: signoz_query_dashboard_panel", slog.String("dashboardId", dashboardID))
 	client, base, clientErr := h.getResourceClient(ctx)
 	if clientErr != nil {
 		return clientErr, nil
@@ -346,7 +346,7 @@ func (h *Handler) handleRenderPanel(ctx context.Context, req mcp.CallToolRequest
 	if err != nil || inner == nil || inner.IsError {
 		return inner, err
 	}
-	h.warnUnchartableResult(ctx, renderPanelToolName, drawing.requestType, inner)
+	h.warnUnchartableResult(ctx, queryPanelToolName, drawing.requestType, inner)
 
 	envelope, innerNotes := splitResultBlocks(inner)
 	// The handler filled in limits and orders; the result shows the request as it ran.

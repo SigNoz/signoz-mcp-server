@@ -23,9 +23,9 @@ import (
 
 // The three tools that draw an MCP Apps view, and the routing line the
 // instructions add for a client that declared it draws views.
-var renderToolNames = []string{"signoz_render_chart", "signoz_render_panel", "signoz_render_trace"}
+var renderToolNames = []string{"signoz_render_chart", "signoz_query_dashboard_panel", "signoz_render_trace"}
 
-const viewRoutingHint = "- Draw a chart: signoz_render_chart; a dashboard's panel: signoz_render_panel; a trace waterfall: signoz_render_trace."
+const viewRoutingHint = "- Draw a chart: signoz_render_chart; a panel: signoz_query_dashboard_panel; a trace waterfall: signoz_render_trace."
 
 // appsExtension is a capabilities object that declares the MCP Apps extension
 // with these settings.

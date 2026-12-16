@@ -48,7 +48,7 @@ var chartQueryTools = []string{
 // RegisterChartHandlers registers signoz_render_chart and the MCP Apps view
 // that draws its result. Only the render tools link the view: a host mounts
 // it on every call of a linked tool, so the query tools stay unlinked and an
-// agent asks for a chart by calling this one, or signoz_render_panel for a
+// agent asks for a chart by calling this one, or signoz_query_dashboard_panel for a
 // saved panel.
 func (h *Handler) RegisterChartHandlers(s *mcp.Server) {
 	h.logger.Debug("Registering chart handlers")
@@ -71,7 +71,7 @@ func (h *Handler) RegisterChartHandlers(s *mcp.Server) {
 	chartView := mcp.NewResource(
 		mcpapps.ChartResourceURI,
 		"SigNoz Chart View",
-		mcp.WithResourceDescription("HTML view that an MCP Apps host draws for a signoz_render_chart or signoz_render_panel result. A host loads it by itself; an agent has no reason to read it."),
+		mcp.WithResourceDescription("HTML view that an MCP Apps host draws for a signoz_render_chart or signoz_query_dashboard_panel result. A host loads it by itself; an agent has no reason to read it."),
 		mcp.WithMIMEType(mcpapps.ResourceMIMEType),
 		mcp.WithResourceSize(int64(len(mcpapps.ChartHTML))),
 		// On the listing too, so a host can review the policy without fetching the page.

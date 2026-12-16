@@ -410,7 +410,7 @@ legacy implementation-specific wording or error codes.
 
 ### MCP Apps
 
-The server supports [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview) (extension `io.modelcontextprotocol/ui`). `signoz_render_chart` and `signoz_render_panel` link a chart view, `ui://signoz/chart-v5.html`, and `signoz_render_trace` links a trace waterfall view, `ui://signoz/trace-v1.html`. A supporting host draws them in the conversation: Claude, Claude Desktop, ChatGPT, VS Code GitHub Copilot, Cursor, Goose, and the others in the [extension support matrix](https://modelcontextprotocol.io/extensions/client-matrix).
+The server supports [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview) (extension `io.modelcontextprotocol/ui`). `signoz_render_chart` and `signoz_query_dashboard_panel` link a chart view, `ui://signoz/chart-v5.html`, and `signoz_render_trace` links a trace waterfall view, `ui://signoz/trace-v1.html`. A supporting host draws them in the conversation: Claude, Claude Desktop, ChatGPT, VS Code GitHub Copilot, Cursor, Goose, and the others in the [extension support matrix](https://modelcontextprotocol.io/extensions/client-matrix).
 
 - Each view is one HTML page embedded in the server binary. It loads nothing from the network and declares no origins, so a host can apply its strictest content security policy.
 - A view draws the arguments and the result of the one tool call the host hands it. It makes no network request and calls no server tool, so it shows the same numbers the model received. In the chart view, dragging across a time chart zooms every chart of the view to that range within those numbers; it runs no query. The one thing the chart view asks of the host is to enter or leave full screen, and it offers that control only when the host lists the display mode it would switch to. The trace view asks the host for nothing. Neither view loads the host's font CSS, which can fetch fonts; each uses the host's font family by name, with local fallbacks.
@@ -422,7 +422,7 @@ The server supports [MCP Apps](https://modelcontextprotocol.io/extensions/apps/o
   - Because tools/list and `server/discover` vary by request, both carry `cacheScope: "private"`.
 - Any client can call the three tools, listed or not. A client without MCP Apps gets the same tool result and draws nothing. When such a client declares its capabilities, the result carries a note telling the model that no chart or waterfall is shown. A stateless HTTP request on a protocol version before `2026-07-28` carries no capabilities, so those results carry no note.
 - The model cannot see whether the host drew the view, and a host with a chart tool of its own can draw the same data a second time. The descriptions of the three render tools tell the model to treat the drawing as shown and not to draw it again, unless a note in the result says the client shows none or the user says none appeared.
-- Only `signoz_render_chart`, `signoz_render_panel`, and `signoz_render_trace` link a view. A host mounts a view on every call of a linked tool, so the query tools and `signoz_get_trace_details` stay unlinked and ordinary investigations add no drawings.
+- Only `signoz_render_chart`, `signoz_query_dashboard_panel`, and `signoz_render_trace` link a view. A host mounts a view on every call of a linked tool, so the query tools and `signoz_get_trace_details` stay unlinked and ordinary investigations add no drawings.
 
 The views' sources are in [`mcp-apps/`](mcp-apps/README.md); `make apps` rebuilds the embedded copies.
 
@@ -507,7 +507,7 @@ HTTP mode exposes unauthenticated probe endpoints. New Kubernetes deployments sh
 | `signoz_test_ai_attribute_mapping` | Run sample spans through the AI attribute mappings without saving anything |
 | `signoz_execute_builder_query` | Query Builder v5 requests the dedicated tools cannot express |
 | `signoz_render_chart` | Chart a time series or show a scalar result as a number, bars, or a table |
-| `signoz_render_panel` | Run one panel of a saved dashboard; MCP Apps clients draw it as the panel's type asks |
+| `signoz_query_dashboard_panel` | Run one panel of a saved dashboard; MCP Apps clients draw it as the panel's type asks |
 | `signoz_render_trace` | Show one known trace; MCP Apps clients draw it as a waterfall of its spans |
 | `signoz_list_notification_channels` | List channel IDs, names, and display names without provider settings |
 | `signoz_get_notification_channel` | Get all provider-specific settings for one channel by ID |
@@ -560,7 +560,7 @@ Docs tools use the same authentication path as other MCP tools.
 | `signoz://view/examples` | Saved-view payloads from the SigNoz OpenAPI spec for logs, traces, metrics, audit, and Cost Meter, plus a replacement body |
 | `signoz://docs/sitemap` | Indexed official-doc catalog and page URLs |
 
-`ui://signoz/chart-v5.html` and `ui://signoz/trace-v1.html` are also listed. They are the pages an [MCP Apps](#mcp-apps) host draws for `signoz_render_chart` and `signoz_render_panel`, and for `signoz_render_trace`, not guides for agents.
+`ui://signoz/chart-v5.html` and `ui://signoz/trace-v1.html` are also listed. They are the pages an [MCP Apps](#mcp-apps) host draws for `signoz_render_chart` and `signoz_query_dashboard_panel`, and for `signoz_render_trace`, not guides for agents.
 
 ### Resource Template Migration
 
@@ -1038,7 +1038,7 @@ Charts a metric, a log count, or a span statistic: over time, as one total, or a
 - **A scalar result**: the shape of the result picks the form, and no parameter overrides it. One row without groups is up to four headline numbers. Groups with one value each are one bar per group, in the order SigNoz returned them, for the first 20 rows; the data table holds up to 200. Anything else is a table, including groups with a negative value and queries that SigNoz merged with `formatOptions.formatTableResultForUI`. Several queries or a formula draw one section per query
 - **Units**: an aggregate of `duration_nano` is shown as a duration; other values are plain numbers, because results carry no unit
 
-#### `signoz_render_panel`
+#### `signoz_query_dashboard_panel`
 
 Runs one panel of a saved dashboard and returns its result, so a user can see a panel without opening SigNoz. It builds the request the SigNoz UI sends for the panel: the panel's saved query, the request type of its kind, and the dashboard's variables. Hosts that support [MCP Apps](#mcp-apps) also draw the result with the chart view. Use it only when the user asks to see a saved panel; `signoz_get_dashboard` lists a dashboard's panels and their definitions, and `signoz_render_chart` charts a query that no panel saves.
 
