@@ -113,9 +113,11 @@ renders text as markdown and does not fold replayed history.
   (`server:`/`client:` plus id), the span kinds (`getAiSpanKind`: tool, then agent, then LLM),
   the input-token count with cache counted once (`getTotalInputTokens`), and the empty states'
   words.
-- By turn: a turn starts at a card whose new input holds the user's words (a user message with
-  more than tool results), once the turn before has a prompt or a model call, so an agent span
-  with no messages joins the first turn. The prompt (and system messages sent with it) is lifted
+- By turn: a turn starts at a card whose new input holds user's words (a user message with
+  more than tool results) not lifted as a prompt before, once the turn before has a prompt or a
+  model call, so an agent span with no messages joins the first turn. Changed after review: a
+  call whose input does not repeat the earlier one from its first message (a system message with
+  the time in it) sent the same question again and split one question into several turns. The prompt (and system messages sent with it) is lifted
   out of its card. The answer is the turn's last LLM call whose output is text with no tool call;
   the cards before it are the work, behind a closed `details` that counts model calls, tool
   calls, agent spans, and errors. With no answer, the work starts open.
@@ -127,7 +129,10 @@ renders text as markdown and does not fold replayed history.
 - Tool calls: each call shows its result from wherever the conversation recorded it, and a tool
   span that only repeats a call shown earlier and returns its result is drawn on the call ("ran
   in execute_tool lookup_order, 120 ms", its error). Where the result was, a line says it is
-  shown with its call, unless it reads differently, when it stays.
+  shown with its call, unless it reads differently, when it stays. SigNoz's tool formatter
+  leaves the id out when a tool span has no `gen_ai.tool.call.id`; such a span's one call and one
+  result go together, and a call without an id never says its result is missing (found in
+  review: it said so above its own result).
 - Totals on top from the summary's `ai` (whole trace), else added up from the spans shown and
   labeled so; models from the spans shown.
 - Untrusted text: `textContent` only, no markdown. A blob, file, or URI part is named in words
@@ -168,10 +173,11 @@ Claude Opus 5.5 in Claude Code, 2026-12-16.
   totals, a span without its messages, a message without its role, a part without its type).
   Undoing the payload flattening, the shorter refetch, or the drift WARN each fails a named test.
   `trace_details_test.go` is unedited and passes.
-- View: 11 model tests in `src/thread/model.test.ts` (turns, replay folding and its no-match
+- View: 13 model tests in `src/thread/model.test.ts` (turns, replay folding and its no-match
   case, call and result pairing across spans, a result that reads differently, a lone tool span,
-  card facts and totals with and without `ai`, long text and JSON, markup and media as words,
-  card notes, the failure states, and the captured result). 9 browser cases in
+  a tool span whose call has no id, a prompt sent again under a changed system message, card
+  facts and totals with and without `ai`, long text and JSON, markup and media as words, card
+  notes, the failure states, and the captured result). 9 browser cases in
   `browser/thread.test.ts`, each at 700 px light and 360 px dark: the turns, a tool call with its
   result and run, the captured result, totals and a long answer opened with Enter, a hostile
   message (`<img onerror>`, a markdown image, an anchor, a `uri` and a `blob` part: no `img`, `a`,
@@ -248,6 +254,11 @@ Implemented and verified on branch `feat/mcp-apps-thread-view`; the status becom
 `signoz_get_trace_details` is unchanged, and so are the chart and trace pages. SigNoz/agent-skills
 needs no companion change, since no existing tool, parameter, or payload changed; a skill may
 later teach the new tool.
+
+Not verified against SigNoz: the e2e suite does not pin the span cost attribute or
+`summary.ai.totalCost` (a fresh SigNoz records no cost), the cache and reasoning token
+attributes, a failing span, non-empty `formatterWarnings`, or parts other than text,
+`tool_call`, and `tool_call_response`; the view reads each as SigNoz's types at the pin name it.
 
 Open: replayed history fills most of a result, so a long agent session draws only its first 10
 to 15 spans; folding the replay on the server would fit many more and is a follow-up that changes
