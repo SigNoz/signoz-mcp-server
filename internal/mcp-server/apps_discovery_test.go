@@ -31,7 +31,7 @@ var (
 	drawOnlyToolNames = []string{"signoz_render_chart", "signoz_render_trace"}
 )
 
-const viewRoutingHint = "- Draw a chart: signoz_render_chart; a panel: signoz_query_dashboard_panel; a trace waterfall: signoz_render_trace."
+const viewRoutingHint = "- Draw a chart: signoz_render_chart."
 
 // appsExtension is a capabilities object that declares the MCP Apps extension
 // with these settings.
@@ -301,10 +301,10 @@ func assertInstructionsFor(t *testing.T, state mcpapps.Discovery, got string) {
 	if !strings.Contains(got, viewRoutingHint+"\n") {
 		t.Errorf("instructions for a confirmed client lack the routing line %q", viewRoutingHint)
 	}
-	for _, name := range viewToolNames {
-		if !strings.Contains(got, name) {
-			t.Errorf("instructions for a confirmed client do not name %s", name)
-		}
+	// Only the deep-link sentence gives way: the variant is the base text with it cut and the line added.
+	want := strings.Replace(instructions.ServerInstructions, "Resource results include SigNoz deep links. ", "", 1)
+	if without := strings.Replace(got, viewRoutingHint+"\n", "", 1); without != want {
+		t.Errorf("instructions for a confirmed client differ from the base text by more than the routing line and the deep-link sentence (%d bytes, want %d)", len(without), len(want))
 	}
 }
 

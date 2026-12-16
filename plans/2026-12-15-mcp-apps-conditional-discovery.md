@@ -247,6 +247,26 @@ discovery:
   `testdata/query_panel_dashboard.json`, `tests/e2e/tests/test_query_dashboard_panel.py`. The
   built pages do not change: they name the tool only in comments.
 
+### 2026-12-16 — Only the deep-link sentence gives way; the line routes the chart tool
+
+- Decision (maintainer): the confirmed variant keeps "Keys vary by workspace/signal; logs may
+  lack standard resource fields." and removes only "Resource results include SigNoz deep
+  links." The routing line becomes `- Draw a chart: signoz_render_chart.` Confirmed variant
+  4,084 bytes (+37, -44), base 4,091. This replaces the two cuts and the three-tool line of the
+  decisions above.
+- Rationale: the two evaluations tested the deep-link cut directly ("give me the link" returned
+  the tool's link verbatim in 12 of 12 head sessions), but the resource-field cut only on a
+  backend whose logs always carry `service.name`, so its effect on a workspace whose logs lack
+  standard resource fields was never measured. With one cut, 49 bytes are free and the
+  three-tool line is 116.
+- Why the chart clause is the one kept: it is the only clause the evaluations showed doing
+  anything. With a competing host chart tool, chart prompts on demand were 9 of 9 with the line
+  against 7 of 9 without, and 9 of 9 against 6 of 9 on `claude-opus-5-5`. Panel prompts passed
+  9 of 9 on demand with no routing line (the unknown arm), and trace prompts 3 of 3 on `main`,
+  which has none.
+- SUR-11: the panel and trace tools have no route in the instructions for any client, as on
+  `main`. The exception recorded above covers them.
+
 ## Reference Links
 
 - [MCP tools, 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/server/tools)

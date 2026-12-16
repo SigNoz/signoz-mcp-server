@@ -311,8 +311,9 @@ Discovery follows what the client behind each request declared, read from
 `capabilities.extensions["io.modelcontextprotocol/ui"].mimeTypes` by `mcpapps.DiscoveryFrom` and
 applied by `appsDiscoveryMiddleware` in `internal/mcp-server/server.go`. A confirmed client (the
 list holds `text/html;profile=mcp-app`) gets `instructions.AppsServerInstructions`, which adds a
-routing line for the three tools that link a view. A client that declared no support
-(capabilities without the extension, or a list of strings without the view type) does not see
+routing line for `signoz_render_chart` and drops one sentence to fit it. A client that declared
+no support (capabilities without the extension, or a list of strings without the view type) does
+not see
 the two that only draw, `signoz_render_chart` and `signoz_render_trace`, in tools/list
 (`tools.DrawsOnly`): the query tools and `signoz_get_trace_details` return the same data. It
 keeps `signoz_query_dashboard_panel`, because no other tool runs a saved panel. Every other

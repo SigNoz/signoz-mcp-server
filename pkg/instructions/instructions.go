@@ -50,14 +50,13 @@ const ServerInstructions = `SigNoz tools query the user's metrics, logs, traces,
 `
 
 // AppsServerInstructions is ServerInstructions for a client that declared it
-// draws MCP Apps views: one more routing line, with two sentences removed so
+// draws MCP Apps views: one more routing line, with one sentence removed so
 // the text stays within the 4,096 bytes clients keep.
 var AppsServerInstructions = withViewRouting(ServerInstructions)
 
-const viewRoutingLine = "- Draw a chart: signoz_render_chart; a panel: signoz_query_dashboard_panel; a trace waterfall: signoz_render_trace.\n"
+const viewRoutingLine = "- Draw a chart: signoz_render_chart.\n"
 
 func withViewRouting(text string) string {
-	text = replaceOnce(text, "Keys vary by workspace/signal; logs may lack standard resource fields. ", "")
 	text = replaceOnce(text, "Resource results include SigNoz deep links. ", "")
 	const lastRoute = "- If the question names no signal"
 	return replaceOnce(text, lastRoute, viewRoutingLine+lastRoute)
