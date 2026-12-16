@@ -57,10 +57,79 @@ GitHub does not reliably make custom-protocol links like `cursor://` and `vscode
 
 Use the documentation page for one-click install buttons:
 
-- [Open one-click install links for Grok Build](https://signoz.io/docs/ai/signoz-mcp-server/#install-in-one-click)
-- [Open one-click install links for VS Code](https://signoz.io/docs/ai/signoz-mcp-server/#install-in-one-click-1)
+- [Open one-click install links for VS Code](https://signoz.io/docs/ai/signoz-mcp-server/#install-in-one-click)
+- [Open one-click install links for Grok Build](https://signoz.io/docs/ai/signoz-mcp-server/#install-in-one-click-1)
 
 If you prefer, use the manual configuration examples below in this README.
+
+### Claude Code
+
+Run this command to add the hosted SigNoz MCP server:
+
+```bash
+claude mcp add --scope user --transport http signoz https://mcp.<region>.signoz.cloud/mcp
+```
+
+After configuring the MCP server, authenticate in a terminal:
+
+```bash
+claude /mcp
+```
+
+Select the `signoz` server and complete the authentication flow.
+
+### VS Code / GitHub Copilot
+
+#### Manual Configuration
+
+Add this configuration to `.vscode/mcp.json`:
+
+```json
+{
+  "servers": {
+    "signoz": {
+      "type": "http",
+      "url": "https://mcp.<region>.signoz.cloud/mcp"
+    }
+  }
+}
+```
+
+Need help? See the [VS Code MCP docs](https://code.visualstudio.com/docs/copilot/chat/mcp-servers).
+
+### OpenAI Codex
+
+Run this command to add the hosted SigNoz MCP server:
+
+```bash
+codex mcp add signoz --url https://mcp.<region>.signoz.cloud/mcp
+```
+
+Or add this configuration to `config.toml`:
+
+```toml
+[mcp_servers.signoz]
+url = "https://mcp.<region>.signoz.cloud/mcp"
+```
+
+After adding the server, authenticate:
+
+```bash
+codex mcp login signoz
+```
+
+Then run `/mcp` inside Codex to verify the connection.
+
+### Claude Desktop
+
+Add SigNoz Cloud as a custom connector in Claude Desktop or on claude.ai:
+
+1. Select **Customize** in the sidebar, then **Connectors**.
+2. Click **+ Add**, then **Add custom connector**.
+3. Enter your SigNoz MCP URL, `https://mcp.<region>.signoz.cloud/mcp`, click **Continue**, then click **Add**.
+4. Click **Connect** and complete the authentication flow.
+
+On Team and Enterprise plans, an owner adds the connector under **Organization settings → Connectors → Add → Custom → Web**, and members then click **Connect** next to it in **Customize → Connectors**.
 
 ### Grok Build (formerly Cursor)
 
@@ -118,75 +187,6 @@ Verify the connection with:
 grok mcp list
 grok mcp doctor
 ```
-
-### VS Code / GitHub Copilot
-
-#### Manual Configuration
-
-Add this configuration to `.vscode/mcp.json`:
-
-```json
-{
-  "servers": {
-    "signoz": {
-      "type": "http",
-      "url": "https://mcp.<region>.signoz.cloud/mcp"
-    }
-  }
-}
-```
-
-Need help? See the [VS Code MCP docs](https://code.visualstudio.com/docs/copilot/chat/mcp-servers).
-
-### Claude Desktop
-
-Add SigNoz Cloud as a custom connector in Claude Desktop or on claude.ai:
-
-1. Select **Customize** in the sidebar, then **Connectors**.
-2. Click **+ Add**, then **Add custom connector**.
-3. Enter your SigNoz MCP URL, `https://mcp.<region>.signoz.cloud/mcp`, click **Continue**, then click **Add**.
-4. Click **Connect** and complete the authentication flow.
-
-On Team and Enterprise plans, an owner adds the connector under **Organization settings → Connectors → Add → Custom → Web**, and members then click **Connect** next to it in **Customize → Connectors**.
-
-### Claude Code
-
-Run this command to add the hosted SigNoz MCP server:
-
-```bash
-claude mcp add --scope user --transport http signoz https://mcp.<region>.signoz.cloud/mcp
-```
-
-After configuring the MCP server, authenticate in a terminal:
-
-```bash
-claude /mcp
-```
-
-Select the `signoz` server and complete the authentication flow.
-
-### OpenAI Codex
-
-Run this command to add the hosted SigNoz MCP server:
-
-```bash
-codex mcp add signoz --url https://mcp.<region>.signoz.cloud/mcp
-```
-
-Or add this configuration to `config.toml`:
-
-```toml
-[mcp_servers.signoz]
-url = "https://mcp.<region>.signoz.cloud/mcp"
-```
-
-After adding the server, authenticate:
-
-```bash
-codex mcp login signoz
-```
-
-Then run `/mcp` inside Codex to verify the connection.
 
 ### SigNoz Cloud Authentication
 
