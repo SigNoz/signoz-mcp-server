@@ -8570,9 +8570,9 @@
         {
           "_meta": {
             "ui": {
-              "resourceUri": "ui://signoz/chart-v6.html"
+              "resourceUri": "ui://signoz/chart-v1.html"
             },
-            "ui/resourceUri": "ui://signoz/chart-v6.html"
+            "ui/resourceUri": "ui://signoz/chart-v1.html"
           },
           "annotations": {
             "destructiveHint": false,
@@ -8618,9 +8618,9 @@
         {
           "_meta": {
             "ui": {
-              "resourceUri": "ui://signoz/chart-v6.html"
+              "resourceUri": "ui://signoz/chart-v1.html"
             },
-            "ui/resourceUri": "ui://signoz/chart-v6.html"
+            "ui/resourceUri": "ui://signoz/chart-v1.html"
           },
           "annotations": {
             "destructiveHint": false,
@@ -8678,9 +8678,9 @@
         {
           "_meta": {
             "ui": {
-              "resourceUri": "ui://signoz/trace-v2.html"
+              "resourceUri": "ui://signoz/trace-v1.html"
             },
-            "ui/resourceUri": "ui://signoz/trace-v2.html"
+            "ui/resourceUri": "ui://signoz/trace-v1.html"
           },
           "annotations": {
             "destructiveHint": false,

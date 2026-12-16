@@ -191,7 +191,7 @@
           "mimeType": "text/html;profile=mcp-app",
           "name": "SigNoz Chart View",
           "size": 811199,
-          "uri": "ui://signoz/chart-v6.html"
+          "uri": "ui://signoz/chart-v1.html"
         },
         {
           "description": "Use this resource when an MCP client needs the indexed official SigNoz documentation catalog and page URLs. Use signoz_search_docs for topical discovery and signoz_fetch_doc for page content.",
@@ -213,7 +213,7 @@
           "mimeType": "text/html;profile=mcp-app",
           "name": "SigNoz Trace View",
           "size": 714555,
-          "uri": "ui://signoz/trace-v2.html"
+          "uri": "ui://signoz/trace-v1.html"
         },
         {
           "description": "Read this before writing Query Builder v5 JSON for traces or filtering on unfamiliar trace fields. It explains filter syntax, field discovery, built-in span fields, row and aggregate queries, limits, ordering, timestamps, and examples for rows, single values, and time series.",

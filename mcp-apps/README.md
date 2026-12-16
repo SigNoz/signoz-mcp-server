@@ -4,8 +4,8 @@ Sources of the HTML views the SigNoz MCP server ships for [MCP Apps](https://mod
 
 | View | Resource | Drawn for |
 |---|---|---|
-| Chart | `ui://signoz/chart-v6.html` | `signoz_render_chart`, `signoz_render_panel` |
-| Trace | `ui://signoz/trace-v2.html` | `signoz_render_trace` |
+| Chart | `ui://signoz/chart-v1.html` | `signoz_render_chart`, `signoz_render_panel` |
+| Trace | `ui://signoz/trace-v1.html` | `signoz_render_trace` |
 
 ## Build
 
@@ -55,7 +55,7 @@ The tests drive Chrome with `playwright-core`, which downloads no browser. They 
 
 - A view draws only what the tool result holds. It does not call the server.
 - Text from arguments and results goes into the page with `textContent`, never as markup.
-- A host may cache a view by its URI. Every change to a page ships under its next version (`chart-v7.html` after `chart-v6.html`, `trace-v3.html` after `trace-v2.html`): raise `ChartResourceURI` or `TraceResourceURI` in `internal/mcpapps/apps.go` in the same change. A change to `src/shared/` or `src/chart/format.ts` changes both pages.
+- A host may cache a view by its URI for 24 hours, so a page a release shipped never changes under its URI. The first change to a page after a release that carried it raises its version (`chart-v2.html` after `chart-v1.html`): raise `ChartResourceURI` or `TraceResourceURI` in `internal/mcpapps/apps.go` in that change. Later changes before the next release keep that version, so a release raises a page's version once at most. A change to `src/shared/` or `src/chart/format.ts` changes both pages. While you develop, a host that drew an earlier build may keep its copy until its cache clears.
 - When a view reads a new field of the result, add it to `tests/e2e/tests/test_render_chart.py`, to `test_render_panel.py` for a field of a saved panel, or to `test_render_trace.py` for a field of a span. The view cannot report a field SigNoz renamed; those suites are what fail.
 
 ## Preview in a host

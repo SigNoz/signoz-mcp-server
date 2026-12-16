@@ -410,7 +410,7 @@ legacy implementation-specific wording or error codes.
 
 ### MCP Apps
 
-The server supports [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview) (extension `io.modelcontextprotocol/ui`). `signoz_render_chart` and `signoz_render_panel` link a chart view, `ui://signoz/chart-v6.html`, and `signoz_render_trace` links a trace waterfall view, `ui://signoz/trace-v2.html`. A supporting host draws them in the conversation: Claude, Claude Desktop, ChatGPT, VS Code GitHub Copilot, Cursor, Goose, and the others in the [extension support matrix](https://modelcontextprotocol.io/extensions/client-matrix).
+The server supports [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview) (extension `io.modelcontextprotocol/ui`). `signoz_render_chart` and `signoz_render_panel` link a chart view, `ui://signoz/chart-v1.html`, and `signoz_render_trace` links a trace waterfall view, `ui://signoz/trace-v1.html`. A supporting host draws them in the conversation: Claude, Claude Desktop, ChatGPT, VS Code GitHub Copilot, Cursor, Goose, and the others in the [extension support matrix](https://modelcontextprotocol.io/extensions/client-matrix).
 
 - Each view is one HTML page embedded in the server binary. It loads nothing from the network and declares no origins, so a host can apply its strictest content security policy.
 - A view draws the arguments and the result of the one tool call the host hands it. It makes no network request and calls no server tool, so it shows the same numbers the model received. In the chart view, dragging across a time chart zooms every chart of the view to that range within those numbers; it runs no query. The one thing the chart view asks of the host is to enter or leave full screen, and it offers that control only when the host lists the display mode it would switch to. The trace view asks the host for nothing. Neither view loads the host's font CSS, which can fetch fonts; each uses the host's font family by name, with local fallbacks.
@@ -555,7 +555,7 @@ Docs tools use the same authentication path as other MCP tools.
 | `signoz://view/examples` | Saved-view payloads from the SigNoz OpenAPI spec for logs, traces, metrics, audit, and Cost Meter, plus a replacement body |
 | `signoz://docs/sitemap` | Indexed official-doc catalog and page URLs |
 
-`ui://signoz/chart-v6.html` and `ui://signoz/trace-v2.html` are also listed. They are the pages an [MCP Apps](#mcp-apps) host draws for `signoz_render_chart` and `signoz_render_panel`, and for `signoz_render_trace`, not guides for agents.
+`ui://signoz/chart-v1.html` and `ui://signoz/trace-v1.html` are also listed. They are the pages an [MCP Apps](#mcp-apps) host draws for `signoz_render_chart` and `signoz_render_panel`, and for `signoz_render_trace`, not guides for agents.
 
 ### Resource Template Migration
 

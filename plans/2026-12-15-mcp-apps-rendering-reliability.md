@@ -141,6 +141,16 @@ reproduced in headless Chrome against the pages built at `672270b6`:
 - Decision: `ui://signoz/chart-v6.html` and `ui://signoz/trace-v2.html`.
 - Rationale: a host may cache a page by URI for 24 hours; both pages changed.
 
+### 2026-12-16 — page versions count from a release
+
+- Decision: both pages are `ui://signoz/chart-v1.html` and `ui://signoz/trace-v1.html`, replacing
+  the decision above, and `main`'s `chart-v5.html`. A page's version now rises once per release
+  that changes it, not once per change (`mcp-apps/README.md`, `internal/mcpapps/apps.go`).
+- Rationale: maintainer review. No release has carried a page (`v1.1.1` holds none), so no host
+  outside development has cached one and five chart versions named nothing a user could have.
+- Cost: a host that drew a development build under `chart-v1.html` or `trace-v1.html` may draw
+  that copy for up to 24 hours.
+
 ## Reference Links
 
 - `plans/2026-12-14-mcp-apps-trace-waterfall.md` (2026-12-15 highlights decision)

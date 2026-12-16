@@ -304,7 +304,7 @@ each view:
 - A tool with a view carries `_meta.ui.resourceUri`, and the flat `_meta["ui/resourceUri"]` that
   hosts from before the stable specification read.
 - Each view is a `ui://` resource with MIME type `text/html;profile=mcp-app`: the chart view
-  (`ui://signoz/chart-v6.html`) and the trace view (`ui://signoz/trace-v2.html`). Its listing and
+  (`ui://signoz/chart-v1.html`) and the trace view (`ui://signoz/trace-v1.html`). Its listing and
   its read contents carry `_meta.ui.csp` with no origins.
 
 `internal/mcpapps` holds these values and embeds the pages: a chart view and a trace waterfall
@@ -332,8 +332,8 @@ holds what both share): a chart with no canvas, entries it cannot read, a result
 after 20 seconds, highlights the server could not read, and an uncaught error. `tests/e2e/tests/` has
 `test_render_chart.py`, `test_render_panel.py`, and `test_render_trace.py`, which check the
 fields the views read against the pinned release. For these two pages, `resources/read` sets
-`ttlMs` to 86,400,000 so hosts can reuse the HTML for 24 hours. Each revision gets a new
-`chart-vN.html` or `trace-vN.html` URI. Tool results have no such cache hint.
+`ttlMs` to 86,400,000 so hosts can reuse the HTML for 24 hours. A release that changes a page
+ships it under a new `chart-vN.html` or `trace-vN.html` URI. Tool results have no such cache hint.
 
 `signoz_render_trace` (`internal/handler/tools/trace_render.go`) reads the trace detail routes
 that `signoz_get_trace_details` reads, through the same client functions and helpers
