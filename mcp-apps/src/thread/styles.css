@@ -98,6 +98,11 @@
 	cursor: pointer;
 }
 
+/* .role is a flex row, which drops a summary's disclosure marker. */
+.message.closed > summary {
+	display: list-item;
+}
+
 .work[open] > summary,
 .repeated[open] > summary,
 .thinking[open] > summary,

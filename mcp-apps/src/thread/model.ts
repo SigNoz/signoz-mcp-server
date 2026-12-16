@@ -543,7 +543,7 @@ function linkCalls(cards: Card[]): void {
 			looseResults[0].callName = looseCalls[0].name;
 			looseResults[0].shownWithCall = true;
 		}
-		const only =asked.length === 1 && asked[0].kind === "call" && asked[0].id !== "" ? asked[0] : null;
+		const only = asked.length === 1 && asked[0].kind === "call" && asked[0].id !== "" ? asked[0] : null;
 		const call = only ? calls.get(callKey(only.id, only.server)) : undefined;
 		if (card.kind === "tool" && only && call && card.repeated.length === 0 && answered.every((part) => part.kind === "result" && part.id === only.id && part.server === only.server)) {
 			card.merged = true;
