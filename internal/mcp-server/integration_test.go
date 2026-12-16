@@ -530,8 +530,10 @@ func TestIntegration_InitializeListAndReadResources(t *testing.T) {
 		t.Run(resource.URI, func(t *testing.T) {
 			// Guides are Markdown for agents; a ui:// resource is a page for an MCP Apps host.
 			wantMIME := "text/markdown"
+			wantTTLMs := 0
 			if strings.HasPrefix(resource.URI, "ui://") {
 				wantMIME = mcpapps.ResourceMIMEType
+				wantTTLMs = int((24 * time.Hour).Milliseconds())
 			}
 			if resource.MIMEType != wantMIME {
 				t.Errorf("resource MIME type = %q, want %s", resource.MIMEType, wantMIME)
@@ -549,6 +551,9 @@ func TestIntegration_InitializeListAndReadResources(t *testing.T) {
 			result, err := c.ReadResource(ctx, &mcp.ReadResourceParams{URI: resource.URI})
 			if err != nil {
 				t.Fatalf("ReadResource(%s) failed: %v", resource.URI, err)
+			}
+			if result.TTLMs != wantTTLMs {
+				t.Errorf("ReadResource(%s) ttlMs = %d, want %d", resource.URI, result.TTLMs, wantTTLMs)
 			}
 			if len(result.Contents) != 1 {
 				t.Fatalf("ReadResource(%s) returned %d content items, want 1", resource.URI, len(result.Contents))

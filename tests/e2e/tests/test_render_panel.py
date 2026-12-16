@@ -8,9 +8,11 @@ counts and checks that each way of resolving a variable returns the rows of the
 right one.
 """
 
+import copy
+
 from fixtures.mcpclient import MCPClient, assert_tool_ok
 from fixtures.results import first_block_json, first_text_block, note_blocks, result_code
-from fixtures.telemetry import seed_traces, wait_for
+from fixtures.telemetry import seed_logs, seed_traces, wait_for
 
 GROUP_BY_SERVICE = [{"name": "service.name", "fieldContext": "resource", "fieldDataType": "string", "signal": "traces"}]
 
@@ -44,9 +46,28 @@ def _panel(title: str, kind: str, options: dict, request_type: str, plugin: dict
 # Not #4E74F8, which SigNoz writes for a top list that saves no bar color.
 TOP_LIST_BAR_COLOR = "#9C27B0"
 
+# The line options the chart view reads from a time series and an area chart panel.
+TIME_SERIES_LINES = {
+    "lineInterpolation": "step_after",
+    "lineStyle": "dashed",
+    "showPoints": True,
+    "fillMode": "gradient",
+    "spanGaps": {"fillOnlyBelow": True, "fillLessThan": "5m"},
+}
+AREA_LINES = {"lineInterpolation": "linear", "fillMode": "gradient", "fillOpacity": 0.25}
+
 
 def _series_name(service: str) -> str:
     return f'{{service.name="{service}"}}'
+
+
+def _saved(sent: dict, got: object) -> bool:
+    """Whether every option sent comes back as sent; SigNoz may add its own defaults beside them."""
+    if not isinstance(got, dict):
+        return False
+    return all(
+        _saved(value, got.get(key)) if isinstance(value, dict) else got.get(key) == value for key, value in sent.items()
+    )
 
 
 def _builder(spec: dict) -> dict:
@@ -55,6 +76,14 @@ def _builder(spec: dict) -> dict:
 
 def _list_variable(name: str, plugin: dict, **extra: object) -> dict:
     return {"kind": "ListVariable", "spec": {"name": name, "display": {"name": name}, "plugin": plugin, **extra}}
+
+
+def _list_query(signal: str, filter_expression: str, **extra: object) -> dict:
+    return {"signal": signal, "name": "A", "filter": {"expression": filter_expression}, "disabled": False, **extra}
+
+
+def _columns(signal: str, *names: tuple[str, str]) -> list[dict]:
+    return [{"name": name, "fieldContext": context, "signal": signal} for name, context in names]
 
 
 def _dashboard(title: str, small: str, large: str) -> dict:
@@ -71,6 +100,8 @@ def _dashboard(title: str, small: str, large: str) -> dict:
                 "legend": {"position": "bottom", "customColors": {_series_name(small): "#eccd03"}},
                 # A unit SigNoz would not write by itself, so a server that reset it would fail this test.
                 "thresholds": [{"value": 4, "color": "#F1575F", "label": "Busy", "unit": "ms"}],
+                # Every option differs from the default, so a server that dropped one would fail this test.
+                "chartAppearance": TIME_SERIES_LINES,
             },
             "time_series",
             _builder(_query("A", ["count()"], f"service.name IN $service AND {both}", grouped=True)),
@@ -133,6 +164,16 @@ def _dashboard(title: str, small: str, large: str) -> dict:
             "time_series",
             _builder(_query("A", ["count()"], both, grouped=True)),
         ),
+        "share": _panel(
+            "Span share",
+            "signoz/AreaChartPanel",
+            {
+                "visualization": {"timePreference": "global_time", "fillSpans": False, "stack": "normal"},
+                "chartAppearance": AREA_LINES,
+            },
+            "time_series",
+            _builder(_query("A", ["count()"], both, grouped=True)),
+        ),
         "top": _panel(
             "Busiest services",
             "signoz/TopListPanel",
@@ -141,6 +182,34 @@ def _dashboard(title: str, small: str, large: str) -> dict:
             _builder(
                 _query("A", ["count()"], both, grouped=True, order=[{"key": {"name": "count()"}, "direction": "desc"}])
             ),
+        ),
+        # A logs list with no saved limit: the UI's first page, ordered to the log's id.
+        "recent-logs": _panel(
+            "Recent logs",
+            "signoz/ListPanel",
+            {
+                "selectFields": _columns(
+                    "logs",
+                    ("timestamp", "log"),
+                    ("service.name", "resource"),
+                    ("severity_text", "log"),
+                    ("body", "log"),
+                )
+            },
+            "raw",
+            _builder(_list_query("logs", f"service.name = '{small}'")),
+        ),
+        # A traces list with a saved limit.
+        "slow-spans": _panel(
+            "Slow spans",
+            "signoz/ListPanel",
+            {
+                "selectFields": _columns(
+                    "traces", ("service.name", "resource"), ("name", "span"), ("duration_nano", "span")
+                )
+            },
+            "raw",
+            _builder(_list_query("traces", both, limit=3)),
         ),
     }
     variables = [
@@ -218,6 +287,7 @@ def test_saved_panels_run_with_the_dashboards_variables(mcp_client: MCPClient, t
     small, large = f"mcp-e2e-{test_id}-panel-small", f"mcp-e2e-{test_id}-panel-large"
     seed_traces(small, count=3)
     seed_traces(large, count=5)
+    seed_logs(small, f"mcp-e2e-{test_id}-list-log", count=30)
     title = f"mcp-e2e-panel-{test_id}"
 
     created = assert_tool_ok(mcp_client.call_tool("signoz_create_dashboard", _dashboard(title, small, large)))
@@ -274,6 +344,7 @@ def test_saved_panels_run_with_the_dashboards_variables(mcp_client: MCPClient, t
         assert drawn["legend"]["customColors"] == {_series_name(small): "#eccd03"}, f"the saved series colors: {drawn}"
         lines = [(t["value"], t["color"], t["label"], t["unit"]) for t in drawn["thresholds"]]
         assert lines == [(4, "#F1575F", "Busy", "ms")], f"the saved threshold lines: {drawn}"
+        assert _saved(TIME_SERIES_LINES, drawn.get("chartAppearance")), f"the saved line options: {drawn}"
         one = assert_tool_ok(_render(mcp_client, dashboard_id, "by-service", variables={"service": large}))
         assert _series_services(one) == {large}
         several = assert_tool_ok(_render(mcp_client, dashboard_id, "by-service", variables={"service": [small, large]}))
@@ -319,6 +390,14 @@ def test_saved_panels_run_with_the_dashboards_variables(mcp_client: MCPClient, t
         }
         assert totals == {small: 3, large: 5}, f"the bars do not add up to the seeded spans: {totals}"
 
+        # An area chart: its line options, with the fill opacity only an area chart saves.
+        share = first_block_json(assert_tool_ok(_render(mcp_client, dashboard_id, "share")))
+        assert share["query"]["requestType"] == "time_series"
+        assert _saved(AREA_LINES, share["panel"]["options"].get("chartAppearance")), (
+            f"the area chart's line options: {share['panel']}"
+        )
+        assert share["panel"]["options"]["visualization"]["stack"] == "normal"
+
         # A top list: ranked rows, ten at most when the panel saves no limit.
         top = first_block_json(assert_tool_ok(_render(mcp_client, dashboard_id, "top")))
         assert top["query"]["compositeQuery"]["queries"][0]["spec"]["limit"] == 10
@@ -327,6 +406,80 @@ def test_saved_panels_run_with_the_dashboards_variables(mcp_client: MCPClient, t
         assert top["panel"]["options"]["appearance"]["barColor"] == TOP_LIST_BAR_COLOR, (
             f"the saved bar color: {top['panel']}"
         )
+
+        # A logs list: raw rows in the shape the view reads, at the UI's first page of 25.
+        def log_rows() -> dict | None:
+            result = _render(mcp_client, dashboard_id, "recent-logs")
+            if result.get("isError", False):
+                return None
+            payload = first_block_json(result)
+            return payload if payload.get("pagination", {}).get("rowsReturned") == 25 else None
+
+        logs = wait_for(log_rows, "a page of 25 seeded log rows in the list panel")
+        spec = logs["query"]["compositeQuery"]["queries"][0]["spec"]
+        assert logs["query"]["requestType"] == "raw"
+        assert (spec["limit"], spec["offset"]) == (25, 0), spec
+        assert [entry["key"]["name"] for entry in spec["order"]] == ["timestamp", "id"], spec["order"]
+        assert logs["result"]["data"]["type"] == "raw"
+        page = logs["pagination"]
+        assert (page["hasMore"], page["rowsReturned"], page["limit"]) == (True, 25, 25), page
+        assert 1 <= page["rowsShown"] <= 25 and page["nextOffset"] == page["rowsShown"], page
+        row = logs["result"]["data"]["data"]["results"][0]["rows"][0]
+        # A row holds the panel's columns, its maps lifted one level as the UI lifts them, and the record's id.
+        assert row["data"]["body"] == f"mcp-e2e-{test_id}-list-log", row
+        assert row["data"]["severity_text"] == "INFO", row
+        assert row["data"]["service.name"] == small, row
+        assert set(row["data"]) <= {"service.name", "severity_text", "body", "id", "timestamp"}, row
+        assert isinstance(row["data"]["id"], str) and row["data"]["id"], row
+        assert isinstance(row["timestamp"], str) and row["timestamp"], row
+        assert "nextCursor" not in logs["result"]["data"]["data"]["results"][0], "a raw cursor would skip rows"
+        spec_sent = logs["query"]["compositeQuery"]["queries"][0]["spec"]
+        assert "selectFields" not in spec_sent, spec_sent
+        # The UI's default logs columns start with timestamp, which SigNoz selects for every raw log anyway.
+        assert [field["name"] for field in logs["panel"]["options"]["selectFields"]] == [
+            "timestamp",
+            "service.name",
+            "severity_text",
+            "body",
+        ]
+        more_rows = note_blocks(_render(mcp_client, dashboard_id, "recent-logs"))
+        assert "More rows may exist" in more_rows
+        assert "spec.selectFields to panel.options.selectFields" in more_rows, more_rows
+
+        # The continuation the note names, with the panel's columns as its selectFields: the next rows,
+        # holding those columns and the record's id and timestamp, not whole records.
+        follow = copy.deepcopy(logs["query"])
+        follow_spec = follow["compositeQuery"]["queries"][0]["spec"]
+        follow_spec["offset"] = page["nextOffset"]
+        follow_spec["selectFields"] = logs["panel"]["options"]["selectFields"]
+        next_rows = first_block_json(
+            assert_tool_ok(
+                mcp_client.call_tool(
+                    "signoz_execute_builder_query",
+                    {"searchContext": "read the next rows of the recent logs panel", "query": follow},
+                )
+            )
+        )["data"]["data"]["results"][0]["rows"]
+        assert next_rows, "the continuation returned no rows"
+        for next_row in next_rows:
+            assert set(next_row["data"]) <= {"service.name", "severity_text", "body", "id", "timestamp"}, next_row
+            assert next_row["data"]["body"] == f"mcp-e2e-{test_id}-list-log", next_row
+            assert next_row["data"]["service.name"] == small, next_row
+            assert next_row["data"]["severity_text"] == "INFO", next_row
+        assert row["data"]["id"] not in {next_row["data"]["id"] for next_row in next_rows}, (
+            "the continuation repeated row 1"
+        )
+
+        # A traces list keeps its saved limit; its spans carry their duration in nanoseconds.
+        spans = first_block_json(assert_tool_ok(_render(mcp_client, dashboard_id, "slow-spans")))
+        assert spans["query"]["compositeQuery"]["queries"][0]["spec"]["limit"] == 3
+        span_rows = spans["result"]["data"]["data"]["results"][0]["rows"]
+        assert len(span_rows) == 3, span_rows
+        span = span_rows[0]["data"]
+        assert span["duration_nano"] == 250_000_000, span
+        assert span["name"] == "e2e-operation", span
+        assert span["service.name"] in {small, large}, span
+        assert isinstance(span["trace_id"], str) and isinstance(span["span_id"], str), span
 
         # A panel the dashboard does not have is rejected with the ones it does.
         unknown = _render(mcp_client, dashboard_id, "no such panel")
