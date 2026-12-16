@@ -52,6 +52,10 @@ jobs:
       - name: Check MCP Apps views
         run: make check-apps
 
+      # Drives the runner image's Google Chrome (CHROME_BIN, else /usr/bin/google-chrome); the tests download no browser.
+      - name: Draw MCP Apps views in Chrome
+        run: make check-apps-browser
+
   repo-docs:
     name: repo-docs
     runs-on: ubuntu-latest

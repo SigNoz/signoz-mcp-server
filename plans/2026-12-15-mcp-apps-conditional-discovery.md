@@ -642,6 +642,10 @@ inference:
   that line and nothing else.
 - The wire catalog's `initialize` entry carries the new base text; its other entries are as
   after the rename.
+- `main` is merged in after SigNoz/signoz-mcp-server#515 landed. Its browser harness
+  (`mcp-apps/browser/harness.ts`) and its docs take the new tool name, and the catalog keeps its
+  page URI (`chart-v1.html`) and sizes. The 21 browser tests of `make check-apps-browser` pass
+  with the renamed fixtures.
 
 ## Outcome
 
@@ -688,6 +692,3 @@ Not verified, and left open:
   data is its own change.
 - The two reworded errors ("does not run", "runs") had no prompt: none of the evaluation's
   panels is of a rejected kind. Handler tests pin the text.
-- SigNoz/signoz-mcp-server#515 reads the old tool name in `mcp-apps/browser/harness.ts`;
-  whichever of the two merges second takes the other's change there, and the browser tests fail
-  until it does.

@@ -147,8 +147,10 @@ export interface Panel {
 	decimals: Decimals;
 	mark: Mark;
 	stack: Stack;
-	/** What a reader should know about how this panel is drawn. */
+	/** What a reader should know about this panel's data, whether or not its plot is drawn. */
 	remarks: string[];
+	/** What a reader should know about how its plot is drawn. A chart that could not be drawn leaves them out. */
+	drawingRemarks: string[];
 	/** Bucket width in seconds, when SigNoz reported one for the query. */
 	stepSeconds: number | null;
 	/** Group-by keys the series are split on, in label order. */
@@ -248,6 +250,8 @@ export type View =
 			details: string[];
 			warnings: string[];
 			notes: string[];
+			/** Series of the result this view cannot read, left out of the drawing. */
+			unread: Unread | null;
 	  }
 	| {
 			kind: "scalar";
@@ -263,6 +267,8 @@ export type View =
 			window: Window | null;
 			warnings: string[];
 			notes: string[];
+			/** Rows of the result this view cannot read, left out of the sections. */
+			unread: Unread | null;
 	  }
 	| {
 			kind: "list";
@@ -278,8 +284,11 @@ export type View =
 			pagination: { hasMore: boolean; rowsReturned: number; rowsShown: number; limit: number; nextOffset: number; firstRowOmittedFields: number } | null;
 			warnings: string[];
 			notes: string[];
+			/** Rows of the result this view cannot read, left out of the list. */
+			unread: Unread | null;
 	  }
-	| { kind: "empty"; title: string; context: string; details: string[]; warnings: string[]; notes: string[] }
+	/** Nothing to draw: the query matched nothing, or every series or row of the result is one this view cannot read (unread). */
+	| { kind: "empty"; title: string; context: string; details: string[]; warnings: string[]; notes: string[]; unread: Unread | null }
 	| { kind: "error"; title: string; message: string }
 	| { kind: "unsupported"; title: string; message: string };
 
@@ -298,6 +307,20 @@ export const MAX_ROWS = 200;
 
 /** Headline numbers one row can hold before a table reads better. */
 export const MAX_STATS = 4;
+
+/**
+ * Entries of a result this view cannot read: series it finds no point in, or
+ * rows that are not rows. The view says how many, so a result it cannot read
+ * never reads as one that holds no data.
+ */
+export interface Unread {
+	count: number;
+	of: "series" | "rows";
+}
+
+function unread(count: number, of: Unread["of"]): Unread | null {
+	return count > 0 ? { count, of } : null;
+}
 
 const DEFAULT_TITLE = "SigNoz chart";
 const EMPTY_LABEL = "(empty)";
@@ -484,6 +507,59 @@ function readSeries(series: unknown): RawSeries | null {
 	return { labels, raw, identity: identity.join("\u0000"), points };
 }
 
+/**
+ * Whether a series is one this view cannot read. SigNoz writes a series with
+ * no points as values [] or null; a series whose values are missing, or hold no
+ * point with a time, is in a shape this view does not know.
+ */
+function unreadSeries(series: unknown, read: RawSeries | null): boolean {
+	if (read === null || !isObject(series)) {
+		return true;
+	}
+	if (series.values === null || (Array.isArray(series.values) && series.values.length === 0)) {
+		return false;
+	}
+	return read.points.size === 0;
+}
+
+/** An aggregation's series this view reads, each parsed once, and how many it cannot read. */
+function readListed(listed: unknown[]): { series: RawSeries[]; unread: number } {
+	const series: RawSeries[] = [];
+	let unread = 0;
+	for (const entry of listed) {
+		const read = readSeries(entry);
+		if (unreadSeries(entry, read)) {
+			unread += 1;
+		} else {
+			series.push(read as RawSeries);
+		}
+	}
+	return { series, unread };
+}
+
+/** Rows of a scalar result's entry that are not rows: not arrays, or every row when the entry names no columns. */
+function unreadRows(entry: Json): number {
+	const rows = asArray(entry.data);
+	return asArray(entry.columns).some(isObject) ? rows.filter((row) => !Array.isArray(row)).length : rows.length;
+}
+
+/** What the view says under what it draws of the entries it left out. */
+export function unreadNote(unread: Unread): string {
+	const one = unread.count === 1;
+	const what = unread.of === "series" ? "series" : one ? "row" : "rows";
+	return `${unread.count} ${what} of the result ${one ? "is" : "are"} not in a shape this view can read, so ${one ? "it is" : "they are"} not ${unread.of === "series" ? "drawn" : "shown"}. The tool result still has ${one ? "its" : "their"} data.`;
+}
+
+/** What a view with nothing to draw says: that the query matched nothing, or that SigNoz returned entries this view cannot read. */
+export function emptyMessage(view: Extract<View, { kind: "empty" }>): string {
+	if (view.unread === null) {
+		return "The query returned no data for this window.";
+	}
+	const one = view.unread.count === 1;
+	const what = view.unread.of === "series" ? "series" : one ? "row" : "rows";
+	return `SigNoz returned ${view.unread.count} ${what} that ${one ? "is" : "are"} not in a shape this view can read, so nothing is drawn. The tool result still has ${one ? "its" : "their"} data.`;
+}
+
 function mean(points: RawSeries["points"]): number {
 	let sum = 0;
 	let count = 0;
@@ -535,11 +611,12 @@ interface Drawing {
 	mark: Mark;
 	stack: Stack;
 	remarks: string[];
+	drawingRemarks: string[];
 	thresholds: Threshold[];
 	line: LineStyle | null;
 }
 
-const PLAIN_DRAWING: Drawing = { decimals: null, mark: "line", stack: "none", remarks: [], thresholds: [], line: null };
+const PLAIN_DRAWING: Drawing = { decimals: null, mark: "line", stack: "none", remarks: [], drawingRemarks: [], thresholds: [], line: null };
 
 /** What is under a drawn series: nothing, one color, or a color that fades toward the bottom of the plot. */
 export type PlotFill = { kind: "none" } | { kind: "solid" | "gradient"; opacity: number; opaque: boolean };
@@ -831,6 +908,7 @@ function buildPanel(id: string, title: string, stepSeconds: number | null, rawSe
 		mark: drawing.mark,
 		stack: drawing.stack,
 		remarks: drawing.remarks,
+		drawingRemarks: drawing.drawingRemarks,
 		stepSeconds,
 		groupKeys,
 		times,
@@ -1081,6 +1159,10 @@ function buildScalarView(call: ToolInput, requestedTitle: string, data: Json, wa
 	const context = saved?.dashboardTitle ?? "";
 	const details = saved ? savedDetails(saved) : callDetails(call);
 	const entries = asArray(isObject(data.data) ? data.data.results : undefined).filter(isObject);
+	const unreadable = unread(
+		entries.reduce((sum, entry) => sum + unreadRows(entry), 0),
+		"rows",
+	);
 	const built = entries.map((entry) => ({ entry, section: buildSection(entry, expressions, saved) }));
 	const sections = built.flatMap(({ section }) => (section ? [section] : []));
 	// Results come back in no fixed order (a formula's inputs can follow it).
@@ -1097,14 +1179,14 @@ function buildScalarView(call: ToolInput, requestedTitle: string, data: Json, wa
 			remarks.push(`${dropped === 1 ? "One value of the result is" : `${dropped} values of the result are`} zero, below zero, or not a number, so ${dropped === 1 ? "it is" : "they are"} not a slice, as in SigNoz. The data table has ${dropped === 1 ? "it" : "them"}.`);
 		}
 		if (sections.length === 0 && slices.length === 0) {
-			return { kind: "empty", title: requestedTitle || savedTitle || defaultTitle(call, []), context, details, warnings, notes };
+			return { kind: "empty", title: requestedTitle || savedTitle || defaultTitle(call, []), context, details, warnings, notes, unread: unreadable };
 		}
 		const pie: Section = { id: "pie", title: requestedTitle || savedTitle, form: "donut", columns: [], rows: [], totalRows: slices.length, paints: [], colors: [], remarks, pie: { slices, unit: saved.unit ?? "", decimals: saved.decimals } };
-		return { kind: "scalar", title: requestedTitle || savedTitle || defaultTitle(call, []), sections: [pie], tables: sections, context, details, omittedSections: 0, window: windowOf(source, notes), warnings, notes };
+		return { kind: "scalar", title: requestedTitle || savedTitle || defaultTitle(call, []), sections: [pie], tables: sections, context, details, omittedSections: 0, window: windowOf(source, notes), warnings, notes, unread: unreadable };
 	}
 	const number = saved?.kind === NUMBER_PANEL ? numberSection(built, saved) : null;
 	if (sections.length === 0 || (saved?.kind === NUMBER_PANEL && number === null)) {
-		return { kind: "empty", title: requestedTitle || savedTitle || defaultTitle(call, []), context, details, warnings, notes };
+		return { kind: "empty", title: requestedTitle || savedTitle || defaultTitle(call, []), context, details, warnings, notes, unread: unreadable };
 	}
 	const shown = number ? [number.section] : sections.slice(0, MAX_PANELS);
 	// A number panel compares only the number it shows; the table lists the others uncolored.
@@ -1120,6 +1202,7 @@ function buildScalarView(call: ToolInput, requestedTitle: string, data: Json, wa
 		window: windowOf(source, notes),
 		warnings,
 		notes,
+		unread: unreadable,
 	};
 }
 
@@ -1865,6 +1948,7 @@ function buildSavedChart(saved: Saved, data: Json, warnings: string[], notes: st
 	const stepIntervals = isObject(meta.stepIntervals) ? meta.stepIntervals : {};
 
 	const streams: { id: string; query: string; index: number; name: string; legend: string; step: number | null; series: RawSeries[] }[] = [];
+	let unreadable = 0;
 	for (const entry of asArray(isObject(data.data) ? data.data.results : undefined)) {
 		if (!isObject(entry)) {
 			continue;
@@ -1877,9 +1961,10 @@ function buildSavedChart(saved: Saved, data: Json, warnings: string[], notes: st
 				continue;
 			}
 			const index = toFiniteNumber(aggregation.index) ?? 0;
-			const series = asArray(aggregation.series)
-				.map(readSeries)
-				.filter((candidate): candidate is RawSeries => candidate !== null && candidate.points.size > 0);
+			const listed = asArray(aggregation.series);
+			const read = readListed(listed);
+			unreadable += read.unread;
+			const series = read.series.filter((candidate) => candidate.points.size > 0);
 			if (series.length === 0) {
 				continue;
 			}
@@ -1924,7 +2009,8 @@ function buildSavedChart(saved: Saved, data: Json, warnings: string[], notes: st
 		}
 	}
 
-	const remarks: string[] = [...saved.lineRemarks];
+	const remarks: string[] = [];
+	const drawingRemarks: string[] = [...saved.lineRemarks];
 	let mark: Mark = "line";
 	let stack: Stack = "none";
 	if (saved.kind === AREA_PANEL) {
@@ -1935,18 +2021,18 @@ function buildSavedChart(saved: Saved, data: Json, warnings: string[], notes: st
 			mark = "bars";
 			stack = saved.stackedBars && all.length > 1 ? "normal" : "none";
 		} else {
-			remarks.push(`This bar chart panel is not stacked, so its ${all.length} series are drawn as lines to keep each one readable.`);
+			drawingRemarks.push(`This bar chart panel is not stacked, so its ${all.length} series are drawn as lines to keep each one readable.`);
 		}
 	}
 	// A stack adds heights up from zero, which a value below zero has none of.
 	if (stack !== "none" && all.some((series) => [...series.points.values()].some((point) => point.value !== null && point.value < 0))) {
 		stack = "none";
 		mark = mark === "bars" ? "line" : mark;
-		remarks.push("Some values are below zero, so the series are drawn as they are, not stacked.");
+		drawingRemarks.push("Some values are below zero, so the series are drawn as they are, not stacked.");
 	}
 
 	if (all.length === 0) {
-		return { kind: "empty", title, context, details, warnings, notes };
+		return { kind: "empty", title, context, details, warnings, notes, unread: unread(unreadable, "series") };
 	}
 	// The axis unit is the panel's, or else the one its queries imply. A threshold
 	// is placed in that unit, so a line saved as 300 ms sits at 300 ms on either.
@@ -1955,12 +2041,12 @@ function buildSavedChart(saved: Saved, data: Json, warnings: string[], notes: st
 	if (saved.kind === AREA_PANEL && saved.stack === "percent" && thresholds.length > 0) {
 		// The panel is saved as shares, so its thresholds are shares. They have no
 		// place on this chart's scale.
-		remarks.push(`The panel's ${thresholds.length === 1 ? "threshold is" : `${thresholds.length} thresholds are`} not drawn, because the panel is saved as shares of each bucket's total.`);
+		drawingRemarks.push(`The panel's ${thresholds.length === 1 ? "threshold is" : `${thresholds.length} thresholds are`} not drawn, because the panel is saved as shares of each bucket's total.`);
 		thresholds = [];
 	}
 
-	const panel = buildPanel("panel", title, step, all, { unit, decimals: saved.decimals, mark, stack, remarks, thresholds, line });
-	return { kind: "chart", title, panels: [panel], colorOrder: panel.series.map((series) => series.key), omittedPanels: 0, context, details, warnings, notes };
+	const panel = buildPanel("panel", title, step, all, { unit, decimals: saved.decimals, mark, stack, remarks, drawingRemarks, thresholds, line });
+	return { kind: "chart", title, panels: [panel], colorOrder: panel.series.map((series) => series.key), omittedPanels: 0, context, details, warnings, notes, unread: unread(unreadable, "series") };
 }
 
 /**
@@ -2092,6 +2178,15 @@ export function partialNote(panel: Panel, state: PanelState = WHOLE): string | n
 
 /** Series the data table under a chart lists before it says how many it left out. */
 export const TABLE_COLUMNS = 12;
+
+/** What a chart this client could not draw says in its place: where its values are, as many as the data table shows. */
+export function notDrawnText(panel: Panel): string {
+	const lead = "This chart could not be drawn in this client.";
+	if (panel.series.length <= TABLE_COLUMNS) {
+		return `${lead} Its values are in the data table below.`;
+	}
+	return `${lead} The data table below shows ${TABLE_COLUMNS} of its ${panel.series.length} series. The tool result has them all.`;
+}
 
 /**
  * A chart's accessible name for what it shows now: its buckets and series, the
@@ -2230,6 +2325,7 @@ function buildListView(saved: Saved, pagination: Json | null, data: Json, warnin
 	const title = saved.title || "List";
 	const results = asArray(isObject(data.data) ? data.data.results : undefined).filter(isObject);
 	const result = results.find((entry) => asArray(entry.rows).length > 0);
+	const unreadable = unread(asArray(result?.rows).filter((row) => !isObject(row)).length, "rows");
 	const signal = asString(saved.builders[0]?.signal) || "logs";
 	const rows: Json[] = asArray(result?.rows)
 		.filter(isObject)
@@ -2292,9 +2388,9 @@ function buildListView(saved: Saved, pagination: Json | null, data: Json, warnin
 			}
 		: null;
 	if (rows.length === 0) {
-		return { kind: "empty", title, context: saved.dashboardTitle, details: savedDetails(saved), warnings, notes };
+		return { kind: "empty", title, context: saved.dashboardTitle, details: savedDetails(saved), warnings, notes, unread: unreadable };
 	}
-	return { kind: "list", title, context: saved.dashboardTitle, details: savedDetails(saved), window: windowOf(saved.call, notes), columns, rows: cells, pagination: page, warnings, notes };
+	return { kind: "list", title, context: saved.dashboardTitle, details: savedDetails(saved), window: windowOf(saved.call, notes), columns, rows: cells, pagination: page, warnings, notes, unread: unreadable };
 }
 
 /** What a list cell shows: a time to the millisecond in the host's time zone, a duration in milliseconds, or the text. */
@@ -2390,6 +2486,7 @@ export function buildView(input: ToolInput | undefined, result: ToolResult): Vie
 	const results = asArray(isObject(data.data) ? data.data.results : undefined);
 
 	const panels: { id: string; title: string; step: number | null; series: RawSeries[] }[] = [];
+	let unreadable = 0;
 	for (const entry of results) {
 		if (!isObject(entry)) {
 			continue;
@@ -2402,9 +2499,9 @@ export function buildView(input: ToolInput | undefined, result: ToolResult): Vie
 				continue;
 			}
 			const index = toFiniteNumber(aggregation.index) ?? 0;
-			const rawSeries = asArray(aggregation.series)
-				.map(readSeries)
-				.filter((series): series is RawSeries => series !== null);
+			const listed = asArray(aggregation.series);
+			const { series: rawSeries, unread: unreadHere } = readListed(listed);
+			unreadable += unreadHere;
 			const expression = named[index] ?? "";
 			const title = expression !== "" ? expression : aggregations.length > 1 ? `${queryName} #${index + 1}` : queryName || DEFAULT_TITLE;
 			if (rawSeries.some((series) => series.points.size > 0)) {
@@ -2416,7 +2513,7 @@ export function buildView(input: ToolInput | undefined, result: ToolResult): Vie
 	panels.sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
 
 	if (panels.length === 0) {
-		return { kind: "empty", title: requestedTitle || defaultTitle(call, []), context: "", details, warnings, notes };
+		return { kind: "empty", title: requestedTitle || defaultTitle(call, []), context: "", details, warnings, notes, unread: unread(unreadable, "series") };
 	}
 
 	const shown = panels.slice(0, MAX_PANELS).map(({ id, title, step, series }) => buildPanel(id, title, step, series));
@@ -2439,5 +2536,6 @@ export function buildView(input: ToolInput | undefined, result: ToolResult): Vie
 		details,
 		warnings,
 		notes,
+		unread: unread(unreadable, "series"),
 	};
 }

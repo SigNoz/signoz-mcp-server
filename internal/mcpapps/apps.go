@@ -25,10 +25,10 @@ const (
 	ResourceMIMEType = "text/html;profile=mcp-app"
 
 	// ChartResourceURI names the chart view. A host may cache a view by its
-	// URI, so every change to the page ships under the next version: a host
-	// then never draws a new result shape with an older copy of the page, or
-	// keeps a copy with a fixed bug.
-	ChartResourceURI = "ui://signoz/chart-v5.html"
+	// URI, so the first change to the page after a release that carried it
+	// raises the version: a host then never draws a new result shape with a
+	// released copy of the page, or keeps a released copy with a fixed bug.
+	ChartResourceURI = "ui://signoz/chart-v1.html"
 
 	// TraceResourceURI names the trace waterfall view. It is versioned the
 	// same way as the chart view.

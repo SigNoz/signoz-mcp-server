@@ -304,7 +304,7 @@ each view:
 - A tool with a view carries `_meta.ui.resourceUri`, and the flat `_meta["ui/resourceUri"]` that
   hosts from before the stable specification read.
 - Each view is a `ui://` resource with MIME type `text/html;profile=mcp-app`: the chart view
-  (`ui://signoz/chart-v5.html`) and the trace view (`ui://signoz/trace-v1.html`). Its listing and
+  (`ui://signoz/chart-v1.html`) and the trace view (`ui://signoz/trace-v1.html`). Its listing and
   its read contents carry `_meta.ui.csp` with no origins.
 
 Discovery follows what the client behind each request declared, read from
@@ -354,11 +354,16 @@ host's font CSS included. Beyond the handshake and its size reports, the one thi
 of the host is the chart view's request to enter or leave full screen, made only when the host
 lists that display mode. The model that turns a result into what the page draws is plain
 TypeScript tested with `node --test`: the chart's against results captured from SigNoz, the
-trace's against synthetic span list items in the shape SigNoz returns. `tests/e2e/tests/` has
+trace's against synthetic span list items in the shape SigNoz returns. `make check-apps-browser`
+loads the committed pages into a sandboxed iframe in headless Chrome through the ext-apps
+`AppBridge`, as a host does, and checks what they draw and say, that they fit 360 px, and that
+they make no request. A page says in words what it cannot draw (`mcp-apps/src/shared/fallbacks.ts`
+holds what both share): a chart with no canvas, entries it cannot read, a result still missing
+after 20 seconds, highlights the server could not read, and an uncaught error. `tests/e2e/tests/` has
 `test_render_chart.py`, `test_query_dashboard_panel.py`, and `test_render_trace.py`, which check the
 fields the views read against the pinned release. For these two pages, `resources/read` sets
-`ttlMs` to 86,400,000 so hosts can reuse the HTML for 24 hours. Each revision gets a new
-`chart-vN.html` or `trace-vN.html` URI. Tool results have no such cache hint.
+`ttlMs` to 86,400,000 so hosts can reuse the HTML for 24 hours. A release that changes a page
+ships it under a new `chart-vN.html` or `trace-vN.html` URI. Tool results have no such cache hint.
 
 `signoz_render_trace` (`internal/handler/tools/trace_render.go`) reads the trace detail routes
 that `signoz_get_trace_details` reads, through the same client functions and helpers
