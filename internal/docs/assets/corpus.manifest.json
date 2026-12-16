@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
-  "built_at": "2026-12-09T16:57:18.913086404Z",
-  "sitemap_hash": "d25862c385f5ae10891736dbc8978af39465acfcf2a82de294e187a8563df8a5",
+  "built_at": "2026-12-16T11:19:36.643875659Z",
+  "sitemap_hash": "f235060cb26de1cfaf22f1f2647ae3a6c7a7d83f6d9bf5c876ba0543bb534e85",
   "pages": [
     {
       "url": "https://signoz.io/docs/introduction.md",
@@ -54,8 +54,8 @@
     {
       "url": "https://signoz.io/docs/cloud.md",
       "title": "SigNoz Cloud",
-      "sha256": "3ee2615031b84212400e2d166e37d01c0b1cda3ad79109ef1a528223300185e5",
-      "fetched_at": "2026-12-09T16:26:42.474933982Z"
+      "sha256": "e118f2c5bd3b1a3d1ead88a239fe1ddf5d0f62045d12c25faecc36877595b731",
+      "fetched_at": "2026-12-16T11:19:36.037005361Z"
     },
     {
       "url": "https://signoz.io/docs/cloud/quickstart.md",
@@ -114,8 +114,8 @@
     {
       "url": "https://signoz.io/docs/install/kubernetes/gcp.md",
       "title": "Install SigNoz on a GCP GKE Cluster - Self-Host Guide",
-      "sha256": "7224a5989c2b1108e02ba7ef47fdd7d533d5a3a773f073f0785051dd8a83474a",
-      "fetched_at": "2026-11-19T15:53:13.889217+05:30"
+      "sha256": "66f751e291f384ef98c1a7e4f22be1d1efaa5b3fafb7aa345da419c9164ae56d",
+      "fetched_at": "2026-12-16T11:19:36.05342389Z"
     },
     {
       "url": "https://signoz.io/docs/install/kubernetes/aks.md",
@@ -450,8 +450,8 @@
     {
       "url": "https://signoz.io/docs/operate/clickhouse/increase-clickhouse-pv.md",
       "title": "Increase the ClickHouse Persistent Volume Size",
-      "sha256": "3d72c3f1954c0ff63223e2f8bb300d285a991a0960e51cfa641baf561ef8c46a",
-      "fetched_at": "2026-11-19T15:53:13.970899+05:30"
+      "sha256": "61e20a2880aef165d3a6e3ef054ba6fca5a309f0ffd7e9a9e0aaa8a130011665",
+      "fetched_at": "2026-12-16T11:19:36.064978718Z"
     },
     {
       "url": "https://signoz.io/docs/operate/clickhouse/connect-to-clickhouse.md",
@@ -504,8 +504,8 @@
     {
       "url": "https://signoz.io/docs/manage/administrator-guide/iam/reference/transactions.md",
       "title": "Transactions Reference",
-      "sha256": "2facd8e03e88f6db804ec235b53503584b5f4fcb820238c2ee67e6791dcb4d94",
-      "fetched_at": "2026-12-09T16:26:42.530131786Z"
+      "sha256": "db9a6afb40e00ce5774a92a985058ba8bbfb70abc89f3efbc85594a5301a9c0f",
+      "fetched_at": "2026-12-16T11:19:36.033573951Z"
     },
     {
       "url": "https://signoz.io/docs/manage/administrator-guide/iam/reference/telemetry.md",
@@ -676,6 +676,12 @@
       "fetched_at": "2026-11-19T15:53:14.42721+05:30"
     },
     {
+      "url": "https://signoz.io/docs/operate/monitor-signoz.md",
+      "title": "Monitor SigNoz on Kubernetes - Collect Metrics and Logs",
+      "sha256": "d89029653e6609dfae61f66c91b93b561c926a22eba4510be5bf5f13d45f5cb0",
+      "fetched_at": "2026-12-16T11:19:36.068912278Z"
+    },
+    {
       "url": "https://signoz.io/docs/userguide/retention-period.md",
       "title": "Configure Retention Periods for Logs, Traces and Metrics",
       "sha256": "6459e41186ed880809c690eedcc78d28976d257e4698682838a1b47ab75a8480",
@@ -762,8 +768,8 @@
     {
       "url": "https://signoz.io/docs/opentelemetry-collection-agents/k8s/k8s-infra/configure-k8s-infra.md",
       "title": "K8s Infra - Configure",
-      "sha256": "98e8745e1be267debf960af62fc6678d414c4187140d9bda4e5a404e125ec017",
-      "fetched_at": "2026-12-09T16:26:43.129792881Z"
+      "sha256": "10744689f4dc0713a6c7cc6a270ea67f03f9ec6867391f1e31c106ab6cf22a73",
+      "fetched_at": "2026-12-16T11:19:36.079759041Z"
     },
     {
       "url": "https://signoz.io/docs/opentelemetry-collection-agents/k8s/k8s-infra/user-guides/k8s-cluster.md",
@@ -1368,8 +1374,8 @@
     {
       "url": "https://signoz.io/docs/userguide/traces.md",
       "title": "Trace Explorer: Query, Filter, and Analyze Spans and Traces",
-      "sha256": "b57dde0d7824d16297c7c617bb9f85d9455048ffa1b3f2f12fb86f370c7104b8",
-      "fetched_at": "2026-12-09T16:26:43.410885307Z"
+      "sha256": "be24e950d46abc71585af9bc9b63ec46e684822321faa8482e336b630bb1eca0",
+      "fetched_at": "2026-12-16T11:19:36.081593797Z"
     },
     {
       "url": "https://signoz.io/docs/apm-and-distributed-tracing/querying-traces.md",
@@ -1380,8 +1386,8 @@
     {
       "url": "https://signoz.io/docs/userguide/span-details.md",
       "title": "Trace Details",
-      "sha256": "5c22c80adce02753a43a77bc880d37bb8bce5627530ab6e3ec091523d733a4f9",
-      "fetched_at": "2026-11-19T15:53:18.766104+05:30"
+      "sha256": "01933644d31ffb2d547000716bfcde4d3e27c4ffb23d8c1084ea86f2adc98100",
+      "fetched_at": "2026-12-16T11:19:36.135213629Z"
     },
     {
       "url": "https://signoz.io/docs/trace-funnels/overview.md",
@@ -1614,8 +1620,8 @@
     {
       "url": "https://signoz.io/docs/logs-management/send-logs-to-signoz.md",
       "title": "Send logs to SigNoz",
-      "sha256": "0498a0b4cafbbfca84016a4d0ead3ad29510d12eecc3df5937c26cc0a2c15f32",
-      "fetched_at": "2026-12-09T16:26:43.433616519Z"
+      "sha256": "aeb8a90788daac53e74e6c50ecb3ee06999e82ac81dc40fb4f5d7a75ab1ef06e",
+      "fetched_at": "2026-12-16T11:19:36.198915657Z"
     },
     {
       "url": "https://signoz.io/docs/logs-management/send-logs/application-logs.md",
@@ -2022,8 +2028,8 @@
     {
       "url": "https://signoz.io/docs/logs-management/logs-api/overview.md",
       "title": "Logs API - Query and Analyze SigNoz Logs over HTTP",
-      "sha256": "7e5cc90ce01cfbf2766376791c134885ab19047e8bdd82d09c75f465da18a251",
-      "fetched_at": "2026-11-27T08:47:08.234573134Z"
+      "sha256": "5b2838d1090c70579d813f4c25222f2e59557cf45f2156d8b49607a0a5722b5d",
+      "fetched_at": "2026-12-16T11:19:36.054772018Z"
     },
     {
       "url": "https://signoz.io/docs/logs-management/troubleshooting/troubleshooting.md",
@@ -2046,8 +2052,8 @@
     {
       "url": "https://signoz.io/docs/metrics-management/send-metrics.md",
       "title": "Send Metrics",
-      "sha256": "79f1bf4e939548b8f551ee5465d06a61bf4bb881b4dfcbd19533cb6c4095b88b",
-      "fetched_at": "2026-11-19T15:53:24.410016+05:30"
+      "sha256": "836604926e0ebd135ca45f2057406009f223857b338f0cf83165d33e5a6ccc5f",
+      "fetched_at": "2026-12-16T11:19:36.076352819Z"
     },
     {
       "url": "https://signoz.io/docs/metrics-management/send-metrics/applications/opentelemetry-java.md",
@@ -2162,6 +2168,12 @@
       "title": "Send NGINX Ingress Controller Metrics to SigNoz",
       "sha256": "69b2b23cc09bba8a34836891112124483d940bfd5612ff9c1f74ca9d555e1a93",
       "fetched_at": "2026-11-19T15:53:17.481116+05:30"
+    },
+    {
+      "url": "https://signoz.io/docs/metrics-management/opentelemetry-node-exporter-metrics.md",
+      "title": "Send Node Exporter Metrics to SigNoz with OpenTelemetry",
+      "sha256": "a9a86479d60e4aab065773075a48469a25bb47642453125b5a7195d02f549d4c",
+      "fetched_at": "2026-12-16T11:19:36.094697398Z"
     },
     {
       "url": "https://signoz.io/docs/metrics-management/nvidia-dcgm-metrics.md",
@@ -2280,14 +2292,14 @@
     {
       "url": "https://signoz.io/docs/metrics-management/types-and-aggregation.md",
       "title": "Metric Types, Temporality, and Aggregation Explained",
-      "sha256": "e81747b231db90fc6682cc3e7260ff9f0cfe7e8431a3f0eda3f31ef5a5917328",
-      "fetched_at": "2026-11-27T08:47:08.225424331Z"
+      "sha256": "5976681791790ff3c74cd906255837909751d8c9994d2de275e939ce783e44a1",
+      "fetched_at": "2026-12-16T11:19:36.071802439Z"
     },
     {
       "url": "https://signoz.io/docs/metrics-management/configure-custom-buckets.md",
-      "title": "Configure custom buckets for histograms",
-      "sha256": "0998a7e5b3892aaaed7584eb10918911c7e926f4def0ddf522553ebdf00da246",
-      "fetched_at": "2026-11-19T15:53:18.193315+05:30"
+      "title": "Configure Custom Histogram Buckets with OpenTelemetry Views",
+      "sha256": "61ac12949fdd58afdaa9effa3bc02697b756c6878667c31a8722671059be7b65",
+      "fetched_at": "2026-12-16T11:19:36.082539852Z"
     },
     {
       "url": "https://signoz.io/docs/metrics-management/user-guides.md",
@@ -2466,68 +2478,86 @@
     {
       "url": "https://signoz.io/docs/audit-logs/overview.md",
       "title": "Audit Logs - Track Changes in Your SigNoz Workspace",
-      "sha256": "99944b99c7d4f71736aab8d708e98ccaedb45041766def93fbc25a51c7fdf1d8",
-      "fetched_at": "2026-12-09T16:26:43.492537132Z"
+      "sha256": "6d39c37c93ed6a8985bb98f17568e61913b7a5cb8875fd0e68e7390a18cc3cdd",
+      "fetched_at": "2026-12-16T11:19:36.051394658Z"
+    },
+    {
+      "url": "https://signoz.io/docs/audit-logs/explorer.md",
+      "title": "Audit Logs Explorer - Search, Inspect, and Export Logs",
+      "sha256": "c9e67352393fb4ba78ca8527201264f88fc068908fd4e187d15a035760ecbe13",
+      "fetched_at": "2026-12-16T11:19:36.119366953Z"
+    },
+    {
+      "url": "https://signoz.io/docs/audit-logs/dashboards-and-alerts.md",
+      "title": "Audit Logs Dashboards \u0026 Alerts - Monitor Workspace Changes",
+      "sha256": "213f9588da474949e4b7f391fa0bcf1e60362a79ecbb8d8e14141a52cd4761a7",
+      "fetched_at": "2026-12-16T11:19:36.119936613Z"
     },
     {
       "url": "https://signoz.io/docs/audit-logs/query.md",
       "title": "Query SigNoz Audit Logs via MCP or API - Find Changes",
-      "sha256": "93db9ea669cbce40da4f3d0df1c7dd126252f155bc7a69d49ece230a5cb6948b",
-      "fetched_at": "2026-12-09T16:26:43.55400886Z"
+      "sha256": "8be86f9b5f40eb629459ad60f69ef507a1d85facd38d0ac9bfa2f0c9b2e211ab",
+      "fetched_at": "2026-12-16T11:19:36.153166971Z"
     },
     {
       "url": "https://signoz.io/docs/audit-logs/reference.md",
       "title": "Audit Logs Reference - Fields, Values, and Recording Rules",
-      "sha256": "1a11b36d9911151666e38c42e9674e6b323cb24680d3854b49950ffce0c04061",
-      "fetched_at": "2026-12-09T16:26:43.614304217Z"
+      "sha256": "880976ad6895a250f0551860ff0a919169155c0866c0d8f3edd072f1b49c3e91",
+      "fetched_at": "2026-12-16T11:19:36.248121162Z"
     },
     {
       "url": "https://signoz.io/docs/dashboards/overview.md",
       "title": "Dashboards Overview - Visualize Metrics, Logs, and Traces",
-      "sha256": "67117f6bd3aba985df3183ffc3f938f0e419fdfe5b9b9c779ffde6dddf62555b",
-      "fetched_at": "2026-11-27T08:47:08.150512951Z"
+      "sha256": "59ab9b61ea0d7388ec61fb4680b8e703701c1f41d8c65aa34d2f1bb370f51501",
+      "fetched_at": "2026-12-16T11:19:36.16996508Z"
     },
     {
       "url": "https://signoz.io/docs/userguide/manage-dashboards.md",
-      "title": "Manage Dashboards in SigNoz",
-      "sha256": "81e98655317d6b57ccc6356ac2c700ba4f8bbdd408976f7408a5c917711b5b4b",
-      "fetched_at": "2026-12-09T16:26:43.67859947Z"
+      "title": "Manage Dashboards - Create, Edit, and Organize Panels",
+      "sha256": "4c39fd47866cebb3989746f64c403354360cfe4c5b917d1a4de78c88c2877524",
+      "fetched_at": "2026-12-16T11:19:36.166868063Z"
     },
     {
       "url": "https://signoz.io/docs/dashboards/panel-types.md",
       "title": "Dashboard Panel Types - Browse Charts, Tables, and Lists",
-      "sha256": "83f8b09aaa2a1c64927ae0bbbb5dcc71274359641859dbba4b489aaf5d79d918",
-      "fetched_at": "2026-11-27T08:47:08.159026616Z"
+      "sha256": "34f5d6dbc5ba0a5d55a7e8249926d62f570458da0e775bbe5dd4fac6bc2190d9",
+      "fetched_at": "2026-12-16T11:19:36.130390417Z"
     },
     {
       "url": "https://signoz.io/docs/dashboards/panel-types/area.md",
       "title": "Area Chart Panel Type - Stacked Area Visualizations",
-      "sha256": "5a775de91fc4918a579d2f15eb5c8c1e2d5c912880df274270d5e7a2fd888574",
-      "fetched_at": "2026-12-09T16:26:43.743910452Z"
+      "sha256": "f57d61e28508e12c823f01d7b993a6460be9cc24c26a84d99cb657d9b52d74f5",
+      "fetched_at": "2026-12-16T11:19:36.07499705Z"
     },
     {
       "url": "https://signoz.io/docs/dashboards/panel-types/bar.md",
       "title": "Bar Chart Panel Type - Compare Values Across Time Buckets",
-      "sha256": "cc6d4a951ccc3766c1828903e714d71a4ab3cd8eb87d41cf933a88c19130f04e",
-      "fetched_at": "2026-12-09T16:26:43.892763061Z"
+      "sha256": "6d7f099c166ef207fb82395f4a3d744ecbc8c226cee09b693ceec21676584071",
+      "fetched_at": "2026-12-16T11:19:36.044964998Z"
+    },
+    {
+      "url": "https://signoz.io/docs/dashboards/panel-types/distribution.md",
+      "title": "Distribution Panel Type - Bucket Counts Over a Time Range",
+      "sha256": "3dd5e7383c7f709f146ee6947d2ec3259ac2fee9ec77df381ea614f219a90f6c",
+      "fetched_at": "2026-12-16T11:19:36.051394748Z"
     },
     {
       "url": "https://signoz.io/docs/dashboards/panel-types/geo-map.md",
       "title": "Geo Map Panel Type - Visualize Data on a World Map",
-      "sha256": "19472f539afedac5124c4807d9b0db8deca80ec102412fdadce591563fd1d326",
-      "fetched_at": "2026-11-27T08:47:08.158505977Z"
+      "sha256": "7ee3dfc47bdb0210d60b4cd72618eead920a5b7205c3b5c03d3193c5b88c4891",
+      "fetched_at": "2026-12-16T11:19:36.087972212Z"
     },
     {
       "url": "https://signoz.io/docs/dashboards/panel-types/heatmap.md",
-      "title": "Heatmap Panel Type - Visualize Metric Distributions",
-      "sha256": "8b7655a82cf78533b4e9018683f15f147c2b2e9f7031773d282ebc86f76f337f",
-      "fetched_at": "2026-11-27T08:47:08.156433927Z"
+      "title": "Heatmap Panel Type - Visualize Metrics, Logs, Traces",
+      "sha256": "51d51a3eafafc278457d3ebdbf3cef6fe2482b1ce5b715bf021651a6718415c0",
+      "fetched_at": "2026-12-16T11:19:36.095724482Z"
     },
     {
       "url": "https://signoz.io/docs/dashboards/panel-types/histogram.md",
-      "title": "Histogram Panel Type",
-      "sha256": "abd7327f81be099d3ce84283b7cf212ba5385e6d4573d900dfa1fd6161990cc6",
-      "fetched_at": "2026-11-19T15:53:31.448728+05:30"
+      "title": "Histogram Panel Type - Bin Time Series Values in Dashboards",
+      "sha256": "dc40d46a3e7b4fe7d74c7cf577e759f13a11a6a94e8bd5b978ac988a7b24874d",
+      "fetched_at": "2026-12-16T11:19:36.095625686Z"
     },
     {
       "url": "https://signoz.io/docs/dashboards/panel-types/list.md",
@@ -2538,8 +2568,8 @@
     {
       "url": "https://signoz.io/docs/dashboards/panel-types/pie.md",
       "title": "Pie Chart Panel Type",
-      "sha256": "6f30f8e6157849e91bd314f9fccbecea19a07bb44117db8178f4be7a783f5e0b",
-      "fetched_at": "2026-11-19T15:53:20.433169+05:30"
+      "sha256": "9076f3a59bc77ede7aa756413b04fa000612d09fefa56a2d00c9e55ec431feb4",
+      "fetched_at": "2026-12-16T11:19:36.126335778Z"
     },
     {
       "url": "https://signoz.io/docs/dashboards/panel-types/scatter-plot.md",
@@ -2550,14 +2580,14 @@
     {
       "url": "https://signoz.io/docs/dashboards/panel-types/table.md",
       "title": "Table Panel Type",
-      "sha256": "0a4695cd40f9d1094879dad97ce3a5bfc5d1a5367b803c8cf7cf088bddb6869e",
-      "fetched_at": "2026-11-19T15:53:20.433108+05:30"
+      "sha256": "04c0ea0564baaa2fe155faba4b997f90175e7906204f0d826046934034e6b03f",
+      "fetched_at": "2026-12-16T11:19:36.067834719Z"
     },
     {
       "url": "https://signoz.io/docs/dashboards/panel-types/timeseries.md",
       "title": "Timeseries Panel Type",
-      "sha256": "7df22ba3d698b6471772628c0149cf0196f8c1522df6326fc896f383dbfeb250",
-      "fetched_at": "2026-11-19T15:53:20.512844+05:30"
+      "sha256": "2b7389a89b408e380f9a91fd263dd9f97bb7393d7601028f44b1a594f22994fa",
+      "fetched_at": "2026-12-16T11:19:36.11848967Z"
     },
     {
       "url": "https://signoz.io/docs/dashboards/panel-types/text.md",
@@ -2580,14 +2610,14 @@
     {
       "url": "https://signoz.io/docs/userguide/manage-variables.md",
       "title": "Manage Variables in SigNoz",
-      "sha256": "beaf21e96dd85dcd986013b29f8fe400f52e73c4a0de491228dbc9ea382e7c70",
-      "fetched_at": "2026-11-19T15:53:20.731552+05:30"
+      "sha256": "500be12de42936baab4f79a5ba1c70d11b62c8ebb229888175f7af86c5bd8a02",
+      "fetched_at": "2026-12-16T11:19:36.077783719Z"
     },
     {
       "url": "https://signoz.io/docs/dashboards/interactivity.md",
-      "title": "Interactivity in dashboards",
-      "sha256": "1d1bb8bdc29fc6ed0996c632f701aeb724e7c4fc5560d08cd15c855ff5d37f77",
-      "fetched_at": "2026-11-19T15:53:20.6975+05:30"
+      "title": "Dashboard Interactivity - Drilldown, Legends, and Links",
+      "sha256": "1a86afe37af48cb14c634546043bd1163b888eccdcc0e4ab837da9649660fa82",
+      "fetched_at": "2026-12-16T11:19:36.096245581Z"
     },
     {
       "url": "https://signoz.io/docs/dashboards/terraform-provider-signoz.md",
@@ -2604,8 +2634,8 @@
     {
       "url": "https://signoz.io/docs/dashboards/dashboard-templates/overview.md",
       "title": "Dashboard Templates",
-      "sha256": "004be981f7ee19ea0cd120dca14888154f594e09771afb3a9b8eb3c7f6d8a6af",
-      "fetched_at": "2026-11-19T15:53:20.793765+05:30"
+      "sha256": "8aac44440dbe39aede6b68d73b5e5002997925a273efc5f3892d26294b3413d8",
+      "fetched_at": "2026-12-16T11:19:36.095423759Z"
     },
     {
       "url": "https://signoz.io/docs/dashboards/dashboard-templates/aurora-dashboards.md",
@@ -3214,6 +3244,12 @@
       "fetched_at": "2026-11-19T15:53:28.957246+05:30"
     },
     {
+      "url": "https://signoz.io/docs/dashboards/dashboard-templates/node-exporter-dashboard.md",
+      "title": "Node Exporter Dashboard for Linux Host CPU, Memory, and Disk",
+      "sha256": "5860a0c07857112d301395c3ca4372b6c290d370548d7c826358a0531e391a98",
+      "fetched_at": "2026-12-16T11:19:36.124127232Z"
+    },
+    {
       "url": "https://signoz.io/docs/dashboards/dashboard-templates/ollama-dashboard.md",
       "title": "Ollama Dashboard",
       "sha256": "0cd097a9cb78c23038772f99044112f7d730392923f250bf8999e0ce3c6a521b",
@@ -3420,8 +3456,8 @@
     {
       "url": "https://signoz.io/docs/dashboards/troubleshooting/faqs.md",
       "title": "Dashboard FAQs - Common SigNoz Dashboard Questions Answered",
-      "sha256": "070e6c198be592927b69b48252992a17e4b3dd113db808fbef5053483aeee8ff",
-      "fetched_at": "2026-11-19T15:53:21.805235+05:30"
+      "sha256": "4d6648ea49d97654732990865401501e7771029e41f2fa28fa46aca944feda16",
+      "fetched_at": "2026-12-16T11:19:36.124915344Z"
     },
     {
       "url": "https://signoz.io/docs/querying/overview.md",
@@ -3444,8 +3480,8 @@
     {
       "url": "https://signoz.io/docs/querying/result-manipulation.md",
       "title": "Result Manipulation",
-      "sha256": "bebbc9ee14d6794442a73845c4b6c2825fbeb5fd29e29e7fad81dfcd40d561d2",
-      "fetched_at": "2026-11-19T15:53:21.482455+05:30"
+      "sha256": "8d9ddd0faf766f7ba7cbd3dd376367a1011d9aca0f78eccd93d3eb3616368972",
+      "fetched_at": "2026-12-16T11:19:36.177490696Z"
     },
     {
       "url": "https://signoz.io/docs/userguide/write-a-metrics-clickhouse-query.md",
@@ -3455,15 +3491,15 @@
     },
     {
       "url": "https://signoz.io/docs/userguide/logs_clickhouse_queries.md",
-      "title": "Log Schema - Write ClickHouse Queries \u0026 Build Dashboard Panels",
-      "sha256": "dfc1448f55d2a7af7172c4efb788fbb3cd7a4e5a31bb7e998a25d89ef4021ea9",
-      "fetched_at": "2026-11-19T15:53:22.197463+05:30"
+      "title": "Logs Schema - ClickHouse Queries for Dashboard Panels",
+      "sha256": "4c130110040a430174610b69b61d074651a4c10da69f98243dfc3fd45d86b75e",
+      "fetched_at": "2026-12-16T11:19:36.193099992Z"
     },
     {
       "url": "https://signoz.io/docs/userguide/writing-clickhouse-traces-query.md",
-      "title": "Traces Schema - Write ClickHouse Queries \u0026 Build Dashboard Panels",
-      "sha256": "f6af36e28057d80800ac813d1f33ffd98d0ca53abe9654075d4635fddcd06892",
-      "fetched_at": "2026-11-19T15:53:22.083305+05:30"
+      "title": "Traces Schema - ClickHouse Queries for Dashboard Panels",
+      "sha256": "c1cb6771434f1c06a3b112385bbed4fe0335129c0479838768f3dab136ab69b1",
+      "fetched_at": "2026-12-16T11:19:36.227419486Z"
     },
     {
       "url": "https://signoz.io/docs/userguide/write-a-prom-query-with-new-format.md",
@@ -3581,9 +3617,9 @@
     },
     {
       "url": "https://signoz.io/docs/alerts-management/log-based-alerts.md",
-      "title": "Log based alerts",
-      "sha256": "60b6b9b4694b38ecdc26af7d857b42423528e7a4359f6dc44c0db866eb30e15c",
-      "fetched_at": "2026-12-09T16:26:43.884308255Z"
+      "title": "Log-Based Alerts - Alert on Log Patterns and Audit Logs",
+      "sha256": "38d72822390b59a862b368427f894109d09029b37003007a58d73ad4b690f5ce",
+      "fetched_at": "2026-12-16T11:19:36.185311298Z"
     },
     {
       "url": "https://signoz.io/docs/alerts-management/trace-based-alerts.md",
@@ -3611,9 +3647,9 @@
     },
     {
       "url": "https://signoz.io/docs/alerts-management/alerts-history.md",
-      "title": "Triggered alerts history",
-      "sha256": "de4b19089f7aec155c9af9d171be1ca95d3e90605e625f3ff625ea36d7030ba1",
-      "fetched_at": "2026-11-19T15:53:22.830652+05:30"
+      "title": "Alert History - View Triggered Alerts, States, and Timelines",
+      "sha256": "7223248a6359dd23ee71c4984672d197f74c55c81222b6b649b335487c4d2db2",
+      "fetched_at": "2026-12-16T11:19:36.18829015Z"
     },
     {
       "url": "https://signoz.io/docs/alerts-management/planned-maintenance.md",
@@ -3786,8 +3822,8 @@
     {
       "url": "https://signoz.io/docs/alerts-management/migrate-alert-history-api-v1-to-v2.md",
       "title": "Migrate the Alert History API from v1 to v2 Endpoints",
-      "sha256": "815bdbf19610adfadd6d4028434aca780f537e25687530f09d8241c8f0f57f94",
-      "fetched_at": "2026-11-19T15:53:23.729057+05:30"
+      "sha256": "ee5df234eab7574e49fd16874fdada102c01974a119b8e2887095c80d5e17b92",
+      "fetched_at": "2026-12-16T11:19:36.129123008Z"
     },
     {
       "url": "https://signoz.io/docs/alerts-management/migrate-notification-channel-api-v1-to-v2.md",
@@ -4260,14 +4296,20 @@
     {
       "url": "https://signoz.io/docs/ai/overview.md",
       "title": "Noz \u0026 AI Tools",
-      "sha256": "1b94dca8f0275e3d326110ef6d3ac1b0437d9b2821800e999e54e05a423c024f",
-      "fetched_at": "2026-11-19T15:53:26.033692+05:30"
+      "sha256": "93e341c9dc4afcbd208e4312968a38ebf2cb41e2a7bf6ef6b3f897944dd97747",
+      "fetched_at": "2026-12-16T11:19:36.173806053Z"
     },
     {
       "url": "https://signoz.io/docs/ai/noz.md",
       "title": "Noz: SigNoz's AI Teammate for Observability",
-      "sha256": "bf92d69186f3376d1e61b20dcafa180208b21330017e37a9c7a03330f972240a",
-      "fetched_at": "2026-12-09T16:26:42.988602074Z"
+      "sha256": "e2f26ced299f68b7cd88082f71021cf45978ec9f28391c9b0ee2b0901a2e685a",
+      "fetched_at": "2026-12-16T11:19:36.174801491Z"
+    },
+    {
+      "url": "https://signoz.io/docs/ai/ai-connectors.md",
+      "title": "AI Connectors: Connect External MCP Servers to Noz",
+      "sha256": "02449bccc831ad41301d368575283e4c7cfbf89957d7b9c242018ba817249676",
+      "fetched_at": "2026-12-16T11:19:36.137431028Z"
     },
     {
       "url": "https://signoz.io/docs/ai/signoz-mcp-server.md",
@@ -4680,8 +4722,8 @@
     {
       "url": "https://signoz.io/docs/integrations/integrations-list.md",
       "title": "Integrations available in SigNoz",
-      "sha256": "b296bbec47e62bf5a106b97ad3b2be1fe229ef108cac286f33e15976f46e03c4",
-      "fetched_at": "2026-11-19T15:53:20.699496+05:30"
+      "sha256": "495191fc6781c2e531aa292370a5bc59f9e8aeb50de98aa4b79e27b7c2004d27",
+      "fetched_at": "2026-12-16T11:19:36.122282792Z"
     },
     {
       "url": "https://signoz.io/docs/integrations/aws/one-click-aws-integrations.md",
@@ -5020,10 +5062,10 @@
       "fetched_at": "2026-11-19T15:53:29.43341+05:30"
     },
     {
-      "url": "https://signoz.io/docs/integrations/outposts/hcp-vault.md",
-      "title": "Monitor HCP Vault Dedicated Audit Logs with SigNoz",
-      "sha256": "5f0b6f8b7c3bcf50e9a11a75d5806598d2a53b1ccab9d71c67fdafd7d0d41695",
-      "fetched_at": "2026-11-19T15:53:29.63328+05:30"
+      "url": "https://signoz.io/docs/integrations/outposts/hashicorp-vault.md",
+      "title": "Monitor HashiCorp Vault Logs and Metrics with SigNoz",
+      "sha256": "5cc1ad90b6871a61450ff078340fa4922cf3170b89879aecd1b49823b8bcf093",
+      "fetched_at": "2026-12-16T11:19:36.146122834Z"
     },
     {
       "url": "https://signoz.io/docs/integrations/modal.md",
@@ -5093,9 +5135,9 @@
     },
     {
       "url": "https://signoz.io/docs/messaging-queues/kafka-overview.md",
-      "title": "Kafka Overview",
-      "sha256": "c6875c3d29b7ba2ee96fcd7d8c99a90459ecb486ec58a606f5357d1684a8a326",
-      "fetched_at": "2026-11-19T15:53:31.01038+05:30"
+      "title": "Kafka Monitoring - Consumer Lag, Latency, and Throughput",
+      "sha256": "b2641c442fe738eff3c5fa96f63b0f64f98816e90da6beb3540d5e3240cfcd54",
+      "fetched_at": "2026-12-16T11:19:36.1764351Z"
     },
     {
       "url": "https://signoz.io/docs/messaging-queues/kafka-setup.md",
@@ -5129,9 +5171,9 @@
     },
     {
       "url": "https://signoz.io/docs/messaging-queues/celery-overview.md",
-      "title": "Celery Overview",
-      "sha256": "a81883c44512cbb5eb8daa5360fcf14007935e1567ad3dcf459f98167b1e4b85",
-      "fetched_at": "2026-11-19T15:53:30.794346+05:30"
+      "title": "Celery Monitoring - Track Tasks, Workers, and Failures",
+      "sha256": "72261e1d7d00fced305f947fca2d68263ba13e1e30abaf00a1ecf275aed42751",
+      "fetched_at": "2026-12-16T11:19:36.183561708Z"
     },
     {
       "url": "https://signoz.io/docs/messaging-queues/celery-setup.md",
@@ -5208,8 +5250,8 @@
     {
       "url": "https://signoz.io/docs/ingestion/signoz-cloud/overview.md",
       "title": "Ingestion Overview for SigNoz Cloud",
-      "sha256": "98107a9cc845711175ff6f45926576f779be7e23c9a29cc234042a62321c7a04",
-      "fetched_at": "2026-12-09T16:26:42.516944023Z"
+      "sha256": "2ead2efff1a5cc778aa35ece4a6ce4ba8adb76e15d0a572564234d3de83394ce",
+      "fetched_at": "2026-12-16T11:19:36.137404019Z"
     },
     {
       "url": "https://signoz.io/docs/ingestion/signoz-cloud/keys.md",
@@ -5314,6 +5356,12 @@
       "fetched_at": "2026-11-27T08:47:08.195650122Z"
     },
     {
+      "url": "https://signoz.io/docs/migrate-query-range-api-v3-v4-to-v5.md",
+      "title": "Migrate the Query Range API from v3 and v4 to v5",
+      "sha256": "e76722315df07301c55890d1774e16d13e3cb13ef78cf97a635f112e9f9230c4",
+      "fetched_at": "2026-12-16T11:19:36.186930986Z"
+    },
+    {
       "url": "https://signoz.io/docs/migration/migrate-to-signoz.md",
       "title": "Migrate from other Vendors to SigNoz",
       "sha256": "0ca170a1f47006e34af57d0016d5be023674ea2f4688d4287f92660810d2e015",
@@ -5346,8 +5394,8 @@
     {
       "url": "https://signoz.io/docs/migration/migrate-from-datadog/dashboards.md",
       "title": "Migrate Datadog Dashboards to SigNoz: AI, Templates, Panels",
-      "sha256": "10ae703208265714142214afa2e979ad8dd26853923b8fc47b242f945edeb665",
-      "fetched_at": "2026-11-27T08:47:08.192791469Z"
+      "sha256": "b96ef4f190b75d844057486830e0b6fee2203963a577e1580fb629c5d58f5898",
+      "fetched_at": "2026-12-16T11:19:36.164886281Z"
     },
     {
       "url": "https://signoz.io/docs/migration/migrate-from-datadog/alerts.md",
@@ -5370,8 +5418,8 @@
     {
       "url": "https://signoz.io/docs/migration/migrate-from-grafana/metrics.md",
       "title": "Migrate Metrics from Prometheus \u0026 Grafana to SigNoz",
-      "sha256": "438375782ddd69b079fd82ed3742930601155c706f04533c3ad52aaa83e06996",
-      "fetched_at": "2026-11-19T15:53:29.882203+05:30"
+      "sha256": "cbd4939c07c47a39f2612a3d90351460f00c53b77f52eb9da649ed2e50b7f42f",
+      "fetched_at": "2026-12-16T11:19:36.140980301Z"
     },
     {
       "url": "https://signoz.io/docs/migration/migrate-from-grafana/traces.md",
@@ -5388,8 +5436,8 @@
     {
       "url": "https://signoz.io/docs/migration/migrate-from-grafana/dashboards.md",
       "title": "Migrate Grafana Dashboards to SigNoz from the LGTM Stack",
-      "sha256": "6d5f8c955d8e95cce5c512c21e6423dd007fd24f569f0baf6ecfab026cd47b9f",
-      "fetched_at": "2026-11-27T08:47:08.187939943Z"
+      "sha256": "331a5816ff035ce8814d8c3c0eb96e43496cf1355f3a5bc8a037455b0e635099",
+      "fetched_at": "2026-12-16T11:19:36.183268125Z"
     },
     {
       "url": "https://signoz.io/docs/migration/migrate-from-grafana/alerts.md",
@@ -5424,8 +5472,8 @@
     {
       "url": "https://signoz.io/docs/migration/migrate-from-elk/dashboards.md",
       "title": "Migrate Kibana Dashboards to SigNoz - Templates and Panels",
-      "sha256": "a1131cda9c63a08f2279afab4e8ef17181e64f1db418c0d009dc748eb6076b9b",
-      "fetched_at": "2026-11-27T08:47:08.201389299Z"
+      "sha256": "e8f766142117e9e60f05ff91f16b5a393194547017dc70755065e6a5f470316c",
+      "fetched_at": "2026-12-16T11:19:36.176346294Z"
     },
     {
       "url": "https://signoz.io/docs/migration/migrate-from-elk/alerts.md",
@@ -5459,9 +5507,9 @@
     },
     {
       "url": "https://signoz.io/docs/migration/migrate-from-newrelic/dashboards.md",
-      "title": "Migrate Dashboards from New Relic",
-      "sha256": "4d98418c188fdda67b452c993cdb88cd7369c22f1ecfba643838b2c6a8f25575",
-      "fetched_at": "2026-11-19T15:53:29.048401+05:30"
+      "title": "Migrate New Relic Dashboards to SigNoz: Templates and Panels",
+      "sha256": "7f73da4bfc0862e843bf9c74b5ff7af2506f3c5f2da4c71b50432816ebe8583a",
+      "fetched_at": "2026-12-16T11:19:36.593131237Z"
     },
     {
       "url": "https://signoz.io/docs/migration/migrate-from-newrelic/alerts.md",
@@ -5484,8 +5532,8 @@
     {
       "url": "https://signoz.io/docs/migration/migrate-from-honeycomb/dashboards.md",
       "title": "Migrate Honeycomb Dashboards to SigNoz - Panels and Queries",
-      "sha256": "a5135bf07d83404bb45403569ce2fee6e4b9dce1c8157fbeae9ce4ccfdd0fc36",
-      "fetched_at": "2026-11-27T08:47:08.226174418Z"
+      "sha256": "fc1a06e2c3637bafdfb9c143758e5115e888dbc144a03f0817a6640ff9a9143a",
+      "fetched_at": "2026-12-16T11:19:36.14991788Z"
     },
     {
       "url": "https://signoz.io/docs/migration/migrate-from-honeycomb/alerts.md",
