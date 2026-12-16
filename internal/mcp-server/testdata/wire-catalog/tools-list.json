@@ -8989,7 +8989,7 @@
               },
               "requestType": {
                 "default": "raw",
-                "description": "Row shape. raw (default) returns one row per span. trace returns one row per trace: span-level filters, including operation, error, minDuration, and maxDuration, keep the traces with at least one matching span, and selectFields does not apply. builder_query trace rows carry trace_id, the root span name, service.name, duration_nano, and span_count (the spans matching the filter). builder_ai_query trace rows carry the trace-level fields without the trace. prefix (such as llm_call_count), plus root_span_name, span_count, trace_duration_nano, error_count, and the input and output message JSON.",
+                "description": "Row shape. raw (default) returns one row per span. trace returns one row per trace: span-level filters, including operation, error, minDuration, and maxDuration, keep the traces with at least one matching span, and selectFields does not apply. builder_query trace rows carry trace_id, the root span name, service.name, duration_nano, and span_count (the spans matching the filter). builder_ai_query trace rows carry the trace-level fields without the trace. prefix (such as llm_call_count), plus root_span_name, span_count, trace_duration_nano, error_count, and the input and output message JSON. trace_duration_nano is display only. To check whole-trace duration, compare it on the returned rows.",
                 "enum": [
                   "raw",
                   "trace"
@@ -9001,7 +9001,7 @@
                 "type": "string"
               },
               "selectFields": {
-                "description": "Fields to return on each span row instead of the complete record; SigNoz always adds timestamp, trace_id, and span_id. Pass an array of names or a comma-separated string, at most 50. Names can be span columns (name, duration_nano), resource attributes (service.name, k8s.pod.name), or span attributes (http.route); a resource., attribute., or span. prefix picks the context. Each field comes back as its own row key. Discover names with signoz_get_field_keys (signal=\"traces\"). Example: [\"name\", \"duration_nano\", \"http.route\"].",
+                "description": "Fields to return on each span row instead of the complete record; SigNoz always adds timestamp, trace_id, and span_id. Pass an array of names or a comma-separated string, at most 50. Names can be span columns (name, duration_nano), resource attributes (service.name, k8s.pod.name), or span attributes (http.route); a resource., attribute., or span. prefix picks the context. Each selected name becomes one row key. To read both resource.service.name and attribute.service.name, omit selectFields and read the resource and attributes maps. Discover names with signoz_get_field_keys (signal=\"traces\"). Example: [\"name\", \"duration_nano\", \"http.route\"].",
                 "items": {
                   "type": "string"
                 },

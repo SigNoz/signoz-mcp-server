@@ -93,6 +93,9 @@ def test_ai_span_rows_are_the_gen_ai_spans_of_ai_traces_newest_first(mcp_client:
     assert all(any(key.startswith("gen_ai.") for key in r.get("attributes", {})) for r in rows), (
         f"builder_ai_query span rows must be complete records with their gen_ai attributes: {rows}"
     )
+    agent = next(r for r in rows if r["name"] == "invoke_agent e2e-agent")
+    assert agent["resource"]["e2e.context"] == "resource"
+    assert agent["attributes"]["e2e.context"] == "span"
     timestamps = [datetime.fromisoformat(r["timestamp"]) for r in rows]
     assert timestamps == sorted(timestamps, reverse=True), "span rows are not newest first"
 
@@ -189,6 +192,7 @@ def test_ai_trace_rows_carry_per_trace_columns(mcp_client: MCPClient, seeded: Se
     rows = {r["trace_id"]: r for r in ai_rows(mcp_client, seeded, "trace")}
     assert set(rows) == {seeded.looping, seeded.cheap}, f"expected one row per AI trace: {sorted(rows)}"
     row = rows[seeded.looping]
+    assert int(row["trace_duration_nano"]) > int(rows[seeded.cheap]["trace_duration_nano"])
     assert PER_TRACE_COLUMNS <= set(row), f"AI trace row lacks per-trace columns: {sorted(row)}"
     assert float(row["llm_call_count"]) == 2
     assert float(row["tool_call_count"]) == 12
