@@ -311,11 +311,14 @@ Discovery follows what the client behind each request declared, read from
 `capabilities.extensions["io.modelcontextprotocol/ui"].mimeTypes` by `mcpapps.DiscoveryFrom` and
 applied by `appsDiscoveryMiddleware` in `internal/mcp-server/server.go`. A confirmed client (the
 list holds `text/html;profile=mcp-app`) gets `instructions.AppsServerInstructions`, which adds a
-routing line for the three render tools. A client that declared no support (capabilities without
-the extension, or a list of strings without the view type) does not see those tools in
-tools/list. Every other client, including one whose request carries no capabilities, sees what
-it saw before. The middleware shapes copies of the SDK's results and leaves tools/call
-untouched; `mcpapps.SupportFrom` still decides the "no chart is shown" note on a result.
+routing line for the three tools that link a view. A client that declared no support
+(capabilities without the extension, or a list of strings without the view type) does not see
+the two that only draw, `signoz_render_chart` and `signoz_render_trace`, in tools/list
+(`tools.DrawsOnly`): the query tools and `signoz_get_trace_details` return the same data. It
+keeps `signoz_query_dashboard_panel`, because no other tool runs a saved panel. Every other
+client, including one whose request carries no capabilities, sees what it saw before. The
+middleware shapes copies of the SDK's results and leaves tools/call untouched;
+`mcpapps.SupportFrom` still decides the "no chart is shown" note on a result.
 
 | Method | stdio, 2025-11-25 | stdio, 2026-07-28 | stateless HTTP, 2025-11-25 | stateless HTTP, 2026-07-28 |
 | --- | --- | --- | --- | --- |
@@ -334,8 +337,8 @@ three methods records the state as `mcp.client.capability.apps` (`confirmed`, `u
 carries it as `clientApps`.
 
 `internal/mcpapps` holds these values and embeds the pages: a chart view and a trace waterfall
-view. Only the three render tools link a view, because a host mounts a view on every call of a
-linked tool. `signoz_render_chart`
+view. Only `signoz_render_chart`, `signoz_query_dashboard_panel`, and `signoz_render_trace` link
+a view, because a host mounts a view on every call of a linked tool. `signoz_render_chart`
 (`internal/handler/tools/charts.go`) takes the name of a query tool and that tool's arguments,
 checks that the request is a time series or a scalar, and calls the query tool's own handler from
 behind its schema validation. The result is the query tool's result, so a client without MCP Apps
@@ -376,7 +379,8 @@ takes no cursor of its own, because a host draws every call of it (OUT-3 in
 view (`mcp-apps/src/trace/model.ts`) draws the spans in SigNoz's tree order and levels;
 `tests/e2e/tests/test_render_trace.py` checks the fields it reads against the pinned release.
 
-`signoz_query_dashboard_panel` (`internal/handler/tools/panels.go`) draws one panel of a saved dashboard.
+`signoz_query_dashboard_panel` (`internal/handler/tools/panels.go`) runs one panel of a saved
+dashboard for any client, and links the chart view so a host with MCP Apps draws it.
 It reads the dashboard, builds the `query_range` request the SigNoz UI sends for that panel, and
 runs it through the handler of `signoz_execute_builder_query`, so the same result bounds, notes,
 and error texts apply. The request follows the panel's kind (request type, table merging, gap
@@ -398,10 +402,10 @@ Over stateless HTTP a request carries the client's capabilities only on protocol
 `2026-07-28` and later. A client on an older version declared them in an `initialize` that later
 requests cannot see, so the server cannot tell whether it renders views. The catalog is therefore
 the same for every client. When a request or a session does declare capabilities without the
-extension, the render tools add a note that no chart or waterfall is shown.
+extension, the tools that link a view add a note that no chart or waterfall is shown.
 
 No result says that a chart was shown: a declared extension does not prove that the host mounted
-the view. The render tools' descriptions carry the rule instead. They tell the model to treat the
+the view. The descriptions of the tools that link a view carry the rule instead. They tell the model to treat the
 chart as shown, unless that note or the user says otherwise, and not to draw the same data with
 another chart tool. Without the rule, a host that ships a chart tool of its own (Claude Desktop)
 drew a second chart from the same result.

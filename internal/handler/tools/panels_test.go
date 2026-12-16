@@ -349,7 +349,7 @@ func TestQueryPanel_ReadsTheDashboardsDefaultRangeAndCustomValues(t *testing.T) 
 
 // A request that cannot be drawn is rejected before any query runs, with the
 // field and the way out named.
-func TestQueryPanel_RejectsWhatItCannotDraw(t *testing.T) {
+func TestQueryPanel_RejectsWhatItCannotRun(t *testing.T) {
 	tests := []struct {
 		name      string
 		arguments string
@@ -358,9 +358,9 @@ func TestQueryPanel_RejectsWhatItCannotDraw(t *testing.T) {
 		{"an unknown panel", panelArguments("latency", ""),
 			`"panel" "latency" is neither a panel id nor a panel title of this dashboard. Its panels: "busiest-services" "Busiest services" (TopListPanel); "error-count" "Errors" (NumberPanel)`},
 		{"a panel kind with no mark", panelArguments("latency-heatmap", ""),
-			`"panel" "Latency heatmap" is a signoz/HeatmapPanel, which this tool does not draw. It draws time series, area chart, bar chart, number, table, top list, and pie chart panels, and list panels of logs or traces`},
+			`"panel" "Latency heatmap" is a signoz/HeatmapPanel, which this tool does not run. It runs time series, area chart, bar chart, number, table, top list, and pie chart panels, and list panels of logs or traces`},
 		{"a list panel of metrics", panelArguments("metric-list", ""),
-			`"panel" "Metric samples" is a list panel whose query is not a logs or traces builder query, which the SigNoz UI does not list either. This tool draws list panels of logs or traces`},
+			`"panel" "Metric samples" is a list panel whose query is not a logs or traces builder query, which the SigNoz UI does not list either. This tool runs list panels of logs or traces`},
 		{"a text panel", panelArguments("notes", ""), `"panel" "About this dashboard" is a text panel, which runs no query. Read its text with signoz_get_dashboard`},
 		{"a variable the dashboard does not have", panelArguments("request-rate", `"variables":{"svc":"payment-svc"}`),
 			`"variables.svc" is not a variable of this dashboard. Its variables: service, environment, region, host`},

@@ -539,8 +539,8 @@ func (m *MCPServer) newSDKServerWithPageSize(pageSize int) *mcp.Server {
 // appsDiscoveryMiddleware shapes discovery by what the client behind the
 // request declared about MCP Apps. A confirmed client gets the instructions
 // that route to the tools that draw; a client that declared no support stops
-// seeing those tools in tools/list; tools/call is untouched. Each shaped
-// result is a copy: the listed *mcp.Tool values are the shared registrations.
+// seeing the tools that only draw in tools/list; tools/call is untouched. Each
+// shaped result is a copy: the listed *mcp.Tool values are the shared registrations.
 func appsDiscoveryMiddleware(next mcp.MethodHandler) mcp.MethodHandler {
 	return func(ctx context.Context, method string, request mcp.Request) (mcp.Result, error) {
 		discovery, applies := clientAppsDiscovery(request)
@@ -568,7 +568,7 @@ func appsDiscoveryMiddleware(next mcp.MethodHandler) mcp.MethodHandler {
 				shaped := *res
 				shaped.Tools = make([]*mcp.Tool, 0, len(res.Tools))
 				for _, tool := range res.Tools {
-					if !mcpapps.LinksView(tool.Meta) {
+					if !tools.DrawsOnly(tool.Name) {
 						shaped.Tools = append(shaped.Tools, tool)
 					}
 				}

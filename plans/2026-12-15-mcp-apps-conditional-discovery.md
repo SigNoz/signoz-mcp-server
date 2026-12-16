@@ -49,7 +49,7 @@ discovery:
 | State | Rule | tools/list | Instructions in `initialize` and `server/discover` |
 | --- | --- | --- | --- |
 | Confirmed | extension declared, `mimeTypes` a list of strings containing the view type | all tools | base text plus the routing line |
-| Explicitly unsupported | capabilities known and the extension not declared, or `mimeTypes` a list of strings without the view type (including empty) | the three render tools left out | base text, byte for byte |
+| Explicitly unsupported | capabilities known and the extension not declared, or `mimeTypes` a list of strings without the view type (including empty) | `signoz_render_chart` and `signoz_render_trace` left out (2026-12-16; all three tools with a view before) | base text, byte for byte |
 | Unknown | no capabilities on the request, or the extension declared with `mimeTypes` missing or malformed | all tools | base text, byte for byte |
 
 - `mcpapps.DiscoveryFrom` classifies. `mcpapps.SupportFrom` keeps deciding the result note of
@@ -65,7 +65,9 @@ discovery:
 
 ## Files to Modify
 
-- `internal/mcpapps/apps.go`: `Discovery`, `DiscoveryFrom`, `LinksView`.
+- `internal/mcpapps/apps.go`: `Discovery`, `DiscoveryFrom`.
+- `internal/handler/tools/charts.go`: `DrawsOnly`, the tools a client without MCP Apps stops
+  listing. `internal/handler/tools/panels.go`: the saved panel tool's name and text.
 - `pkg/instructions/instructions.go`: `AppsServerInstructions`, derived from the base text.
 - `internal/mcp-server/server.go`: `appsDiscoveryMiddleware`, `clientAppsDiscovery`, private
   cache scope, `newSDKServerWithPageSize` (test seam for paging), telemetry attribute.
@@ -211,6 +213,39 @@ discovery:
   than 128 tools in a test to reach a second page costs more than the five lines do. The log of a
   failed tool call that includes a 2026-07-28 request's capabilities predates this change and is
   left for its own fix.
+
+### 2026-12-16 — The saved panel tool is a query tool, listed for every client
+
+- Decision (maintainer, after the evaluation below): rename `signoz_render_panel` to
+  `signoz_query_dashboard_panel`, keep it in tools/list for every client with its view link, and
+  hide only `signoz_render_chart` and `signoz_render_trace` from a client that declared no
+  support.
+- Rationale: the evaluation showed that hiding the panel tool takes away the only tool that runs
+  a saved panel: "Show me the Request rate panel" went from 3/3 to 0/3 on a client without MCP
+  Apps. The other two only draw what a query tool or `signoz_get_trace_details` returns, and
+  their prompts still passed when hidden.
+- How: `tools.DrawsOnly` names the two hidden tools, and `LinksView` is gone. A tool that links a
+  view stays listed unless it is named there, so a later linked tool cannot repeat the regression
+  by default.
+- Text that changes with the name, all evaluated below:
+  - Description: "Use this only when the user asks about a panel of a saved SigNoz dashboard: to
+    see, show, or render it, or for the values it shows." It says a client with MCP Apps "also
+    draws the panel", and ends with the query tools for data no panel saves; it no longer points
+    to `signoz_render_chart`, which a client without MCP Apps does not list.
+  - `panel`: "The panel to run". The two errors for a panel kind the tool rejects say "does not
+    run" and "runs".
+  - Routing line for a confirmed client:
+    `- Draw a chart: signoz_render_chart; a panel: signoz_query_dashboard_panel; a trace waterfall: signoz_render_trace.`
+    The name is 9 bytes longer, so "a dashboard's panel" became "a panel". Confirmed variant
+    4,092 bytes (+116, -71, -44), base 4,091, both preambles 510.
+- The base instructions still name no route for the panel tool: they have 5 bytes free, and the
+  evaluation decides whether the name alone is found.
+- Contract: no alias and no `!`. No release carries the old name (`v1.1.1` holds no MCP Apps
+  file), and the SigNoz/agent-skills checkout from 2026-12-14 names none of the three tools, so
+  the rename needs no companion change.
+- Identifiers and files follow the name: `queryPanel*` in `panels.go`, `TestQueryPanel_*`,
+  `testdata/query_panel_dashboard.json`, `tests/e2e/tests/test_query_dashboard_panel.py`. The
+  built pages do not change: they name the tool only in comments.
 
 ## Reference Links
 

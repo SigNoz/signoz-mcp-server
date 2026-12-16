@@ -119,8 +119,8 @@ func SupportFrom(extensions map[string]any, known bool) Support {
 }
 
 // Discovery is what a client declared about MCP Apps, as discovery reads it.
-// It decides whether the tools that link a view are listed and whether the
-// server instructions route to them. Support stays separate: it decides a
+// It decides whether the tools that only draw are listed and whether the
+// server instructions route to the tools that link a view. Support stays separate: it decides a
 // tool result's note, where a wrong "no chart is shown" is the worse mistake.
 type Discovery int
 
@@ -182,13 +182,6 @@ func DiscoveryFrom(extensions map[string]any, known bool) Discovery {
 		return DiscoveryConfirmed
 	}
 	return DiscoveryUnsupported
-}
-
-// LinksView reports whether a tool's _meta links a view, as ToolMeta writes it.
-func LinksView(meta map[string]any) bool {
-	ui, _ := meta["ui"].(map[string]any)
-	uri, _ := ui["resourceUri"].(string)
-	return uri != ""
 }
 
 type supportKey struct{}

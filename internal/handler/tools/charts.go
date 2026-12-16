@@ -36,6 +36,14 @@ const (
 	chartShownRule = "Treat the chart as shown unless a note in the result says the client shows none or the user says none appeared: do not draw the same data again with another chart tool."
 )
 
+// DrawsOnly reports whether a tool exists only to draw: a tool without a view
+// returns the same data, so a client that draws no views loses nothing when it
+// is hidden. signoz_query_dashboard_panel links a view but is not one: no
+// other tool runs a saved panel.
+func DrawsOnly(toolName string) bool {
+	return toolName == renderChartToolName || toolName == renderTraceToolName
+}
+
 // chartQueryTools are the tools signoz_render_chart can run: the ones that
 // return the SigNoz query-range envelope the chart view reads.
 var chartQueryTools = []string{
@@ -46,10 +54,9 @@ var chartQueryTools = []string{
 }
 
 // RegisterChartHandlers registers signoz_render_chart and the MCP Apps view
-// that draws its result. Only the render tools link the view: a host mounts
-// it on every call of a linked tool, so the query tools stay unlinked and an
-// agent asks for a chart by calling this one, or signoz_query_dashboard_panel for a
-// saved panel.
+// that draws its result. Only this tool and signoz_query_dashboard_panel link
+// the view: a host mounts it on every call of a linked tool, so the tools a
+// chart's query runs through stay unlinked and an agent asks for a chart here.
 func (h *Handler) RegisterChartHandlers(s *mcp.Server) {
 	h.logger.Debug("Registering chart handlers")
 

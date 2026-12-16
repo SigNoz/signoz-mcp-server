@@ -21,9 +21,16 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// The three tools that draw an MCP Apps view, and the routing line the
-// instructions add for a client that declared it draws views.
-var renderToolNames = []string{"signoz_render_chart", "signoz_query_dashboard_panel", "signoz_render_trace"}
+// The tools that link an MCP Apps view, the two of them that only draw, and
+// the routing line the instructions add for a client that declared it draws
+// views. signoz_query_dashboard_panel links a view and stays listed for every
+// client: no other tool runs a saved panel.
+const savedPanelToolName = "signoz_query_dashboard_panel"
+
+var (
+	viewToolNames     = []string{"signoz_render_chart", savedPanelToolName, "signoz_render_trace"}
+	drawOnlyToolNames = []string{"signoz_render_chart", "signoz_render_trace"}
+)
 
 const viewRoutingHint = "- Draw a chart: signoz_render_chart; a panel: signoz_query_dashboard_panel; a trace waterfall: signoz_render_trace."
 
@@ -282,7 +289,7 @@ func toolsFor(all []string, state mcpapps.Discovery) []string {
 	if state != mcpapps.DiscoveryUnsupported {
 		return all
 	}
-	return slices.DeleteFunc(slices.Clone(all), func(name string) bool { return slices.Contains(renderToolNames, name) })
+	return slices.DeleteFunc(slices.Clone(all), func(name string) bool { return slices.Contains(drawOnlyToolNames, name) })
 }
 
 func assertInstructionsFor(t *testing.T, state mcpapps.Discovery, got string) {
@@ -296,7 +303,7 @@ func assertInstructionsFor(t *testing.T, state mcpapps.Discovery, got string) {
 	if !strings.Contains(got, viewRoutingHint+"\n") {
 		t.Errorf("instructions for a confirmed client lack the routing line %q", viewRoutingHint)
 	}
-	for _, name := range renderToolNames {
+	for _, name := range viewToolNames {
 		if !strings.Contains(got, name) {
 			t.Errorf("instructions for a confirmed client do not name %s", name)
 		}
@@ -319,10 +326,11 @@ func assertChartCallSucceeds(t *testing.T, result map[string]any) {
 }
 
 // A client that declared it draws MCP Apps views gets the instructions line
-// that routes to the drawing tools; a client that declared it draws none does
-// not see those tools in tools/list; a client whose declaration the request
-// does not carry, or that the server cannot read, sees everything it saw
-// before and the same instructions. Any client can still call the tools.
+// that routes to the tools with a view; a client that declared it draws none
+// does not see the two that only draw in tools/list, and still sees the saved
+// panel tool with its view link; a client whose declaration the request does
+// not carry, or that the server cannot read, sees everything it saw before
+// and the same instructions. Any client can still call the tools.
 func TestAppsDiscovery_FollowsWhatTheClientDeclared(t *testing.T) {
 	m, s := seriesServer(t)
 	handler := m.buildHTTP(s).Handler
@@ -331,6 +339,9 @@ func TestAppsDiscovery_FollowsWhatTheClientDeclared(t *testing.T) {
 	baseline := listedTools(t, (&httpDiscoveryClient{handler: handler}).listTools(t))
 	if got := sortedKeys(baseline); !slices.Equal(got, allTools) {
 		t.Fatalf("unfiltered tools/list = %v, want every manifest tool %v", got, allTools)
+	}
+	if !strings.Contains(baseline[savedPanelToolName], `"resourceUri":"`+mcpapps.ChartResourceURI+`"`) {
+		t.Fatalf("%s does not link the chart view: %s", savedPanelToolName, baseline[savedPanelToolName])
 	}
 
 	transports := []struct {
@@ -379,8 +390,8 @@ func TestAppsDiscovery_FollowsWhatTheClientDeclared(t *testing.T) {
 	}
 }
 
-// The routing line names the drawing tools, so a client that is told to use
-// them must also be able to list them: whatever one declaration is, it never
+// The routing line names the tools with a view, so a client that is told to
+// use them must also be able to list them: whatever one declaration is, it never
 // gets the line without the tools.
 func TestAppsDiscovery_RoutingLineOnlyReachesClientsThatListTheTools(t *testing.T) {
 	m, s := seriesServer(t)
@@ -408,7 +419,7 @@ func TestAppsDiscovery_RoutingLineOnlyReachesClientsThatListTheTools(t *testing.
 					hinted++
 				}
 				listed := listedTools(t, client.listTools(t))
-				for _, tool := range renderToolNames {
+				for _, tool := range viewToolNames {
 					if strings.Contains(text, tool) {
 						if _, ok := listed[tool]; !ok {
 							t.Errorf("%s: the instructions name %s, which tools/list leaves out", name, tool)
@@ -440,7 +451,7 @@ func TestAppsDiscovery_ReadsCapabilitiesWhereTheRequestsEraPutsThem(t *testing.T
 	renderTools := func(page map[string]any) int {
 		listed := listedTools(t, []map[string]any{page})
 		count := 0
-		for _, tool := range renderToolNames {
+		for _, tool := range drawOnlyToolNames {
 			if _, ok := listed[tool]; ok {
 				count++
 			}
@@ -450,8 +461,8 @@ func TestAppsDiscovery_ReadsCapabilitiesWhereTheRequestsEraPutsThem(t *testing.T
 
 	supported := newStdioDiscoveryClient(t, m, s, false, confirmed)
 	supported.instructions(t)
-	if got := renderTools(supported.call(t, "tools/list", listWith(map[string]any{}))); got != len(renderToolNames) {
-		t.Errorf("a session that negotiated support lists %d drawing tools after a request with empty _meta capabilities, want %d", got, len(renderToolNames))
+	if got := renderTools(supported.call(t, "tools/list", listWith(map[string]any{}))); got != len(drawOnlyToolNames) {
+		t.Errorf("a session that negotiated support lists %d drawing tools after a request with empty _meta capabilities, want %d", got, len(drawOnlyToolNames))
 	}
 
 	unsupported := newStdioDiscoveryClient(t, m, s, false, map[string]any{})
@@ -461,8 +472,8 @@ func TestAppsDiscovery_ReadsCapabilitiesWhereTheRequestsEraPutsThem(t *testing.T
 	}
 
 	stateless := &httpDiscoveryClient{handler: m.buildHTTP(s).Handler}
-	if got := renderTools(stateless.post(t, "tools/list", "", listWith(map[string]any{}))); got != len(renderToolNames) {
-		t.Errorf("a stateless 2025-11-25 request with empty _meta capabilities lists %d drawing tools, want %d: it has no session to read", got, len(renderToolNames))
+	if got := renderTools(stateless.post(t, "tools/list", "", listWith(map[string]any{}))); got != len(drawOnlyToolNames) {
+		t.Errorf("a stateless 2025-11-25 request with empty _meta capabilities lists %d drawing tools, want %d: it has no session to read", got, len(drawOnlyToolNames))
 	}
 }
 
@@ -475,7 +486,7 @@ func TestAppsDiscovery_AModernRequestIsReadOnItsOwnDeclaration(t *testing.T) {
 	confirmed := &httpDiscoveryClient{handler: handler, modern: true, caps: appsExtension(map[string]any{"mimeTypes": []any{mcpapps.ResourceMIMEType}})}
 	without := &httpDiscoveryClient{handler: handler, modern: true, caps: map[string]any{}}
 	listsDrawing := func(client *httpDiscoveryClient) bool {
-		_, ok := listedTools(t, client.listTools(t))[renderToolNames[0]]
+		_, ok := listedTools(t, client.listTools(t))[drawOnlyToolNames[0]]
 		return ok
 	}
 

@@ -30,7 +30,7 @@ const (
 
 	queryPanelDashboardIDParamDescription = "Dashboard id from signoz_list_dashboards."
 
-	queryPanelPanelParamDescription = "The panel to draw: its id (its key under spec.panels in signoz_get_dashboard) or its exact title. Time series, area chart, bar chart, number, table, top list, pie chart, and list panels of logs or traces are drawn. When nothing matches, the error lists the dashboard's panels."
+	queryPanelPanelParamDescription = "The panel to run: its id (its key under spec.panels in signoz_get_dashboard) or its exact title. Time series, area chart, bar chart, number, table, top list, pie chart, and list panels of logs or traces run. When nothing matches, the error lists the dashboard's panels."
 
 	queryPanelVariablesParamDescription = "Values for the dashboard's variables, keyed by the name the dashboard gives each variable (spec.variables[].spec.name, the $name its queries use), which is often not the attribute it filters. Pass a string, number, or boolean, or an array to select several values. In builder filters, multiple values require IN or NOT IN. Omit a variable to use its saved selection. For service.name IN $service, pass {\"service\": \"checkout\"}."
 
@@ -84,7 +84,7 @@ var panelDrawings = map[string]panelDrawing{
 	"signoz/ListPanel":       {requestType: requestTypeRaw, rows: true},
 }
 
-const drawnPanelKinds = "time series, area chart, bar chart, number, table, top list, and pie chart panels, and list panels of logs or traces"
+const supportedPanelKinds = "time series, area chart, bar chart, number, table, top list, and pie chart panels, and list panels of logs or traces"
 
 // panelTimePreferences are the fixed ranges a panel can be saved with. A panel
 // on global_time follows the dashboard's range.
@@ -185,7 +185,7 @@ type panelResultPanel struct {
 	Options     json.RawMessage `json:"options,omitempty"`
 }
 
-// panelResult is the result of signoz_query_dashboard_panel: what was drawn, the
+// panelResult is the result of signoz_query_dashboard_panel: the panel, the
 // request that ran, and SigNoz's answer to it as returned.
 type panelResult struct {
 	Dashboard panelResultDashboard `json:"dashboard"`
@@ -210,8 +210,8 @@ type panelRowPagination struct {
 	FirstRowOmittedFields int `json:"firstRowOmittedFields,omitempty"`
 }
 
-// RegisterPanelHandlers registers signoz_query_dashboard_panel, which draws one panel
-// of a saved dashboard with the chart view of signoz_render_chart.
+// RegisterPanelHandlers registers signoz_query_dashboard_panel, which runs one
+// panel of a saved dashboard and links the chart view of signoz_render_chart.
 func (h *Handler) RegisterPanelHandlers(s *mcp.Server) {
 	h.logger.Debug("Registering panel handlers")
 
@@ -220,7 +220,7 @@ func (h *Handler) RegisterPanelHandlers(s *mcp.Server) {
 		mcp.WithMeta(mcpapps.ToolMeta(mcpapps.ChartResourceURI)),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
 		mcp.WithDescription(
-			"Use this only when the user asks to see, show, or render a panel of a saved SigNoz dashboard. It runs the panel's saved query over the panel's time range, with the dashboard's variables filled in, and returns the panel, the request that ran, and SigNoz's result. A client that supports MCP Apps draws it for the user as the panel's type asks: lines, areas, or bars over time, a number, a bar per row, a donut, a table, or a list panel's log or span rows. "+chartShownRule+" To list a dashboard's panels or read their definitions, call signoz_get_dashboard. To chart a query that no panel saves, call signoz_render_chart."),
+			"Use this only when the user asks about a panel of a saved SigNoz dashboard: to see, show, or render it, or for the values it shows. It runs the panel's saved query over the panel's time range, with the dashboard's variables filled in, and returns the panel, the request that ran, and SigNoz's result. A client that supports MCP Apps also draws the panel for the user as its type asks: lines, areas, or bars over time, a number, a bar per row, a donut, a table, or a list panel's log or span rows. "+chartShownRule+" To list a dashboard's panels or read their definitions, call signoz_get_dashboard. For data that no panel saves, call signoz_query_metrics, signoz_aggregate_logs, or signoz_aggregate_traces."),
 		mcp.WithString("dashboardId", mcp.Required(), mcp.Description(queryPanelDashboardIDParamDescription)),
 		mcp.WithString("panel", mcp.Required(), mcp.Description(queryPanelPanelParamDescription)),
 		mcp.WithObject("variables", openObject(), mcp.Description(queryPanelVariablesParamDescription)),
@@ -593,7 +593,7 @@ func undrawnPanelError(panel savedPanel) *mcp.CallToolResult {
 	if kind == "signoz/TextPanel" {
 		return validationErrorf("panel", "%q is a text panel, which runs no query. Read its text with signoz_get_dashboard", panel.Spec.Display.Name)
 	}
-	return validationErrorf("panel", "%q is a %s, which this tool does not draw. It draws %s", panel.Spec.Display.Name, kind, drawnPanelKinds)
+	return validationErrorf("panel", "%q is a %s, which this tool does not run. It runs %s", panel.Spec.Display.Name, kind, supportedPanelKinds)
 }
 
 // panelEnvelopes turns a panel's saved query into query_range envelopes, the
@@ -1057,7 +1057,7 @@ func pageListPanel(panel savedPanel, envelopes []map[string]any) (panelRowPage, 
 		signal, _ := spec["signal"].(string)
 		builder := envelope["type"] == "builder_query" && (signal == "logs" || signal == "traces") || envelope["type"] == "builder_ai_query"
 		if !builder || spec == nil {
-			return page, validationErrorf("panel", "%q is a list panel whose query is not a logs or traces builder query, which the SigNoz UI does not list either. This tool draws list panels of logs or traces", panel.Spec.Display.Name)
+			return page, validationErrorf("panel", "%q is a list panel whose query is not a logs or traces builder query, which the SigNoz UI does not list either. This tool runs list panels of logs or traces", panel.Spec.Display.Name)
 		}
 		if i == 0 {
 			page.signal = signal
