@@ -225,8 +225,8 @@ def seed_service_calls(
     environment: str,
     inner_server_span: bool = False,
     server_address: str | None = None,
-) -> list[str]:
-    """Return the trace IDs of `count` failed calls from `caller` to `callee`.
+) -> None:
+    """Push `count` traces in which `caller` calls `callee` and every call fails.
 
     Each trace is a caller server span, a caller client span under it, and a
     callee server span under the client span, so SigNoz's dependency graph
@@ -308,7 +308,6 @@ def seed_service_calls(
     resp = requests.post(f"{OTLP_ENDPOINT}/v1/traces", json=payload, timeout=30)
     resp.raise_for_status()
     logger.info("seeded %d call(s) from %s to %s", count, caller, callee)
-    return [span["traceId"] for span in callee_spans]
 
 
 def _attr(key: str, value: str | float) -> dict:

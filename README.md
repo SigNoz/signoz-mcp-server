@@ -1081,7 +1081,7 @@ For a known trace ID, return the trace in bounded pieces: an overview, one span,
 
 **Own time.** A span's `treeStats.ownTimeNano` is its duration minus the time its children cover. The overview ranks services by `ownTimeNano`, which includes all spans, even time spent waiting in Client and Producer spans.
 
-To estimate local work, compare `ownTimeExcludingOutboundNano` across all services in the overview. For each service, subtracting this estimate from `ownTimeNano` gives the combined own time of Client and Producer spans. Use individual spans to separate the two kinds. A value of zero is valid. If the field is absent, use `filter: "kind_string NOT IN ('Client', 'Producer')"` with `traceId` and sum `treeStats.ownTimeNano` by `span.resource["service.name"]` across all pages. Omit `view` because `time_spent` groups same-name siblings.
+To estimate local work, compare `ownTimeExcludingOutboundNano` across services in the overview. Zero is a valid estimate. If the field is missing, report the estimate as unavailable without fetching spans. For each service, `ownTimeNano` minus the estimate gives the combined own time of Client and Producer spans. Use individual spans to separate the two kinds.
 
 - **Parameters**:
   - `traceId` (required) - 32 hex characters, a dashed UUID, or a whole `traceparent` header

@@ -15,22 +15,22 @@ Distinguish span and service own time in the view description. Explain that the
 difference between the service fields is the combined own time of Client and
 Producer spans. For estimated local work, compare
 `ownTimeExcludingOutboundNano` across services in the overview. When that field
-is absent, exclude Client and Producer spans and sum span own time across pages.
+is absent, tell agents to report the estimate as unavailable. A reported zero
+is a valid estimate.
 
 ## Files to Modify
 
-- `internal/handler/tools/query_param_descriptions.go`, `internal/mcp-server/testdata/wire-catalog/tools-list.json` and `README.md` explain both paths.
-- `tests/fixtures/telemetry.py` and `tests/e2e/tests/test_trace_fields.py` verify the fallback on a caller and a callee.
+- `internal/handler/tools/query_param_descriptions.go`, `internal/mcp-server/testdata/wire-catalog/tools-list.json` and `README.md` distinguish the service fields and document missing estimates.
+- `tests/e2e/tests/test_trace_fields.py` checks the service total and the separate span values in the existing two-span trace.
 
 ## Key Decisions
 
 ### 2026-12-15
 
 The same overview request serves both questions, so OUT-7 calls for guidance in the
-description only. Omit the grouped `time_spent` view when summing individual spans.
+description only.
 Excluding outbound spans can discard local processing, so describe the result as an estimate.
-The overview already forwards service fields. Keep the fallback for the pinned
-release and treat a reported zero as a valid value.
+The overview already forwards service fields.
 
 ### 2026-12-16
 
@@ -39,16 +39,21 @@ difference to Client spans in their explanations. The requested numbers were
 correct. Score attribution separately. Give the combined figure an explicit
 label and require individual spans for a Client-only total.
 
+Use the overview as the sole source for the local-work estimate. Reading all
+matching spans took 22 calls in the large-trace check. An agent stopping early
+can report a partial sum as the full estimate. Remove the paging instructions
+and their dedicated test. Deploy a backend with SigNoz/signoz#13955 to get the
+estimate. The existing span list, filters and service totals remain available.
+
 ## Reference Links
 
-- [Trace highlights change](https://github.com/SigNoz/signoz/pull/13955)
+- [SigNoz/signoz#13955](https://github.com/SigNoz/signoz/pull/13955)
 - [SigNoz service aggregation](https://github.com/SigNoz/signoz/blob/v0.154.0/pkg/types/spantypes/trace_skeleton.go#L279-L299)
 - [MCP guidance](../docs/mcp-best-practices.md)
 
 ## Verification
 
-`make ci` and the focused trace e2e passed on SigNoz v0.154.0. The caller's total
-fell from 20 to 10 ms after filtering. The callee retained 15 ms.
+### Earlier evaluation of the paging approach
 
 The initial EVL-1 run on a 32-span synthetic trace on v0.154.0 compared the
 original description (`389d190`) with the filter alone (`397aace`). Correct answers to the indirect
@@ -83,7 +88,7 @@ time in the estimate, giving 2.9 ms.
 | Payment Client span contribution to checkout | 15.5 ms | 6/6 | 6/6 |
 | Compare all four values | All four correctly labelled | 4/6 | 6/6 |
 
-### Explaining the difference
+### Earlier evaluation of the combined label
 
 On the same 32-span fixture, we compared `fe4575c` with a first revision that
 defined the difference (description source blob `66092582`). We alternated
@@ -108,15 +113,37 @@ ms to Client spans. The correct split was 81.2 ms Client and 0.3 ms Producer.
 Two other final explanations used ambiguous labels and one gave an incorrect
 outbound subtotal. This small sample measures a single trace.
 
+### Removing the paging instructions
+
+The catalog comparison between `2002f12` and the updated description (source
+blob `14a17a05`) found that only the trace `view` description changed. It uses
+970 bytes of the 1,024-byte budget.
+
+Claude Code 2.1.347 loaded tools on demand. Sonnet 5.5 ran three fresh sessions
+per prompt per build, alternating `2002f12` and the updated build on the same
+32-span synthetic trace. The missing-field case used SigNoz v0.154.0. The other
+cases used SigNoz `efa238189`. We scored all 24 sessions.
+
+| Prompt and expected result | Before | After | Mean MCP calls | Mean turns |
+| --- | --- | --- | --- | --- |
+| Checkout local work excluding outbound calls, field missing. Report unavailable without listing spans | 0/3 | 3/3 | 2 → 1 | 4 → 3 |
+| Checkout local work excluding outbound calls, field present (2.6 ms) | 3/3 | 3/3 | 1 → 1 | 3 → 3 |
+| Difference from the service total and which kinds account for it (81.5 ms, Client and Producer) | 3/3 | 3/3 | 2 → 1 | 4 → 3 |
+| Payment Client span own time (15.5 ms) | 3/3 | 3/3 | 1 → 1 | 3 → 3 |
+
+The first row measures the new behavior. All three earlier runs computed 2.6 ms
+correctly from filtered spans. After the change, all three stopped at the
+overview and gave no numeric estimate. The third row scores the combined figure
+and both kind names. The overview alone cannot establish the amount for each
+kind.
+
 ## Outcome
 
-The final wording kept all 30 requested answers correct, including the six
-questions about the two outbound kinds. It reduced the observed Client-only
-attribution errors in supporting text. The fallback remains available when
-the service estimate is absent. Full local CI and the ready-plan check passed.
+The trace overview supplies the local-work estimate when available. Older
+backends still support total own time. The guidance no longer asks agents
+to reconstruct the estimate from individual spans.
 
-On the large trace, all six sessions with `fe4575c` answered the indirect
-question from one overview call. Sessions with the filter recipe read the overview and the first
-filtered page. Reading all 1,017 matching spans took 22 calls in a separate
-check. Their per-service sums matched the overview. Very large service lists
-can still require multiple windows.
+Full local CI and the ready-plan check passed. The focused trace details e2e
+ran against v0.154.0 with temporary fixture wiring. It verified 250 ms of service
+own time and 150 ms and 100 ms for the root and child spans. Both builds
+preserved the backend service fields in text and structured results.

@@ -227,11 +227,15 @@ def test_trace_details_finds_a_trace_by_id_alone(mcp_client: MCPClient, test_id:
         result = call({})
         return {} if result.get("isError", False) else first_block_json(result)
 
-    summary = wait_for(overview, f"trace {trace_id} found by ID")["summary"]
+    trace = wait_for(overview, f"trace {trace_id} found by ID")
+    summary = trace["summary"]
     assert summary.get("totalSpansCount") == 2, f"the overview counts other spans: {summary}"
     assert summary.get("rootServiceName") == service, f"the overview names another root service: {summary}"
 
     listed = first_block_json(assert_tool_ok(call({"scope": "all"})))
+    # The 250 ms root includes a 100 ms child in the same service.
+    assert {s["serviceName"]: s["ownTimeNano"] for s in trace["services"]} == {service: 250_000_000}
+    assert [item["treeStats"]["ownTimeNano"] for item in listed["items"]] == [150_000_000, 100_000_000]
     spans = [item["span"] for item in listed["items"]]
     assert [s.get("trace_id") for s in spans] == [trace_id, trace_id], f"the span list returned other spans: {spans}"
     assert spans[0].get("resource", {}).get("service.name") == service, f"list span missing service.name: {spans[0]}"
@@ -267,35 +271,6 @@ def test_trace_details_finds_a_trace_by_id_alone(mcp_client: MCPClient, test_id:
     )
     assert unknown.get("isError", False), f"an unknown trace ID returned a result: {first_text_block(unknown)[:400]}"
     assert result_code(unknown) == "NOT_FOUND"
-
-
-def test_trace_details_own_time_excluding_outbound_calls(mcp_client: MCPClient, test_id: str, telemetry: None) -> None:
-    """The documented filter changes which service leads when the caller spends time in a Client span."""
-    caller, callee = f"mcp-e2e-{test_id}-web", f"mcp-e2e-{test_id}-api"
-    trace_id = seed_service_calls(
-        caller, callee, count=1, callee_duration_ns=15_000_000, environment=test_id, inner_server_span=True
-    )[0]
-
-    def details(**args) -> dict:
-        return mcp_client.call_tool(
-            "signoz_get_trace_details",
-            {"searchContext": "Which service did the most work?", "traceId": trace_id, **args},
-        )
-
-    def overview() -> dict:
-        result = details()
-        if result.get("isError"):
-            return {}
-        return {s["serviceName"]: s["ownTimeNano"] for s in first_block_json(result)["services"]}
-
-    # The caller spends 10 ms outside the call and 10 ms in the Client span beyond the callee's 15 ms.
-    assert wait_for(overview, f"own time for {trace_id}") == {caller: 20_000_000, callee: 15_000_000}
-    filtered = first_block_json(assert_tool_ok(details(filter="kind_string NOT IN ('Client', 'Producer')")))
-    totals = {}
-    for item in filtered["items"]:
-        service = item["span"]["resource"]["service.name"]
-        totals[service] = totals.get(service, 0) + item["treeStats"]["ownTimeNano"]
-    assert totals == {caller: 10_000_000, callee: 15_000_000}
 
 
 def test_is_root_selects_root_spans(mcp_client: MCPClient, test_id: str, telemetry: None) -> None:
