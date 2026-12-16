@@ -267,6 +267,24 @@ discovery:
 - SUR-11: the panel and trace tools have no route in the instructions for any client, as on
   `main`. The exception recorded above covers them.
 
+### 2026-12-16 — The base text gets shorter for every client, and the variant removes nothing
+
+- Decision (maintainer, from a read-only pass by GPT-6.3 Astra over the whole instruction text):
+  for every client, `## Which tool answers what` becomes `## Tools` (18 bytes), the `**` around
+  the ten rule titles goes (40), the nine blank lines between rules go (9), and rule 9's second
+  sentence becomes "Use notes to report what was measured, e.g. spans vs. requests." (49). Base
+  3,975 bytes, down from 4,091. The first three change no instruction.
+- With that room the confirmed variant removes no sentence: it is the base text plus
+  `- Draw a chart: signoz_render_chart.`, 4,012 bytes. This replaces the deep-link cut of the
+  decision above.
+- Not taken from the same pass, and left for their own change: the routing entries and rule
+  sentences it judged removable or stale (the docs entry's " after signoz_search_docs", "Never
+  repeat overlapping queries.", the formula route, the service-map wording), and a route for
+  audit logs.
+- Evaluation scope (maintainer): a targeted run on the docs routing entry only. The formatting
+  and the shorter rule 9 are not evaluated across the other prompts; the earlier runs used the
+  old formatting.
+
 ## Reference Links
 
 - [MCP tools, 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/server/tools)
