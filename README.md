@@ -84,7 +84,7 @@ Save the file and restart Grok Build. Need help? See the [Grok Build MCP docs](h
 
 #### Terminal (`grok`)
 
-Run this command to add the hosted SigNoz MCP server:
+If your project's `.cursor/mcp.json` already has the server, the terminal agent loads it, so skip to authenticating below. To configure only the terminal agent, run this command:
 
 ```bash
 grok mcp add -t http signoz https://mcp.<region>.signoz.cloud/mcp
