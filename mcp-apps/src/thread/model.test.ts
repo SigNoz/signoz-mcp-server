@@ -138,6 +138,44 @@ test("a tool span whose call has no id shows its own result under the call", () 
 	assert.equal((partsOf(card.output)[0] as ResultPart).shownWithCall, true);
 });
 
+test("a call without an id takes no result outside a tool span", () => {
+	// A model call that receives one tool's result and asks for another tool: the two are not a pair.
+	const view = draw([
+		span({
+			id: "a",
+			name: "chat",
+			at: 0,
+			took: 10,
+			attributes: llm(1, 1),
+			input: [message("user", text("Refund order o1.")), message("tool", { type: "tool_call_response", response: "order found" })],
+			output: [output("tool_call", { type: "tool_call", name: "refund_payment", arguments: { order_id: "o1" } })],
+		}),
+	]);
+
+	const card = byId(view, "a");
+	assert.equal((partsOf(card.output)[0] as CallPart).result, null);
+	assert.equal((partsOf(card.input)[0] as ResultPart).shownWithCall, false);
+});
+
+test("an id used again for another tool's call is a new call, with its own result and span", () => {
+	const ask = message("user", text("Find the order and its status."));
+	const search = call("0", "search", { q: "order" });
+	const lookup = call("0", "lookup_order", { order_id: "o1" });
+	const tool = (id: string, at: number, asked: Record<string, unknown>, response: string) =>
+		span({ id, name: `execute_tool ${id}`, at, took: 5, attributes: { "gen_ai.tool.name": id }, input: [message("assistant", asked)], output: [message("tool", answer("0", response))] });
+	const view = draw([
+		span({ id: "a", name: "chat", at: 0, took: 10, attributes: llm(1, 1), input: [ask], output: [output("tool_call", search)] }),
+		tool("search", 10, search, "hits"),
+		span({ id: "b", name: "chat", at: 20, took: 10, attributes: llm(1, 1), input: [ask, message("assistant", search), message("tool", answer("0", "hits"))], output: [output("tool_call", lookup)] }),
+		tool("lookup_order", 30, lookup, "shipped"),
+	]);
+
+	const first = partsOf(byId(view, "a").output)[0] as CallPart;
+	const second = partsOf(byId(view, "b").output)[0] as CallPart;
+	assert.deepEqual([first.result?.content.text, first.ran?.name], ["hits", "execute_tool search"]);
+	assert.deepEqual([second.result?.content.text, second.ran?.name], ["shipped", "execute_tool lookup_order"]);
+});
+
 test("a user message sent again with a changed system message does not start a turn of its own", () => {
 	// Some agents put the time in the system message, so a call's input does not repeat the one before from its first message.
 	const ask = message("user", text("Where is my order?"));
@@ -152,6 +190,23 @@ test("a user message sent again with a changed system message does not start a t
 	assert.equal(view.turns[0].answer?.id, "b");
 	// The second call's input is all drawn, as it was sent: nothing is hidden for resembling an earlier message.
 	assert.deepEqual(words(byId(view, "b").input), ["System: It is 10:01.", "User: Where is my order?", "Assistant: call", "Tool: result"]);
+	// The call sent again shows the result, beside the mark that says the result is with its call.
+	const [sentAgain, itsResult] = partsOf(byId(view, "b").input).slice(-2) as [CallPart, ResultPart];
+	assert.equal(sentAgain.result?.content.text, "shipped");
+	assert.equal(itsResult.shownWithCall, true);
+});
+
+test("the same words asked again after an answer start a new turn", () => {
+	const again = message("user", text("Continue"));
+	const view = draw([
+		span({ id: "a", name: "chat", at: 0, took: 10, attributes: llm(1, 1), input: [again], output: [output("stop", text("Part one."))] }),
+		span({ id: "b", name: "chat", at: 20, took: 10, attributes: llm(1, 1), input: [again, message("assistant", text("Part one.")), again], output: [output("stop", text("Part two."))] }),
+	]);
+
+	assert.deepEqual(view.turns.map((turn) => [words(turn.prompt), turn.answer?.id, turn.work.length]), [
+		[["User: Continue"], "a", 0],
+		[["User: Continue"], "b", 0],
+	]);
 });
 
 test("a card shows its model, duration, tokens, and cost, and the totals are SigNoz's for the whole trace", () => {
@@ -235,6 +290,9 @@ test("a span with no messages, warnings from SigNoz, and messages left out to fi
 	);
 
 	assert.deepEqual(cardNotes(byId(view, "agent")), ["This span has no input or output messages recorded."]);
+	// A span that left out every message it had recorded some.
+	const emptied = draw([span({ id: "c", name: "chat", at: 0, took: 5, attributes: llm(1, 1) })], { omittedMessages: { spanId: "c", formattedInput: 3 } });
+	assert.deepEqual(cardNotes(byId(emptied, "c")), ["To fit the result, this span leaves out its 3 earliest input messages. signoz_get_trace_details with the trace ID and span c returns it whole."]);
 	assert.deepEqual(cardNotes(byId(view, "b")), [
 		"To fit the result, this span leaves out its 412 earliest input messages. signoz_get_trace_details with the trace ID and span b returns it whole.",
 		`SigNoz could not read all of this span's messages: gen_ai.output.messages: unknown part type "audio_delta"`,

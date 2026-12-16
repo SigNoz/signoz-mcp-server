@@ -161,6 +161,8 @@ export interface Card {
 	input: Message[];
 	output: Message[];
 	warnings: string[];
+	/** Its new input follows a whole conversation shown before, so user's words in it are new even when they read the same. */
+	continued: boolean;
 	/** False when the span has no input or output messages at all. */
 	recorded: boolean;
 	/** A tool span drawn on the call it ran, not as a card of its own. */
@@ -431,17 +433,27 @@ export function totalInputTokens(tokens: Tokens): number {
 	return input < cache ? input + cache : input;
 }
 
-/** The longest run of leading messages `input` shares with one of the conversations shown before it. */
-function repeatedPrefix(input: string[], seen: string[][]): number {
-	let longest = 0;
+/**
+ * The longest run of leading messages `input` shares with one of the
+ * conversations shown before it, and whether that run is the whole of one:
+ * what follows it is then new, however it reads.
+ */
+function repeatedPrefix(input: string[], seen: string[][]): { count: number; whole: boolean } {
+	let count = 0;
+	let whole = false;
 	for (const conversation of seen) {
 		let at = 0;
 		while (at < input.length && at < conversation.length && input[at] === conversation[at]) {
 			at += 1;
 		}
-		longest = Math.max(longest, at);
+		if (at > count) {
+			count = at;
+			whole = at === conversation.length;
+		} else if (at > 0 && at === count && at === conversation.length) {
+			whole = true;
+		}
 	}
-	return longest;
+	return { count, whole };
 }
 
 interface ReadSpans {
@@ -472,7 +484,7 @@ function readCards(spans: unknown[], startMillis: number | null, omitted: Json |
 		const rawInput = asArray(raw.formattedInput);
 		const rawOutput = asArray(raw.formattedOutput);
 		const prints = rawInput.map(fingerprint);
-		const repeatedCount = repeatedPrefix(prints, seen);
+		const { count: repeatedCount, whole: continued } = repeatedPrefix(prints, seen);
 		seen.push([...prints, ...rawOutput.map(fingerprint)]);
 		let unread = 0;
 		const read = (list: unknown[]): Message[] =>
@@ -487,6 +499,7 @@ function readCards(spans: unknown[], startMillis: number | null, omitted: Json |
 			});
 		const start = asNumber(raw.time_unix);
 		const own = omitted !== null && omitted.spanId === raw.span_id;
+		const left = { input: own ? (asNumber(omitted.formattedInput) ?? 0) : 0, output: own ? (asNumber(omitted.formattedOutput) ?? 0) : 0 };
 		const repeated = read(rawInput.slice(0, repeatedCount));
 		const input = read(rawInput.slice(repeatedCount));
 		const output = read(rawOutput);
@@ -509,9 +522,10 @@ function readCards(spans: unknown[], startMillis: number | null, omitted: Json |
 			input,
 			output,
 			warnings: asArray(raw.formatterWarnings).map(asString).filter(Boolean),
-			recorded: rawInput.length > 0 || rawOutput.length > 0,
+			continued,
+			recorded: rawInput.length > 0 || rawOutput.length > 0 || left.input + left.output > 0,
 			merged: false,
-			omitted: { input: own ? (asNumber(omitted.formattedInput) ?? 0) : 0, output: own ? (asNumber(omitted.formattedOutput) ?? 0) : 0 },
+			omitted: left,
 			unread,
 		});
 		unreadMessages += unread;
@@ -532,20 +546,23 @@ function partsOf(messages: Message[]): Part[] {
  */
 function linkCalls(cards: Card[]): void {
 	const calls = new Map<string, CallPart>();
+	// A call sent again in a later input, with the call it repeats.
+	const replays: [CallPart, CallPart][] = [];
 	for (const card of cards) {
 		const asked = partsOf(card.input);
 		const answered = partsOf(card.output);
-		// SigNoz's tool formatter leaves the id out when a tool span has none: its one call and one result go together.
-		const looseCalls = [...asked, ...answered].filter((part): part is CallPart => part.kind === "call" && part.id === "");
-		const looseResults = [...asked, ...answered].filter((part): part is ResultPart => part.kind === "result" && part.id === "");
-		if (looseCalls.length === 1 && looseResults.length === 1 && looseCalls[0].server === looseResults[0].server) {
+		// SigNoz's tool formatter leaves the id out when a tool span has none: its one call and its one result go together.
+		const looseCalls = asked.filter((part): part is CallPart => part.kind === "call" && part.id === "");
+		const looseResults = answered.filter((part): part is ResultPart => part.kind === "result" && part.id === "");
+		if (card.kind === "tool" && looseCalls.length === 1 && looseResults.length === 1 && looseCalls[0].server === looseResults[0].server) {
 			looseCalls[0].result = looseResults[0].result;
 			looseResults[0].callName = looseCalls[0].name;
 			looseResults[0].shownWithCall = true;
 		}
 		const only = asked.length === 1 && asked[0].kind === "call" && asked[0].id !== "" ? asked[0] : null;
 		const call = only ? calls.get(callKey(only.id, only.server)) : undefined;
-		if (card.kind === "tool" && only && call && card.repeated.length === 0 && answered.every((part) => part.kind === "result" && part.id === only.id && part.server === only.server)) {
+		// An id can be used again for another call: only a call of the same tool is the one this span ran.
+		if (card.kind === "tool" && only && call && call.name === only.name && card.repeated.length === 0 && answered.every((part) => part.kind === "result" && part.id === only.id && part.server === only.server)) {
 			card.merged = true;
 			call.ran = { card: card.index, name: card.name, duration: card.duration, error: card.error, statusMessage: card.statusMessage };
 			const first = answered[0];
@@ -557,8 +574,11 @@ function linkCalls(cards: Card[]): void {
 		for (const part of [...asked, ...answered]) {
 			if (part.kind === "call" && part.id !== "") {
 				const key = callKey(part.id, part.server);
-				if (!calls.has(key)) {
+				const known = calls.get(key);
+				if (!known || known.name !== part.name) {
 					calls.set(key, part);
+				} else {
+					replays.push([part, known]);
 				}
 			} else if (part.kind === "result" && part.id !== "") {
 				const linked = calls.get(callKey(part.id, part.server));
@@ -575,13 +595,18 @@ function linkCalls(cards: Card[]): void {
 			}
 		}
 	}
-	// A repeated message replays calls and results shown above: each reads as the one it repeats.
+	// A call sent again reads as the one it repeats, result included, so the mark its result leaves points at something.
+	for (const [part, known] of replays) {
+		part.result = known.result;
+		part.ran = known.ran;
+	}
+	// A folded message replays calls and results shown above: each reads as the one it repeats.
 	for (const part of cards.flatMap((card) => partsOf(card.repeated))) {
 		const linked = part.kind === "call" || part.kind === "result" ? calls.get(callKey(part.id, part.server)) : undefined;
 		if (!linked) {
 			continue;
 		}
-		if (part.kind === "call") {
+		if (part.kind === "call" && linked.name === part.name) {
 			part.result = linked.result;
 			part.ran = linked.ran;
 		} else if (part.kind === "result") {
@@ -608,7 +633,9 @@ function answers(card: Card): boolean {
  * model call; that prompt, and the system messages sent with it, are lifted
  * out of the card. Words lifted before do not start a turn: a call whose
  * input does not repeat the one before from its first message (a system
- * message with the time in it) sends them again. Its answer is its last
+ * message with the time in it) sends them again. After a whole conversation
+ * shown before, though, the user's words are new even when they read the
+ * same ("Continue" twice). Its answer is its last
  * model call whose output is text with no tool call; the cards before that
  * are its work. A tool span drawn on its call is in no turn's list.
  */
@@ -617,7 +644,7 @@ function layTurns(cards: Card[]): Turn[] {
 	const asked = new Set<string>();
 	const said = (message: Message): string => JSON.stringify([message.role, message.parts]);
 	for (const card of cards) {
-		const fresh = card.input.filter((message) => isPrompt(message) && !asked.has(said(message)));
+		const fresh = card.input.filter((message) => isPrompt(message) && (card.continued || !asked.has(said(message))));
 		const lifts = fresh.length > 0;
 		let current = groups.at(-1);
 		const busy = current !== undefined && (current.prompt.length > 0 || current.cards.some((each) => each.kind === "llm"));
@@ -717,7 +744,7 @@ function buildThread(envelope: Json, title: string, locale?: string): View {
 	const turns = layTurns(cards);
 	const notes: string[] = [];
 	if (more) {
-		notes.push(`More of the conversation follows these ${plural(cards.length, "span", "spans", locale)}. This view cannot load it: signoz_get_trace_details with view "thread" and the result's cursor (its pagination.nextCall) reads it.`);
+		notes.push(`More of the conversation follows these ${plural(cards.length, "span", "spans", locale)}. This view cannot load it: the call in the result's pagination.nextCall, signoz_get_trace_details with view "thread", reads it.`);
 	}
 	const cut = asNumber(envelope.truncatedFieldCount) ?? 0;
 	if (cut > 0) {

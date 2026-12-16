@@ -40,7 +40,7 @@ const (
 
 	threadEmptyNote   = "This trace has no AI spans (no span has gen_ai.request.model, gen_ai.tool.name, or gen_ai.agent.name), so it has no conversation to draw."
 	threadSpanNote    = "Each span is an LLM call, a tool call, or an agent span, with its formattedInput and formattedOutput messages (role, parts, and finish_reason on outputs) and formatterWarnings. An LLM call's formattedInput usually repeats the earlier messages of the conversation. attributes holds only the span's model, tool, agent, token, and cost attributes; signoz_get_trace_details with traceId and the span's spanId returns the span whole."
-	threadChangedNote = "The thread changed in SigNoz while it was read, so pagination.nextCall reads it again from its first span."
+	threadChangedNote = "The thread changed in SigNoz while it was read, so pagination.nextCall, signoz_get_trace_details with view \"thread\", reads it again from its first span."
 )
 
 var (
@@ -52,6 +52,10 @@ var (
 	// The raw message attributes stay out: formattedInput and formattedOutput hold them.
 	threadAttributes   = []string{"gen_ai.request.model", "gen_ai.tool.name", "gen_ai.agent.name", "gen_ai.usage.input_tokens", "gen_ai.usage.output_tokens", "gen_ai.usage.cache_read.input_tokens", "gen_ai.usage.cache_creation.input_tokens", "gen_ai.usage.reasoning.output_tokens", "signoz.gen_ai.usage.tokens.cost"}
 	threadMessageSides = []string{"formattedInput", "formattedOutput"}
+	// threadValueLimits are the lengths a value is cut at, longest first. The
+	// first cuts nothing a result could hold; traceValueCut is the cut of the
+	// other trace results.
+	threadValueLimits = []int{traceResultLimit, 4000, 2000, 1000, traceValueCut}
 )
 
 // RegisterThreadViewHandlers registers signoz_render_thread and the MCP Apps
@@ -145,27 +149,13 @@ func (h *Handler) handleRenderThread(ctx context.Context, req mcp.CallToolReques
 		callNotes = append(callNotes, threadNotShownNote)
 	}
 	base := map[string]any{"traceId": traceID, "summary": summary}
-	room := traceRenderRoom(map[string]any{"traceId": traceID, "summary": summary, "spans": []any{}, "pagination": map[string]any{}}, webURL)
 
-	prepared := make([]threadSpan, len(spans))
-	for i, span := range spans {
-		prepared[i] = cutThreadSpan(span, fmt.Sprintf("spans[%d]", i), traceValueCut, 0, 0)
-	}
-	shown := 0
-	for used := 0; shown < len(prepared); shown++ {
-		used += prepared[shown].size + 1
-		if used > room {
-			break
-		}
-	}
-	var omitted map[string]any
-	if shown == 0 && len(spans) > 0 {
-		// Every result holds a span the view can draw: the first one is cut down until it fits.
-		prepared[0], omitted = fitFirstThreadSpan(spans[0], room)
-		shown = 1
-	}
-
-	build := func(shown int, pagination map[string]any, extra []string) *mcp.CallToolResult {
+	var (
+		prepared []threadSpan
+		omitted  map[string]any
+		changed  bool
+	)
+	build := func(shown int, pagination map[string]any) *mcp.CallToolResult {
 		payload := maps.Clone(base)
 		kept := make([]any, shown)
 		cut := slices.Clone(summaryCut)
@@ -179,6 +169,8 @@ func (h *Handler) handleRenderThread(ctx context.Context, req mcp.CallToolReques
 		switch {
 		case len(spans) == 0:
 			notes = append(notes, threadEmptyNote)
+		case changed:
+			notes = append(notes, fmt.Sprintf("spans holds the first %d spans of the conversation, in time order; more follow. %s", shown, threadChangedNote))
 		case pagination["hasMore"] == true:
 			notes = append(notes, fmt.Sprintf(`spans holds the first %d spans of the conversation, in time order; more follow. pagination.nextCall, signoz_get_trace_details with view "thread", reads the spans after them.`, shown))
 		default:
@@ -191,46 +183,64 @@ func (h *Handler) handleRenderThread(ctx context.Context, req mcp.CallToolReques
 			payload["omittedMessages"] = omitted
 			notes = append(notes, omittedMessagesNote(omitted))
 		}
-		notes = append(notes, extra...)
 		if len(cut) > 0 {
 			notes = append(notes, "Shortened values include "+cut.list()+`. A value cut short ends in "… [cut: N characters]", and an object or list in a message part that was cut is its JSON text. signoz_get_trace_details with traceId and the span's spanId returns the span with the attributes its messages were read from.`)
 		}
 		cut.record(payload)
 		return h.traceRenderResult(ctx, payload, webURL, notes)
 	}
-	continues := func(shown int) bool { return shown < len(spans) || next != "" }
-
-	// The finished result is measured, notes included, with a stand-in for the
-	// cursor, and gives up spans from the end until it fits. Then SigNoz is
-	// asked for the cursor after the last span kept.
-	for shown > 1 {
+	// fits measures the finished result, notes included, with a stand-in for
+	// the cursor: SigNoz gives the cursor only once the count of spans is known.
+	fits := func(shown int) bool {
 		pagination := map[string]any{"hasMore": false}
-		if continues(shown) {
+		if shown < len(spans) || next != "" {
 			pagination = map[string]any{"hasMore": true, "nextCall": threadNextCall(traceID, strings.Repeat("x", threadCursorRoom))}
 		}
-		if traceResultTextSize(build(shown, pagination, nil)) <= traceResultLimit {
+		return traceResultTextSize(build(shown, pagination)) <= traceResultLimit
+	}
+
+	// Values keep the longest cut that lets every span of the page fit, so a
+	// short conversation reads whole. At the shortest cut the result gives up
+	// spans from the end, and a first span too long alone gives up messages.
+	shown := len(spans)
+	for _, limit := range threadValueLimits {
+		prepared = make([]threadSpan, len(spans))
+		for i, span := range spans {
+			prepared[i] = cutThreadSpan(span, fmt.Sprintf("spans[%d]", i), limit, 0, 0)
+		}
+		if fits(shown) {
 			break
 		}
-		shown--
+	}
+	if !fits(shown) {
+		shown = 0
+		for used := 0; shown < len(prepared); shown++ {
+			if used += prepared[shown].size + 1; used > traceResultLimit {
+				break
+			}
+		}
+		for shown = max(shown, 1); shown > 1 && !fits(shown); {
+			shown--
+		}
+		if !fits(shown) {
+			room := traceRenderRoom(map[string]any{"traceId": traceID, "summary": summary, "spans": []any{}, "pagination": map[string]any{}}, webURL)
+			prepared[0], omitted = fitFirstThreadSpan(spans[0], room)
+		}
 	}
 
 	pagination := map[string]any{"hasMore": false}
-	var extra []string
 	switch {
 	case shown < len(spans):
 		cursor, same, errResult := h.shortThreadCursor(ctx, traceID, spans[:shown], fetch)
 		if errResult != nil {
 			return errResult, nil
 		}
-		if !same {
-			cursor = ""
-			extra = append(extra, threadChangedNote)
-		}
+		changed = !same
 		pagination = map[string]any{"hasMore": true, "nextCall": threadNextCall(traceID, cursor)}
 	case next != "":
 		pagination = map[string]any{"hasMore": true, "nextCall": threadNextCall(traceID, next)}
 	}
-	res := build(shown, pagination, extra)
+	res := build(shown, pagination)
 	h.checkTraceResultSize(ctx, res)
 	return res, nil
 }
@@ -394,12 +404,13 @@ func decodeTraceValue(data []byte) any {
 // span carries one of the keys the thread is made of.
 func (h *Handler) warnUnreadableThread(ctx context.Context, traceID string, summary map[string]any, spans []any) {
 	bounds := jsonKind(summary["startTimestampMillis"]) == "number" && jsonKind(summary["endTimestampMillis"]) == "number"
-	totals := len(spans) == 0 || jsonKind(summary["ai"]) == "object"
+	ai, _ := summary["ai"].(map[string]any)
+	totals := len(spans) == 0 || (jsonKind(ai["llmCallCount"]) == "number" && jsonKind(ai["toolCallCount"]) == "number" && jsonKind(ai["tokens"]) == "object")
 	unreadableSpans, unreadableMessages := 0, 0
 	for _, raw := range spans {
 		span, _ := raw.(map[string]any)
 		if jsonKind(span["span_id"]) != "string" || jsonKind(span["time_unix"]) != "number" || jsonKind(span["duration_nano"]) != "number" ||
-			jsonKind(span["formattedInput"]) != "array" || jsonKind(span["formattedOutput"]) != "array" {
+			jsonKind(span["attributes"]) != "object" || jsonKind(span["formattedInput"]) != "array" || jsonKind(span["formattedOutput"]) != "array" {
 			unreadableSpans++
 			continue
 		}

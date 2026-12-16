@@ -174,6 +174,41 @@ func TestRenderThread_KeepsWholeSpansAndCutsLongValues(t *testing.T) {
 	require.Equal(t, []string{fmt.Sprintf("%s?after=after-s%02d", thread, len(kept)-1)}, *requests)
 }
 
+// A conversation that fits one result keeps its messages whole: values are cut
+// only as far as the spans need to fit, down to the cut of the other trace results.
+func TestRenderThread_KeepsMessagesWholeWhenTheConversationFits(t *testing.T) {
+	long := strings.Repeat("a long answer. ", 200)
+	input := make([]any, 64)
+	for i := range input {
+		input[i] = threadMessage("user", textPart(strings.Repeat("q", 480)))
+	}
+	for _, tc := range []struct {
+		name  string
+		spans []any
+	}{
+		{"a message longer than the usual cut", []any{threadSpanOf("s00", "chat gpt-4o", []any{threadMessage("user", textPart("hello"))}, []any{threadMessage("assistant", textPart(long))})}},
+		{"one span that nearly fills the result", []any{threadSpanOf("s00", "chat gpt-4o", input, []any{})}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server, _, _ := renderTraceServer(t, map[string]traceRoute{
+				testTraceBase + "/summary": aiSummary(t),
+				testTraceBase + "/thread":  traceJSON(map[string]any{"spans": tc.spans}),
+			})
+
+			result, payload := renderThread(t, server, nil, map[string]any{"traceId": testTraceID})
+
+			require.False(t, result.IsError, allTextBlocks(result))
+			require.LessOrEqual(t, traceResultSize(result), traceResultLimit)
+			span := payload["spans"].([]any)[0].(map[string]any)
+			want := tc.spans[0].(map[string]any)
+			require.Equal(t, mustJSON(t, want["formattedInput"]), mustJSON(t, span["formattedInput"]))
+			require.Equal(t, mustJSON(t, want["formattedOutput"]), mustJSON(t, span["formattedOutput"]))
+			require.NotContains(t, payload, "truncatedFields")
+			require.NotContains(t, payload, "omittedMessages")
+		})
+	}
+}
+
 // A first span too long for one result even with its values cut keeps its
 // latest messages: its earliest input messages are left out and counted, so
 // the result still holds a span the view can draw.
@@ -287,7 +322,10 @@ func TestRenderThread_ReadsAgainFromTheStartWhenTheThreadChangesWhileRead(t *tes
 	pagination := payload["pagination"].(map[string]any)
 	require.Equal(t, true, pagination["hasMore"])
 	require.Equal(t, map[string]any{"traceId": testTraceID, "view": "thread"}, pagination["nextCall"].(map[string]any)["arguments"])
-	require.Contains(t, structuredNotes(t, result), threadChangedNote)
+	// One note, which says the call reads again, not that it reads on.
+	notes := structuredNotes(t, result)
+	require.Contains(t, notes, fmt.Sprintf("spans holds the first %d spans of the conversation, in time order; more follow. %s", len(payload["spans"].([]any)), threadChangedNote))
+	require.NotContains(t, strings.Join(notes, "\n"), "reads the spans after them")
 }
 
 func TestRenderThread_SaysWhenTheClientShowsNoConversation(t *testing.T) {
@@ -340,6 +378,12 @@ func TestRenderThread_WarnsWhenTheViewCannotReadTheResult(t *testing.T) {
 		{"recorded responses", aiSummary(t), traceJSON(recorded), false},
 		{"a summary without the trace's end", traceJSON(noEnd), traceJSON(recorded), true},
 		{"AI spans and a summary without ai totals", traceFixture(t, "summary.json"), traceJSON(recorded), true},
+		{"AI totals without their counts", traceJSON(func() map[string]any {
+			summary := fixtureData(t, "summary.json")
+			summary["ai"] = map[string]any{}
+			return summary
+		}()), traceJSON(recorded), true},
+		{"a span without its attributes", aiSummary(t), withSpan(func(span map[string]any) { delete(span, "attributes") }), true},
 		{"a span without its input messages", aiSummary(t), withSpan(func(span map[string]any) { delete(span, "formattedInput") }), true},
 		{"a message without its role", aiSummary(t), withSpan(func(span map[string]any) {
 			delete(span["formattedInput"].([]any)[0].(map[string]any), "role")

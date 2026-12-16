@@ -393,9 +393,11 @@ an unknown trace is `NOT_FOUND`, then the first page of SigNoz's thread route (t
 with `gen_ai.request.model`, `gen_ai.tool.name`, or `gen_ai.agent.name`, in time order, each with
 its messages formatted by SigNoz), the route `signoz_get_trace_details` reads for
 `view: "thread"`. It keeps the fields the view reads of each span, the attributes the SigNoz UI
-reads for model, tool, agent, tokens, and cost, and the messages whole, with long values cut
-(`cutLongValues`) and a large tool payload cut as its JSON text, within the same 40,000-character
-budget measured on the finished result. When the spans do not all fit, it asks SigNoz again for
+reads for model, tool, agent, tokens, and cost, and the messages whole, within the same
+40,000-character budget measured on the finished result. A conversation that fits keeps its values
+whole; otherwise values are cut (`cutLongValues`, a large tool payload as its JSON text) at the
+longest of `threadValueLimits` that lets every span of the page fit, and at the shortest the result
+gives up spans from the end. When the spans do not all fit, it asks SigNoz again for
 only the ones kept (`shortThreadCursor`, shared with `signoz_get_trace_details`), so the
 `nextCall` it names, `signoz_get_trace_details` with `view: "thread"`, starts at the first span
 left out. The view (`mcp-apps/src/thread/model.ts`) lays the conversation out by turn, folds the

@@ -81,9 +81,10 @@ agents call it many times while investigating.
   `gen_ai.usage.cache_read.input_tokens`, `gen_ai.usage.cache_creation.input_tokens`,
   `gen_ai.usage.reasoning.output_tokens`, `signoz.gen_ai.usage.tokens.cost`. The recorded
   thread fixture has the model and token keys as numbers. `trimTraceThreadSpan` is unchanged.
-- Strings are cut at `traceValueCut` (500) with `cutLongValues`; an object or list in a message
-  part whose JSON is longer becomes its JSON text first, so a large tool payload is cut as one
-  value. Cut values go to `truncatedFields` and a note names the details call that returns the
+- Strings are cut with `cutLongValues` at the longest of `threadValueLimits` (whole, 4,000,
+  2,000, 1,000, `traceValueCut` 500) that lets every span of the page fit the finished result
+  (2026-12-17, below); an object or list in a message part whose JSON is longer becomes its JSON
+  text first, so a large tool payload is cut as one value. Cut values go to `truncatedFields` and a note names the details call that returns the
   span with the attributes its messages were read from.
 - A first span too long for one result even so has its values cut at `traceValueFloor` (100),
   then leaves out its earliest input messages, then its last output messages, counted in
@@ -143,6 +144,27 @@ renders text as markdown and does not fold replayed history.
 - Shared code: imports `src/shared/fallbacks.ts` and `src/chart/format.ts` unchanged; its own
   late-result words live in `model.ts`, because adding a key to `LATE_RESULT` would change
   `chart.html` and `trace.html`. After `make apps`, both stayed byte-identical.
+
+### 2026-12-17 — review round 1 (GPT 6.3 Astra) and whole messages
+
+- Values were cut at 500 characters in every result, so a short conversation drew every long
+  answer cut, and the view's "Show more" for text could never show more. Now the result keeps
+  the longest cut that lets every span of the page fit, measured on the finished result, and
+  only at 500 gives up spans. The measured fit also replaces the first pass against the
+  conservative room estimate, which cut a first span that fit (finding C5).
+- View: a call without an id pairs with a result only inside a tool span (C1). User's words
+  after a whole conversation shown before start a turn even when they read the same, such as
+  "Continue" twice (C2). A call sent again in an input that was not folded shows the result of
+  the call it repeats (C3). An id used again for another tool's call is a new call; a tool span
+  merges only onto a call of its own tool (C4). A span whose messages were all left out no
+  longer says none were recorded (C9).
+- Server: a thread that changed while read gets one note that says `nextCall` reads again, not
+  on (C7). The drift WARN also covers a span without `attributes` and `ai` totals without their
+  counts or tokens (C8).
+- Declined: bounding `formatterWarnings` and the other lists of a first span that cannot fit
+  even with no messages (C6). It needs hundreds of warnings on one span; the size check logs
+  it and the result says it is over, as the other trace results do. C10 (the text preview is
+  unreachable) no longer holds: whole messages reach the view.
 
 ## Reference Links
 
