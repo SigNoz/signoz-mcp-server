@@ -1,8 +1,8 @@
 # Plan: A Thread View for AI Agent Traces
 
-Status: In Progress
+Status: Done
 Issue:
-PR:
+PR: https://github.com/SigNoz/signoz-mcp-server/pull/521
 
 ## Context
 
@@ -295,7 +295,7 @@ one pilot.
 
 ## Outcome
 
-Implemented and verified on branch `feat/mcp-apps-thread-view`; the status becomes Done with the PR link, which `check-repo-docs` requires of a done plan. Additive contract change: one new tool,
+Implemented and verified on branch `feat/mcp-apps-thread-view`. Additive contract change: one new tool,
 `signoz_render_thread`, and one new resource, `ui://signoz/thread-v1.html`;
 `signoz_get_trace_details` is unchanged, and so are the chart and trace pages. SigNoz/agent-skills
 needs no companion change, since no existing tool, parameter, or payload changed; a skill may
