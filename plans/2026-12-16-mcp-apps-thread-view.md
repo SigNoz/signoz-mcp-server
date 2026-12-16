@@ -245,6 +245,20 @@ Claude Opus 5.5 in Claude Code, 2026-12-16.
 - Wire catalog: the three new entries were taken from the oracle's own capture through a
   temporary test; the diff against each golden was additions only, so no existing line changed.
 
+- 2026-12-17, Claude Fable 5.2 in T3 Code, on the final head: `GOTOOLCHAIN=go1.26.11 make -k ci`
+  passed every target but `check-deps` (the module cache failure above, the same on `main`), with
+  `MCP_PROTOCOL_PORT=18089` and Helium as Chrome: 138 model tests, 30 browser cases. The handler
+  tests gained `KeepsMessagesWholeWhenTheConversationFits` and the drift cases for attributes and
+  token counts; the seven model tests added or extended for the review findings each fail on the
+  model before its fix. The committed page was drawn through the browser tests' host at 700 px
+  light and 360 px dark, with the work open, and looked at: totals, turns, calls with results,
+  the error mark, and the folded history, with no request made. The e2e suite was not rerun
+  after the change to value cuts; the PR's e2e check runs it.
+- Review: three rounds with GPT 6.3 Astra at xhigh effort, the last an approval. Declined as
+  rare cases: a first span over the budget with no messages left (C6), one redundant size
+  measurement (C13), and an input that replays only the second of two calls sharing an id and a
+  tool (C14).
+
 ### EVL-1: before and after prompts
 
 Claude Code 2.1.348 headless (`claude -p`) with `claude-sonnet-5-5`, a fresh empty directory per
