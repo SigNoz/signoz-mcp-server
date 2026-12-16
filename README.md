@@ -8,7 +8,7 @@ A Model Context Protocol (MCP) server that provides seamless access to SigNoz ob
 
 **[📖 Full Documentation](https://signoz.io/docs/ai/signoz-mcp-server/)**
 
-**[📊 Observability MCP Open Benchmark](https://signoz.io/observability-mcp-benchmark)**: an open benchmark that compares observability MCP servers, including this one, on real incident questions. The questions, grading, and per-run evidence are in [SigNoz/observability-mcp-bench](https://github.com/SigNoz/observability-mcp-bench).
+**[📊 Observability MCP Open Benchmark](https://signoz.io/observability-mcp-benchmark)**: an open benchmark that compares observability MCP servers, including this one, on questions about incidents in the OpenTelemetry Demo. The questions, grading, and per-run evidence are in [SigNoz/observability-mcp-bench](https://github.com/SigNoz/observability-mcp-bench).
 
 **[🧩 SigNoz plugin](https://signoz.io/docs/ai/agent-skills/#install-the-plugin)**: the MCP server works best with it. One install registers this server and adds the SigNoz Agent Skills to your coding agent.
 
@@ -98,7 +98,7 @@ url = "https://mcp.<region>.signoz.cloud/mcp"
 enabled = true
 ```
 
-Adding the server does not authenticate it. Start Grok Build, run `/mcps`, select the `signoz` server, and complete the OAuth flow in your browser:
+Adding the server does not authenticate it. Start Grok Build, run `/mcps`, highlight the `signoz` server, press `i`, and complete the OAuth flow in your browser:
 
 ```bash
 grok
@@ -147,7 +147,7 @@ Add SigNoz Cloud as a custom connector in Claude Desktop or on claude.ai:
 3. Enter your SigNoz MCP URL, `https://mcp.<region>.signoz.cloud/mcp`, click **Continue**, then click **Add**.
 4. Click **Connect** and complete the authentication flow.
 
-On Team and Enterprise plans, an owner adds custom connectors under **Organization settings → Connectors**, and members then click **Connect**.
+On Team and Enterprise plans, an owner adds the connector under **Organization settings → Connectors → Add → Custom → Web**, and members then click **Connect** next to it in **Customize → Connectors**.
 
 ### Claude Code
 
@@ -1340,7 +1340,7 @@ Each report carries:
 Who a report is attributed to depends on the SigNoz instance the call targets:
 
 - **Self-hosted SigNoz**: an HMAC-SHA256 hash of your SigNoz org ID. The hash is the same for every report from one org and cannot be turned back into the ID. No instance URL, user ID, name, or email address is sent.
-- **SigNoz Cloud** (a SigNoz URL under `signoz.cloud`): the identity SigNoz Cloud already holds for the caller, in place of the hash: `orgId`.
+- **SigNoz Cloud** (a SigNoz URL under `signoz.cloud`): the identity SigNoz Cloud already holds for the caller, in place of the hash: `orgId`, the user ID, `principal`, `name`, `email`, and the instance URL as `tenantUrl`.
 
 No API key, tool arguments, or query results are sent in either case. The server logs one line at startup when feedback is on.
 
