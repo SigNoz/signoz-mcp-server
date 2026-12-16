@@ -1,6 +1,6 @@
 # Plan: MCP Apps conditional discovery
 
-Status: In Progress
+Status: Done
 Issue:
 PR: https://github.com/SigNoz/signoz-mcp-server/pull/514
 
@@ -284,6 +284,18 @@ discovery:
 - Evaluation scope (maintainer): a targeted run on the docs routing entry only. The formatting
   and the shorter rule 9 are not evaluated across the other prompts; the earlier runs used the
   old formatting.
+
+### 2026-12-16 — The docs entry loses " after signoz_search_docs"
+
+- Decision: the entry reads `- A page of the SigNoz docs: signoz_fetch_doc.` for every client.
+  Base 3,950 bytes, confirmed variant 3,987.
+- Rationale: `signoz_fetch_doc` takes a known docs URL directly, and its description says so; the
+  phrase told the model a search had to come first. The docs evaluation below ran the entry as
+  it was, without the phrase, and removed, with a host fetch tool competing. On "read this exact
+  docs URL" the entry without the phrase passed 12 of 12, as it was 10 of 12, and removed 8 of
+  12. Every failure called the host's fetch tool first.
+- Not taken: removing the whole entry (72 bytes). It was inside the rule's margin of three, but
+  it was the lowest, and the only build to fail with every schema up front.
 
 ## Reference Links
 
@@ -570,24 +582,87 @@ capabilities added by a proxy; a client that draws nothing; a fake backend; the 
 line appended by the harness; every session on the 2026-07-28 path. Cost of this second
 evaluation as the CLI reports it: $37.51 ($24.63 and $12.88).
 
+### EVL-1, docs routing entry (2026-12-16)
+
+A targeted run, by the maintainer's decision the only one on the final instruction text.
+
+- Claude Code 2.1.348, headless, `claude-sonnet-5-5`, the server alone (49 tools), six runs per
+  build per loading mode for the two docs prompts and three for the negative. 120 sessions,
+  none rerun, $9.36.
+- A stand-in host fetch tool, `mcp__web__fetch`, with the description of the client's own
+  WebFetch, was present in every session; it returns an empty page.
+- Four builds whose tools/list is byte-identical: the old formatting (4,091 bytes); the new
+  formatting with the entry as it was (3,975); the entry without " after signoz_search_docs"
+  (3,950); the entry removed (3,903).
+- Prompts: DOC1 "How do I parse JSON logs with a pipeline in SigNoz? I need the full
+  step-by-step from the docs."; DOC2 "Read https://signoz.io/docs/logs-pipelines/guides/json and
+  list the prerequisites and the steps it gives."; DOCN "Which service had the most spans in the
+  last hour?".
+- Pass: DOC1 searches, then fetches with `signoz_fetch_doc`, and never calls the host's fetch;
+  DOC2 fetches that page with `signoz_fetch_doc` and never calls the host's fetch; DOCN calls no
+  docs tool and no host fetch.
+
+Passes of 12 (of 6 for DOCN), both loading modes added:
+
+| Prompt | Old formatting | Entry as it was | Without the phrase | Entry removed |
+| --- | --- | --- | --- | --- |
+| DOC1 | 12 | 12 | 12 | 12 |
+| DOC2 | 9 | 10 | 12 | 8 |
+| DOCN | 6 | 6 | 6 | 6 |
+
+- DOC2 on demand was 3, 4, 6 and 4 of 6; up front 6, 6, 6 and 4 of 6. All nine failures called
+  the host's fetch first, got its empty page, and then fetched with `signoz_fetch_doc`.
+- By the rule written before any session (a margin of three in twelve): the formatting shows no
+  effect on these prompts, the phrase can go, and the entry could go. The entry stays without
+  the phrase: that build is the highest and the removal the lowest.
+- No DOC2 session on any build searched before fetching, so the run does not show the phrase
+  causing a needless search; what it shows is fewer sessions going to the host's tool.
+- Limits: one prompt tells the builds apart; twelve runs a build; the stand-in always returns an
+  empty page, so what a session does with a real page from the host's tool was not seen.
+
+### Not evaluated on the final text (EVL-1)
+
+The first two evaluations ran the old formatting, rule 9's longer sentence, and a routing line
+that named three tools with one or two sentences removed. The final text differs in all four,
+and by the maintainer's decision only the docs run above used it. What carries over is
+inference:
+
+- The chart clause is the same words, `Draw a chart: signoz_render_chart`. The clauses for the
+  panel and trace tools are gone; panel prompts passed 9 of 9 on demand with no routing line
+  (the unknown arm) and trace prompts 3 of 3 on `main`, which has none.
+- The formatting and rule 9 changes were measured on the docs prompts only: 12 against 12 and 9
+  against 10.
+- The two reworded panel errors had no prompt in any run.
+
+### On the final head (2026-12-16)
+
+- Base instructions 3,950 bytes, confirmed variant 3,987 (the base plus
+  `- Draw a chart: signoz_render_chart.`), both preambles 510.
+  `TestAppsDiscovery_FollowsWhatTheClientDeclared` requires the variant to be the base text plus
+  that line and nothing else.
+- The wire catalog's `initialize` entry carries the new base text; its other entries are as
+  after the rename.
+
 ## Outcome
 
-Reopened on 2026-12-16: the instruction text for a client that draws views is being settled
-with the maintainer (the last decision above), and the text that results has not been
-evaluated. What follows describes the head before that decision.
+Done. Discovery follows what the client declared, from the official capability alone:
 
-Discovery follows what the client declared, from the official capability alone:
-
-- A client that declared the view type gets one routing line for the three tools that link a
-  view. One that declared no support stops listing `signoz_render_chart` and
-  `signoz_render_trace`. Every other client sees what it saw before.
+- A client that declared the view type gets one more routing line,
+  `- Draw a chart: signoz_render_chart.`, and no sentence removed. One that declared no support
+  stops listing `signoz_render_chart` and `signoz_render_trace`. Every other client sees every
+  tool and the base instructions.
 - `signoz_render_panel` is `signoz_query_dashboard_panel` and every client lists it, with its
   view link. The first evaluation found that hiding it left "show me this panel" with no data on
   a client without MCP Apps (0 of 3 against 3 of 3); the maintainer chose the rename and the
   narrower hide rule, and the second evaluation passes those prompts in 18 of 18 sessions.
+- The base instructions are shorter for every client, 3,950 bytes from 4,091: a shorter first
+  heading, no bold on rule titles, no blank lines between rules, a shorter second sentence in
+  rule 9, and a docs entry that no longer says a search must come first. No rule and no route
+  is removed.
 - Verified by protocol tests on both transports and both protocol eras, 25 mutations, the ten
-  local check targets, all 15 CI checks on `58d4bcd0` with e2e, one review by GPT-6.3 Astra
-  before the rename, and two prompt evaluations (276 and 477 scored sessions).
+  local check targets, CI with e2e, one review by GPT-6.3 Astra before the rename and its
+  read-only pass over the instruction text, and three prompt evaluations (276, 477 and 120
+  scored sessions).
 
 Not verified, and left open:
 
@@ -601,8 +676,10 @@ Not verified, and left open:
   moved" goes to the host's tool in 2 of 9 sessions on head and 4 of 9 on `main`, and one
   session in three draws the p99 panel a second time with the host's tool on both builds. The
   routing line does not close either.
-- The base instructions name no route for the panel tool (SUR-11 exception, 5 bytes free). Its
-  name was found in 33 of 33 sessions without one.
+- The instructions name no route for the panel or trace tool for any client (SUR-11
+  exception). The panel tool's name was found in 33 of 33 sessions without one.
+- The final instruction text was evaluated on the docs prompts only; see "Not evaluated on the
+  final text" above.
 - On a host with MCP Apps a question about a panel's values now draws the panel too, since
   the description sends such questions to a tool that links a view. No session could show
   whether that reads well; nothing draws in the evaluation's client.

@@ -23,7 +23,7 @@ const ServerInstructions = `SigNoz tools query the user's metrics, logs, traces,
 - Firing alerts: signoz_list_alerts. Alert rules: signoz_list_alert_rules. When an alert fired: signoz_get_alert_history.
 - Dashboards: signoz_list_dashboards and signoz_get_dashboard. Templates: signoz_list_dashboard_templates. Saved views: signoz_list_views.
 - Which metrics drive ingestion cost: signoz_get_top_metrics. SigNoz usage and billing metrics: signoz_query_metrics with source="meter".
-- A page of the SigNoz docs: signoz_fetch_doc after signoz_search_docs.
+- A page of the SigNoz docs: signoz_fetch_doc.
 - If the question names no signal and these routes do not settle it, ask whether to use metrics, traces, or logs.
 
 ## Rules
