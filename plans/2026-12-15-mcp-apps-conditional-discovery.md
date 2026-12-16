@@ -1,6 +1,6 @@
 # Plan: MCP Apps conditional discovery
 
-Status: Done
+Status: In Progress
 Issue:
 PR: https://github.com/SigNoz/signoz-mcp-server/pull/514
 
@@ -554,7 +554,11 @@ evaluation as the CLI reports it: $37.51 ($24.63 and $12.88).
 
 ## Outcome
 
-Done. Discovery follows what the client declared, from the official capability alone:
+Reopened on 2026-12-16: the instruction text for a client that draws views is being settled
+with the maintainer (the last decision above), and the text that results has not been
+evaluated. What follows describes the head before that decision.
+
+Discovery follows what the client declared, from the official capability alone:
 
 - A client that declared the view type gets one routing line for the three tools that link a
   view. One that declared no support stops listing `signoz_render_chart` and
