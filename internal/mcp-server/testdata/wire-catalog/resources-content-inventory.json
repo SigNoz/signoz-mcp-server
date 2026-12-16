@@ -347,6 +347,28 @@
     ]
   },
   {
+    "identity": "ui://signoz/thread-v1.html",
+    "contents": [
+      {
+        "index": 0,
+        "kind": "text",
+        "uri": "ui://signoz/thread-v1.html",
+        "mimeType": "text/html;profile=mcp-app",
+        "_meta": {
+          "ui": {
+            "csp": {
+              "connectDomains": [],
+              "resourceDomains": []
+            },
+            "prefersBorder": true
+          }
+        },
+        "serializedLength": 768328,
+        "sha256": "5e7275339d27c3e83ace6cad5ab540089215a31329407f27011533c5ef0de8e1"
+      }
+    ]
+  },
+  {
     "identity": "ui://signoz/trace-v1.html",
     "contents": [
       {

@@ -1,0 +1,392 @@
+/*
+ * Thread view styles. The theme and the page chrome are in ../shared/theme.css.
+ *
+ * The page is a column: the totals, then one block per turn with the user's
+ * prompt, the work behind a disclosure, and the answer. Every block wraps its
+ * text, so nothing scrolls sideways in a narrow host column; JSON keeps its
+ * indentation and wraps long lines too.
+ */
+
+.panel-note {
+	margin: 0 0 8px;
+	color: var(--color-text-secondary);
+	font-size: var(--font-text-xs-size);
+	line-height: var(--font-text-xs-line-height);
+	overflow-wrap: anywhere;
+}
+
+.totals {
+	margin: 0 0 16px;
+}
+
+.totals-list {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+	gap: 8px;
+	margin: 0;
+}
+
+.total {
+	min-width: 0;
+	padding: 6px 8px;
+	border: var(--border-width-regular) solid var(--color-border-secondary);
+	border-radius: var(--border-radius-md);
+	background-color: var(--color-background-secondary);
+}
+
+.total dt {
+	color: var(--color-text-secondary);
+	font-size: var(--font-text-xs-size);
+	line-height: var(--font-text-xs-line-height);
+}
+
+.total dd {
+	margin: 2px 0 0;
+	font-weight: var(--font-weight-medium);
+	overflow-wrap: anywhere;
+}
+
+.turns {
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.turn {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	min-width: 0;
+}
+
+.turn-title {
+	margin: 0;
+	color: var(--color-text-secondary);
+	font-size: var(--font-text-xs-size);
+	line-height: var(--font-text-xs-line-height);
+	font-weight: var(--font-weight-semibold);
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+}
+
+.prompt {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.work,
+.repeated,
+.thinking,
+.message.closed {
+	min-width: 0;
+	border: var(--border-width-regular) solid var(--color-border-secondary);
+	border-radius: var(--border-radius-md);
+}
+
+.work > summary,
+.repeated > summary,
+.thinking > summary,
+.message.closed > summary {
+	padding: 6px 8px;
+	color: var(--color-text-secondary);
+	font-size: var(--font-text-xs-size);
+	line-height: var(--font-text-xs-line-height);
+	cursor: pointer;
+}
+
+.work[open] > summary,
+.repeated[open] > summary,
+.thinking[open] > summary,
+.message.closed[open] > summary {
+	border-bottom: var(--border-width-regular) solid var(--color-border-secondary);
+}
+
+.work > summary:focus-visible,
+.repeated > summary:focus-visible,
+.thinking > summary:focus-visible,
+.message.closed > summary:focus-visible,
+.more:focus-visible {
+	outline: 2px solid var(--color-ring-primary);
+	outline-offset: 1px;
+}
+
+.work.error > summary {
+	color: var(--color-text-danger);
+}
+
+.work[open] {
+	padding-bottom: 8px;
+}
+
+.work > .card {
+	margin: 8px 8px 0;
+}
+
+.repeated > .message,
+.thinking > .long,
+.thinking > .quiet,
+.message.closed > :not(summary) {
+	margin: 8px;
+}
+
+.card {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	min-width: 0;
+	padding: 8px 10px;
+	border: var(--border-width-regular) solid var(--color-border-secondary);
+	border-left: 3px solid var(--color-border-primary);
+	border-radius: var(--border-radius-md);
+	background-color: var(--color-background-primary);
+}
+
+.card.kind-llm {
+	border-left-color: var(--series-1);
+}
+
+.card.kind-tool {
+	border-left-color: var(--series-3);
+}
+
+.card.kind-agent {
+	border-left-color: var(--series-7);
+}
+
+/* An error is a red edge and an "Error" label, so color is not the only sign. */
+.card.error {
+	border-left-color: var(--color-text-danger);
+}
+
+.card-line {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 4px 8px;
+}
+
+.kind {
+	color: var(--color-text-secondary);
+	font-size: var(--font-text-xs-size);
+	line-height: var(--font-text-xs-line-height);
+	font-weight: var(--font-weight-semibold);
+}
+
+.card-name {
+	min-width: 0;
+	font-weight: var(--font-weight-semibold);
+	overflow-wrap: anywhere;
+}
+
+.facts {
+	margin: 2px 0 0;
+	color: var(--color-text-secondary);
+	font-size: var(--font-text-xs-size);
+	line-height: var(--font-text-xs-line-height);
+	overflow-wrap: anywhere;
+}
+
+.error-badge {
+	padding: 0 6px;
+	border-radius: var(--border-radius-sm);
+	background-color: var(--color-background-danger);
+	color: var(--color-text-danger);
+	font-size: var(--font-text-xs-size);
+	line-height: var(--font-text-xs-line-height);
+	font-weight: var(--font-weight-semibold);
+}
+
+.status-message {
+	margin: 0;
+	color: var(--color-text-danger);
+	font-size: var(--font-text-xs-size);
+	line-height: var(--font-text-xs-line-height);
+	overflow-wrap: anywhere;
+}
+
+.card-note,
+.cut-note,
+.quiet,
+.moved,
+.media {
+	margin: 0;
+	color: var(--color-text-secondary);
+	font-size: var(--font-text-xs-size);
+	line-height: var(--font-text-xs-line-height);
+	overflow-wrap: anywhere;
+}
+
+.card-note {
+	color: var(--color-text-warning);
+}
+
+.media {
+	padding: 4px 8px;
+	border: var(--border-width-regular) dashed var(--color-border-primary);
+	border-radius: var(--border-radius-sm);
+}
+
+.message {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	min-width: 0;
+}
+
+.role {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	color: var(--color-text-secondary);
+	font-size: var(--font-text-xs-size);
+	line-height: var(--font-text-xs-line-height);
+	font-weight: var(--font-weight-semibold);
+	overflow-wrap: anywhere;
+}
+
+.badge {
+	padding: 0 6px;
+	border: var(--border-width-regular) solid var(--color-border-primary);
+	border-radius: var(--border-radius-sm);
+	font-weight: var(--font-weight-normal);
+}
+
+.role-user > .long .text,
+.prompt .role-user > .long .text {
+	padding: 6px 8px;
+	border-radius: var(--border-radius-md);
+	background-color: var(--color-background-secondary);
+}
+
+.long {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 4px;
+	min-width: 0;
+}
+
+.text,
+.json {
+	align-self: stretch;
+	margin: 0;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.json {
+	padding: 6px 8px;
+	border-radius: var(--border-radius-sm);
+	background-color: var(--color-background-secondary);
+	font-family: var(--font-mono), ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+	font-size: var(--font-text-xs-size);
+	line-height: var(--font-text-xs-line-height);
+}
+
+.more {
+	padding: 0;
+	border: 0;
+	background-color: transparent;
+	color: var(--color-ring-primary);
+	font: inherit;
+	font-size: var(--font-text-xs-size);
+	line-height: var(--font-text-xs-line-height);
+	cursor: pointer;
+}
+
+.call,
+.call-result,
+.other {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	min-width: 0;
+}
+
+.call {
+	padding: 6px 8px;
+	border: var(--border-width-regular) solid var(--color-border-secondary);
+	border-radius: var(--border-radius-md);
+}
+
+.call.error {
+	border-color: var(--color-text-danger);
+}
+
+.call-result {
+	padding-left: 8px;
+	border-left: 2px solid var(--series-3);
+}
+
+.part-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px 8px;
+	min-width: 0;
+}
+
+.tool-name {
+	font-family: var(--font-mono), ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+	font-size: var(--font-text-xs-size);
+	overflow-wrap: anywhere;
+}
+
+.ran {
+	color: var(--color-text-secondary);
+	font-size: var(--font-text-xs-size);
+	line-height: var(--font-text-xs-line-height);
+	overflow-wrap: anywhere;
+}
+
+.chip {
+	display: inline-flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px;
+	min-width: 0;
+	max-width: 100%;
+	padding: 0 6px;
+	border-radius: var(--border-radius-sm);
+	background-color: var(--color-background-secondary);
+	color: var(--color-text-secondary);
+	font-size: var(--font-text-xs-size);
+	line-height: var(--font-text-xs-line-height);
+	overflow-wrap: anywhere;
+}
+
+.chip-value {
+	color: var(--color-text-primary);
+}
+
+.chip.tone-success::before,
+.chip.tone-warning::before,
+.chip.tone-error::before,
+.chip.tone-info::before {
+	content: "";
+	flex: none;
+	width: 6px;
+	height: 6px;
+	border-radius: 50%;
+	background-color: var(--series-3);
+}
+
+.chip.tone-warning::before {
+	background-color: var(--series-4);
+}
+
+.chip.tone-error::before {
+	background-color: var(--color-text-danger);
+}
+
+.chip.tone-info::before {
+	background-color: var(--series-1);
+}
+
+.message > .chip {
+	align-self: flex-start;
+}

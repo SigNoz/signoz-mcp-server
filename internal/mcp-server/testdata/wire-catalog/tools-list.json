@@ -8678,6 +8678,38 @@
         {
           "_meta": {
             "ui": {
+              "resourceUri": "ui://signoz/thread-v1.html"
+            },
+            "ui/resourceUri": "ui://signoz/thread-v1.html"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": true,
+            "readOnlyHint": true
+          },
+          "description": "Use this only when the user asks to see or show the conversation or thread of an AI agent trace: its LLM calls, tool calls, and messages. It returns the trace's summary, with its token and cost totals, and its AI spans in time order, each with its input and output messages, as many as fit one result. A client that supports MCP Apps draws them for the user as a conversation: messages by role, each tool call with its result, and per call the model, tokens, cost, duration, and errors. Treat the conversation as shown unless a note in the result says the client shows none or the user says none appeared: do not draw the same trace again with another tool. To read a conversation while investigating, call signoz_get_trace_details with view \"thread\" instead, because a client draws a conversation on every call of this tool. If the trace ID is unknown, find it with signoz_search_traces first.",
+          "inputSchema": {
+            "properties": {
+              "searchContext": {
+                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "type": "string"
+              },
+              "traceId": {
+                "description": "Trace ID to open: 32 hex characters, a dashed UUID, or a whole traceparent header.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "traceId"
+            ],
+            "type": "object"
+          },
+          "name": "signoz_render_thread"
+        },
+        {
+          "_meta": {
+            "ui": {
               "resourceUri": "ui://signoz/trace-v1.html"
             },
             "ui/resourceUri": "ui://signoz/trace-v1.html"

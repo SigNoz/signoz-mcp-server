@@ -54,7 +54,7 @@ function hostHtml(): Promise<string> {
 	return hostPage;
 }
 
-export type View = "chart" | "trace";
+export type View = "chart" | "trace" | "thread";
 export type Theme = "light" | "dark";
 
 export interface Frame {

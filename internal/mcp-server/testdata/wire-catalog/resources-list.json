@@ -209,6 +209,22 @@
               "prefersBorder": true
             }
           },
+          "description": "HTML view that an MCP Apps host draws for a signoz_render_thread result. A host loads it by itself; an agent has no reason to read it.",
+          "mimeType": "text/html;profile=mcp-app",
+          "name": "SigNoz Thread View",
+          "size": 703620,
+          "uri": "ui://signoz/thread-v1.html"
+        },
+        {
+          "_meta": {
+            "ui": {
+              "csp": {
+                "connectDomains": [],
+                "resourceDomains": []
+              },
+              "prefersBorder": true
+            }
+          },
           "description": "HTML view that an MCP Apps host draws for a signoz_render_trace result. A host loads it by itself; an agent has no reason to read it.",
           "mimeType": "text/html;profile=mcp-app",
           "name": "SigNoz Trace View",

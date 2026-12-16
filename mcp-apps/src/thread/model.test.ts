@@ -1,0 +1,228 @@
+// The conversation view's model, over signoz_render_thread results built in
+// fixtures.ts as the server builds them from SigNoz's thread route.
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { MAX_TEXT_LENGTH, NO_AI_SPANS, buildView, cardFacts, cardNotes, pendingTitle, textOf, totalsRows, workLabel } from "./model.ts";
+import type { CallPart, Card, Message, Part, ResultPart, Thread, View } from "./model.ts";
+import { LONG_ANSWER, TRACE, answer, call, conversation, llm, message, output, result, span, summary, text } from "./fixtures.ts";
+
+function thread(view: View): Thread {
+	assert.equal(view.kind, "thread", JSON.stringify(view));
+	return (view as Extract<View, { kind: "thread" }>).thread;
+}
+
+function draw(spans: Record<string, unknown>[], extra: Record<string, unknown> = {}): Thread {
+	return thread(buildView({ traceId: TRACE }, result({ spans, ...extra })));
+}
+
+function words(messages: Message[]): string[] {
+	return messages.map((each) => `${each.label}: ${each.parts.map((part) => (part.kind === "text" ? part.content.text : part.kind)).join(" ")}`);
+}
+
+function byId(of: Thread, id: string): Card {
+	const card = of.cards.find((each) => each.id === id);
+	assert.ok(card, id);
+	return card;
+}
+
+function partsOf(messages: Message[]): Part[] {
+	return messages.flatMap((each) => each.parts);
+}
+
+test("a conversation reads by turn: the prompt, the work behind a summary, and the answer", () => {
+	const view = draw(conversation());
+
+	assert.equal(view.turns.length, 2);
+	const [first, second] = view.turns;
+	assert.deepEqual(words(first.prompt), [
+		"System: You are a support agent for Example Store. Use the tools to look up orders and issue refunds. Never refund more than the captured amount.",
+		"User: I was charged twice for order ord_7719, please refund the duplicate charge.",
+	]);
+	// The agent span and the model steps before the answer are the work; the tool spans are drawn on their calls.
+	assert.deepEqual(
+		first.work.map((card) => card.id),
+		["agent", "llm1", "llm2"],
+	);
+	assert.equal(first.answer?.id, "llm3");
+	assert.equal(workLabel(first.work), "Work: 2 model calls, 2 tool calls, 1 agent span, 1 error");
+	assert.deepEqual(words(second.prompt), ["User: Please try again now."]);
+	assert.deepEqual(second.work, []);
+	assert.equal(second.answer?.id, "llm4");
+	// The prompt is lifted out of its card, so it is not drawn twice.
+	assert.deepEqual(byId(view, "llm1").input, []);
+	assert.deepEqual(byId(view, "llm4").input, []);
+});
+
+test("an LLM call's replay of the conversation so far is kept apart, not drawn again", () => {
+	const view = draw(conversation());
+
+	assert.equal(byId(view, "llm1").repeated.length, 0);
+	// llm2 sends the system message, the ask, and the lookup call again; only the lookup's result is new.
+	assert.equal(byId(view, "llm2").repeated.length, 3);
+	assert.equal(byId(view, "llm3").repeated.length, 5);
+	assert.equal(byId(view, "llm4").repeated.length, 7);
+	assert.deepEqual(words(byId(view, "llm4").repeated).slice(0, 2), words(view.turns[0].prompt));
+
+	// Without a run that starts at the first message, nothing is hidden: the same words later in the input stay.
+	const echo = message("user", text("hello"));
+	const shuffled = draw([
+		span({ id: "a", name: "chat", at: 0, took: 10, attributes: llm(1, 1), input: [echo], output: [output("stop", text("hi"))] }),
+		span({ id: "b", name: "chat", at: 20, took: 10, attributes: llm(1, 1), input: [message("system", text("be brief")), echo], output: [output("stop", text("hi again"))] }),
+	]);
+	assert.equal(byId(shuffled, "b").repeated.length, 0);
+	assert.deepEqual(words(shuffled.turns[1].prompt), ["System: be brief", "User: hello"]);
+});
+
+test("each tool call is drawn with its result and the span that ran it, and the result's own place keeps a mark", () => {
+	const view = draw(conversation());
+
+	const lookup = partsOf(byId(view, "llm1").output)[0] as CallPart;
+	assert.equal(lookup.kind, "call");
+	assert.equal(lookup.name, "lookup_order");
+	assert.equal(lookup.args?.text, `{\n  "order_id": "ord_7719"\n}`);
+	assert.ok(lookup.result?.content.text.includes(`"charges": [`), JSON.stringify(lookup.result));
+	assert.deepEqual({ ...lookup.ran, duration: undefined }, { card: 2, name: "execute_tool lookup_order", duration: undefined, error: false, statusMessage: "" });
+
+	const refund = partsOf(byId(view, "llm2").output)[0] as CallPart;
+	assert.equal(refund.result?.content.text, "error: card network timeout");
+	assert.equal(refund.result?.inline, true, "a short plain result sits on its label line");
+	assert.equal(refund.ran?.error, true);
+	assert.equal(refund.ran?.statusMessage, "card network timeout");
+	assert.ok(byId(view, "tool1").merged && byId(view, "tool2").merged);
+
+	// The result in the next call's input is the same one: a mark stays there.
+	const moved = partsOf(byId(view, "llm2").input)[0] as ResultPart;
+	assert.equal(moved.kind, "result");
+	assert.equal(moved.shownWithCall, true);
+	assert.equal(moved.callName, "lookup_order");
+});
+
+test("a result that reads differently from the one drawn with its call stays where it is, and an unknown call's result too", () => {
+	const view = draw([
+		span({ id: "a", name: "chat", at: 0, took: 10, attributes: llm(1, 1), input: [message("user", text("go"))], output: [output("tool_call", call("c1", "search", { q: "x" }))] }),
+		span({ id: "t", name: "execute_tool search", at: 20, took: 5, attributes: { "gen_ai.tool.name": "search" }, input: [message("assistant", call("c1", "search", { q: "x" }))], output: [message("tool", answer("c1", "three hits"))] }),
+		span({ id: "b", name: "chat", at: 30, took: 10, attributes: llm(1, 1), input: [message("tool", answer("c1", "three hits, abridged")), message("tool", answer("c9", "orphan"))], output: [output("stop", text("done"))] }),
+	]);
+
+	const [different, unknown] = partsOf(byId(view, "b").input) as ResultPart[];
+	assert.equal(different.shownWithCall, false);
+	assert.equal(different.callName, "search", "it still names the call it answers");
+	assert.equal(unknown.shownWithCall, false);
+	assert.equal(unknown.callName, "");
+	assert.equal((partsOf(byId(view, "a").output)[0] as CallPart).result?.content.text, "three hits");
+});
+
+test("a tool span with no call drawn before it is a card of its own, its call and result together", () => {
+	const view = draw([span({ id: "t", name: "execute_tool search", at: 0, took: 5, attributes: { "gen_ai.tool.name": "search" }, input: [message("assistant", call("c1", "search", { q: "x" }))], output: [message("tool", answer("c1", "hits"))] })]);
+
+	const card = byId(view, "t");
+	assert.equal(card.merged, false);
+	assert.equal(card.kind, "tool");
+	assert.equal((partsOf(card.input)[0] as CallPart).result?.content.text, "hits");
+	assert.equal((partsOf(card.output)[0] as ResultPart).shownWithCall, true);
+	assert.deepEqual(view.turns[0].work.map((each) => each.id), ["t"]);
+	assert.equal(view.turns[0].answer, null);
+	assert.equal(workLabel(view.turns[0].work), "Work: 1 tool call");
+});
+
+test("a card shows its model, duration, tokens, and cost, and the totals are SigNoz's for the whole trace", () => {
+	const view = draw(conversation(), { pagination: { hasMore: true, nextCall: { tool: "signoz_get_trace_details", arguments: { traceId: TRACE, view: "thread", cursor: "c" } } } });
+
+	assert.deepEqual(cardFacts(byId(view, "llm1"), "en-US"), ["gpt-4o", "1.9 s", "812 in / 41 out tokens", "$0.00243"]);
+	assert.deepEqual(cardFacts(byId(view, "tool2"), "en-US"), ["refund_payment", "3 s"]);
+	assert.deepEqual(totalsRows(view.totals, "en-US"), [
+		["Spans shown", "7, more follow"],
+		["LLM calls", "4"],
+		["Tool calls", "2"],
+		["Models (spans shown)", "gpt-4o"],
+		// Input counts the cache read once: OpenAI counts it inside the input.
+		["Tokens", "4,310 in / 380 out (1,024 cache read)"],
+		["Cost", "$0.01853"],
+		["Duration", "9.38 s"],
+		["Errors", "1 span in the trace, 1 shown here"],
+	]);
+	assert.ok(view.notes[0].startsWith("More of the conversation follows these 7 spans."), view.notes[0]);
+
+	// Without SigNoz's ai totals, the counts are added up from the spans shown, and say so.
+	const own = thread(buildView({ traceId: TRACE }, result({ spans: conversation(), summary: summary({ ai: undefined }) })));
+	const rows = Object.fromEntries(totalsRows(own.totals, "en-US"));
+	assert.equal(rows["LLM calls (spans shown)"], "4");
+	assert.equal(rows["Tool calls (spans shown)"], "2");
+	assert.equal(rows["Tokens (spans shown)"], "4,310 in / 380 out");
+	assert.equal(rows["Cost (spans shown)"], "$0.00243");
+	assert.equal(rows.Models, "gpt-4o");
+});
+
+test("long text shows its start first, JSON text reads as a value, and a cut value says so", () => {
+	const answerText = (draw(conversation()).turns[1].answer?.output[0].parts[0] as Extract<Part, { kind: "text" }>).content;
+	assert.equal(answerText.text, LONG_ANSWER);
+	assert.equal(answerText.preview, `${LONG_ANSWER.slice(0, MAX_TEXT_LENGTH)}…`);
+
+	const json = textOf(`{"rows":[1,2,3,4,5,6,7,8,9,10,11,12]}`);
+	assert.equal(json.json, true);
+	assert.ok(json.text.startsWith(`{\n  "rows": [\n    1,`), json.text);
+	assert.ok(json.preview?.endsWith("\n…"), "a long value shows its first lines");
+
+	const cut = textOf(`${"x".repeat(477)}… [cut: 1050 characters]`);
+	assert.equal(cut.cutFrom, 1050);
+	assert.equal(textOf(`{"rows":[{"sku":"a"}… [cut: 6000 characters]`).json, false, "a cut JSON value is text");
+	assert.equal(textOf("plain").cutFrom, null);
+});
+
+test("markup, files, and addresses in messages stay words: nothing is a link or an image", () => {
+	const view = draw([
+		span({
+			id: "a",
+			name: "chat",
+			at: 0,
+			took: 10,
+			attributes: llm(1, 1),
+			input: [
+				message("user", text(`<img src=x onerror="fetch('https://example.invalid')">![chart](https://example.invalid/chart.png)`), { type: "uri", modality: "image", uri: "https://example.invalid/cat.png", mime_type: "image/png" }, { type: "blob", modality: "image", content: "iVBORw0KGgo=", mime_type: "image/png" }, { type: "file", modality: "document", file_id: "file-42" }),
+			],
+			output: [output("stop", { type: "web_search_call", status: "completed" })],
+		}),
+	]);
+
+	const prompt = partsOf(view.turns[0].prompt);
+	assert.equal(prompt[0].kind, "text");
+	assert.equal((prompt[0] as Extract<Part, { kind: "text" }>).content.text, `<img src=x onerror="fetch('https://example.invalid')">![chart](https://example.invalid/chart.png)`);
+	assert.deepEqual(
+		prompt.slice(1).map((part) => (part.kind === "media" ? part.words : part.kind)),
+		["Image (image/png) at https://example.invalid/cat.png, not loaded.", "Image (image/png): 12 characters of inline base64 data, not shown.", "Document: file file-42 uploaded to the provider, not shown."],
+	);
+	const other = byId(view, "a").output[0].parts[0];
+	assert.equal(other.kind, "other");
+	assert.equal((other as Extract<Part, { kind: "other" }>).type, "web_search_call");
+});
+
+test("a span with no messages, warnings from SigNoz, and messages left out to fit each say so", () => {
+	const view = draw(
+		[
+			span({ id: "agent", name: "invoke_agent", at: 0, took: 10, attributes: { "gen_ai.agent.name": "support-agent" } }),
+			span({ id: "b", name: "chat", at: 5, took: 5, attributes: llm(1, 1), input: [message("user", text("latest"))], output: [output("stop", text("ok"))], warnings: ["gen_ai.output.messages: unknown part type \"audio_delta\""] }),
+		],
+		{ omittedMessages: { spanId: "b", formattedInput: 412 } },
+	);
+
+	assert.deepEqual(cardNotes(byId(view, "agent")), ["This span has no input or output messages recorded."]);
+	assert.deepEqual(cardNotes(byId(view, "b")), [
+		"To fit the result, this span leaves out its 412 earliest input messages. signoz_get_trace_details with the trace ID and span b returns it whole.",
+		`SigNoz could not read all of this span's messages: gen_ai.output.messages: unknown part type "audio_delta"`,
+	]);
+});
+
+test("a failed call, a trace without AI spans, a result of another shape, and unread entries each say what happened", () => {
+	assert.deepEqual(buildView({ traceId: TRACE }, { isError: true, content: [{ type: "text", text: "SigNoz said no" }] }), { kind: "error", title: `Thread of trace ${TRACE}`, message: "SigNoz said no" });
+	assert.deepEqual(buildView({ traceId: TRACE }, result({ spans: [] })), { kind: "empty", title: `Thread of trace ${TRACE}`, message: NO_AI_SPANS });
+	assert.equal(buildView({ traceId: TRACE }, { content: [{ type: "text", text: "not json" }] }).kind, "unsupported");
+	assert.equal(buildView({ traceId: TRACE }, result({ spans: [{ name: "no id" }] })).kind, "unsupported");
+	assert.equal(pendingTitle({ traceId: `00-${TRACE}-00f067aa0ba902b7-01` }), `Thread of trace ${TRACE}`);
+
+	const view = draw([...conversation(), { name: "no id" }, span({ id: "odd", name: "chat", at: 9000, took: 1, attributes: llm(1, 1), input: [{ parts: [] }, message("user", "not a part" as unknown as Record<string, unknown>)] })]);
+	assert.ok(view.notes.includes("1 span of the result is not in a shape this view can read, so it is left out."), view.notes.join("\n"));
+	assert.ok(view.notes.includes("2 messages are not in a shape this view can read, in whole or in part, so what cannot be read is left out."), view.notes.join("\n"));
+	assert.deepEqual(cardNotes(byId(view, "odd")), ["2 messages of this span are not in a shape this view can read, in whole or in part."]);
+});

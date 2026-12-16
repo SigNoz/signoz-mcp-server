@@ -40,7 +40,7 @@ const (
 // returns, so hiding it costs a client that draws no views nothing.
 // signoz_query_dashboard_panel is not one: no other tool runs a saved panel.
 func DrawsOnly(toolName string) bool {
-	return toolName == renderChartToolName || toolName == renderTraceToolName
+	return toolName == renderChartToolName || toolName == renderTraceToolName || toolName == renderThreadToolName
 }
 
 // chartQueryTools are the tools signoz_render_chart can run: the ones that
