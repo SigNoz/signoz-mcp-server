@@ -170,6 +170,14 @@ renders text as markdown and does not fold replayed history.
   it and the result says it is over, as the other trace results do. C10 (the text preview is
   unreachable) no longer holds: whole messages reach the view.
 
+### 2026-12-17 — review bot findings on the PR
+
+- A tool span with formatter warnings, or messages the view could not read, is not drawn on its
+  call: a call has no place for the span's notes, so the warning was lost. It stays a card.
+- The drift WARN also covers `has_error`, `status_code_string`, and `status_message`, which the
+  view reads for a span's error mark and text.
+- Both were reviewed in a fourth round with GPT 6.3 Astra, with no findings.
+
 ## Reference Links
 
 - SigNoz/signoz at `9a3653e19e7acd6c6ed9a2281560e078f86a2ea7` (v0.154.0, `SIGNOZ_SPEC_REF`):
