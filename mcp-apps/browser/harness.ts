@@ -385,8 +385,8 @@ export function chartFixture(name: string): { input: Record<string, unknown>; re
 	const fixture = JSON.parse(readFileSync(resolve(here, `../src/chart/fixtures/${name}.json`), "utf8")) as { tool: string; arguments: Record<string, unknown>; isError: boolean; payload: unknown; notes: string[] };
 	const first = typeof fixture.payload === "string" ? fixture.payload : JSON.stringify(fixture.payload);
 	return {
-		// signoz_render_chart takes the query tool and its arguments; signoz_render_panel takes the panel's own.
-		input: fixture.tool === "signoz_render_panel" ? fixture.arguments : { queryTool: fixture.tool, queryArguments: fixture.arguments },
+		// signoz_render_chart takes the query tool and its arguments; signoz_query_dashboard_panel takes the panel's own.
+		input: fixture.tool === "signoz_query_dashboard_panel" ? fixture.arguments : { queryTool: fixture.tool, queryArguments: fixture.arguments },
 		result: { content: [first, ...fixture.notes].map((text) => ({ type: "text", text })), isError: fixture.isError },
 	};
 }

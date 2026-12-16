@@ -1,5 +1,5 @@
 {
-  "tool": "signoz_render_panel",
+  "tool": "signoz_query_dashboard_panel",
   "arguments": {
     "dashboardId": "019b1e3a-7c5d-7a10-9f6e-2b8f4c1d0a01",
     "panel": "service-summary",

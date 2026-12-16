@@ -36,6 +36,13 @@ const (
 	chartShownRule = "Treat the chart as shown unless a note in the result says the client shows none or the user says none appeared: do not draw the same data again with another chart tool."
 )
 
+// DrawsOnly reports whether a tool only draws what a tool without a view
+// returns, so hiding it costs a client that draws no views nothing.
+// signoz_query_dashboard_panel is not one: no other tool runs a saved panel.
+func DrawsOnly(toolName string) bool {
+	return toolName == renderChartToolName || toolName == renderTraceToolName
+}
+
 // chartQueryTools are the tools signoz_render_chart can run: the ones that
 // return the SigNoz query-range envelope the chart view reads.
 var chartQueryTools = []string{
@@ -46,10 +53,9 @@ var chartQueryTools = []string{
 }
 
 // RegisterChartHandlers registers signoz_render_chart and the MCP Apps view
-// that draws its result. Only the render tools link the view: a host mounts
-// it on every call of a linked tool, so the query tools stay unlinked and an
-// agent asks for a chart by calling this one, or signoz_render_panel for a
-// saved panel.
+// that draws its result. Only this tool and signoz_query_dashboard_panel link
+// the view: a host mounts it on every call of a linked tool, so the tools a
+// chart's query runs through stay unlinked and an agent asks for a chart here.
 func (h *Handler) RegisterChartHandlers(s *mcp.Server) {
 	h.logger.Debug("Registering chart handlers")
 
@@ -71,7 +77,7 @@ func (h *Handler) RegisterChartHandlers(s *mcp.Server) {
 	chartView := mcp.NewResource(
 		mcpapps.ChartResourceURI,
 		"SigNoz Chart View",
-		mcp.WithResourceDescription("HTML view that an MCP Apps host draws for a signoz_render_chart or signoz_render_panel result. A host loads it by itself; an agent has no reason to read it."),
+		mcp.WithResourceDescription("HTML view that an MCP Apps host draws for a signoz_render_chart or signoz_query_dashboard_panel result. A host loads it by itself; an agent has no reason to read it."),
 		mcp.WithMIMEType(mcpapps.ResourceMIMEType),
 		mcp.WithResourceSize(int64(len(mcpapps.ChartHTML))),
 		// On the listing too, so a host can review the policy without fetching the page.
