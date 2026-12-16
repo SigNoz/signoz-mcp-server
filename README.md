@@ -1340,7 +1340,7 @@ Each report carries:
 Who a report is attributed to depends on the SigNoz instance the call targets:
 
 - **Self-hosted SigNoz**: an HMAC-SHA256 hash of your SigNoz org ID. The hash is the same for every report from one org and cannot be turned back into the ID. No instance URL, user ID, name, or email address is sent.
-- **SigNoz Cloud** (a SigNoz URL under `signoz.cloud`): the identity SigNoz Cloud already holds for the caller, in place of the hash: `orgId`, the ID of the service account (API key) or user (auth token) that made the call, `principal` (`service_account` or `user`), `name`, `email` when it has one, and the instance URL as `tenantUrl`. It also carries `assistantThreadId` and `assistantExecutionId` when the request supplies the SigNoz AI assistant's thread and execution IDs.
+- **SigNoz Cloud** (a SigNoz URL under `signoz.cloud`): the identity SigNoz Cloud already holds for the caller, in place of the hash: `orgId`.
 
 No API key, tool arguments, or query results are sent in either case. The server logs one line at startup when feedback is on.
 
