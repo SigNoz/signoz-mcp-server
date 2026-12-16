@@ -360,7 +360,7 @@ synthetic thread spans in that shape. `make check-apps-browser`
 loads the committed pages into a sandboxed iframe in headless Chrome through the ext-apps
 `AppBridge`, as a host does, and checks what they draw and say, that they fit 360 px, and that
 they make no request. A page says in words what it cannot draw (`mcp-apps/src/shared/fallbacks.ts`
-holds what both share): a chart with no canvas, entries it cannot read, a result still missing
+holds what the pages share): a chart with no canvas, entries it cannot read, a result still missing
 after 20 seconds, highlights the server could not read, and an uncaught error. `tests/e2e/tests/` has
 `test_render_chart.py`, `test_query_dashboard_panel.py`, `test_render_trace.py`, and
 `test_render_thread.py`, which check the fields the views read against the pinned release. For
