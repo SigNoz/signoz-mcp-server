@@ -195,7 +195,7 @@ When you add the hosted MCP URL to your client, the client initiates an authenti
 1. Your SigNoz instance URL (for example, `your-instance.signoz.cloud`). Protocol-less URLs are accepted; paths, query parameters, and fragments are ignored.
 2. Your API key
 
-Create an API key in **Settings → Service Accounts** in SigNoz: create a service account, open its **Keys** tab, and click **Add Key**. By default, only **Admin** users can create keys; an admin can [let viewers create their own read-only keys](https://signoz.io/docs/manage/administrator-guide/iam/user-guides/self-service-api-keys-for-viewers/).
+Create an API key in **Settings → Service Accounts** in SigNoz: create a service account, give it a role in its **Overview** tab (**signoz-viewer** for read-only access, or **signoz-editor** so agents can also create dashboards and alerts), open its **Keys** tab, and click **Add Key**. By default, only **Admin** users can create keys; an admin can [let viewers create their own read-only keys](https://signoz.io/docs/manage/administrator-guide/iam/user-guides/self-service-api-keys-for-viewers/).
 
 ## Self-Hosted Installation
 
@@ -1340,7 +1340,7 @@ Each report carries:
 Who a report is attributed to depends on the SigNoz instance the call targets:
 
 - **Self-hosted SigNoz**: an HMAC-SHA256 hash of your SigNoz org ID. The hash is the same for every report from one org and cannot be turned back into the ID. No instance URL, user ID, name, or email address is sent.
-- **SigNoz Cloud** (a SigNoz URL under `signoz.cloud`): the identity SigNoz Cloud already holds for the caller, in place of the hash: `orgId`, the user ID, `principal`, `name`, `email`, and the instance URL as `tenantUrl`.
+- **SigNoz Cloud** (a SigNoz URL under `signoz.cloud`): the identity SigNoz Cloud already holds for the caller, in place of the hash: `orgId`, the ID of the service account (API key) or user (auth token) that made the call, `principal` (`service_account` or `user`), `name`, `email` when it has one, and the instance URL as `tenantUrl`. A call from the SigNoz AI assistant also carries `assistantThreadId` and `assistantExecutionId`.
 
 No API key, tool arguments, or query results are sent in either case. The server logs one line at startup when feedback is on.
 
