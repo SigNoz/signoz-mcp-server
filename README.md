@@ -261,7 +261,7 @@ docker run -p 8000:8000 \
   signoz/signoz-mcp-server:latest
 ```
 
-Use a release tag (e.g. `v1.1.1`) instead of `latest` for pinned deployments. Image tags match the [GitHub releases](https://github.com/SigNoz/signoz-mcp-server/releases).
+Use a release tag (e.g. `v1.2.0`) instead of `latest` for pinned deployments. Image tags match the [GitHub releases](https://github.com/SigNoz/signoz-mcp-server/releases).
 
 ### Build from Source
 
