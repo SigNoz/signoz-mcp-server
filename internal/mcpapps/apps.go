@@ -28,7 +28,11 @@ const (
 	// URI, so every change to the page ships under the next version: a host
 	// then never draws a new result shape with an older copy of the page, or
 	// keeps a copy with a fixed bug.
-	ChartResourceURI = "ui://signoz/chart-v4.html"
+	ChartResourceURI = "ui://signoz/chart-v5.html"
+
+	// TraceResourceURI names the trace waterfall view. It is versioned the
+	// same way as the chart view.
+	TraceResourceURI = "ui://signoz/trace-v1.html"
 
 	// legacyResourceURIKey is the flat tool _meta key from before the stable
 	// specification. The reference SDK's registerAppTool still writes both keys
@@ -42,6 +46,11 @@ const (
 //
 //go:embed assets/chart.html
 var ChartHTML string
+
+// TraceHTML is the trace waterfall view, built the same way as ChartHTML.
+//
+//go:embed assets/trace.html
+var TraceHTML string
 
 // ToolMeta is the _meta of a tool whose result the view at resourceURI draws.
 func ToolMeta(resourceURI string) map[string]any {

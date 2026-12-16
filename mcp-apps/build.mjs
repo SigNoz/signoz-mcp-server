@@ -14,7 +14,10 @@ import { fileURLToPath } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url));
 const outDir = resolve(here, "../internal/mcpapps/assets");
 
-const views = [{ name: "chart", title: "SigNoz chart", entry: "src/chart/main.ts", styles: ["node_modules/uplot/dist/uPlot.min.css", "src/chart/styles.css"] }];
+const views = [
+	{ name: "chart", title: "SigNoz chart", entry: "src/chart/main.ts", styles: ["node_modules/uplot/dist/uPlot.min.css", "src/shared/theme.css", "src/chart/styles.css"] },
+	{ name: "trace", title: "SigNoz trace", entry: "src/trace/main.ts", styles: ["src/shared/theme.css", "src/trace/styles.css"] },
+];
 
 // The packages whose code esbuild put in the bundle, read from its own record of
 // the inputs. Their licenses ask for the notice to travel with the code, so the

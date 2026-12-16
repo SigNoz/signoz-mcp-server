@@ -202,6 +202,10 @@
       "description": "Run one panel of a saved dashboard with its variables filled in and return the panel, the request, and the result; clients that support MCP Apps also draw it as the panel's type asks"
     },
     {
+      "name": "signoz_render_trace",
+      "description": "Show one known trace from its root, or the part around one span, as SigNoz's trace summary and span list in tree order; clients that support MCP Apps also draw it as a waterfall"
+    },
+    {
       "name": "signoz_list_notification_channels",
       "description": "List paginated v2 channel summaries; use displayName for alert routing and get for provider settings"
     },
@@ -378,9 +382,15 @@
       "mimeType": "text/markdown"
     },
     {
-      "uri": "ui://signoz/chart-v4.html",
+      "uri": "ui://signoz/chart-v5.html",
       "name": "SigNoz Chart View",
       "description": "HTML view that an MCP Apps host draws for a signoz_render_chart or signoz_render_panel result. A host loads it by itself; an agent has no reason to read it.",
+      "mimeType": "text/html;profile=mcp-app"
+    },
+    {
+      "uri": "ui://signoz/trace-v1.html",
+      "name": "SigNoz Trace View",
+      "description": "HTML view that an MCP Apps host draws for a signoz_render_trace result. A host loads it by itself; an agent has no reason to read it.",
       "mimeType": "text/html;profile=mcp-app"
     }
   ],

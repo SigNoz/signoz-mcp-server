@@ -31,4 +31,5 @@ func (h *Handler) RegisterAllToolHandlers(s *mcp.Server) {
 	// Last: it runs queries through the tools registered above.
 	h.RegisterChartHandlers(s)
 	h.RegisterPanelHandlers(s)
+	h.RegisterTraceViewHandlers(s)
 }
