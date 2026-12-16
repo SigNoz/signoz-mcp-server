@@ -47,8 +47,8 @@ test:
 
 ##@ CI
 
-# Everything the PR gate runs except the live e2e suite. Needs Node, uv, and goimports.
-ci: check-fmt lint check-deps check-build test-race check-guardrails check-protocol check-conformance check-apps check-e2e-style check-repo-docs
+# Everything the PR gate runs except the live e2e suite. Needs Node, uv, goimports, and Chrome.
+ci: check-fmt lint check-deps check-build test-race check-guardrails check-protocol check-conformance check-apps check-apps-browser check-e2e-style check-repo-docs
 	@echo "✅ All PR-gate checks passed."
 
 # Read-only: lists files that fmt or goimports would rewrite.
@@ -115,6 +115,12 @@ check-apps: apps-install
 		exit 1; \
 	fi
 
+# Draws the committed views in headless Chrome, as an MCP Apps host shows them, and checks what they draw.
+# Uses the Chrome installed on the machine, or the one CHROME_PATH names; it downloads none.
+check-apps-browser: apps-install
+	@echo "🖥️  Drawing MCP Apps views in Chrome..."
+	@npm --prefix $(APPS_DIR) run --silent test:browser
+
 check-e2e-style:
 	@echo "🐍 Checking e2e Python style..."
 	@cd tests && uv run ruff format --check . && uv run ruff check .
@@ -160,7 +166,7 @@ docs-index:
 APPS_DIR := mcp-apps
 APPS_ASSETS := internal/mcpapps/assets
 
-.PHONY: apps apps-install check-apps
+.PHONY: apps apps-install check-apps check-apps-browser
 
 # Rebuilds the views. Run after changing anything under $(APPS_DIR), and commit the result with it.
 apps: apps-install

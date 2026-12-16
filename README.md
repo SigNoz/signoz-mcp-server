@@ -410,10 +410,11 @@ legacy implementation-specific wording or error codes.
 
 ### MCP Apps
 
-The server supports [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview) (extension `io.modelcontextprotocol/ui`). `signoz_render_chart` and `signoz_render_panel` link a chart view, `ui://signoz/chart-v5.html`, and `signoz_render_trace` links a trace waterfall view, `ui://signoz/trace-v1.html`. A supporting host draws them in the conversation: Claude, Claude Desktop, ChatGPT, VS Code GitHub Copilot, Cursor, Goose, and the others in the [extension support matrix](https://modelcontextprotocol.io/extensions/client-matrix).
+The server supports [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview) (extension `io.modelcontextprotocol/ui`). `signoz_render_chart` and `signoz_render_panel` link a chart view, `ui://signoz/chart-v1.html`, and `signoz_render_trace` links a trace waterfall view, `ui://signoz/trace-v1.html`. A supporting host draws them in the conversation: Claude, Claude Desktop, ChatGPT, VS Code GitHub Copilot, Cursor, Goose, and the others in the [extension support matrix](https://modelcontextprotocol.io/extensions/client-matrix).
 
 - Each view is one HTML page embedded in the server binary. It loads nothing from the network and declares no origins, so a host can apply its strictest content security policy.
 - A view draws the arguments and the result of the one tool call the host hands it. It makes no network request and calls no server tool, so it shows the same numbers the model received. In the chart view, dragging across a time chart zooms every chart of the view to that range within those numbers; it runs no query. The one thing the chart view asks of the host is to enter or leave full screen, and it offers that control only when the host lists the display mode it would switch to. The trace view asks the host for nothing. Neither view loads the host's font CSS, which can fetch fonts; each uses the host's font family by name, with local fallbacks.
+- A view says in words what it could not draw, and leaves the rest usable: a chart this client gives no canvas (its data table still has the values), series or rows of a result the view cannot read (counted, never shown as "no data"), a result that has not arrived 20 seconds after the call (drawn when it does arrive), highlights of a partial trace that SigNoz could not give, and an error while drawing. These messages are for the reader; the model does not see them.
 - A client without MCP Apps gets the same tool result and draws nothing. When such a client declares its capabilities, the result carries a note telling the model that no chart or waterfall is shown. A stateless HTTP request on a protocol version before `2026-07-28` carries no capabilities, so those results carry no note.
 - The model cannot see whether the host drew the view, and a host with a chart tool of its own can draw the same data a second time. The descriptions of the three render tools tell the model to treat the drawing as shown and not to draw it again, unless a note in the result says the client shows none or the user says none appeared.
 - Only `signoz_render_chart`, `signoz_render_panel`, and `signoz_render_trace` link a view. A host mounts a view on every call of a linked tool, so the query tools and `signoz_get_trace_details` stay unlinked and ordinary investigations add no drawings.
@@ -554,7 +555,7 @@ Docs tools use the same authentication path as other MCP tools.
 | `signoz://view/examples` | Saved-view payloads from the SigNoz OpenAPI spec for logs, traces, metrics, audit, and Cost Meter, plus a replacement body |
 | `signoz://docs/sitemap` | Indexed official-doc catalog and page URLs |
 
-`ui://signoz/chart-v5.html` and `ui://signoz/trace-v1.html` are also listed. They are the pages an [MCP Apps](#mcp-apps) host draws for `signoz_render_chart` and `signoz_render_panel`, and for `signoz_render_trace`, not guides for agents.
+`ui://signoz/chart-v1.html` and `ui://signoz/trace-v1.html` are also listed. They are the pages an [MCP Apps](#mcp-apps) host draws for `signoz_render_chart` and `signoz_render_panel`, and for `signoz_render_trace`, not guides for agents.
 
 ### Resource Template Migration
 

@@ -1,70 +1,13 @@
-// signoz_render_trace results as the server builds them from SigNoz's trace
-// detail routes: the summary, compact span list items ({span, treeStats}) in
-// tree order, and with spanId the span's parents and the span whole. The
-// fields are those of pkg/types/spantypes at the pinned release; names are
-// synthetic, and test_render_trace.py checks the fields against it.
+// The waterfall's model, over signoz_render_trace results built in fixtures.ts
+// as the server builds them from SigNoz's trace detail routes.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { MAX_ROWS, buildView, highlightDetails, highlightLabel, highlightsHeading, keyAction, labelSide, partCount, pendingTitle, placement, reasonLabel, rowLabel, rowWindow, rulerMarks, rulerTicks, spanDetails, unloadedWords, visibleRows, windowNote } from "./model.ts";
-import type { ToolResult, Trace, View } from "./model.ts";
-
-const TRACE = "4bf92f3577b34da6a3ce929d0e0e4736";
-/** 10:00:00 UTC on 2026-12-14, in Unix milliseconds. */
-const T0 = Date.UTC(2026, 11, 14, 10);
-
-interface SpanSpec {
-	id: string;
-	parent?: string;
-	level: number;
-	/** Spans below it in the whole trace. */
-	below?: number;
-	name?: string;
-	service?: string;
-	/** Milliseconds after T0. */
-	at: number;
-	/** Milliseconds. */
-	took: number;
-	error?: boolean;
-	unmarked?: string;
-}
-
-/** A compact span list item as the server sends it: what the waterfall draws, and nothing else. */
-function item(spec: SpanSpec): Record<string, unknown> {
-	return {
-		span: {
-			span_id: spec.id,
-			parent_span_id: spec.parent ?? "",
-			name: spec.name ?? `op-${spec.id}`,
-			"service.name": spec.service ?? "checkout-svc",
-			kind_string: "Server",
-			time_unix: T0 + spec.at,
-			duration_nano: spec.took * 1e6,
-			has_error: spec.error === true,
-			status_code_string: spec.error ? "Error" : "Ok",
-			status_message: spec.error ? "boom" : "",
-		},
-		treeStats: { level: spec.level, childCount: 0, subtreeSpanCount: spec.below ?? 0, ownTimeNano: 0, errorAncestorCount: 0 },
-		...(spec.unmarked ? { unmarkedFailureKind: spec.unmarked } : {}),
-	};
-}
-
-function summary(totalSpans: number, endMs: number, extra: Record<string, unknown> = {}): Record<string, unknown> {
-	return { startTimestampMillis: T0, endTimestampMillis: T0 + endMs, totalSpansCount: totalSpans, totalErrorSpansCount: 0, hasMissingSpans: false, rootServiceName: "checkout-svc", ...extra };
-}
-
-/** A result as signoz_render_trace returns it: block 0 is the structured content as JSON. */
-function result(envelope: Record<string, unknown>): ToolResult {
-	return { content: [{ type: "text", text: JSON.stringify({ traceId: TRACE, ...envelope }) }] };
-}
-
-/** A whole trace or its first page, from the root. */
-function fromRoot(specs: SpanSpec[], totalSpans = specs.length, endMs?: number): ToolResult {
-	const end = endMs ?? Math.max(0, ...specs.map((spec) => spec.at + spec.took));
-	const more = specs.length < totalSpans;
-	return result({ summary: summary(totalSpans, end), items: specs.map(item), traceSpanCount: totalSpans, pagination: more ? { hasMore: true, nextCall: { tool: "signoz_get_trace_details", arguments: { traceId: TRACE, scope: "all", cursor: "c" } } } : { hasMore: false } });
-}
+import type { Trace, View } from "./model.ts";
+import { T0, TRACE, fromRoot, item, result, summary } from "./fixtures.ts";
+import type { SpanSpec } from "./fixtures.ts";
 
 function trace(view: View): Trace {
 	assert.equal(view.kind, "trace");
@@ -625,4 +568,32 @@ test("a result that leaves spans out shows SigNoz's highlights above the tree, o
 	const unnamed = trace(buildView({ traceId: TRACE }, result({ ...envelope, highlights: { errorOrigins: { items: [{ span: { name: "x" } }, charge], total: 2 } } })));
 	assert.deepEqual(unnamed.highlights?.items.map((highlight) => highlight.id), ["e1"]);
 	assert.equal(highlightsHeading(unnamed.highlights as NonNullable<Trace["highlights"]>, "en-US"), "1 of 2 error origins");
+});
+
+test("a drawing from the root that leaves spans out and holds no highlights says they could not be read, as the server leaves them out", () => {
+	const loaded: SpanSpec[] = [
+		{ id: "root", level: 0, below: 9, at: 0, took: 100 },
+		{ id: "a", parent: "root", level: 1, at: 10, took: 10 },
+	];
+	const partial = { summary: summary(10, 100), items: loaded.map(item), traceSpanCount: 10, pagination: { hasMore: true, nextCall: { tool: "signoz_get_trace_details", arguments: { traceId: TRACE, scope: "all", cursor: "c" } } } };
+	assert.equal(trace(buildView({ traceId: TRACE }, result(partial))).highlightsUnread, true);
+
+	// Highlights the server sent, even with every list shortened to nothing to fit the size limit.
+	const shortened = { errorOrigins: { items: [], total: 3 }, unmarkedFailures: { items: [], total: 0 }, timeSpent: { items: [], total: 5 } };
+	assert.equal(trace(buildView({ traceId: TRACE }, result({ ...partial, highlights: shortened }))).highlightsUnread, false);
+	// A whole trace: the server asks for no highlights. Also when one of its spans is one this view cannot read.
+	assert.equal(trace(buildView({ traceId: TRACE }, fromRoot(loaded, 2))).highlightsUnread, false);
+	assert.equal(trace(buildView({ traceId: TRACE }, result({ ...partial, items: [...loaded.map(item), { span: {} }], traceSpanCount: 3 }))).highlightsUnread, false);
+	// A drawing around a span: the server asks for no highlights.
+	const around = {
+		summary: summary(10, 100),
+		spanId: "a",
+		ancestors: [item(loaded[0])],
+		span: { span_id: "a", trace_id: TRACE, parent_span_id: "root", name: "leaf", time_unix: T0 + 10, duration_nano: 1e7, resource: { "service.name": "checkout-svc" } },
+		items: [],
+		traceSpanCount: 10,
+		ancestorCount: 1,
+		descendantCount: 0,
+	};
+	assert.equal(trace(buildView({ traceId: TRACE }, result(around))).highlightsUnread, false);
 });

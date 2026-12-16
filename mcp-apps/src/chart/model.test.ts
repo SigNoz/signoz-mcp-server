@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { DEFAULT_FILL_OPACITY, MAX_PANELS, MAX_ROWS, MAX_SERIES_PER_PANEL, bridgeNote, bucketsWithin, buildView, chartLabel, cursorBucket, donut, donutTotalSize, durationSeconds, listCellText, listRowsNote, emptyNote, modeAfterChange, modeAnswered, nextBucket, partialNote, plotPanel, ruleText, screenControl, shareText, timeAxisRange, unitForExpression, verdictText, zoomText, zoomTo } from "./model.ts";
+import { DEFAULT_FILL_OPACITY, MAX_PANELS, MAX_ROWS, MAX_SERIES_PER_PANEL, bridgeNote, bucketsWithin, buildView, chartLabel, cursorBucket, donut, donutTotalSize, durationSeconds, emptyMessage, listCellText, listRowsNote, emptyNote, modeAfterChange, modeAnswered, nextBucket, notDrawnText, partialNote, plotPanel, ruleText, screenControl, shareText, timeAxisRange, unitForExpression, unreadNote, verdictText, zoomText, zoomTo } from "./model.ts";
 import type { DonutArc, Paint, Panel, PieSlice, ToolInput, ToolResult, View } from "./model.ts";
 
 interface Fixture {
@@ -344,6 +344,74 @@ test("a result that is not the query envelope does not throw", () => {
 	}
 });
 
+test("series and rows this view cannot read are counted and said to be unreadable, never no data", () => {
+	const empty = (view: View): Extract<View, { kind: "empty" }> => {
+		assert.equal(view.kind, "empty");
+		return view as Extract<View, { kind: "empty" }>;
+	};
+	// A query that matched nothing: SigNoz's empty shapes.
+	for (const name of ["07-empty-metrics-time-series", "07-empty-metrics-scalar", "07-empty-traces-scalar"]) {
+		const { input, result } = load(name);
+		assert.equal(emptyMessage(empty(buildView(input, result))), "The query returned no data for this window.", name);
+	}
+	const series = (values: unknown) => JSON.stringify({ data: { type: "time_series", data: { results: [{ queryName: "A", aggregations: [{ index: 0, series: [{ labels: [], values }] }] }] } } });
+	for (const values of [[], null]) {
+		assert.equal(empty(buildView({}, { content: [{ type: "text", text: series(values) }] })).unread, null, JSON.stringify(values));
+	}
+
+	// Every series with its values under another name, or with no point that has a time.
+	const { input, result } = load("02-metrics-time-series-grouped");
+	const renamed = (count: number): ToolResult => {
+		const payload = JSON.parse((result.content as { text: string }[])[0].text);
+		payload.data.data.results[0].aggregations[0].series.slice(0, count).forEach((entry: Record<string, unknown>) => {
+			entry.samples = entry.values;
+			delete entry.values;
+		});
+		return { ...result, content: [{ type: "text", text: JSON.stringify(payload) }] };
+	};
+	const none = empty(buildView(input, renamed(3)));
+	assert.equal(emptyMessage(none), "SigNoz returned 3 series that are not in a shape this view can read, so nothing is drawn. The tool result still has their data.");
+	assert.equal(empty(buildView({}, { content: [{ type: "text", text: series([{ value: 1 }]) }] })).unread?.count, 1);
+	// Some: the others are drawn, and the note says how many are not.
+	const some = chart(buildView(input, renamed(1)));
+	assert.deepEqual(
+		some.panels[0].series.map((entry) => entry.label),
+		["cart-svc", "payment-svc"],
+	);
+	assert.equal(unreadNote(some.unread as NonNullable<typeof some.unread>), "1 series of the result is not in a shape this view can read, so it is not drawn. The tool result still has its data.");
+	// The same for a saved panel's chart.
+	const saved = empty(
+		withPanel("13-panel-time-series-grouped", (payload) => {
+			for (const entry of payload.result.data.data.results[0].aggregations[0].series as Record<string, unknown>[]) {
+				entry.samples = entry.values;
+				delete entry.values;
+			}
+		}),
+	);
+	assert.deepEqual(saved.unread, { count: 3, of: "series" });
+
+	// A scalar row that is not a row, and rows under no columns.
+	const columns: Parameters<typeof scalarResult>[0] = [["service.name", "group"], ["__result_0", "aggregation"]];
+	const call: ToolInput = { queryTool: "signoz_aggregate_logs", queryArguments: { aggregations: "count()" } };
+	const oneRow = scalar(buildView(call, scalarResult(columns, [["a", 5], { "service.name": "b", value: 2 } as unknown as unknown[], ["c", 1]])));
+	assert.deepEqual(
+		oneRow.sections[0].rows.map((row) => row[0]),
+		["a", "c"],
+	);
+	assert.equal(unreadNote(oneRow.unread as NonNullable<typeof oneRow.unread>), "1 row of the result is not in a shape this view can read, so it is not shown. The tool result still has its data.");
+	assert.equal(emptyMessage(empty(buildView(call, scalarResult([], [["a", 5], ["b", 2]])))), "SigNoz returned 2 rows that are not in a shape this view can read, so nothing is drawn. The tool result still has their data.");
+	// A pie chart panel and a number panel read the same rows.
+	const pie = withPanel("18-panel-top-list", (payload) => {
+		payload.panel.kind = "signoz/PieChartPanel";
+		(payload.result.data.data.results[0] as unknown as { data: unknown[] }).data[2] = "payment-svc";
+	});
+	assert.deepEqual(scalar(pie).unread, { count: 1, of: "rows" });
+
+	// A list row that is not a record.
+	assert.deepEqual(list(buildView({}, listResult("logs", ["body"], [{ data: { body: "a" } }, "b"]))).unread, { count: 1, of: "rows" });
+	assert.deepEqual(empty(buildView({}, listResult("logs", ["body"], ["a", 2]))).unread, { count: 2, of: "rows" });
+});
+
 test("malformed points and labels are skipped, not drawn as zero", () => {
 	const envelope = {
 		data: {
@@ -443,6 +511,15 @@ test("a panel keeps its highest series and reports how many the query returned",
 	assert.equal(panel.series.length, MAX_SERIES_PER_PANEL);
 	assert.equal(panel.totalSeries, MAX_SERIES_PER_PANEL + 25);
 	assert.equal(panel.series[0].label, `pod-${MAX_SERIES_PER_PANEL + 24}`);
+});
+
+test("a chart that could not be drawn says where its values are, as many as the data table shows", () => {
+	const { input, result } = load("02-metrics-time-series-grouped");
+	assert.equal(notDrawnText(chart(buildView(input, result)).panels[0]), "This chart could not be drawn in this client. Its values are in the data table below.");
+	const series = Array.from({ length: 30 }, (_, index) => ({ labels: [{ key: { name: "pod" }, value: `pod-${index}` }], values: [{ timestamp: 1000, value: index }] }));
+	const text = JSON.stringify({ data: { type: "time_series", data: { results: [{ queryName: "A", aggregations: [{ index: 0, series }] }] } } });
+	const [wide] = chart(buildView({}, { content: [{ type: "text", text }] })).panels;
+	assert.equal(notDrawnText(wide), "This chart could not be drawn in this client. The data table below shows 12 of its 30 series. The tool result has them all.");
 });
 
 test("only a value aggregate over duration_nano reads as a duration", () => {
@@ -555,7 +632,7 @@ test("an unstacked bar chart panel with several series is drawn as lines and say
 
 	assert.equal(panel.mark, "line");
 	assert.equal(panel.stack, "none");
-	assert.match(panel.remarks[0], /not stacked, so its 3 series are drawn as lines/);
+	assert.match(panel.drawingRemarks[0], /not stacked, so its 3 series are drawn as lines/);
 });
 
 test("a stack with a value below zero is drawn unstacked and says so", () => {
@@ -563,7 +640,7 @@ test("a stack with a value below zero is drawn unstacked and says so", () => {
 	const [panel] = view.panels;
 
 	assert.equal(panel.stack, "none");
-	assert.match(panel.remarks[0], /below zero/);
+	assert.match(panel.drawingRemarks[0], /below zero/);
 });
 
 const MINUTE_ONE = 1796575980000;
@@ -723,7 +800,7 @@ test("a saved gap duration draws lines across shorter gaps only, and never acros
 	// A duration that is not one crosses every gap, and the chart says why.
 	const unread = savedLines({ spanGaps: { fillOnlyBelow: true, fillLessThan: "5x" } }, buckets);
 	assert.equal(unread.line?.spans, "all");
-	assert.match(unread.remarks[0], /"5x" .* not a duration/);
+	assert.match(unread.drawingRemarks[0], /"5x" .* not a duration/);
 });
 
 test("a saved gap duration breaks a line between two values further apart, also with no empty bucket between them", () => {
@@ -1268,7 +1345,7 @@ test("a threshold the chart cannot place is left out, and the chart says so", ()
 	const [shares] = chart(withPanel("16-panel-area-chart-percent", (payload) => (payload.panel.options.thresholds = [{ value: 80, color: "red", label: "Peak" }]))).panels;
 	assert.equal(shares.stack, "percent");
 	assert.deepEqual(shares.thresholds, []);
-	assert.match(shares.remarks.join(" "), /threshold is not drawn/);
+	assert.match(shares.drawingRemarks.join(" "), /threshold is not drawn/);
 
 	// The same panel filtered down to one series is still drawn as shares, and still draws no threshold.
 	const [alone] = chart(
