@@ -10,7 +10,9 @@ import type { McpUiHostContext } from "@modelcontextprotocol/ext-apps";
 
 import { formatDuration, formatNumber, formatTimestamp } from "../chart/format.ts";
 import type { Locale } from "../chart/format.ts";
+import { FAULT_LABEL, FAULT_TEXT, LATE_RESULT, guarded, resultWait, stateReadout, watchFaults } from "../shared/fallbacks.ts";
 import {
+	HIGHLIGHTS_UNREAD,
 	MAX_ATTRIBUTES,
 	MAX_ROWS,
 	ROOT_WORDS,
@@ -44,6 +46,7 @@ readout.setAttribute("role", "status");
 readout.setAttribute("aria-live", "polite");
 readout.setAttribute("aria-atomic", "true");
 root.before(readout);
+const report = stateReadout(readout);
 
 let input: ToolInput | undefined;
 let result: ToolResult | undefined;
@@ -69,6 +72,13 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, t
 		node.textContent = text;
 	}
 	return node;
+}
+
+function callout(kind: "warning" | "danger", label: string, text: string): HTMLElement {
+	const box = el("p", `callout ${kind}`);
+	box.append(el("span", "callout-label", `${label}: `), text);
+	box.setAttribute("role", kind === "danger" ? "alert" : "status");
+	return box;
 }
 
 function header(title: string, subtitle?: string): HTMLElement {
@@ -104,7 +114,14 @@ let measurer: CanvasRenderingContext2D | null | undefined;
 
 /** The width of a ruler label in pixels, in the font the ruler draws it in. */
 function labelWidth(lane: HTMLElement, label: string): number {
-	measurer ??= document.createElement("canvas").getContext("2d");
+	if (measurer === undefined) {
+		// A client can refuse a canvas by throwing: labels are then measured by their length, as with null.
+		try {
+			measurer = document.createElement("canvas").getContext("2d");
+		} catch {
+			measurer = null;
+		}
+	}
 	if (!measurer) {
 		return label.length * 7;
 	}
@@ -149,6 +166,9 @@ function renderTrace(trace: Trace, title: string): () => void {
 	root.append(header(title, subtitleFor(trace)));
 	for (const note of trace.notes) {
 		root.append(el("p", "panel-note", note));
+	}
+	if (trace.highlightsUnread) {
+		root.append(callout("warning", "No highlights", HIGHLIGHTS_UNREAD));
 	}
 
 	const waterfall = el("div", "waterfall");
@@ -507,17 +527,60 @@ function renderTrace(trace: Trace, title: string): () => void {
 /** Tears down what the current render observes. */
 let dispose: (() => void) | undefined;
 
+/** Set when the result did not come within the wait. */
+let late = false;
+const waiting = resultWait(() => {
+	if (!result && cancelled === undefined) {
+		late = true;
+		render();
+	}
+});
+
+/** Set once the current render has said that an error stopped part of it. */
+let faulted = false;
+
+/** Says, once per render, that an error stopped part of the view, under the title and over whatever was drawn. */
+function fault(): void {
+	if (faulted) {
+		return;
+	}
+	faulted = true;
+	const box = callout("danger", FAULT_LABEL, FAULT_TEXT);
+	const title = root.querySelector(".header");
+	if (title) {
+		title.after(box);
+	} else {
+		root.prepend(header(pendingTitle(input)), box);
+	}
+}
+watchFaults(fault);
+
 function render(): void {
+	faulted = false;
+	try {
+		draw();
+	} catch {
+		fault();
+	}
+}
+
+function draw(): void {
 	dispose?.();
 	dispose = undefined;
-	readout.textContent = "";
+	const lateNow = !result && cancelled === undefined && late;
+	report(lateNow ? LATE_RESULT.trace : "");
 	root.replaceChildren();
 	if (cancelled !== undefined) {
 		root.append(header(pendingTitle(input)), el("p", "message", cancelled));
 		return;
 	}
 	if (!result) {
-		root.append(header(pendingTitle(input)), el("p", "message pending", "Reading the trace…"));
+		const message = el("p", lateNow ? "message" : "message pending", lateNow ? LATE_RESULT.trace : "Reading the trace…");
+		// The readout announces the late result; this copy is for the eye.
+		if (!lateNow) {
+			message.setAttribute("role", "status");
+		}
+		root.append(header(pendingTitle(input)), message);
 		return;
 	}
 	const view = buildView(input, result);
@@ -525,13 +588,9 @@ function render(): void {
 		case "trace":
 			dispose = renderTrace(view.trace, view.title);
 			return;
-		case "error": {
-			const box = el("p", "callout danger");
-			box.setAttribute("role", "alert");
-			box.append(el("span", "callout-label", "Could not read the trace: "), view.message);
-			root.append(header(view.title), box);
+		case "error":
+			root.append(header(view.title), callout("danger", "Could not read the trace", view.message));
 			return;
-		}
 		case "empty":
 		case "unsupported":
 			root.append(header(view.title), el("p", "message", view.message));
@@ -577,50 +636,68 @@ const app = new App({ name: "SigNoz Trace", version: "1.0.0" }, { availableDispl
 
 // Handlers go on before connect(): a host may send the arguments and the
 // result as soon as the handshake completes.
-app.ontoolinput = (params) => {
+app.ontoolinput = guarded(fault, (params) => {
 	input = (params.arguments ?? {}) as ToolInput;
 	result = undefined;
 	cancelled = undefined;
+	late = false;
+	waiting.start();
 	collapsed.clear();
 	selected = null;
 	selectedHighlight = null;
 	focused = 0;
 	windowFrom = 0;
 	render();
-};
-app.ontoolresult = (params) => {
+});
+app.ontoolresult = guarded(fault, (params) => {
+	waiting.stop();
+	late = false;
 	result = params as ToolResult;
 	cancelled = undefined;
 	// A call that names a span opens on it, once per result: a later redraw keeps the reader's own selection.
-	const view = buildView(input, result);
-	if (view.kind === "trace" && view.trace.focus !== null) {
-		selected = view.trace.focus;
-		focused = view.trace.focus;
+	try {
+		const view = buildView(input, result);
+		if (view.kind === "trace" && view.trace.focus !== null) {
+			selected = view.trace.focus;
+			focused = view.trace.focus;
+		}
+	} catch {
+		// render() builds the view again and says what went wrong.
 	}
 	render();
-};
-app.ontoolcancelled = (params) => {
+});
+app.ontoolcancelled = guarded(fault, (params) => {
+	waiting.stop();
 	cancelled = params.reason ? `The trace was not read: ${params.reason}` : "The trace was not read: the call was cancelled.";
 	render();
-};
-app.onhostcontextchanged = (context) => {
+});
+app.onhostcontextchanged = guarded(fault, (context) => {
 	if (applyHostContext(context)) {
 		render();
 	}
-};
+});
 app.onteardown = () => {
-	dispose?.();
+	waiting.stop();
+	try {
+		dispose?.();
+	} catch {
+		// The view is going away: nothing is left to say it in.
+	}
 	dispose = undefined;
 	return {};
 };
 
 render();
 app.connect().then(
-	() => {
+	guarded(fault, () => {
+		// The handshake is done: from now on the host owes the view a result.
+		if (!result && cancelled === undefined) {
+			waiting.start();
+		}
 		if (applyHostContext(app.getHostContext())) {
 			render();
 		}
-	},
+	}),
 	(error: unknown) => {
 		root.replaceChildren(header("SigNoz trace"), el("p", "callout danger", `Could not reach the host: ${error instanceof Error ? error.message : String(error)}`));
 	},
