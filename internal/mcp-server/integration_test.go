@@ -140,9 +140,14 @@ type manifestDocument struct {
 	Tools []struct {
 		Name string `json:"name"`
 	} `json:"tools"`
-	Resources []struct {
-		URI string `json:"uri"`
-	} `json:"resources"`
+	Resources []manifestResource `json:"resources"`
+}
+
+type manifestResource struct {
+	URI         string `json:"uri"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	MIMEType    string `json:"mimeType"`
 }
 
 func readManifest(t *testing.T) manifestDocument {
@@ -509,6 +514,10 @@ func TestIntegration_InitializeListAndReadResources(t *testing.T) {
 	}
 
 	expectedURIs := manifestResourceURIs(t)
+	described := make(map[string]manifestResource)
+	for _, resource := range readManifest(t).Resources {
+		described[resource.URI] = resource
+	}
 	actualURIs := make([]string, 0, len(resourcesResult.Resources))
 	seenURIs := make(map[string]struct{}, len(resourcesResult.Resources))
 	seenNames := make(map[string]struct{}, len(resourcesResult.Resources))
@@ -528,6 +537,13 @@ func TestIntegration_InitializeListAndReadResources(t *testing.T) {
 		seenURIs[resource.URI] = struct{}{}
 		seenNames[resource.Name] = struct{}{}
 		actualURIs = append(actualURIs, resource.URI)
+		// Clients that read manifest.json must see what resources/list sends; the URI check below covers a missing entry.
+		if want, ok := described[resource.URI]; ok {
+			got := manifestResource{URI: resource.URI, Name: resource.Name, Description: resource.Description, MIMEType: resource.MIMEType}
+			if got != want {
+				t.Errorf("manifest.json describes %s differently from resources/list\nmanifest: %+v\nlisted:   %+v", resource.URI, want, got)
+			}
+		}
 	}
 	sort.Strings(actualURIs)
 	if !reflect.DeepEqual(actualURIs, expectedURIs) {
