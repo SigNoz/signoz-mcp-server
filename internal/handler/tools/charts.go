@@ -36,10 +36,9 @@ const (
 	chartShownRule = "Treat the chart as shown unless a note in the result says the client shows none or the user says none appeared: do not draw the same data again with another chart tool."
 )
 
-// DrawsOnly reports whether a tool exists only to draw: a tool without a view
-// returns the same data, so a client that draws no views loses nothing when it
-// is hidden. signoz_query_dashboard_panel links a view but is not one: no
-// other tool runs a saved panel.
+// DrawsOnly reports whether a tool only draws what a tool without a view
+// returns, so hiding it costs a client that draws no views nothing.
+// signoz_query_dashboard_panel is not one: no other tool runs a saved panel.
 func DrawsOnly(toolName string) bool {
 	return toolName == renderChartToolName || toolName == renderTraceToolName
 }

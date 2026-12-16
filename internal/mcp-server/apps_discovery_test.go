@@ -21,10 +21,9 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// The tools that link an MCP Apps view, the two of them that only draw, and
-// the routing line the instructions add for a client that declared it draws
-// views. signoz_query_dashboard_panel links a view and stays listed for every
-// client: no other tool runs a saved panel.
+// The tools that link an MCP Apps view, the two that only draw, and the
+// routing line for a client that declared it draws views. The saved panel
+// tool stays listed for every client: no other tool runs a saved panel.
 const savedPanelToolName = "signoz_query_dashboard_panel"
 
 var (
@@ -40,10 +39,9 @@ func appsExtension(settings any) map[string]any {
 	return map[string]any{"extensions": map[string]any{mcpapps.ExtensionID: settings}}
 }
 
-// appsDeclaration is what one client sends as its capabilities. A nil
-// capabilities map sends no capabilities object, which only the 2025-11-25
-// initialize allows: on 2026-07-28 the SDK rejects such a request with
-// invalid params before any server code runs.
+// appsDeclaration is what one client sends as its capabilities. A nil map
+// sends no capabilities object, which only the 2025-11-25 initialize allows:
+// on 2026-07-28 the SDK rejects such a request before any server code runs.
 type appsDeclaration struct {
 	name         string
 	capabilities map[string]any
@@ -325,12 +323,9 @@ func assertChartCallSucceeds(t *testing.T, result map[string]any) {
 	}
 }
 
-// A client that declared it draws MCP Apps views gets the instructions line
-// that routes to the tools with a view; a client that declared it draws none
-// does not see the two that only draw in tools/list, and still sees the saved
-// panel tool with its view link; a client whose declaration the request does
-// not carry, or that the server cannot read, sees everything it saw before
-// and the same instructions. Any client can still call the tools.
+// A confirmed client gets the routing line; one that declared it draws none
+// lists neither tool that only draws and still lists the saved panel tool;
+// every other client sees what it saw before. Any client can call the tools.
 func TestAppsDiscovery_FollowsWhatTheClientDeclared(t *testing.T) {
 	m, s := seriesServer(t)
 	handler := m.buildHTTP(s).Handler
@@ -434,14 +429,9 @@ func TestAppsDiscovery_RoutingLineOnlyReachesClientsThatListTheTools(t *testing.
 	}
 }
 
-// Two clients against one server, interleaved and concurrent, each keep their
-// own discovery: the server holds no per-client state beyond a stdio session's
-// negotiated capabilities and shares no shaped result between requests.
-// Capabilities are read where the request's protocol era puts them. Before
-// 2026-07-28 that is the session's initialize, so capabilities in such a
-// request's _meta neither hide the tools from a client that negotiated support
-// nor show them to one that negotiated none, and a stateless request, which
-// has no session, stays unknown.
+// Before 2026-07-28 capabilities come from the session's initialize, so those
+// in a request's _meta neither hide the tools from a client that negotiated
+// support nor show them to one that did not, and a stateless request is unknown.
 func TestAppsDiscovery_ReadsCapabilitiesWhereTheRequestsEraPutsThem(t *testing.T) {
 	m, s := seriesServer(t)
 	confirmed := appsExtension(map[string]any{"mimeTypes": []any{mcpapps.ResourceMIMEType}})
@@ -503,6 +493,9 @@ func TestAppsDiscovery_AModernRequestIsReadOnItsOwnDeclaration(t *testing.T) {
 	}
 }
 
+// Two clients against one server, interleaved and concurrent, each keep their
+// own discovery: the server holds no per-client state beyond a stdio session's
+// negotiated capabilities and shares no shaped result between requests.
 func TestAppsDiscovery_InterleavedClientsEachGetTheirOwn(t *testing.T) {
 	m, s := seriesServer(t)
 	handler := m.buildHTTP(s).Handler

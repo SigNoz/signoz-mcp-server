@@ -536,11 +536,9 @@ func (m *MCPServer) newSDKServerWithPageSize(pageSize int) *mcp.Server {
 	return s
 }
 
-// appsDiscoveryMiddleware shapes discovery by what the client behind the
-// request declared about MCP Apps. A confirmed client gets the instructions
-// that route to the tools that draw; a client that declared no support stops
-// seeing the tools that only draw in tools/list; tools/call is untouched. Each
-// shaped result is a copy: the listed *mcp.Tool values are the shared registrations.
+// appsDiscoveryMiddleware shapes initialize, server/discover, and tools/list
+// by what the client declared about MCP Apps, and leaves tools/call alone.
+// It shapes copies: the listed *mcp.Tool values are the shared registrations.
 func appsDiscoveryMiddleware(next mcp.MethodHandler) mcp.MethodHandler {
 	return func(ctx context.Context, method string, request mcp.Request) (mcp.Result, error) {
 		discovery, applies := clientAppsDiscovery(request)
@@ -579,12 +577,9 @@ func appsDiscoveryMiddleware(next mcp.MethodHandler) mcp.MethodHandler {
 	}
 }
 
-// clientAppsDiscovery classifies what the client behind an initialize,
-// server/discover, or tools/list request declared about MCP Apps; applies is
-// false for every other method. initialize carries capabilities only in its
-// params, because the session takes them when the handler runs. The other two
-// read the request's _meta on protocol 2026-07-28, and otherwise what the
-// session negotiated in initialize, which a stateless HTTP request has none of.
+// clientAppsDiscovery classifies the client behind an initialize,
+// server/discover, or tools/list request; applies is false for other methods.
+// initialize is read from its params: the session takes them only in the handler.
 func clientAppsDiscovery(request mcp.Request) (discovery mcpapps.Discovery, applies bool) {
 	if request == nil {
 		return mcpapps.DiscoveryUnknown, false
@@ -620,12 +615,9 @@ func clientAppsDiscovery(request mcp.Request) (discovery mcpapps.Discovery, appl
 // carry the client's capabilities in their own _meta.
 const perRequestCapabilitiesVersion = "2026-07-28"
 
-// eraCapabilities returns the capabilities that are the official signal for
-// the request's protocol era. A request that names protocol 2026-07-28 or
-// later in its _meta carries its own. An older one has only what its session
-// negotiated in initialize; capabilities in its _meta are not read, because
-// nothing in that protocol sends them there, and what cannot be trusted as a
-// declaration must not hide a tool.
+// eraCapabilities returns the capabilities that count for the request's
+// protocol era. Before 2026-07-28 nothing sends them in a request's _meta, so
+// there they are no declaration and must not hide a tool: the session's count.
 func eraCapabilities(request mcp.Request, meta map[string]any) *mcp.ClientCapabilities {
 	if version, _ := meta[mcp.MetaKeyProtocolVersion].(string); version >= perRequestCapabilitiesVersion {
 		if declared, ok := request.(interface {

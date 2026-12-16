@@ -50,9 +50,8 @@ const ServerInstructions = `SigNoz tools query the user's metrics, logs, traces,
 `
 
 // AppsServerInstructions is ServerInstructions for a client that declared it
-// draws MCP Apps views: one more routing line, for the tools that draw. Two
-// sentences give way so the text stays within the 4,096 bytes clients keep.
-// The preamble has no room for the line, so it goes in the routing list.
+// draws MCP Apps views: one more routing line, with two sentences removed so
+// the text stays within the 4,096 bytes clients keep.
 var AppsServerInstructions = withViewRouting(ServerInstructions)
 
 const viewRoutingLine = "- Draw a chart: signoz_render_chart; a panel: signoz_query_dashboard_panel; a trace waterfall: signoz_render_trace.\n"

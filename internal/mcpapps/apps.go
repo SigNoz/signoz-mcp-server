@@ -119,9 +119,8 @@ func SupportFrom(extensions map[string]any, known bool) Support {
 }
 
 // Discovery is what a client declared about MCP Apps, as discovery reads it.
-// It decides whether the tools that only draw are listed and whether the
-// server instructions route to the tools that link a view. Support stays separate: it decides a
-// tool result's note, where a wrong "no chart is shown" is the worse mistake.
+// Support stays separate: it decides a tool result's note, where a wrong
+// "no chart is shown" is the worse mistake.
 type Discovery int
 
 const (
@@ -149,14 +148,8 @@ func (d Discovery) String() string {
 }
 
 // DiscoveryFrom reads a client's capabilities.extensions map, as decoded from
-// JSON. known is false when the request carried no capabilities at all.
-//
-//	extension not declared                          -> unsupported
-//	settings not an object, or no mimeTypes key     -> unknown
-//	mimeTypes null, a string, a number, an object   -> unknown
-//	mimeTypes an array with any non-string entry    -> unknown, even beside the view type
-//	mimeTypes strings holding the view type exactly -> confirmed
-//	mimeTypes strings without it, or empty          -> unsupported
+// JSON; known is false when the request carried no capabilities. Settings it
+// cannot read as a list of strings are unknown, never unsupported.
 func DiscoveryFrom(extensions map[string]any, known bool) Discovery {
 	if !known {
 		return DiscoveryUnknown
