@@ -366,7 +366,11 @@ def seed_ai_trace(service_name: str, *, model: str = "gpt-4o-mini", llm_calls: i
         "invoke_agent e2e-agent",
         0,
         root_duration_ms,
-        [_attr("gen_ai.operation.name", "invoke_agent"), _attr("gen_ai.agent.name", "e2e-agent")],
+        [
+            _attr("gen_ai.operation.name", "invoke_agent"),
+            _attr("gen_ai.agent.name", "e2e-agent"),
+            _attr("e2e.context", "span"),
+        ],
         parent="",
     )
     root["spanId"] = root_id
@@ -404,6 +408,7 @@ def seed_ai_trace(service_name: str, *, model: str = "gpt-4o-mini", llm_calls: i
             {
                 "resource": {
                     "attributes": [
+                        _attr("e2e.context", "resource"),
                         {"key": "service.name", "value": {"stringValue": service_name}},
                         {"key": "telemetry.sdk.language", "value": {"stringValue": "e2e"}},
                     ]
