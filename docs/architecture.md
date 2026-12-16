@@ -304,8 +304,9 @@ each view:
 - A tool with a view carries `_meta.ui.resourceUri`, and the flat `_meta["ui/resourceUri"]` that
   hosts from before the stable specification read.
 - Each view is a `ui://` resource with MIME type `text/html;profile=mcp-app`: the chart view
-  (`ui://signoz/chart-v1.html`) and the trace view (`ui://signoz/trace-v1.html`). Its listing and
-  its read contents carry `_meta.ui.csp` with no origins.
+  (`ui://signoz/chart-v1.html`), the trace view (`ui://signoz/trace-v1.html`), and the thread
+  view (`ui://signoz/thread-v1.html`). Its listing and its read contents carry `_meta.ui.csp`
+  with no origins.
 
 Discovery follows what the client behind each request declared, read from
 `capabilities.extensions["io.modelcontextprotocol/ui"].mimeTypes` by `mcpapps.DiscoveryFrom` and
@@ -314,7 +315,7 @@ list holds `text/html;profile=mcp-app`) gets `instructions.AppsServerInstruction
 routing line for `signoz_render_chart` and removes nothing. A client that declared
 no support (capabilities without the extension, or a list of strings without the view type) does
 not see
-the two that only draw, `signoz_render_chart` and `signoz_render_trace`, in tools/list
+the three that only draw, `signoz_render_chart`, `signoz_render_trace`, and `signoz_render_thread`, in tools/list
 (`tools.DrawsOnly`): the query tools and `signoz_get_trace_details` return the same data. It
 keeps `signoz_query_dashboard_panel`, because no other tool runs a saved panel. Every other
 client, including one whose request carries no capabilities, sees what it saw before. The
@@ -337,9 +338,9 @@ three methods records the state as `mcp.client.capability.apps` (`confirmed`, `u
 `unknown`) on its span and on `mcp.method.calls`, and the client-initialized analytics event
 carries it as `clientApps`.
 
-`internal/mcpapps` holds these values and embeds the pages: a chart view and a trace waterfall
-view. Only `signoz_render_chart`, `signoz_query_dashboard_panel`, and `signoz_render_trace` link
-a view, because a host mounts a view on every call of a linked tool. `signoz_render_chart`
+`internal/mcpapps` holds these values and embeds the pages: a chart view, a trace waterfall
+view, and a thread view. Only `signoz_render_chart`, `signoz_query_dashboard_panel`,
+`signoz_render_trace`, and `signoz_render_thread` link a view, because a host mounts a view on every call of a linked tool. `signoz_render_chart`
 (`internal/handler/tools/charts.go`) takes the name of a query tool and that tool's arguments,
 checks that the request is a time series or a scalar, and calls the query tool's own handler from
 behind its schema validation. The result is the query tool's result, so a client without MCP Apps
@@ -354,16 +355,18 @@ host's font CSS included. Beyond the handshake and its size reports, the one thi
 of the host is the chart view's request to enter or leave full screen, made only when the host
 lists that display mode. The model that turns a result into what the page draws is plain
 TypeScript tested with `node --test`: the chart's against results captured from SigNoz, the
-trace's against synthetic span list items in the shape SigNoz returns. `make check-apps-browser`
+trace's against synthetic span list items in the shape SigNoz returns, and the thread's against
+synthetic thread spans in that shape. `make check-apps-browser`
 loads the committed pages into a sandboxed iframe in headless Chrome through the ext-apps
 `AppBridge`, as a host does, and checks what they draw and say, that they fit 360 px, and that
 they make no request. A page says in words what it cannot draw (`mcp-apps/src/shared/fallbacks.ts`
 holds what both share): a chart with no canvas, entries it cannot read, a result still missing
 after 20 seconds, highlights the server could not read, and an uncaught error. `tests/e2e/tests/` has
-`test_render_chart.py`, `test_query_dashboard_panel.py`, and `test_render_trace.py`, which check the
-fields the views read against the pinned release. For these two pages, `resources/read` sets
-`ttlMs` to 86,400,000 so hosts can reuse the HTML for 24 hours. A release that changes a page
-ships it under a new `chart-vN.html` or `trace-vN.html` URI. Tool results have no such cache hint.
+`test_render_chart.py`, `test_query_dashboard_panel.py`, `test_render_trace.py`, and
+`test_render_thread.py`, which check the fields the views read against the pinned release. For
+these pages, `resources/read` sets `ttlMs` to 86,400,000 so hosts can reuse the HTML for 24
+hours. A release that changes a page ships it under a new `chart-vN.html`, `trace-vN.html`, or
+`thread-vN.html` URI. Tool results have no such cache hint.
 
 `signoz_render_trace` (`internal/handler/tools/trace_render.go`) reads the trace detail routes
 that `signoz_get_trace_details` reads, through the same client functions and helpers
@@ -384,6 +387,20 @@ takes no cursor of its own, because a host draws every call of it (OUT-3 in
 `docs/mcp-best-practices.md`). A result missing a field the view reads is logged as a WARN. The
 view (`mcp-apps/src/trace/model.ts`) draws the spans in SigNoz's tree order and levels;
 `tests/e2e/tests/test_render_trace.py` checks the fields it reads against the pinned release.
+
+`signoz_render_thread` (`internal/handler/tools/thread_render.go`) reads the trace's summary, so
+an unknown trace is `NOT_FOUND`, then the first page of SigNoz's thread route (the trace's spans
+with `gen_ai.request.model`, `gen_ai.tool.name`, or `gen_ai.agent.name`, in time order, each with
+its messages formatted by SigNoz), the route `signoz_get_trace_details` reads for
+`view: "thread"`. It keeps the fields the view reads of each span, the attributes the SigNoz UI
+reads for model, tool, agent, tokens, and cost, and the messages whole, with long values cut
+(`cutLongValues`) and a large tool payload cut as its JSON text, within the same 40,000-character
+budget measured on the finished result. When the spans do not all fit, it asks SigNoz again for
+only the ones kept (`shortThreadCursor`, shared with `signoz_get_trace_details`), so the
+`nextCall` it names, `signoz_get_trace_details` with `view: "thread"`, starts at the first span
+left out. The view (`mcp-apps/src/thread/model.ts`) lays the conversation out by turn, folds the
+conversation an LLM call sends again, and draws each tool call with its result; it draws message
+text as text only and loads no part.
 
 `signoz_query_dashboard_panel` (`internal/handler/tools/panels.go`) runs one panel of a saved
 dashboard for any client, and links the chart view so a host with MCP Apps draws it.
