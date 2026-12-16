@@ -416,6 +416,7 @@ func (h *Handler) warnUnreadableThread(ctx context.Context, traceID string, summ
 	for _, raw := range spans {
 		span, _ := raw.(map[string]any)
 		if jsonKind(span["span_id"]) != "string" || jsonKind(span["time_unix"]) != "number" || jsonKind(span["duration_nano"]) != "number" ||
+			jsonKind(span["has_error"]) != "boolean" || jsonKind(span["status_code_string"]) != "string" || jsonKind(span["status_message"]) != "string" ||
 			jsonKind(span["attributes"]) != "object" || jsonKind(span["formattedInput"]) != "array" || jsonKind(span["formattedOutput"]) != "array" {
 			unreadableSpans++
 			continue

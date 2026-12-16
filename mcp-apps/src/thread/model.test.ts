@@ -138,6 +138,20 @@ test("a tool span whose call has no id shows its own result under the call", () 
 	assert.equal((partsOf(card.output)[0] as ResultPart).shownWithCall, true);
 });
 
+test("a tool span SigNoz could not read in full stays a card, so its warning is shown", () => {
+	const lookup = call("c1", "lookup_order", { order_id: "o1" });
+	const view = draw([
+		span({ id: "a", name: "chat", at: 0, took: 10, attributes: llm(1, 1), input: [message("user", text("Where is my order?"))], output: [output("tool_call", lookup)] }),
+		span({ id: "t", name: "execute_tool lookup_order", at: 10, took: 5, attributes: { "gen_ai.tool.name": "lookup_order" }, input: [message("assistant", lookup)], output: [message("tool", answer("c1", "shipped"))], warnings: ["gen_ai.tool.call.result: not JSON"] }),
+	]);
+
+	assert.equal(byId(view, "t").merged, false);
+	assert.deepEqual(view.turns[0].work.map((each) => each.id), ["a", "t"]);
+	assert.deepEqual(cardNotes(byId(view, "t")), ["SigNoz could not read all of this span's messages: gen_ai.tool.call.result: not JSON"]);
+	// The model's call still shows the result.
+	assert.equal((partsOf(byId(view, "a").output)[0] as CallPart).result?.content.text, "shipped");
+});
+
 test("a call without an id takes no result outside a tool span", () => {
 	// A model call that receives one tool's result and asks for another tool: the two are not a pair.
 	const view = draw([

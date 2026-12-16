@@ -554,7 +554,9 @@ function linkCalls(cards: Card[]): void {
 		}
 		const only = asked.length === 1 && asked[0].kind === "call" && asked[0].id !== "" ? asked[0] : null;
 		const ran = only ? recorded.get(callKey(only.id, only.server))?.at(-1) : undefined;
-		if (card.kind === "tool" && only && ran && ran.name === only.name && card.repeated.length === 0 && answered.every((part) => part.kind === "result" && part.id === only.id && part.server === only.server)) {
+		// A span with something to say of its own messages stays a card: a call has no place for its notes.
+		const quiet = card.warnings.length === 0 && card.unread === 0;
+		if (card.kind === "tool" && quiet && only && ran && ran.name === only.name && card.repeated.length === 0 && answered.every((part) => part.kind === "result" && part.id === only.id && part.server === only.server)) {
 			card.merged = true;
 			ran.ran = { card: card.index, name: card.name, duration: card.duration, error: card.error, statusMessage: card.statusMessage };
 			const first = answered[0];

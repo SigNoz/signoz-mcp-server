@@ -383,6 +383,7 @@ func TestRenderThread_WarnsWhenTheViewCannotReadTheResult(t *testing.T) {
 			summary["ai"] = map[string]any{"llmCallCount": 1, "toolCallCount": 0, "tokens": map[string]any{}}
 			return summary
 		}()), traceJSON(recorded), true},
+		{"a span without its error flag", aiSummary(t), withSpan(func(span map[string]any) { delete(span, "has_error") }), true},
 		{"a span without its attributes", aiSummary(t), withSpan(func(span map[string]any) { delete(span, "attributes") }), true},
 		{"a span without its input messages", aiSummary(t), withSpan(func(span map[string]any) { delete(span, "formattedInput") }), true},
 		{"a message without its role", aiSummary(t), withSpan(func(span map[string]any) {
