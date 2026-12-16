@@ -1,6 +1,7 @@
 package config
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -143,4 +144,42 @@ func TestValidateConfig_StdioRequiresConfiguredCredentials(t *testing.T) {
 	}
 
 	require.ErrorContains(t, cfg.ValidateConfig(), "SIGNOZ_API_KEY is required")
+}
+
+func TestValidateConfig_ImpersonationStartsWithoutAPIKey(t *testing.T) {
+	t.Setenv(TransportMode, "stdio")
+	t.Setenv(SignozURL, "http://localhost:8080")
+	t.Setenv(SignozApiKey, "")
+	t.Setenv("SIGNOZ_IMPERSONATION_ENABLED", "true")
+
+	cfg, err := LoadConfig()
+	require.NoError(t, err)
+	require.NoError(t, cfg.ValidateConfig())
+}
+
+func TestValidateConfig_ImpersonationNeedsSigNozURLAndNoOAuth(t *testing.T) {
+	t.Setenv("SIGNOZ_IMPERSONATION_ENABLED", "true")
+	t.Setenv(SignozApiKey, "")
+
+	t.Run("http without SIGNOZ_URL", func(t *testing.T) {
+		t.Setenv(TransportMode, "http")
+		t.Setenv(SignozURL, "")
+		t.Setenv(InstanceURLAllowlistEnv, "*.us.signoz.cloud")
+
+		cfg, err := LoadConfig()
+		require.NoError(t, err)
+		require.ErrorContains(t, cfg.ValidateConfig(), "SIGNOZ_URL is required when SIGNOZ_IMPERSONATION_ENABLED is set")
+	})
+
+	t.Run("with OAuth", func(t *testing.T) {
+		t.Setenv(TransportMode, "http")
+		t.Setenv(SignozURL, "http://localhost:8080")
+		t.Setenv(OAuthEnabledEnv, "true")
+		t.Setenv(OAuthTokenSecretEnv, strings.Repeat("s", 32))
+		t.Setenv(OAuthIssuerURLEnv, "https://mcp.example.com")
+
+		cfg, err := LoadConfig()
+		require.NoError(t, err)
+		require.ErrorContains(t, cfg.ValidateConfig(), "SIGNOZ_IMPERSONATION_ENABLED cannot be used with OAUTH_ENABLED")
+	})
 }
