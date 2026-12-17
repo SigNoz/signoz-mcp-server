@@ -7,8 +7,8 @@ import { readFileSync } from "node:fs";
 import { after, test } from "node:test";
 
 import { FAULT_TEXT, RESULT_WAIT_MS } from "../src/shared/fallbacks.ts";
-import { LONG_ANSWER, TRACE, conversation, llm, message, output, result, span, text } from "../src/thread/fixtures.ts";
-import { LATE_RESULT, MAX_TEXT_LENGTH, NO_AI_SPANS } from "../src/thread/model.ts";
+import { LONG_ANSWER, TRACE, conversation, llm, message, midway, output, result, silent, span, text, unanswered } from "../src/thread/fixtures.ts";
+import { LATE_RESULT, MAX_TEXT_LENGTH, NO_AI_SPANS, SILENT_NOTE } from "../src/thread/model.ts";
 import { THEME_FAILS, announcedDuring, closeBrowser, draw, inEachFrame, liveTexts, settle, show, texts } from "./harness.ts";
 import type { Frame, Show } from "./harness.ts";
 
@@ -21,84 +21,179 @@ function threadIn(frame: Frame, extra: Partial<Show> = {}): Show {
 const input = { traceId: TRACE };
 const call = { input, result: result({ spans: conversation() }) as Record<string, unknown> };
 
-test("the conversation reads by turn: the prompt by role, the work behind a summary, and the answer", async () => {
+test("the conversation reads as a chat: a dated turn, the prompt on the right, the work as one line, and the reply on the left", async () => {
 	await inEachFrame(async (frame, label) => {
 		const shown = await draw(threadIn(frame), call);
 		await shown.frame.waitForSelector(".turn");
-		assert.deepEqual(await texts(shown.frame, ".turn-title"), ["Turn 1", "Turn 2"], label);
-		// The system message starts closed, as in the SigNoz UI; the user's words are open.
-		assert.deepEqual(await texts(shown.frame, ".turn:nth-child(1) .prompt > .message > summary.role, .turn:nth-child(1) .prompt > .message > div.role"), ["System", "User"], label);
-		assert.deepEqual(await texts(shown.frame, ".turn:nth-child(1) .prompt .role-user .text"), ["I was charged twice for order ord_7719, please refund the duplicate charge."], label);
-		// The work is closed behind what it holds; the answer is open.
-		assert.deepEqual(await texts(shown.frame, ".turn:nth-child(1) > .work > summary"), ["Work: 2 model calls, 2 tool calls, 1 agent span, 1 error"], label);
-		assert.equal(await shown.frame.$eval(".turn:nth-child(1) > .work", (node) => (node as HTMLDetailsElement).open), false, label);
-		assert.deepEqual(await texts(shown.frame, ".turn:nth-child(1) > .card.answer > .message .text"), ["I could not refund the duplicate charge: the card network timed out. Please try again in a few minutes."], label);
-		assert.ok((await texts(shown.frame, ".turn:nth-child(1) > .card.answer .facts"))[0].startsWith("gpt-4o · 1.2 s · 1,180 in / 61 out tokens"), label);
+		assert.deepEqual(await texts(shown.frame, ".chat-header .title"), ["support-agent"], label);
+		// Turns are an ordered list, named for assistive tech, with a time between them for the eye.
+		assert.deepEqual(await shown.frame.$$eval(".turn > h2.sr-only", (nodes) => nodes.map((node) => node.textContent)), ["Turn 1, Dec 14, 10:00:00", "Turn 2, Dec 14, 10:00:07"], label);
+		assert.deepEqual(await texts(shown.frame, ".divider-time"), ["Dec 14, 10:00:00", "Dec 14, 10:00:07"], label);
+		// The system message is a closed pill; the user's words are a bubble that says who speaks.
+		assert.deepEqual(await texts(shown.frame, ".turn:nth-child(1) > .pill > summary"), ["System prompt"], label);
+		assert.equal(await shown.frame.$eval(".turn:nth-child(1) > .pill", (node) => (node as HTMLDetailsElement).open), false, label);
+		assert.deepEqual(await shown.frame.$$eval(".turn:nth-child(1) > .row.user .bubble", (nodes) => nodes.map((node) => node.textContent)), ["User:I was charged twice for order ord_7719, please refund the duplicate charge."], label);
+		const prompt = await shown.frame.$eval(".turn:nth-child(1) > .row.user .bubble", (node) => node.getBoundingClientRect());
+		const reply = await shown.frame.$eval(".turn:nth-child(1) > .reply .bubble", (node) => node.getBoundingClientRect());
+		assert.ok(prompt.right > reply.right - 1 && prompt.left > reply.left, `${label}: the prompt sits right of the reply`);
+		// The work is one line: how long, and each tool with its mark; a failed step opens it.
+		assert.deepEqual(await texts(shown.frame, ".turn:nth-child(1) .work > summary"), ["Worked for 6.66 slookup_order✓ donerefund_payment✕ failedfailed"], label);
+		assert.equal(await shown.frame.$eval(".turn:nth-child(1) .work", (node) => (node as HTMLDetailsElement).open), true, label);
+		// The reply: its words, and a quiet receipt under them.
+		assert.deepEqual(await texts(shown.frame, ".turn:nth-child(1) > .reply .bubble .text"), ["I could not refund the duplicate charge: the card network timed out. Please try again in a few minutes."], label);
+		assert.deepEqual(await texts(shown.frame, ".turn:nth-child(1) > .reply .receipt"), ["gpt-4o · answered in 1.2 s · 1,180 in / 61 out tokens"], label);
+		// What the reply was sent again stays behind a small disclosure, not above it.
+		assert.deepEqual(await texts(shown.frame, ".turn:nth-child(1) > .reply .context > summary"), ["Context sent with this reply: 5 earlier messages sent again, 1 new message"], label);
+		assert.deepEqual(await texts(shown.frame, ".turn > .moved, .turn > .row > .column > .moved"), [], `${label}: a moved-result line sits above a reply`);
 		await settle(shown, label);
 	});
 });
 
-test("a tool call sits with its result and the span that ran it, and an error is marked in words", async () => {
+test("on the rail, each tool call sits with its result and the span that ran it, and an error is marked in words", async () => {
 	await inEachFrame(async (frame, label) => {
 		const shown = await draw(threadIn(frame), call);
-		await shown.frame.waitForSelector(".turn");
-		await shown.frame.click(".turn:nth-child(1) > .work > summary");
-		await shown.frame.waitForSelector(".work[open] .call");
-		const calls = await shown.frame.$$eval(".work .card > .message .call", (nodes) =>
+		await shown.frame.waitForSelector(".work[open] .rail");
+		const steps = await shown.frame.$$eval(".turn:nth-child(1) .rail > .step", (nodes) =>
 			nodes.map((node) => ({
-				name: node.querySelector(".tool-name")?.textContent,
-				ran: node.querySelector(".ran")?.textContent,
-				error: node.querySelector(".error-badge")?.textContent ?? "",
-				result: node.querySelector(".call-result")?.textContent,
+				head: node.querySelector(".step-head")?.textContent,
+				error: node.querySelector(".status-message")?.textContent ?? "",
 			})),
 		);
 		assert.deepEqual(
-			calls.map(({ name, ran, error }) => ({ name, ran, error })),
+			steps.map((step) => step.head),
 			[
-				{ name: "lookup_order", ran: "ran in execute_tool lookup_order, 120 ms", error: "" },
-				{ name: "refund_payment", ran: "ran in execute_tool refund_payment, 3 s", error: "Error" },
+				"+0Agent span: invoke_agent support-agentsupport-agent · 9.38 s",
+				"+5 msModel call: chat gpt-4ogpt-4o · 1.9 s · 812 in / 41 out tokens · $0.00243",
+				"+1.91 sTool call: lookup_order120 ms",
+				"+2.04 sModel call: chat gpt-4ogpt-4o · 1.6 s · 1,010 in / 52 out tokens",
+				"+3.65 sTool call: refund_payment3 s✕ failed",
 			],
 			label,
 		);
-		assert.ok(calls[0].result?.includes(`"order_id": "ord_7719"`), `${label}: ${calls[0].result}`);
-		assert.equal(calls[1].result, "Resulterror: card network timeout", label);
-		// Where the next model call received the result, a mark says it is shown with its call.
-		assert.deepEqual(await texts(shown.frame, ".work .card > .message .moved"), ["Result of lookup_order: shown with its call."], label);
-		// The replayed conversation is one closed disclosure per call.
-		assert.deepEqual(await texts(shown.frame, ".work .card .repeated > summary"), ["3 earlier messages, repeated from above"], label);
+		assert.equal(steps[4].error, "card network timeout", label);
+		// The failed step opens on its arguments and result; a step that went well keeps them closed.
+		assert.equal(await shown.frame.$eval(".rail > .step.failed .io-box", (node) => (node as HTMLDetailsElement).open), true, label);
+		assert.deepEqual(await texts(shown.frame, ".rail > .step.failed .io .inline-result"), ["error: card network timeout"], label);
+		await shown.frame.click(".rail > .step:nth-child(3) .io-box > summary");
+		await shown.frame.waitForSelector(".rail > .step:nth-child(3) .io-box[open] .result-body");
+		assert.ok((await texts(shown.frame, ".rail > .step:nth-child(3) .result-body .json"))[0].includes(`"order_id": "ord_7719"`), label);
+		// What the second model call was sent again, and the result it received that is drawn with its call, are inside its step.
+		await shown.frame.click(".rail > .step:nth-child(4) .context > summary");
+		await shown.frame.waitForSelector(".rail > .step:nth-child(4) .context[open]");
+		assert.deepEqual(await texts(shown.frame, ".rail > .step:nth-child(4) .context > summary"), ["Input: 3 earlier messages sent again, 1 new message"], label);
+		assert.deepEqual(await texts(shown.frame, ".rail > .step:nth-child(4) .context > .quiet-message > .moved"), ["Result of lookup_order: shown with its call."], label);
+		// The calls the context sent again keep the span that ran them.
+		assert.deepEqual(await texts(shown.frame, ".rail > .step:nth-child(4) .context .call .ran"), ["ran in execute_tool lookup_order, 120 ms"], label);
 		await settle(shown, label);
 	});
 });
 
-test("a result captured from SigNoz draws its prompt, its tool call with the result, and its answer", async () => {
+test("a result captured from SigNoz draws its prompt, its tool call with the result, and its reply", async () => {
 	const captured = JSON.parse(readFileSync(new URL("../src/thread/fixtures/captured.json", import.meta.url), "utf8")) as Record<string, unknown>;
 	await inEachFrame(async (frame, label) => {
 		const shown = await draw(threadIn(frame), { input: { traceId: "0b84fef47beb49a6a6a5bda4f72ffa26" }, result: captured });
 		await shown.frame.waitForSelector(".turn");
-		assert.deepEqual(await texts(shown.frame, ".prompt .role-user .text"), ["Where is order ord_7719?"], label);
-		assert.deepEqual(await texts(shown.frame, ".card.answer > .message .text"), ["Order ord_7719 has shipped."], label);
+		assert.deepEqual(await texts(shown.frame, ".chat-header .title"), ["e2e-agent"], label);
+		assert.deepEqual(await texts(shown.frame, ".row.user .bubble .text"), ["Where is order ord_7719?"], label);
+		assert.deepEqual(await texts(shown.frame, ".reply .bubble .text"), ["Order ord_7719 has shipped."], label);
+		// All went well, so the work is closed.
+		assert.equal(await shown.frame.$eval(".work", (node) => (node as HTMLDetailsElement).open), false, label);
 		await shown.frame.click(".work > summary");
-		await shown.frame.waitForSelector(".work[open] .card > .message .call");
-		assert.deepEqual(await texts(shown.frame, ".work .card > .message .call .tool-name"), ["lookup_order"], label);
-		assert.ok((await texts(shown.frame, ".work .card > .message .call .call-result"))[0].includes(`"status": "shipped"`), label);
+		await shown.frame.waitForSelector(".work[open] .rail");
+		assert.deepEqual(await texts(shown.frame, ".rail code.step-name"), ["lookup_order"], label);
+		await shown.frame.click(".rail .io-box > summary");
+		await shown.frame.waitForSelector(".rail .io-box[open] .result-body");
+		assert.ok((await texts(shown.frame, ".rail .io-box .result-body"))[0].includes(`"status": "shipped"`), label);
 		await settle(shown, label);
 	});
 });
 
-test("the totals sit on top, and a long answer shows its start until the reader asks for the rest", async () => {
+test("the totals sit on top in one strip, and a long reply shows its start until the reader asks for the rest", async () => {
 	await inEachFrame(async (frame, label) => {
 		const shown = await draw(threadIn(frame), call);
 		await shown.frame.waitForSelector(".totals");
 		const totals = await shown.frame.$$eval(".total", (rows) => rows.map((row) => `${row.querySelector("dt")?.textContent}: ${row.querySelector("dd")?.textContent}`));
 		assert.deepEqual(totals, ["Spans shown: 7", "LLM calls: 4", "Tool calls: 2", "Models: gpt-4o", "Tokens: 4,310 in / 380 out (1,024 cache read)", "Cost: $0.01853", "Duration: 9.38 s", "Errors: 1 span in the trace, 1 shown here"], label);
 
-		const answer = ".turn:nth-child(2) > .card.answer > .message";
+		const answer = ".turn:nth-child(2) > .reply .bubble";
 		assert.deepEqual(await texts(shown.frame, `${answer} .text`), [`${LONG_ANSWER.slice(0, MAX_TEXT_LENGTH)}…`], label);
 		await shown.frame.focus(`${answer} .more`);
 		await shown.page.keyboard.press("Enter");
 		await shown.frame.waitForSelector(`${answer} .more[aria-expanded=true]`);
 		assert.deepEqual(await texts(shown.frame, `${answer} .text`), [LONG_ANSWER], label);
 		assert.deepEqual(await texts(shown.frame, `${answer} .more`), ["Show less"], label);
+		await settle(shown, label);
+	});
+});
+
+test("a thread whose spans record no messages says so once and opens on what the agent did", async () => {
+	await inEachFrame(async (frame, label) => {
+		const shown = await draw(threadIn(frame), { input, result: result({ spans: silent() }) as Record<string, unknown> });
+		await shown.frame.waitForSelector(".turn");
+		assert.deepEqual(await texts(shown.frame, ".notice"), [SILENT_NOTE], label);
+		assert.equal(await shown.frame.$$eval(".bubble", (nodes) => nodes.length), 0, `${label}: an empty bubble`);
+		assert.equal(await shown.frame.$eval(".work", (node) => (node as HTMLDetailsElement).open), true, label);
+		assert.equal((await texts(shown.frame, ".rail > .step")).length, 7, label);
+		assert.deepEqual(await texts(shown.frame, ".rail > .step.failed code.step-name"), ["refund_payment"], label);
+		assert.deepEqual(await texts(shown.frame, ".card-note"), [], `${label}: a row repeats that its span records no messages`);
+		await settle(shown, label);
+	});
+});
+
+test("a turn with no prompt draws the work and the reply without an empty user bubble", async () => {
+	await inEachFrame(async (frame, label) => {
+		const shown = await draw(threadIn(frame), { input, result: result({ spans: midway() }) as Record<string, unknown> });
+		await shown.frame.waitForSelector(".turn");
+		assert.equal(await shown.frame.$$eval(".row.user", (nodes) => nodes.length), 0, label);
+		assert.deepEqual(await texts(shown.frame, ".reply .bubble .text"), ["Order ord_7719 was charged twice; I can refund one charge."], label);
+		assert.deepEqual(await texts(shown.frame, ".work > summary"), ["Worked for 100 mslookup_order✓ done"], label);
+		await settle(shown, label);
+	});
+});
+
+test("a turn with no reply opens its work and draws no empty agent bubble", async () => {
+	await inEachFrame(async (frame, label) => {
+		const shown = await draw(threadIn(frame), { input, result: result({ spans: unanswered() }) as Record<string, unknown> });
+		await shown.frame.waitForSelector(".turn");
+		assert.equal(await shown.frame.$$eval(".reply", (nodes) => nodes.length), 0, label);
+		assert.equal(await shown.frame.$eval(".work", (node) => (node as HTMLDetailsElement).open), true, label);
+		assert.equal((await texts(shown.frame, ".rail > .step")).length, 5, label);
+		await settle(shown, label);
+	});
+});
+
+test("work that went well starts closed and opens on a failed step", async () => {
+	const calm = conversation()
+		.filter((each) => each.span_id !== "tool2")
+		.map((each) => ({ ...each, has_error: false, status_code_string: "Ok" }));
+	await inEachFrame(async (frame, label) => {
+		const quiet = await draw(threadIn(frame), { input, result: result({ spans: calm }) as Record<string, unknown> });
+		await quiet.frame.waitForSelector(".turn");
+		assert.equal(await quiet.frame.$eval(".work", (node) => (node as HTMLDetailsElement).open), false, label);
+		// The disclosure opens from the keyboard.
+		await quiet.frame.focus(".work > summary");
+		await quiet.page.keyboard.press("Enter");
+		await quiet.frame.waitForSelector(".work[open] .rail");
+		await settle(quiet, `${label} calm`);
+
+		const failing = await draw(threadIn(frame), call);
+		await failing.frame.waitForSelector(".turn");
+		assert.equal(await failing.frame.$eval(".work", (node) => (node as HTMLDetailsElement).open), true, label);
+		assert.ok(await failing.frame.$eval(".work.failed .rail > .step.failed", (node) => (node as HTMLElement).offsetParent !== null), `${label}: the failed step is not in sight`);
+		await settle(failing, `${label} failing`);
+	});
+});
+
+test("when more of the conversation follows, a note ends the transcript and the totals say so", async () => {
+	const more = result({ spans: conversation(), pagination: { hasMore: true, nextCall: { tool: "signoz_get_trace_details", arguments: { traceId: TRACE, view: "thread", cursor: "c" } } } }) as Record<string, unknown>;
+	await inEachFrame(async (frame, label) => {
+		const shown = await draw(threadIn(frame), { input, result: more });
+		await shown.frame.waitForSelector(".end-note");
+		const end = (await texts(shown.frame, ".end-note"))[0];
+		assert.ok(end.startsWith("The conversation continues. More of the conversation follows these 7 spans.") && end.includes("pagination.nextCall"), `${label}: ${end}`);
+		assert.equal(await shown.frame.$eval("#app", (app) => app.lastElementChild?.className), "end-note", label);
+		assert.deepEqual(await texts(shown.frame, ".panel-note"), [], label);
+		assert.ok((await texts(shown.frame, ".total"))[0].includes("more follow"), label);
 		await settle(shown, label);
 	});
 });
@@ -128,8 +223,8 @@ test("markup, an image address, and inline data in a message stay words: no imag
 		const shown = await draw(threadIn(frame), { input, result: hostile });
 		await shown.frame.waitForSelector(".turn");
 		assert.equal(await shown.frame.$$eval("#app img, #app a, #app script, #app [src], #app [href]", (nodes) => nodes.length), 0, label);
-		assert.ok((await texts(shown.frame, ".prompt .text"))[0].startsWith(`<img src="https://example.invalid/x.png"`), label);
-		assert.deepEqual(await texts(shown.frame, ".prompt .media"), ["Image (image/png) at https://example.invalid/cat.png, not loaded.", "Image (image/png): 24 characters of inline base64 data, not shown."], label);
+		assert.ok((await texts(shown.frame, ".row.user .bubble .text"))[0].startsWith(`<img src="https://example.invalid/x.png"`), label);
+		assert.deepEqual(await texts(shown.frame, ".row.user .bubble .media"), ["Image (image/png) at https://example.invalid/cat.png, not loaded.", "Image (image/png): 24 characters of inline base64 data, not shown."], label);
 		await settle(shown, label);
 	});
 });
@@ -162,6 +257,9 @@ test("a host that connects and sends no result gets a late message, and the conv
 	await inEachFrame(async (frame, label) => {
 		const shown = await show(threadIn(frame, { clock: true }));
 		await shown.frame.waitForSelector(".pending");
+		// While it waits, the agent is typing: dots for the eye, words for assistive tech.
+		assert.equal(await shown.frame.$$eval(".pending .typing-dot", (dots) => dots.length), 3, label);
+		assert.deepEqual(await liveTexts(shown.frame), ["Reading the conversation…"], label);
 		await shown.page.clock.runFor(RESULT_WAIT_MS + 1_000);
 		assert.deepEqual(await texts(shown.frame, "p.message"), [LATE_RESULT], label);
 		// One live region says it, and a redraw for a new locale does not say it again.
@@ -176,11 +274,11 @@ test("a host that connects and sends no result gets a late message, and the conv
 });
 
 test("an error while the conversation is drawn ends in a visible message, and the title stays", async () => {
-	// Drawing a card fails.
+	// Drawing the work's rail fails.
 	const failingCard = `
 const real = Element.prototype.setAttribute;
 Element.prototype.setAttribute = function (name, value) {
-	if (name === "aria-label" && String(value).startsWith("LLM call")) {
+	if (name === "aria-label" && value === "Steps") {
 		throw new Error("a card could not be drawn, as the test asked");
 	}
 	return real.call(this, name, value);
@@ -189,7 +287,7 @@ Element.prototype.setAttribute = function (name, value) {
 		const shown = await draw(threadIn(frame, { breakFrame: failingCard }), call);
 		await shown.frame.waitForSelector("[role=alert]");
 		assert.deepEqual(await texts(shown.frame, "[role=alert]"), [`Display error: ${FAULT_TEXT}`], label);
-		assert.deepEqual(await texts(shown.frame, ".title"), [`Thread of trace ${TRACE}`], label);
+		assert.deepEqual(await texts(shown.frame, ".title"), ["support-agent"], label);
 		await settle(shown, label, { errors: /as the test asked/, fault: true });
 	});
 });

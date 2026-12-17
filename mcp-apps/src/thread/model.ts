@@ -200,6 +200,8 @@ export interface Totals {
 
 export interface Thread {
 	traceId: string;
+	/** The trace's start in Unix milliseconds, from the summary, or null. Card starts count from it. */
+	startMillis: number | null;
 	cards: Card[];
 	turns: Turn[];
 	totals: Totals;
@@ -764,7 +766,7 @@ function buildThread(envelope: Json, title: string, locale?: string): View {
 	if (unreadMessages > 0) {
 		notes.push(`${plural(unreadMessages, "message is", "messages are", locale)} not in a shape this view can read, in whole or in part, so what cannot be read is left out.`);
 	}
-	return { kind: "thread", title, thread: { traceId: asString(envelope.traceId), cards, turns, totals: readTotals(summary, cards, more), notes } };
+	return { kind: "thread", title, thread: { traceId: asString(envelope.traceId), startMillis: asNumber(summary.startTimestampMillis), cards, turns, totals: readTotals(summary, cards, more), notes } };
 }
 
 /**
@@ -899,7 +901,7 @@ export function totalsRows(totals: Totals, locale?: string): [string, string][] 
 export function cardNotes(card: Card, locale?: string): string[] {
 	const notes: string[] = [];
 	if (!card.recorded) {
-		notes.push("This span has no input or output messages recorded.");
+		notes.push(NO_MESSAGES_NOTE);
 	}
 	if (card.omitted.input > 0 || card.omitted.output > 0) {
 		const parts: string[] = [];
@@ -933,4 +935,288 @@ export function movedResultWords(part: ResultPart): string {
 /** What a value cut to fit the result says. */
 export function cutWords(content: Text, locale?: string): string | null {
 	return content.cutFrom === null ? null : `Cut to fit the result: ${formatNumber(content.cutFrom, locale, "exact")} characters in all.`;
+}
+
+// The chat layout. Everything below derives what the page draws from a built
+// thread: who speaks, when a turn starts, the agent's work as a timeline, and
+// the receipt under a reply. It reads the cards and turns and changes neither.
+
+/** What a span with no messages says, on its card and in the chat. */
+export const NO_MESSAGES_NOTE = "This span has no input or output messages recorded.";
+
+/** What the chat says once when no span of the result has a message to show. */
+export const SILENT_NOTE = "These spans record no messages, so there is no conversation text to show. This is what the agent did.";
+
+/** Who the conversation is with: the agent's name, else the service's, else the title. */
+export interface Persona {
+	name: string;
+	/** One or two letters for the avatar. */
+	initials: string;
+}
+
+/** One or two capital letters from a name: the first letters of its first two words, else its first two letters. */
+export function initials(name: string): string {
+	const words = name
+		.replace(/([a-z])([A-Z])/g, "$1 $2")
+		.split(/[^\p{L}\p{N}]+/u)
+		.filter(Boolean);
+	if (words.length === 0) {
+		return "AI";
+	}
+	const letters = words.length === 1 ? [...words[0]].slice(0, 2) : [[...words[0]][0], [...words[1]][0]];
+	return letters.join("").toUpperCase();
+}
+
+/** The agent of the first agent span, else the first span's service, else the fallback (the page's title). */
+export function persona(thread: Thread, fallback: string): Persona {
+	const name = thread.cards.find((card) => card.kind === "agent" && card.agentName)?.agentName || thread.cards.find((card) => card.service)?.service || fallback;
+	return { name, initials: initials(name) };
+}
+
+/** The cards a turn holds, the tool spans drawn on its calls included. */
+function turnCards(thread: Thread, turn: Turn): Card[] {
+	const own = [...turn.work, ...(turn.answer ? [turn.answer] : [])];
+	const ran = own.flatMap((card) => [...card.input, ...card.output].flatMap((message) => message.parts)).flatMap((part) => (part.kind === "call" && part.ran ? [thread.cards[part.ran.card]] : []));
+	return [...own, ...ran].filter((card): card is Card => card !== undefined);
+}
+
+/** When a turn starts: its earliest span, in nanoseconds from the start of the trace, or null for a turn with no span. */
+export function turnStart(thread: Thread, turn: Turn): number | null {
+	const cards = turnCards(thread, turn);
+	return cards.length === 0 ? null : cards.reduce((earliest, card) => Math.min(earliest, card.start), Number.POSITIVE_INFINITY);
+}
+
+/** The clock time a turn starts, in Unix seconds, for the divider above it, or null when the trace's start is not known. */
+export function turnClock(thread: Thread, turn: Turn): number | null {
+	const start = turnStart(thread, turn);
+	return thread.startMillis === null || start === null ? null : (thread.startMillis + start / 1e6) / 1000;
+}
+
+/** Where a message sits in the chat, and who it is from in words. */
+export interface Speaker {
+	/** user: a bubble on the right; agent: a bubble on the left; system: a closed pill in the middle. */
+	side: "user" | "agent" | "system";
+	/** Who speaks, for assistive tech: "User", "Assistant", or the role as sent. */
+	who: string;
+	/** The sender's own name, shown small above the bubble, or "". */
+	name: string;
+}
+
+export function speaker(message: Message): Speaker {
+	const side = message.closed ? "system" : message.role === "user" ? "user" : "agent";
+	return { side, who: message.label || "Unknown sender", name: message.name };
+}
+
+/** What a closed system or developer message says on its pill. */
+export function pillLabel(message: Message): string {
+	return message.role === "developer" ? "Developer message" : message.role === "system" ? "System prompt" : `${message.label} message`;
+}
+
+export type StepKind = "model" | "tool" | "agent" | "span";
+
+/** One row of the agent's work: a model call, a tool call, or another span. */
+export interface Step {
+	kind: StepKind;
+	/** Nanoseconds from the start of the turn, or null when no span gives a time. */
+	offset: number | null;
+	name: string;
+	/** What the row says after its name: model, duration, tokens, cost. */
+	facts: string[];
+	failed: boolean;
+	/** The span's status message, shown when it failed. */
+	error: string;
+	/** For a tool step, the call with its arguments and its result, or null. */
+	call: CallPart | null;
+	/** For a model step, what it said and did other than call tools, in order. */
+	parts: Part[];
+	/** Messages of the span drawn on the row: a lone tool span's that are not its call. */
+	messages: Message[];
+	/** The messages a model call sent again or received from above, folded behind a disclosure, or null. */
+	context: Context | null;
+	notes: string[];
+}
+
+/** The input a model call sent that the chat has already shown: the conversation again, and results drawn with their calls. */
+export interface Context {
+	words: string;
+	messages: Message[];
+}
+
+/** The input of a model call that the chat shows elsewhere, or null when it sent nothing more than its prompt. */
+export function contextOf(card: Card, locale?: string): Context | null {
+	const messages = [...card.repeated, ...card.input];
+	if (messages.length === 0) {
+		return null;
+	}
+	const words: string[] = [];
+	if (card.repeated.length > 0) {
+		words.push(`${plural(card.repeated.length, "earlier message", "earlier messages", locale)} sent again`);
+	}
+	if (card.input.length > 0) {
+		words.push(`${plural(card.input.length, "new message", "new messages", locale)}`);
+	}
+	return { words: words.join(", "), messages };
+}
+
+function stepOfCall(thread: Thread, call: CallPart, turnFrom: number, locale?: string): Step {
+	const ran = call.ran ? thread.cards[call.ran.card] : undefined;
+	return {
+		kind: "tool",
+		offset: ran ? ran.start - turnFrom : null,
+		name: call.name || "(no name)",
+		facts: call.ran ? [formatDuration(call.ran.duration, locale)] : [],
+		failed: call.ran?.error === true,
+		error: call.ran?.error ? call.ran.statusMessage : "",
+		call,
+		parts: [],
+		messages: [],
+		context: null,
+		notes: [],
+	};
+}
+
+/**
+ * The agent's work in a turn, as rows in time order: each model call, then
+ * each tool it called (at the time the tool span started, with its result
+ * and its error), and each other span. A tool span that is a card of its own
+ * is one tool row with its call when it holds one call. In a thread where no
+ * span records messages, the rows do not each say so: the chat says it once.
+ */
+export function workSteps(thread: Thread, turn: Turn, locale?: string): Step[] {
+	const from = turnStart(thread, turn) ?? 0;
+	const silent = silentThread(thread);
+	// An agent span rarely records messages, and a silent thread says it once: neither repeats the note on its row.
+	const notesOf = (card: Card): string[] => cardNotes(card, locale).filter((note) => !((silent || card.kind === "agent") && note === NO_MESSAGES_NOTE));
+	const steps: Step[] = [];
+	for (const card of turn.work) {
+		const base = { offset: card.start - from, name: card.name, failed: card.error, error: card.error ? card.statusMessage : "", call: null, parts: [], messages: [], context: null, notes: notesOf(card) };
+		if (card.kind === "llm") {
+			const outputParts = card.output.flatMap((message) => message.parts);
+			steps.push({ ...base, kind: "model", facts: cardFacts(card, locale), parts: outputParts.filter((part) => part.kind !== "call"), context: contextOf(card, locale) });
+			for (const part of outputParts) {
+				if (part.kind === "call") {
+					steps.push(stepOfCall(thread, part, from, locale));
+				}
+			}
+			continue;
+		}
+		if (card.kind === "tool") {
+			const calls = card.input.flatMap((message) => message.parts).filter((part): part is CallPart => part.kind === "call");
+			const call = calls.length === 1 ? calls[0] : null;
+			const messages = [...card.repeated, ...card.input, ...card.output].filter((message) => !(call && message.parts.every((part) => part === call || (part.kind === "result" && part.shownWithCall))));
+			steps.push({ ...base, kind: "tool", name: card.toolName || call?.name || card.name, facts: [formatDuration(card.duration, locale)], call, messages });
+			continue;
+		}
+		steps.push({ ...base, kind: card.kind === "agent" ? "agent" : "span", facts: cardFacts(card, locale), messages: [...card.repeated, ...card.input, ...card.output] });
+	}
+	return steps;
+}
+
+/** A tool as the work's one-line summary names it: done, failed, or with no result recorded. */
+export interface ToolMark {
+	name: string;
+	state: "done" | "failed" | "unknown";
+	/** The mark to draw, so color is not the only sign. */
+	mark: string;
+	/** The state in words, for assistive tech. */
+	words: string;
+}
+
+export interface WorkSummary {
+	/** How long the agent worked before its reply, or before its last step ended, in nanoseconds, or null. */
+	worked: number | null;
+	tools: ToolMark[];
+	/** Model calls among the steps. */
+	models: number;
+	failed: number;
+	/** The work starts open when a step failed or when no reply follows it. */
+	open: boolean;
+}
+
+const MARKS: Record<ToolMark["state"], [string, string]> = { done: ["✓", "done"], failed: ["✕", "failed"], unknown: ["…", "no result recorded"] };
+
+export function workSummary(thread: Thread, turn: Turn, steps: Step[]): WorkSummary {
+	const from = turnStart(thread, turn);
+	let worked: number | null = null;
+	if (from !== null && turn.answer) {
+		worked = Math.max(0, turn.answer.start - from);
+	} else if (from !== null) {
+		const ends = turnCards(thread, turn).map((card) => card.start + card.duration);
+		worked = Math.max(0, ...ends) - from;
+	}
+	const tools = steps
+		.filter((step) => step.kind === "tool")
+		.map((step): ToolMark => {
+			// A tool span that ended without an error ran; a call with no span and no result recorded is not known.
+			const ranSpan = step.call === null || step.call.ran !== null;
+			const state = step.failed ? "failed" : step.call?.result || ranSpan ? "done" : "unknown";
+			const [mark, words] = MARKS[state];
+			return { name: step.name, state, mark, words };
+		});
+	const failed = steps.filter((step) => step.failed).length;
+	return { worked, tools, models: steps.filter((step) => step.kind === "model").length, failed, open: failed > 0 || turn.answer === null };
+}
+
+/** The words of the work's one-line summary before its tools: how long, and what ran when no tool did. */
+export function workWords(summary: WorkSummary, locale?: string): string {
+	const time = summary.worked === null ? "Worked" : `Worked for ${formatDuration(summary.worked, locale)}`;
+	if (summary.tools.length > 0) {
+		return time;
+	}
+	return summary.models > 0 ? `${time}: ${plural(summary.models, "model call", "model calls", locale)}` : time;
+}
+
+/** A step's offset from the start of its turn, as the rail shows it: "+1.9 s". */
+export function offsetWords(offset: number | null, locale?: string): string {
+	if (offset === null) {
+		return "";
+	}
+	return offset <= 0 ? "+0" : `+${formatDuration(offset, locale)}`;
+}
+
+/** The step's kind in words, for assistive tech and the rail's row name. */
+export function stepKindWords(kind: StepKind): string {
+	return { model: "Model call", tool: "Tool call", agent: "Agent span", span: "Span" }[kind];
+}
+
+/** The quiet line under a reply: model, how long the call took, tokens, cost. */
+export function replyReceipt(card: Card, locale?: string): string[] {
+	const facts: string[] = [];
+	if (card.model) {
+		facts.push(card.model);
+	}
+	facts.push(`answered in ${formatDuration(card.duration, locale)}`);
+	if (card.tokens) {
+		facts.push(`${tokenWords(card.tokens, locale)} tokens`);
+	}
+	if (card.cost !== null) {
+		facts.push(costWords(card.cost, locale));
+	}
+	return facts;
+}
+
+/** What a reply says of how it ended, only when it did not end in an ordinary stop: a cut-off answer, a filter, an error. */
+export function finishWarning(message: Message): string | null {
+	if (!message.finishReason || (message.tone !== "warning" && message.tone !== "error")) {
+		return null;
+	}
+	const why: Record<string, string> = { length: "it reached its output limit", content_filter: "a content filter stopped it", error: "it ended in an error" };
+	const reason = message.finishReason.toLowerCase();
+	return `The reply stopped early: ${why[reason] ?? reason} (finish reason ${message.finishReason}).`;
+}
+
+/** Whether no span of the thread records a message: the chat then shows what the agent did instead of a conversation. */
+export function silentThread(thread: Thread): boolean {
+	return thread.cards.length > 0 && thread.cards.every((card) => !card.recorded);
+}
+
+/** The notes the page shows above the conversation: all but the one that more of it follows, which ends the transcript. */
+export function notesAbove(thread: Thread): string[] {
+	// buildThread puts the "more follows" note first, and only when pagination says more follows.
+	return thread.totals.more ? thread.notes.slice(1) : thread.notes;
+}
+
+/** What ends the transcript when more of the conversation follows the spans shown, or null. */
+export function endNote(thread: Thread): string | null {
+	return thread.totals.more ? `The conversation continues. ${thread.notes[0]}` : null;
 }

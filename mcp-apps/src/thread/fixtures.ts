@@ -132,3 +132,25 @@ export function conversation(): Json[] {
 		}),
 	];
 }
+
+/**
+ * The same agent's work as spans that record no messages, as a workspace
+ * whose instrumentation does not capture content sends it: model and tool
+ * spans with their models, tokens, and times, and a failed tool call.
+ */
+export function silent(): Json[] {
+	return conversation().map((each) => ({ ...each, formattedInput: [], formattedOutput: [] }));
+}
+
+/** A conversation the page meets in the middle: no user's words, a tool's result, then the answer. */
+export function midway(): Json[] {
+	return [
+		span({ id: "tool9", name: "execute_tool lookup_order", at: 0, took: 80, attributes: { "gen_ai.tool.name": "lookup_order" }, input: [message("assistant", call("call_9", "lookup_order", { order_id: "ord_7719" }))], output: [message("tool", answer("call_9", ORDER))] }),
+		span({ id: "llm9", name: "chat gpt-4o", at: 100, took: 900, attributes: llm(400, 30), input: [message("tool", answer("call_9", ORDER))], output: [output("stop", text("Order ord_7719 was charged twice; I can refund one charge."))] }),
+	];
+}
+
+/** A turn that ends before any reply: the model asks for a tool, the tool fails, and the trace ends. */
+export function unanswered(): Json[] {
+	return conversation().slice(0, 5);
+}

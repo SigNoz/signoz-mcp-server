@@ -5,9 +5,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { MAX_TEXT_LENGTH, NO_AI_SPANS, buildView, cardFacts, cardNotes, pendingTitle, textOf, totalsRows, workLabel } from "./model.ts";
+import { MAX_TEXT_LENGTH, NO_AI_SPANS, NO_MESSAGES_NOTE, buildView, cardFacts, cardNotes, contextOf, endNote, finishWarning, initials, notesAbove, offsetWords, pendingTitle, persona, pillLabel, replyReceipt, silentThread, speaker, textOf, totalsRows, turnClock, workLabel, workSteps, workSummary, workWords } from "./model.ts";
 import type { CallPart, Card, Message, Part, ResultPart, Thread, View } from "./model.ts";
-import { LONG_ANSWER, TRACE, answer, call, conversation, llm, message, output, result, span, summary, text } from "./fixtures.ts";
+import { LONG_ANSWER, T0, TRACE, answer, call, conversation, llm, message, midway, output, result, silent, span, summary, text, unanswered } from "./fixtures.ts";
 
 function thread(view: View): Thread {
 	assert.equal(view.kind, "thread", JSON.stringify(view));
@@ -383,4 +383,108 @@ test("a failed call, a trace without AI spans, a result of another shape, and un
 	assert.ok(view.notes.includes("1 span of the result is not in a shape this view can read, so it is left out."), view.notes.join("\n"));
 	assert.ok(view.notes.includes("2 messages are not in a shape this view can read, in whole or in part, so what cannot be read is left out."), view.notes.join("\n"));
 	assert.deepEqual(cardNotes(byId(view, "odd")), ["2 messages of this span are not in a shape this view can read, in whole or in part."]);
+});
+
+test("the chat is with the agent: its name and initials, else the service's", () => {
+	const view = draw(conversation());
+	assert.deepEqual(persona(view, "Thread"), { name: "support-agent", initials: "SA" });
+	assert.deepEqual(persona(draw(midway()), "Thread"), { name: "support-agent", initials: "SA" }, "no agent span: the service names it");
+	assert.equal(initials("ResearchAgent"), "RA");
+	assert.equal(initials("planner"), "PL");
+	assert.equal(initials("  "), "AI");
+});
+
+test("each turn is dated by its first span, the tool spans drawn on its calls included", () => {
+	const view = draw(conversation());
+	assert.equal(turnClock(view, view.turns[0]), T0 / 1000);
+	assert.equal(turnClock(view, view.turns[1]), (T0 + 7900) / 1000);
+	const unknown = thread(buildView({ traceId: TRACE }, result({ spans: conversation(), summary: summary({ startTimestampMillis: undefined }) })));
+	assert.equal(turnClock(unknown, unknown.turns[0]), null, "no clock without the trace's start");
+});
+
+test("who speaks and where: the user on the right, the agent on the left, a system message in a pill", () => {
+	const [system, user] = draw(conversation()).turns[0].prompt;
+	assert.deepEqual(speaker(system), { side: "system", who: "System", name: "" });
+	assert.equal(pillLabel(system), "System prompt");
+	assert.deepEqual(speaker(user), { side: "user", who: "User", name: "" });
+	const named = draw([span({ id: "a", name: "chat", at: 0, took: 1, attributes: llm(1, 1), input: [{ role: "user", name: "dana", parts: [text("hi")] }], output: [output("stop", text("hello"))] })]);
+	assert.deepEqual(speaker(named.turns[0].prompt[0]), { side: "user", who: "User", name: "dana" });
+	assert.deepEqual(speaker(named.turns[0].answer!.output[0]), { side: "agent", who: "Assistant", name: "" });
+});
+
+test("the work is a timeline: model calls and the tools they called, at their offsets, with the failure in words", () => {
+	const view = draw(conversation());
+	const steps = workSteps(view, view.turns[0], "en-US");
+	assert.deepEqual(
+		steps.map((step) => [step.kind, offsetWords(step.offset, "en-US"), step.name, step.failed]),
+		[
+			["agent", "+0", "invoke_agent support-agent", false],
+			["model", "+5 ms", "chat gpt-4o", false],
+			["tool", "+1.91 s", "lookup_order", false],
+			["model", "+2.04 s", "chat gpt-4o", false],
+			["tool", "+3.65 s", "refund_payment", true],
+		],
+	);
+	assert.equal(steps[4].error, "card network timeout");
+	assert.equal(steps[4].call?.result?.content.text, "error: card network timeout");
+	assert.deepEqual(steps[1].facts, ["gpt-4o", "1.9 s", "812 in / 41 out tokens", "$0.00243"]);
+	// The agent span's row does not say it records no messages: agent spans rarely do.
+	assert.deepEqual(steps[0].notes, []);
+	// What a model call sent again stays on its row, behind a disclosure.
+	assert.equal(steps[3].context?.words, "3 earlier messages sent again, 1 new message");
+
+	const summed = workSummary(view, view.turns[0], steps);
+	assert.equal(workWords(summed, "en-US"), "Worked for 6.66 s");
+	assert.deepEqual(
+		summed.tools.map((tool) => [tool.name, tool.mark, tool.words]),
+		[
+			["lookup_order", "✓", "done"],
+			["refund_payment", "✕", "failed"],
+		],
+	);
+	assert.equal(summed.open, true, "a failed step opens the work");
+});
+
+test("work that went well starts closed, and a turn with no reply opens it", () => {
+	const calm = draw(conversation().filter((each) => each.span_id !== "tool2").map((each) => ({ ...each, has_error: false, status_code_string: "Ok" })));
+	assert.equal(workSummary(calm, calm.turns[0], workSteps(calm, calm.turns[0])).open, false);
+	const open = draw(unanswered());
+	assert.equal(open.turns[0].answer, null);
+	assert.equal(workSummary(open, open.turns[0], workSteps(open, open.turns[0])).open, true);
+});
+
+test("under a reply: its receipt, an early stop when it did not end as usual, and the context it was sent", () => {
+	const view = draw(conversation());
+	const reply = view.turns[0].answer!;
+	assert.deepEqual(replyReceipt(reply, "en-US"), ["gpt-4o", "answered in 1.2 s", "1,180 in / 61 out tokens"]);
+	assert.equal(finishWarning(reply.output[0]), null, "an ordinary stop says nothing");
+	assert.equal(contextOf(reply, "en-US")?.words, "5 earlier messages sent again, 1 new message");
+	const cut = draw([span({ id: "a", name: "chat", at: 0, took: 1, attributes: llm(1, 1), input: [message("user", text("go"))], output: [output("length", text("It was a long"))] })]);
+	assert.equal(finishWarning(cut.turns[0].answer!.output[0]), "The reply stopped early: it reached its output limit (finish reason length).");
+	assert.equal(contextOf(cut.turns[0].answer!), null, "a reply sent only its prompt has no context to show");
+});
+
+test("a thread whose spans record no messages says it once and shows what the agent did", () => {
+	const view = draw(silent());
+	assert.equal(silentThread(view), true);
+	assert.equal(silentThread(draw(conversation())), false);
+	assert.equal(view.turns.length, 1);
+	assert.equal(view.turns[0].prompt.length, 0);
+	assert.equal(view.turns[0].answer, null);
+	const steps = workSteps(view, view.turns[0], "en-US");
+	assert.equal(steps.length, 7);
+	assert.ok(steps.every((step) => !step.notes.includes(NO_MESSAGES_NOTE)), "no row repeats the note");
+	assert.ok(cardNotes(view.cards[1]).includes(NO_MESSAGES_NOTE), "the card still carries it");
+	const summed = workSummary(view, view.turns[0], steps);
+	assert.deepEqual(summed.tools.map((tool) => tool.mark), ["✓", "✕"], "a tool span that ended without an error ran");
+	assert.equal(summed.open, true);
+});
+
+test("when more of the conversation follows, the note ends the transcript instead of opening it", () => {
+	const more = draw(conversation(), { pagination: { hasMore: true, nextCall: { tool: "signoz_get_trace_details", arguments: { traceId: TRACE, view: "thread", cursor: "c" } } } });
+	assert.deepEqual(notesAbove(more), []);
+	assert.equal(endNote(more), `The conversation continues. ${more.notes[0]}`);
+	const whole = draw(conversation());
+	assert.equal(endNote(whole), null);
+	assert.deepEqual(notesAbove(whole), whole.notes);
 });
