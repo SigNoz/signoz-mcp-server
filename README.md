@@ -8,13 +8,30 @@ A Model Context Protocol (MCP) server that provides seamless access to SigNoz ob
 
 **[📖 Full Documentation](https://signoz.io/docs/ai/signoz-mcp-server/)**
 
+**[📊 Observability MCP Open Benchmark](https://signoz.io/observability-mcp-benchmark)**: an open benchmark that compares observability MCP servers, including this one, on questions about incidents in the OpenTelemetry Demo. The questions, grading, and per-run evidence are in [SigNoz/observability-mcp-bench](https://github.com/SigNoz/observability-mcp-bench).
+
+**[🧩 SigNoz plugin](https://signoz.io/docs/ai/agent-skills/#install-the-plugin)**: the MCP server works best with it. One install registers this server and adds the SigNoz Agent Skills to your coding agent.
+
+## What Can You Do With It?
+
+```
+"Show me all available metrics"
+"What's the p99 latency for http_request_duration_seconds?"
+"List all active alerts"
+"Show me error logs for the paymentservice from the last hour"
+"How many errors per service in the last hour?"
+"Search traces for the checkout service from the last hour"
+"Get details for trace ID abc123"
+"Create a dashboard with CPU and memory widgets"
+"How do I send Docker logs to SigNoz?"
+```
+
 ## Table of Contents
 
 - [Connect to SigNoz Cloud](#connect-to-signoz-cloud)
 - [Self-Hosted Installation](#self-hosted-installation)
 - [Connect to Self-Hosted SigNoz](#connect-to-self-hosted-signoz)
 - [MCP Protocol Compatibility](#mcp-protocol-compatibility)
-- [What Can You Do With It?](#what-can-you-do-with-it)
 - [Available Tools](#available-tools)
 - [Environment Variables](#environment-variables)
 - [Claude Desktop Extension](#claude-desktop-extension)
@@ -40,28 +57,26 @@ GitHub does not reliably make custom-protocol links like `cursor://` and `vscode
 
 Use the documentation page for one-click install buttons:
 
-- [Open one-click install links for Cursor](https://signoz.io/docs/ai/signoz-mcp-server/#install-in-one-click)
-- [Open one-click install links for VS Code](https://signoz.io/docs/ai/signoz-mcp-server/#install-in-one-click-1)
+- [Open one-click install links for VS Code](https://signoz.io/docs/ai/signoz-mcp-server/#install-in-one-click)
+- [Open one-click install links for Grok Build](https://signoz.io/docs/ai/signoz-mcp-server/#install-in-one-click-1)
 
 If you prefer, use the manual configuration examples below in this README.
 
-### Cursor
+### Claude Code
 
-#### Manual Configuration
+Run this command to add the hosted SigNoz MCP server:
 
-Add this configuration to `.cursor/mcp.json`:
-
-```json
-{
-  "mcpServers": {
-    "signoz": {
-      "url": "https://mcp.<region>.signoz.cloud/mcp"
-    }
-  }
-}
+```bash
+claude mcp add --scope user --transport http signoz https://mcp.<region>.signoz.cloud/mcp
 ```
 
-Need help? See the [Cursor MCP docs](https://docs.cursor.com/context/model-context-protocol).
+After configuring the MCP server, authenticate in a terminal:
+
+```bash
+claude /mcp
+```
+
+Select the `signoz` server and complete the authentication flow.
 
 ### VS Code / GitHub Copilot
 
@@ -81,33 +96,6 @@ Add this configuration to `.vscode/mcp.json`:
 ```
 
 Need help? See the [VS Code MCP docs](https://code.visualstudio.com/docs/copilot/chat/mcp-servers).
-
-### Claude Desktop
-
-Add SigNoz Cloud as a custom connector in Claude Desktop:
-
-1. Open Claude Desktop.
-2. Go to **Settings → Developer** (or **Features**, depending on your version).
-3. Click **Add Custom Connector** or **Add Remote MCP Server**.
-4. Enter your SigNoz MCP URL: `https://mcp.<region>.signoz.cloud/mcp`
-
-When prompted, complete the authentication flow.
-
-### Claude Code
-
-Run this command to add the hosted SigNoz MCP server:
-
-```bash
-claude mcp add --scope user --transport http signoz https://mcp.<region>.signoz.cloud/mcp
-```
-
-After configuring the MCP server, authenticate in a terminal:
-
-```bash
-claude /mcp
-```
-
-Select the `signoz` server and complete the authentication flow.
 
 ### OpenAI Codex
 
@@ -132,9 +120,40 @@ codex mcp login signoz
 
 Then run `/mcp` inside Codex to verify the connection.
 
-### Grok Build
+### Claude Desktop
 
-Run this command to add the hosted SigNoz MCP server:
+Add SigNoz Cloud as a custom connector in Claude Desktop or on claude.ai:
+
+1. Select **Customize** in the sidebar, then **Connectors**.
+2. Click **+ Add**, then **Add custom connector**.
+3. Enter your SigNoz MCP URL, `https://mcp.<region>.signoz.cloud/mcp`, click **Continue**, then click **Add**.
+4. Click **Connect** and complete the authentication flow.
+
+On Team and Enterprise plans, an owner adds the connector under **Organization settings → Connectors → Add → Custom → Web**, and members then click **Connect** next to it in **Customize → Connectors**.
+
+### Grok Build (formerly Cursor)
+
+Cursor is now Grok Build. The desktop app still reads `.cursor/mcp.json`, and the `grok` terminal agent reads that file too, so one project config works in both.
+
+#### Desktop app
+
+Add this configuration to `.cursor/mcp.json` in your project, or to `~/.cursor/mcp.json` for every project:
+
+```json
+{
+  "mcpServers": {
+    "signoz": {
+      "url": "https://mcp.<region>.signoz.cloud/mcp"
+    }
+  }
+}
+```
+
+Save the file and restart Grok Build. Need help? See the [Grok Build MCP docs](https://docs.grok.com/build/agents-window/mcp).
+
+#### Terminal (`grok`)
+
+If your project's `.cursor/mcp.json` already has the server, the terminal agent loads it, so skip to authenticating below. To configure only the terminal agent, run this command:
 
 ```bash
 grok mcp add -t http signoz https://mcp.<region>.signoz.cloud/mcp
@@ -148,7 +167,7 @@ url = "https://mcp.<region>.signoz.cloud/mcp"
 enabled = true
 ```
 
-Adding the server does not authenticate it. Start Grok Build, run `/mcps`, select the `signoz` server, and complete the OAuth flow in your browser:
+Adding the server does not authenticate it. Start Grok Build, run `/mcps`, highlight the `signoz` server, press `i`, and complete the OAuth flow in your browser:
 
 ```bash
 grok
@@ -176,7 +195,7 @@ When you add the hosted MCP URL to your client, the client initiates an authenti
 1. Your SigNoz instance URL (for example, `your-instance.signoz.cloud`). Protocol-less URLs are accepted; paths, query parameters, and fragments are ignored.
 2. Your API key
 
-Create an API key in **Settings → API Keys** in SigNoz. Only **Admin** users can create API keys.
+Create an API key in **Settings → Service Accounts** in SigNoz: create a service account, give it a role in its **Overview** tab (**signoz-viewer** for read-only access, or **signoz-editor** so agents can also create dashboards and alerts) and click **Save**, then open its **Keys** tab, and click **Add Key**. By default, only **Admin** users can create keys; an admin can [let viewers create their own read-only keys](https://signoz.io/docs/manage/administrator-guide/iam/user-guides/self-service-api-keys-for-viewers/).
 
 ## Self-Hosted Installation
 
@@ -242,7 +261,7 @@ docker run -p 8000:8000 \
   signoz/signoz-mcp-server:latest
 ```
 
-Use a specific version tag (e.g. `v0.1.0`) instead of `latest` for pinned deployments.
+Use a release tag (e.g. `v1.2.0`) instead of `latest` for pinned deployments. Image tags match the [GitHub releases](https://github.com/SigNoz/signoz-mcp-server/releases).
 
 ### Build from Source
 
@@ -261,10 +280,10 @@ To check which build you have, run `./bin/signoz-mcp-server --version`.
 ### Prerequisites
 
 - A running [SigNoz](https://signoz.io) instance on the latest release. Each server release targets the latest SigNoz release and is not tested against older versions; see [CHANGELOG.md](CHANGELOG.md) for breaking changes.
-- A SigNoz API key (Settings → API Keys in the SigNoz UI)
+- A SigNoz API key (Settings → Service Accounts in the SigNoz UI)
 - The `signoz-mcp-server` binary (see [Self-Hosted Installation](#self-hosted-installation))
 
-### Stdio Mode (Claude Desktop / Cursor / Any MCP Client)
+### Stdio Mode (Claude Desktop / Grok Build / Any MCP Client)
 
 Add this to your MCP client config (`claude_desktop_config.json`, `.cursor/mcp.json`, etc.). Replace the `command` path with the absolute path to your `signoz-mcp-server` binary:
 
@@ -410,7 +429,7 @@ legacy implementation-specific wording or error codes.
 
 ### MCP Apps
 
-The server supports [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview) (extension `io.modelcontextprotocol/ui`). `signoz_render_chart` and `signoz_query_dashboard_panel` link a chart view, `ui://signoz/chart-v1.html`, and `signoz_render_trace` links a trace waterfall view, `ui://signoz/trace-v1.html`. A supporting host draws them in the conversation: Claude, Claude Desktop, ChatGPT, VS Code GitHub Copilot, Cursor, Goose, and the others in the [extension support matrix](https://modelcontextprotocol.io/extensions/client-matrix).
+The server supports [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview) (extension `io.modelcontextprotocol/ui`). `signoz_render_chart` and `signoz_query_dashboard_panel` link a chart view, `ui://signoz/chart-v1.html`, and `signoz_render_trace` links a trace waterfall view, `ui://signoz/trace-v1.html`. A supporting host draws them in the conversation: Claude, Claude Desktop, ChatGPT, VS Code GitHub Copilot, Grok Build (formerly Cursor), Goose, and the others in the [extension support matrix](https://modelcontextprotocol.io/extensions/client-matrix).
 
 - Each view is one HTML page embedded in the server binary. It loads nothing from the network and declares no origins, so a host can apply its strictest content security policy.
 - A view draws the arguments and the result of the one tool call the host hands it. It makes no network request and calls no server tool, so it shows the same numbers the model received. In the chart view, dragging across a time chart zooms every chart of the view to that range within those numbers; it runs no query. The one thing the chart view asks of the host is to enter or leave full screen, and it offers that control only when the host lists the display mode it would switch to. The trace view asks the host for nothing. Neither view loads the host's font CSS, which can fetch fonts; each uses the host's font family by name, with local fallbacks.
@@ -436,20 +455,6 @@ HTTP mode exposes unauthenticated probe endpoints. New Kubernetes deployments sh
 | `/livez` | Shallow liveness probe. Returns `200 OK` when the server process can answer HTTP requests. It does not check dependencies. |
 | `/readyz` | Readiness probe. Returns `200 OK` only after the pod is ready to receive traffic; currently this requires the docs index to be ready. Otherwise returns `503`. |
 | `/healthz` | Legacy/generic health check kept for backward compatibility. It follows the same strict status as `/readyz`; use `/livez` for shallow liveness. |
-
-## What Can You Do With It?
-
-```
-"Show me all available metrics"
-"What's the p99 latency for http_request_duration_seconds?"
-"List all active alerts"
-"Show me error logs for the paymentservice from the last hour"
-"How many errors per service in the last hour?"
-"Search traces for the checkout service from the last hour"
-"Get details for trace ID abc123"
-"Create a dashboard with CPU and memory widgets"
-"How do I send Docker logs to SigNoz?"
-```
 
 ## Available Tools
 
@@ -1284,8 +1289,9 @@ Runs a SigNoz Query Builder v5 request that the dedicated tools cannot express, 
 | Variable          | Description                                                                    | Required                            |
 | ----------------- | ------------------------------------------------------------------------------ | ----------------------------------- |
 | `SIGNOZ_URL`      | SigNoz instance URL                                                            | Yes (stdio); Optional (http with OAuth) |
-| `SIGNOZ_API_KEY`  | SigNoz API key (get from Settings → API Keys in the SigNoz UI) | Yes (stdio); Optional (http with OAuth) |
+| `SIGNOZ_API_KEY`  | SigNoz API key (get from Settings → Service Accounts in the SigNoz UI) | Yes (stdio); Optional (http with OAuth) |
 | `LOG_LEVEL`       | Logging level: `info`(default), `debug`, `warn`, `error`                       | No                                  |
+| `LOG_STACKTRACE`  | Error-level log lines include a stack trace by default. Set to `false` to leave it out. | No |
 | `TRANSPORT_MODE`  | MCP transport mode: `stdio`(default) or `http`                                 | No                                  |
 | `MCP_SERVER_HOST` | Host/interface for HTTP transport mode (default: empty, which listens on all interfaces). Set to `127.0.0.1` for loopback-only access. | No |
 | `MCP_SERVER_PORT` | Port for HTTP transport mode (default: `8000`)                                 | No |
