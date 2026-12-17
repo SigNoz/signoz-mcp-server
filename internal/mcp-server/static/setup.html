@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Connect to SigNoz Cloud | SigNoz MCP Server</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --ink: light-dark(#151823, #edf0f7);
+      --muted: light-dark(#535968, #b4bac8);
+      --line: light-dark(#dfe2e9, #303442);
+      --panel: light-dark(#f3f5fa, #1b1f2b);
+      --link: light-dark(#314dc3, #9ab3ff);
+    }
+    body {
+      margin: auto; max-width: 660px; padding: 28px clamp(18px, 5vw, 48px) 52px;
+      font: 16px/1.55 system-ui, sans-serif;
+      color: var(--ink); background: light-dark(white, #101116);
+    }
+    header, .brand, nav { display: flex; align-items: center; }
+    header { justify-content: space-between; font-size: 14px; margin-bottom: 36px; }
+    .brand { gap: 9px; font-size: 20px; font-weight: 700; letter-spacing: -.04em; }
+    .brand span { font-weight: 450; color: var(--muted); border-left: 1px solid var(--line); padding-left: 10px; }
+    h1, h2 { margin: 0; line-height: 1.2; letter-spacing: -.035em; }
+    h1 { font-size: clamp(27px, 5vw, 36px); }
+    h2 { font-size: 20px; margin-top: 30px; }
+    p { color: var(--muted); margin: 9px 0; }
+    strong { color: var(--ink); font-weight: 600; }
+    a { color: var(--link); text-underline-offset: 3px; }
+    :focus-visible { outline: 2px solid var(--link); outline-offset: 3px; }
+    nav { gap: 4px; margin-top: 20px; flex-wrap: wrap; }
+    nav a {
+      padding: 8px 12px; text-decoration: none; color: var(--muted);
+      border-radius: 6px; font-weight: 600; font-size: 14px;
+    }
+    nav a:hover { background: var(--panel); }
+    nav [aria-current], nav [aria-current]:hover { background: var(--link); color: light-dark(white, #101116); }
+    code { font: .9em/1.6 ui-monospace, "SFMono-Regular", Consolas, monospace; }
+    pre, blockquote {
+      background: var(--panel); margin: 10px 0; padding: 13px 16px; border-radius: 7px;
+      white-space: pre-wrap; overflow-wrap: anywhere; -webkit-user-select: all; user-select: all;
+    }
+    pre { font: inherit; }
+    details { border-bottom: 1px solid var(--line); }
+    summary { cursor: pointer; padding: 10px 0; font-weight: 550; }
+    summary::marker { color: var(--link); }
+    details p, details pre { margin: 0 0 14px; }
+    blockquote { border-left: 3px solid #ee5c35; border-radius: 0 7px 7px 0; }
+    @media (max-width: 480px) {
+      nav { gap: 2px; }
+      nav a { text-align: center; flex: 1; padding-inline: 5px; }
+      header { margin-bottom: 26px; }
+      .brand { font-size: 17px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <svg width="27" height="28" aria-hidden="true" viewBox="0 0 21 22" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <rect y="0.5" width="21" height="21" rx="4.2" fill="url(#g1)" />
+        <path fill-rule="evenodd" clip-rule="evenodd"
+          d="M2.31 10.99l.002-.005.002-.003.002-.008a4.5 4.5 0 01.097-.325c.069-.188.182-.448.364-.76.363-.623.998-1.445 2.089-2.3 1.097-.86 2.162-1.322 2.957-1.57a7.5 7.5 0 01.963-.234c.117-.02.21-.032.276-.04l.097-.007.026-.002h.002l.028.466.027.465h-.001l-.011.001-.044.005-.068.005a6 6 0 00-.224.032 6.5 6.5 0 00-.694.16l-.027.01c-.576.196-1.4.582-2.362 1.335-.96.751-1.5 1.46-1.798 1.973-.15.256-.239.465-.29.606a2.3 2.3 0 00-.052.16c-.005.016-.008.028-.01.036.002.008.005.02.01.036a2.3 2.3 0 00.343.802c.298.513.838 1.221 1.798 1.973.962.753 1.786 1.138 2.362 1.336l.027.009a6.5 6.5 0 00.694.16c.1.017.175.027.225.032l.067.005.045.005h.001l-.028.466-.027.465h-.003l-.001-.001-.004-.001a3.4 3.4 0 01-.11-.01 7.5 7.5 0 01-.963-.234c-.795-.248-1.86-.71-2.957-1.57-1.091-.854-1.726-1.676-2.089-2.3a5 5 0 01-.364-.76 4.5 4.5 0 01-.097-.325l-.002-.008-.001-.003-.001-.005V10.99z"
+          fill="#fff" />
+        <path fill-rule="evenodd" clip-rule="evenodd"
+          d="M18.69 10.99l-.001-.005-.001-.003-.002-.008a4.5 4.5 0 00-.097-.325 5 5 0 00-.364-.76c-.363-.623-.998-1.445-2.089-2.3-1.097-.86-2.162-1.322-2.957-1.57a7.5 7.5 0 00-.963-.234 5 5 0 00-.276-.04l-.097-.007-.026-.002h-.002l-.028.466-.027.465h.001l.011.001.044.005.068.005a6 6 0 01.224.032 6.5 6.5 0 01.694.16l.027.01c.576.196 1.4.582 2.362 1.335.96.751 1.5 1.46 1.798 1.973.15.256.239.465.29.606a2.3 2.3 0 01.052.16c.005.016.008.028.01.036a2.3 2.3 0 01-.052.16 2.3 2.3 0 01-.29.606c-.298.513-.838 1.221-1.798 1.973-.962.753-1.786 1.138-2.362 1.336l-.027.009a6.5 6.5 0 01-.694.16 6 6 0 01-.225.032l-.067.005-.045.005h-.001l.028.466.027.465h.003l.001-.001.004-.001a3.4 3.4 0 00.11-.01 7.5 7.5 0 00.963-.234c.795-.248 1.86-.71 2.957-1.57 1.091-.854 1.726-1.676 2.089-2.3a5 5 0 00.364-.76c.034-.094.057-.17.073-.225a2 2 0 00.024-.1l.002-.008.001-.003.001-.005V10.99z"
+          fill="#fff" />
+        <path fill-rule="evenodd" clip-rule="evenodd"
+          d="M14.35 11c0 2.067-1.664 3.743-3.717 3.743S6.918 13.067 6.918 11s1.664-3.744 3.716-3.744c2.053 0 3.717 1.676 3.717 3.744zM9.705 8.894s-.446.526-.58.936a3.4 3.4 0 00-.116.702H7.847s0-.351.232-.936c.232-.585.465-.702.465-.702h1.161zm-.58 3.276c.133.409.58.935.58.935H8.544s-.233-.117-.465-.702c-.232-.585-.232-.936-.232-.936h1.161s.03.438.117.703z"
+          fill="#fff" />
+        <defs>
+          <radialGradient id="g1" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse"
+            gradientTransform="translate(10.5 11) rotate(45.69) scale(12.326)">
+            <stop offset=".33" stop-color="#FF5E19" />
+            <stop offset="1" stop-color="#FF2929" />
+          </radialGradient>
+        </defs>
+      </svg>
+      SigNoz <span>MCP</span>
+    </div>
+    <a href="{{.Guide}}">Setup guide</a>
+  </header>
+  <main>
+    <h1>Connect to SigNoz Cloud</h1>
+    <p>Query logs, metrics and traces from your AI client. Choose the region shown under <strong>Settings → Ingestion</strong> in your SigNoz workspace.</p>
+    <nav aria-label="Workspace region">
+      {{range .Regions}}<a href="{{.URL}}"{{if eq .URL $.Endpoint}} aria-current="page"{{end}}>{{.Name}}</a>
+      {{end}}
+    </nav>
+    <pre aria-label="MCP server URL"><code>{{.Endpoint}}</code></pre>
+
+    <h2>1. Add the server to your client</h2>
+    <p>Name the server <strong>SigNoz</strong>. Use the URL above with Streamable HTTP and OAuth.</p>
+    <details name="client">
+      <summary>ChatGPT</summary>
+      <p>Open <a href="https://chatgpt.com/plugins">Plugins</a> and choose <strong>+ → Add custom MCP server</strong>. Enter the name, a short description and the URL. Select OAuth, review access and choose <strong>Create as a plugin</strong>. Your workspace may restrict custom plugins.</p>
+    </details>
+    <details name="client">
+      <summary>Codex CLI</summary>
+      <pre><code>codex mcp add signoz --url {{.Endpoint}}
+codex mcp login signoz</code></pre>
+    </details>
+    <details name="client">
+      <summary>Claude Code</summary>
+      <pre><code>claude mcp add --scope user --transport http signoz {{.Endpoint}}</code></pre>
+      <p>Run <code>/mcp</code> in Claude Code, choose <strong>signoz</strong> and authenticate.</p>
+    </details>
+
+    <h2>2. Authorize your workspace</h2>
+    <p>Use an API key from <strong>Settings → Service Accounts</strong>. For read-only access, choose the <code>signoz-viewer</code> role.</p>
+    <p>When your client opens the SigNoz authorization page, enter your workspace URL and API key there. Keep the key out of chat.</p>
+
+    <h2>3. Check the connection</h2>
+    <p>Try this prompt in your client.</p>
+    <blockquote>Use SigNoz to list the services that reported traces in the last hour.</blockquote>
+    <p>If you get a 401, check the region and reconnect. If the list is empty, check whether your workspace received traces in the last hour.</p>
+  </main>
+</body>
+</html>

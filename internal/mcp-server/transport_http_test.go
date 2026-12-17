@@ -96,3 +96,101 @@ func TestProductionHTTPCrossOriginProtection(t *testing.T) {
 		})
 	}
 }
+
+func TestProductionHTTPCloudSetup(t *testing.T) {
+	const issuer = "https://mcp.us2.signoz.cloud"
+	logger := logpkg.New("error")
+	handlerFor := func(issuerURL string, oauth bool) http.Handler {
+		cfg := &config.Config{
+			URL: "https://tenant.example.com", ClientCacheSize: 1, ClientCacheTTL: time.Minute,
+			OAuthEnabled: oauth, OAuthIssuerURL: issuerURL,
+		}
+		m := NewMCPServer(logger, tools.NewHandler(logger, cfg), cfg, noopanalytics.New(), nil)
+		return m.buildHTTP(m.newSDKServer()).Handler
+	}
+	handler := handlerFor(issuer, true)
+
+	t.Run("browser gets setup for configured region", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "https://other.example.com/mcp?region=other.example.com", nil)
+		req.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+		req.Header.Set("X-Forwarded-Host", "other.example.com")
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, req)
+		if rr.Code != http.StatusOK || !strings.HasPrefix(rr.Header().Get("Content-Type"), "text/html") {
+			t.Fatalf("browser got %d %q, want HTML setup", rr.Code, rr.Header().Get("Content-Type"))
+		}
+		if !strings.Contains(rr.Body.String(), "codex mcp add signoz --url https://mcp.us2.signoz.cloud/mcp") ||
+			strings.Contains(rr.Body.String(), "other.example.com") || strings.Contains(rr.Body.String(), "tenant.example.com") {
+			t.Error("setup must use the public OAuth issuer, never request or tenant data")
+		}
+		if rr.Header().Get("Cache-Control") != "no-store" || rr.Header().Get("WWW-Authenticate") != "" {
+			t.Errorf("setup must be uncacheable and carry no credential challenge, got %v", rr.Header())
+		}
+	})
+
+	t.Run("regional link selects its own endpoint", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/mcp", nil)
+		req.Header.Add("Accept", "*/*")
+		req.Header.Add("Accept", "Text/HTML;q=0.8")
+		rr := httptest.NewRecorder()
+		handlerFor("https://mcp.eu.signoz.cloud", true).ServeHTTP(rr, req)
+		if rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), "--transport http signoz https://mcp.eu.signoz.cloud/mcp") {
+			t.Errorf("EU setup must give the EU endpoint to Claude Code, got status %d", rr.Code)
+		}
+	})
+
+	for _, tc := range []struct {
+		name, method, accept, header string
+	}{
+		{"no preference", "GET", "", ""},
+		{"wildcard", "GET", "*/*", ""},
+		{"HTML refused", "GET", "text/html;q=0, */*", ""},
+		{"invalid preference", "GET", "text/html;q=bad", ""},
+		{"SSE client", "GET", "text/html, text/event-stream", ""},
+		{"JSON client", "GET", "application/json, text/html", ""},
+		{"protocol request", "GET", "text/html", "Mcp-Protocol-Version"},
+		{"session request", "GET", "text/html", "Mcp-Session-Id"},
+		{"instance header", "GET", "text/html", "X-SigNoz-URL"},
+		{"HEAD", "HEAD", "text/html", ""},
+		{"POST", "POST", "text/html", ""},
+		{"DELETE", "DELETE", "text/html", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(tc.method, "/mcp", nil)
+			req.Header.Set("Accept", tc.accept)
+			if tc.header != "" {
+				req.Header.Set(tc.header, "client-supplied")
+			}
+			rr := httptest.NewRecorder()
+			handler.ServeHTTP(rr, req)
+			if rr.Code != http.StatusUnauthorized || rr.Header().Get("WWW-Authenticate") != `Bearer resource_metadata="https://mcp.us2.signoz.cloud/.well-known/oauth-protected-resource"` {
+				t.Fatalf("expected OAuth challenge, got %d %v", rr.Code, rr.Header())
+			}
+		})
+	}
+
+	for _, header := range []string{"Authorization", "SIGNOZ-API-KEY"} {
+		t.Run(header, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/mcp", nil)
+			req.Header.Set("Accept", "text/html")
+			req.Header.Set(header, "Bearer test-key")
+			rr := httptest.NewRecorder()
+			handler.ServeHTTP(rr, req)
+			if rr.Code != http.StatusMethodNotAllowed || rr.Header().Get("Allow") != "POST" {
+				t.Fatalf("credentialed GET must reach the SDK, got %d %v", rr.Code, rr.Header())
+			}
+		})
+	}
+
+	t.Run("outside hosted OAuth", func(t *testing.T) {
+		for _, h := range []http.Handler{handlerFor("https://mcp.example.com", true), handlerFor(issuer, false)} {
+			req := httptest.NewRequest(http.MethodGet, issuer+"/mcp", nil)
+			req.Header.Set("Accept", "text/html")
+			rr := httptest.NewRecorder()
+			h.ServeHTTP(rr, req)
+			if rr.Code != http.StatusUnauthorized {
+				t.Errorf("host header must not enable cloud setup, got %d", rr.Code)
+			}
+		}
+	})
+}
