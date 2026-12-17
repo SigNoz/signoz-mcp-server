@@ -2,7 +2,7 @@
 
 Status: Done
 Issue:
-PR: https://github.com/SigNoz/signoz-mcp-server/pulls?q=is%3Apr+head%3Afeat%2Fhttp-server-card
+PR: https://github.com/SigNoz/signoz-mcp-server/pull/525
 
 ## Context
 

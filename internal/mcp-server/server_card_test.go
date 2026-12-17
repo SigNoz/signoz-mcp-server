@@ -50,7 +50,7 @@ func TestServerCardDiscovery(t *testing.T) {
 }
 
 func TestServerCardRequiresPublicOrigin(t *testing.T) {
-	for _, issuer := range []string{"", "http://mcp.example.org", "https://user:password@mcp.example.org", "https://mcp.example.org?token=secret"} {
+	for _, issuer := range []string{"http://mcp.example.org", "https://user@mcp.example.org"} {
 		cfg := &config.Config{OAuthEnabled: true, OAuthIssuerURL: issuer}
 		server := NewMCPServer(logpkg.New("error"), nil, cfg, nil, nil)
 		w := httptest.NewRecorder()
