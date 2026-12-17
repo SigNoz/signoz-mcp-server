@@ -2,7 +2,7 @@
 
 Status: Done
 Issue:
-PR: https://github.com/SigNoz/signoz-mcp-server/pulls?q=is%3Apr+head%3Afeat%2Fhttp-mcp-setup-page
+PR: https://github.com/SigNoz/signoz-mcp-server/pull/526
 
 ## Context
 
@@ -48,8 +48,9 @@ for Testing, locally rendered responses passed regional navigation and CLI
 command checks. Keyboard navigation, URL selection, light and dark layouts and
 axe-core checks passed at 320, 390, 728 and 1100 pixels.
 
-The race-enabled Go suite, guardrails, protocol checks and all 12 conformance
-scenarios passed. The checks covered both MCP protocol eras over HTTP and stdio.
+`make ci` passed with Go 1.26.11, including all 12 conformance scenarios and
+21 browser tests. A local merge with the other publishing changes passed the
+HTTP and stdio protocol matrices, server-card tests and wire catalog checks.
 
 ## Outcome
 
