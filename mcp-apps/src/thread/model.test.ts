@@ -214,6 +214,26 @@ test("tools a model called at once are listed as they started, and a span named 
 	]);
 });
 
+test("model calls that overlap are listed with their tools in the order everything started", () => {
+	const search = call("c1", "search", { q: "a" });
+	const view = draw([
+		span({ id: "a", name: "chat planner", at: 0, took: 300, attributes: llm(1, 1), input: [message("user", text("go"))], output: [output("tool_call", search, call("c9", "never_ran", {}))] }),
+		span({ id: "b", name: "chat critic", at: 10, took: 20, attributes: llm(1, 1), input: [message("user", text("go"))], output: [output("tool_call", call("c2", "fetch", {}))] }),
+		span({ id: "fetch", name: "execute_tool fetch", at: 40, took: 5, attributes: { "gen_ai.tool.name": "fetch" }, input: [message("assistant", call("c2", "fetch", {}))], output: [message("tool", answer("c2", "ok"))] }),
+		span({ id: "search", name: "execute_tool search", at: 100, took: 5, attributes: { "gen_ai.tool.name": "search" }, input: [message("assistant", search)], output: [message("tool", answer("c1", "ok"))] }),
+	]);
+
+	const steps = workSteps(view, view.turns[0], "en-US");
+	assert.deepEqual(steps.map((step) => [step.name, offsetWords(step.offset, "en-US")]), [
+		["chat planner", "+0"],
+		["chat critic", "+10 ms"],
+		["fetch", "+40 ms"],
+		["search", "+100 ms"],
+		// A call no span ran has no time: it stays after the call it followed.
+		["never_ran", ""],
+	]);
+});
+
 test("without the trace's start, steps show no offsets and the work no duration; a failed model step is said in words", () => {
 	const spans = [
 		span({ id: "a", name: "chat", at: 0, took: 10, attributes: llm(1, 1), input: [message("user", text("go"))], output: [output("tool_call", call("c1", "search", {}))], error: "rate limited" }),

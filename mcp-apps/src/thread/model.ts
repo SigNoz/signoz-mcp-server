@@ -1080,9 +1080,7 @@ export function workSteps(thread: Thread, turn: Turn, locale?: string): Step[] {
 			// A step cut short or filtered says so on its row, as a reply does under its bubble.
 			const stopped = card.output.flatMap((message) => finishWarning(message) ?? []);
 			steps.push({ ...base, kind: "model", facts: [...cardFacts(card, locale), ...finishFacts(card)], parts: outputParts.filter((part) => part.kind !== "call"), context: contextOf(card, locale), notes: [...base.notes, ...stopped] });
-			// Tools a model called at once start in their own order; a call with no span keeps its place after them.
-			const called = outputParts.filter((part): part is CallPart => part.kind === "call").map((part) => stepOfCall(thread, part, from, locale));
-			steps.push(...called.filter((step) => step.offset !== null).sort((a, b) => (a.offset ?? 0) - (b.offset ?? 0)), ...called.filter((step) => step.offset === null));
+			steps.push(...outputParts.filter((part): part is CallPart => part.kind === "call").map((part) => stepOfCall(thread, part, from, locale)));
 			continue;
 		}
 		if (card.kind === "tool") {
@@ -1095,7 +1093,14 @@ export function workSteps(thread: Thread, turn: Turn, locale?: string): Step[] {
 		}
 		steps.push({ ...base, kind: card.kind === "agent" ? "agent" : "span", facts: cardFacts(card, locale), messages: [...card.repeated, ...card.input, ...card.output] });
 	}
-	return steps;
+	// The rail reads in time order: tools called at once, and model calls that overlap, are listed as they
+	// started. A step with no time (a call no span ran) stays after the step it followed.
+	let latest = Number.NEGATIVE_INFINITY;
+	const timed = steps.map((step) => {
+		latest = step.offset ?? latest;
+		return { step, at: latest };
+	});
+	return timed.sort((a, b) => a.at - b.at).map(({ step }) => step);
 }
 
 /** A tool as the work's one-line summary names it: done, failed, or with no result recorded. */
