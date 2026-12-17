@@ -330,7 +330,10 @@ def test_entry_spans_count_each_request_once(mcp_client: MCPClient, test_id: str
 
     assert count(caller, ENTRY_SPANS) == calls, "the caller's root span is its entry span"
     assert count(caller, "kind_string = 'Server'") == 2 * calls, "server spans count each request twice"
+    assert count(caller, "isRoot = true") == calls, "each trace starts at the caller"
+    assert count(caller, "isEntryPoint = true") == 0, "the caller's root and nested work must stay out of this count"
     assert count(callee, "isRoot = true") == 0, "a span under a remote parent is an entry point, not a root"
+    assert count(callee, "isEntryPoint = true") == calls, "each call enters the callee under a remote parent"
 
     # The all-span count's note names the filter whose count above is the request count.
     args = {"searchContext": "request count", "service": caller, "aggregations": "count()", "timeRange": "1h"}

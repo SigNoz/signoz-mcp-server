@@ -259,7 +259,7 @@
                 ]
               },
               "groupBy": {
-                "description": "Field names to group results by, as an array or a comma-separated string (e.g. [\"service.name\", \"name\"] or 'service.name, name'). Leave empty for a single aggregate value. For values over time, use requestType time_series; grouping by timestamp fails. Client spans to different services can share a span name: to compare the services a caller calls, group by a destination attribute such as server.address; signoz_get_field_keys lists the attributes spans carry.",
+                "description": "Field names to group results by, as an array or a comma-separated string (e.g. [\"service.name\", \"name\"] or 'service.name, name'). Leave empty for a single aggregate value. For traces, keep isRoot and isEntryPoint out of groupBy. Compare roots and non-root service entries over the same time range in separate queries with filters 'isRoot = true' and 'isEntryPoint = true'. For all non-root spans, use parent_span_id != ''. For values over time, use requestType time_series. Grouping by timestamp fails. Client spans to different services can share a span name: to compare the services a caller calls, group by a destination attribute such as server.address; signoz_get_field_keys lists the attributes spans carry.",
                 "items": {
                   "type": "string"
                 },
@@ -5899,7 +5899,7 @@
           "inputSchema": {
             "properties": {
               "query": {
-                "description": "The complete query_range request; apart from the result bounds below it reaches SigNoz verbatim and SigNoz validates it. start and end are required. requestType has no default: use raw, trace, time_series, or scalar. For predictable bounds, supply a positive spec.limit and non-empty spec.order (not dashboard orderBy) on every builder_formula and on each builder_query no formula references; the server inserts signal-aware defaults when they are omitted. Missing or zero standalone and formula-result limits normalize to 100. A builder_query a formula references gets no inserted limit or order, because SigNoz applies its limit before the formula runs; leave its limit unset.",
+                "description": "The complete query_range request; apart from the result bounds below it reaches SigNoz verbatim and SigNoz validates it. start and end are required. requestType has no default: use raw, trace, time_series, or scalar. For traces, keep isRoot and isEntryPoint out of spec.groupBy. To compare roots with non-root service entries, set spec.filter.expression to isRoot = true in one query and isEntryPoint = true in another. For predictable bounds, supply a positive spec.limit and non-empty spec.order (not dashboard orderBy) on every builder_formula and on each builder_query no formula references; the server inserts signal-aware defaults when they are omitted. Missing or zero standalone and formula-result limits normalize to 100. A builder_query a formula references gets no inserted limit or order, because SigNoz applies its limit before the formula runs; leave its limit unset.",
                 "properties": {
                   "compositeQuery": {
                     "description": "The queries to execute together; at least one is required and formulas may reference the others by name.",
@@ -8645,7 +8645,7 @@
             "properties": {
               "queryArguments": {
                 "additionalProperties": {},
-                "description": "Arguments for the tool named in queryTool, written as for a direct call to it. requestType defaults to time_series here, which draws lines over time; set it to scalar for one total, or with groupBy one bar per group. Scalar signoz_query_metrics calls require reduceTo. For a counter total, use timeAggregation increase and reduceTo sum. For signoz_execute_builder_query set query.requestType to time_series or scalar. With groupBy, set limit to 10 or fewer, because each group is one line or bar. Example for signoz_aggregate_traces: {\"aggregations\": \"p99(duration_nano)\", \"groupBy\": \"service.name\", \"filter\": \"isEntryPoint = true OR isRoot = true\", \"timeRange\": \"6h\", \"limit\": 5}.",
+                "description": "Arguments for the tool named in queryTool, written as for a direct call to it. requestType defaults to time_series here, which draws lines over time; set it to scalar for one total, or with groupBy one bar per group. Scalar signoz_query_metrics calls require reduceTo. For a counter total, use timeAggregation increase and reduceTo sum. For signoz_execute_builder_query set query.requestType to time_series or scalar. With groupBy, set limit to 10 or fewer, because each group is one line or bar. For traces, keep isRoot and isEntryPoint out of groupBy. Compare roots and non-root service entries over the same time range in separate queries with filters 'isRoot = true' and 'isEntryPoint = true'. For all non-root spans, use parent_span_id != ''. Example for signoz_aggregate_traces: {\"aggregations\": \"p99(duration_nano)\", \"groupBy\": \"service.name\", \"filter\": \"isEntryPoint = true OR isRoot = true\", \"timeRange\": \"6h\", \"limit\": 5}.",
                 "type": "object"
               },
               "queryTool": {
