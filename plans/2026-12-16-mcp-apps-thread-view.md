@@ -178,6 +178,50 @@ renders text as markdown and does not fold replayed history.
   view reads for a span's error mark and text.
 - Both were reviewed in a fourth round with GPT 6.3 Astra, with no findings.
 
+### 2026-12-17 — the view reads as a chat
+
+The owner asked for the page to look like a real chat. The first drawing read as a span
+inspector: eight stat tiles before any message, "TURN 1" headings, the reply inside an "LLM call"
+card with an "Output" badge and a finish-reason chip, and the replay and moved-result lines
+above the reply. Layout ideas were read from Langfuse (`ChatMessages/`, `IOPreview/`,
+`ToolCallInvocationsView.tsx`) and Mastra's removed thread view; nothing was copied, no
+markdown, no icon library.
+
+- Decision: a chat transcript that carries the observability data as marginalia. A header with
+  the agent's initials in a CSS circle and its name (`persona`: the first agent span's
+  `gen_ai.agent.name`, else the service, else the old title), the trace and start time under it,
+  and the totals as one wrapping strip (`totalsRows` unchanged). A time divider per turn
+  (`turnClock`: the trace start plus the turn's earliest span, the tool spans drawn on its calls
+  included), with "Turn N, time" as a visually hidden heading. User messages are right bubbles
+  tinted with the host accent, a named sender's name above; system and developer messages are
+  closed centred pills ("System prompt"). Every bubble starts with a visually hidden "User:" or
+  "Assistant:".
+- The work between prompt and reply is one line in the agent's column (`workSummary`,
+  `workWords`): "Worked for 6.66 s" and each tool with a text mark (✓ done, ✕ failed, with the
+  words visually hidden). It opens onto a rail (`workSteps`): one row per model call, each tool it
+  called at the tool span's start, and each other span, with a dot by kind (a square, red dot for
+  a failed step), the offset from the turn's start, duration, model, tokens, cost, and the error.
+  A model step's own words are a small agent bubble on the rail; a tool step keeps its arguments
+  and result behind "Arguments and result", open on a failed step; a model step's replayed and
+  moved-result input sits behind "Input". The work is closed when all went well and open when a
+  step failed or no reply follows (the rule before, plus the failure).
+- The reply is a left bubble beside the avatar with a receipt under it (`replyReceipt`: model,
+  "answered in", tokens, cost); a finish reason shows only when its tone is a warning or an error
+  (`finishWarning`); its replayed input is behind "Context sent with this reply" under the
+  receipt. The avatar marks the first agent row of a turn.
+- States: a thread with no messages on any span (`silentThread`) says so once in the agent's
+  column and opens the rail, whose rows then do not each repeat the no-messages note (an agent
+  span's row never does); a tool span that ended without an error counts as done. A turn with
+  no prompt or no reply draws no empty bubble. Waiting shows typing dots with "Reading the
+  conversation…" for assistive tech, static under reduced motion. When more follows, the note
+  moves to the end of the transcript (`endNote`, `notesAbove`). The error, empty, unsupported,
+  late, cancelled, and fault states keep their words and roles.
+- Departures from the owner's sketch: the receipt says "answered in 1.2 s" rather than a bare
+  duration; the dot for a failed step is square as well as red; offsets of 0 read "+0".
+- Colours are thread-local (`--thread-*`), mixed from the host's accent and surface with
+  `color-mix()` or set with `light-dark()`; red only for errors. `layTurns`, `linkCalls`,
+  `readCards`, and the parsing are unchanged; the helpers only read the built thread.
+
 ## Reference Links
 
 - SigNoz/signoz at `9a3653e19e7acd6c6ed9a2281560e078f86a2ea7` (v0.154.0, `SIGNOZ_SPEC_REF`):

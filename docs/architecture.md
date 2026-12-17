@@ -401,8 +401,8 @@ gives up spans from the end. When the spans do not all fit, it asks SigNoz again
 only the ones kept (`shortThreadCursor`, shared with `signoz_get_trace_details`), so the
 `nextCall` it names, `signoz_get_trace_details` with `view: "thread"`, starts at the first span
 left out. The view (`mcp-apps/src/thread/model.ts`) lays the conversation out by turn, folds the
-conversation an LLM call sends again, and draws each tool call with its result; it draws message
-text as text only and loads no part.
+conversation an LLM call sends again, and draws each tool call with its result, as a chat with the
+agent's work on a timeline rail; it draws message text as text only and loads no part.
 
 `signoz_query_dashboard_panel` (`internal/handler/tools/panels.go`) runs one panel of a saved
 dashboard for any client, and links the chart view so a host with MCP Apps draws it.
