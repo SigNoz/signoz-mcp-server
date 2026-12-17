@@ -402,15 +402,25 @@ details > summary:focus-visible,
 	display: none;
 }
 
-/* A turned triangle as text, so the disclosure reads open or closed without color. */
+/* A chevron drawn with borders, so it is the same size in every font, and turned when open. */
+.work > summary {
+	cursor: pointer;
+}
+
 .work > summary::before {
-	content: "▸";
-	display: inline-block;
-	width: 10px;
+	content: "";
+	flex: none;
+	width: 6px;
+	height: 6px;
+	margin: 0 2px 0 0;
+	border-right: 1.5px solid currentColor;
+	border-bottom: 1.5px solid currentColor;
+	transform: rotate(-45deg);
 }
 
 .work[open] > summary::before {
-	content: "▾";
+	margin: 0 1px 3px 1px;
+	transform: rotate(45deg);
 }
 
 .work.failed > summary {
