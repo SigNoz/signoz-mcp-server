@@ -413,6 +413,11 @@ models over HTTP and stdio:
 | `2025-11-25` | Legacy clients use `initialize`, then `notifications/initialized`, before ordinary requests. |
 | `2026-07-28` | Clients may call `server/discover`, then send direct requests carrying protocol and client capabilities in per-request `_meta`; no initialize handshake is required. |
 
+Clients can display the title, description, documentation link and icons from
+`serverInfo` in `initialize` or `_meta["io.modelcontextprotocol/serverInfo"]` in
+`server/discover`. These fields come from [server.json](server.json). The server
+name remains `SigNozMCP` and the version identifies the running build.
+
 The HTTP `/mcp` endpoint is stateless and sessionless. MCP messages use JSON
 `POST` requests and successful responses use `application/json`; the server does
 not issue or require `Mcp-Session-Id`. `GET /mcp` and `DELETE /mcp` return
