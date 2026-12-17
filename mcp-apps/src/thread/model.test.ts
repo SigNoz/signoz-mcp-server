@@ -157,6 +157,29 @@ test("a tool span SigNoz could not read in full is one step on its call, with th
 	assert.deepEqual(workSummary(view, view.turns[0], steps).tools.map((tool) => tool.state), ["failed"]);
 });
 
+test("a tool span with a warning stays a card when its call is not a model call's, so has no row of its own", () => {
+	const lookup = call("c1", "lookup_order", { order_id: "o1" });
+	const tool = span({ id: "t", name: "execute_tool lookup_order", at: 10, took: 5, attributes: { "gen_ai.tool.name": "lookup_order" }, input: [message("assistant", { type: "tool_call", id: "c1", name: "lookup_order" })], output: [message("tool", answer("c1", "shipped"))], warnings: ["gen_ai.tool.call.result: not JSON"] });
+	const warned = ["SigNoz could not read all of this span's messages: gen_ai.tool.call.result: not JSON"];
+	// The agent span records the call; no model call of the page does.
+	const inAgent = draw([span({ id: "agent", name: "invoke_agent", at: 0, took: 50, attributes: { "gen_ai.agent.name": "support-agent" }, input: [message("user", text("Where is my order?"))], output: [message("assistant", lookup)] }), tool]);
+	assert.equal(byId(inAgent, "t").merged, false);
+	assert.deepEqual(workSteps(inAgent, inAgent.turns[0], "en-US").find((step) => step.kind === "tool")?.notes, warned);
+	// Without a warning the span is drawn on the agent's call, as before, and the call takes the arguments only the span recorded.
+	const calm = draw([span({ id: "agent", name: "invoke_agent", at: 0, took: 50, attributes: { "gen_ai.agent.name": "support-agent" }, input: [message("user", text("Where is my order?"))], output: [message("assistant", { type: "tool_call", id: "c1", name: "lookup_order" })] }), span({ id: "t", name: "execute_tool lookup_order", at: 10, took: 5, attributes: { "gen_ai.tool.name": "lookup_order" }, input: [message("assistant", lookup)], output: [message("tool", answer("c1", "shipped"))] })]);
+	assert.equal(byId(calm, "t").merged, true);
+	assert.equal((partsOf(byId(calm, "agent").output)[0] as CallPart).args?.text.includes("o1"), true, "arguments recorded only on the tool span show on the call");
+});
+
+test("a failed tool and a failed model step are counted together in words", () => {
+	const view = draw([
+		span({ id: "a", name: "chat", at: 0, took: 10, attributes: llm(1, 1), input: [message("user", text("go"))], output: [output("tool_call", call("c1", "search", {}))], error: "rate limited" }),
+		span({ id: "t", name: "execute_tool search", at: 10, took: 5, attributes: { "gen_ai.tool.name": "search" }, input: [message("assistant", call("c1", "search", {}))], output: [message("tool", answer("c1", "no"))], error: "timeout" }),
+	]);
+	const steps = workSteps(view, view.turns[0], "en-US");
+	assert.equal(workWords(workSummary(view, view.turns[0], steps), "en-US"), "Worked for 15 ms, 2 steps failed");
+});
+
 test("a turn's time counts its own spans, not the tools of a turn its input sends again", () => {
 	// A changed system message keeps the second input from folding, so it holds the first turn's call again.
 	const lookup = call("c1", "lookup_order", { order_id: "o1" });

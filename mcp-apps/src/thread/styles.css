@@ -292,6 +292,8 @@
 	padding: 2px 12px;
 	cursor: pointer;
 	text-align: center;
+	/* A sender's name is text from the trace: it wraps, however long. */
+	overflow-wrap: anywhere;
 }
 
 .pill-body {

@@ -222,8 +222,11 @@ markdown, no icon library.
   `color-mix()` or set with `light-dark()`; red only for errors. `layTurns`, `readCards`, and
   the parsing are unchanged; the helpers only read the built thread.
 - From review of the chat layout (GPT 6.3 Astra): a tool span with formatter warnings is drawn
-  on its call again, and the rail's step carries its notes. Kept as a card it made a second row
-  for one run, so this replaces the bot-finding decision above. A turn's time counts only the
+  on its call when a model call made that call, and the rail's step carries its notes. Kept as
+  a card it made a second row for one run. Where the call is recorded only in an agent span or
+  an input, which have no row, the span stays a card, as the bot-finding decision above had it.
+  A call takes the arguments only its tool span recorded. The work line counts every failed
+  step in words when one of them is not a tool. A pill's sender name wraps. A turn's time counts only the
   calls its own spans made, not calls an unfolded input sends again. Tools a model called at
   once are listed as they started. A tool's row names its span when the name says more than
   "execute_tool name", and says "server tool". A span-backed tool step with no result is done,

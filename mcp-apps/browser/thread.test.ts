@@ -234,14 +234,15 @@ test("a long unbroken sender name, role, or part type wraps inside the frame, in
 	const asked = { role: "user", name: long, parts: [text("hi"), { type: long, value: 1 }] };
 	const odd = result({
 		spans: [
-			span({ id: "a", name: "chat", at: 0, took: 10, attributes: llm(1, 1), input: [asked], output: [output("stop", text("hello"))] }),
-			span({ id: "b", name: "chat", at: 20, took: 10, attributes: llm(1, 1), input: [asked, message("assistant", text("hello")), { role: long, parts: [text("more")] }], output: [output("stop", text("ok"))] }),
+			span({ id: "a", name: "chat", at: 0, took: 10, attributes: llm(1, 1), input: [{ role: "system", name: long, parts: [text("Be brief.")] }, asked], output: [output("stop", text("hello"))] }),
+			span({ id: "b", name: "chat", at: 20, took: 10, attributes: llm(1, 1), input: [{ role: "system", name: long, parts: [text("Be brief.")] }, asked, message("assistant", text("hello")), { role: long, parts: [text("more")] }], output: [output("stop", text("ok"))] }),
 		],
 	}) as Record<string, unknown>;
 	await inEachFrame(async (frame, label) => {
 		const shown = await draw(threadIn(frame), { input, result: odd });
 		await shown.frame.waitForSelector(".reply");
 		assert.deepEqual(await texts(shown.frame, ".row.user .sender"), [long], label);
+		assert.ok((await texts(shown.frame, ".pill > summary"))[0].includes(long), label);
 		for (const context of await shown.frame.$$(".context > summary")) {
 			await context.click();
 		}

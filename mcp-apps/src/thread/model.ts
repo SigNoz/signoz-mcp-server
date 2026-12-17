@@ -543,6 +543,8 @@ function linkCalls(cards: Card[]): void {
 	const recorded = new Map<string, CallPart[]>();
 	// A call sent again, folded or not, with the call it repeats.
 	const replays: [CallPart, CallPart][] = [];
+	// Calls a model call made. Each is a row of the turn's work, which has a place for its span's notes.
+	const byModel = new Set<CallPart>();
 	for (const card of cards) {
 		const asked = partsOf(card.input);
 		const answered = partsOf(card.output);
@@ -556,9 +558,13 @@ function linkCalls(cards: Card[]): void {
 		}
 		const only = asked.length === 1 && asked[0].kind === "call" && asked[0].id !== "" ? asked[0] : null;
 		const ran = only ? recorded.get(callKey(only.id, only.server))?.at(-1) : undefined;
-		if (card.kind === "tool" && only && ran && ran.name === only.name && card.repeated.length === 0 && answered.every((part) => part.kind === "result" && part.id === only.id && part.server === only.server)) {
+		// A span with notes of its own is drawn on its call only where the call's row can show them: a call recorded in an agent span or an input has no row.
+		const placed = ran !== undefined && (byModel.has(ran) || (card.warnings.length === 0 && card.unread === 0));
+		if (card.kind === "tool" && placed && only && ran && ran.name === only.name && card.repeated.length === 0 && answered.every((part) => part.kind === "result" && part.id === only.id && part.server === only.server)) {
 			card.merged = true;
 			ran.ran = { card: card.index, name: card.name, duration: card.duration, error: card.error, statusMessage: card.statusMessage };
+			// The span may be the only place the arguments were recorded.
+			ran.args ??= only.args;
 			const first = answered[0];
 			if (first?.kind === "result" && ran.result === null) {
 				ran.result = first.result;
@@ -604,6 +610,9 @@ function linkCalls(cards: Card[]): void {
 		for (const part of answered) {
 			if (part.kind === "call" && part.id !== "") {
 				record(callKey(part.id, part.server), part);
+				if (card.kind === "llm") {
+					byModel.add(part);
+				}
 			} else if (part.kind === "result" && part.id !== "") {
 				answer(part);
 			}
@@ -1106,7 +1115,7 @@ export interface WorkSummary {
 	/** Model calls among the steps. */
 	models: number;
 	failed: number;
-	/** Failed steps that are not tools: the line names them in words, since no tool mark shows them. */
+	/** Failed steps that are not tools: no tool mark shows them, so the line then counts every failed step in words. */
 	failedOther: number;
 	/** The work starts open when a step failed or when no reply follows it. */
 	open: boolean;
@@ -1140,7 +1149,7 @@ export function workSummary(thread: Thread, turn: Turn, steps: Step[]): WorkSumm
 export function workWords(summary: WorkSummary, locale?: string): string {
 	const time = summary.worked === null ? "Worked" : `Worked for ${formatDuration(summary.worked, locale)}`;
 	const what = summary.tools.length === 0 && summary.models > 0 ? `: ${plural(summary.models, "model call", "model calls", locale)}` : "";
-	return `${time}${what}${summary.failedOther > 0 ? `, ${plural(summary.failedOther, "step", "steps", locale)} failed` : ""}`;
+	return `${time}${what}${summary.failedOther > 0 ? `, ${plural(summary.failed, "step", "steps", locale)} failed` : ""}`;
 }
 
 /** A step's offset from the start of its turn, as the rail shows it: "+1.9 s". */
