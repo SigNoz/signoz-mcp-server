@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { MAX_TEXT_LENGTH, NO_AI_SPANS, NO_MESSAGES_NOTE, buildView, cardFacts, cardNotes, contextOf, endNote, finishWarning, initials, notesAbove, offsetWords, pendingTitle, persona, pillLabel, replyReceipt, silentThread, speaker, textOf, totalsRows, turnClock, workLabel, workSteps, workSummary, workWords } from "./model.ts";
+import { MAX_TEXT_LENGTH, NO_AI_SPANS, NO_MESSAGES_NOTE, buildView, cardFacts, cardNotes, contextOf, endNote, finishWarning, initials, notesAbove, offsetWords, pendingTitle, persona, pillLabel, replyReceipt, silentThread, speaker, textOf, totalsRows, turnClock, workSteps, workSummary, workWords } from "./model.ts";
 import type { CallPart, Card, Message, Part, ResultPart, Thread, View } from "./model.ts";
 import { LONG_ANSWER, T0, TRACE, answer, call, conversation, llm, message, midway, output, result, silent, span, summary, text, unanswered } from "./fixtures.ts";
 
@@ -47,7 +47,6 @@ test("a conversation reads by turn: the prompt, the work behind a summary, and t
 		["agent", "llm1", "llm2"],
 	);
 	assert.equal(first.answer?.id, "llm3");
-	assert.equal(workLabel(first.work), "Work: 2 model calls, 2 tool calls, 1 agent span, 1 error");
 	assert.deepEqual(words(second.prompt), ["User: Please try again now."]);
 	assert.deepEqual(second.work, []);
 	assert.equal(second.answer?.id, "llm4");
@@ -125,7 +124,12 @@ test("a tool span with no call drawn before it is a card of its own, its call an
 	assert.equal((partsOf(card.output)[0] as ResultPart).shownWithCall, true);
 	assert.deepEqual(view.turns[0].work.map((each) => each.id), ["t"]);
 	assert.equal(view.turns[0].answer, null);
-	assert.equal(workLabel(view.turns[0].work), "Work: 1 tool call");
+	// The span is the run: its step counts as done though no call names it.
+	const steps = workSteps(view, view.turns[0], "en-US");
+	assert.deepEqual(workSummary(view, view.turns[0], steps).tools.map((tool) => [tool.name, tool.state]), [["search", "done"]]);
+	// With no result recorded either: the span still ran.
+	const bare = draw([span({ id: "t", name: "execute_tool search", at: 0, took: 5, attributes: { "gen_ai.tool.name": "search" }, input: [message("assistant", call("c1", "search", { q: "x" }))] })]);
+	assert.deepEqual(workSummary(bare, bare.turns[0], workSteps(bare, bare.turns[0], "en-US")).tools.map((tool) => tool.state), ["done"]);
 });
 
 test("a tool span whose call has no id shows its own result under the call", () => {
@@ -138,18 +142,68 @@ test("a tool span whose call has no id shows its own result under the call", () 
 	assert.equal((partsOf(card.output)[0] as ResultPart).shownWithCall, true);
 });
 
-test("a tool span SigNoz could not read in full stays a card, so its warning is shown", () => {
+test("a tool span SigNoz could not read in full is one step on its call, with the warning", () => {
 	const lookup = call("c1", "lookup_order", { order_id: "o1" });
 	const view = draw([
 		span({ id: "a", name: "chat", at: 0, took: 10, attributes: llm(1, 1), input: [message("user", text("Where is my order?"))], output: [output("tool_call", lookup)] }),
-		span({ id: "t", name: "execute_tool lookup_order", at: 10, took: 5, attributes: { "gen_ai.tool.name": "lookup_order" }, input: [message("assistant", lookup)], output: [message("tool", answer("c1", "shipped"))], warnings: ["gen_ai.tool.call.result: not JSON"] }),
+		span({ id: "t", name: "execute_tool lookup_order", at: 10, took: 5, attributes: { "gen_ai.tool.name": "lookup_order" }, input: [message("assistant", lookup)], output: [message("tool", answer("c1", "shipped"))], error: "bad gateway", warnings: ["gen_ai.tool.call.result: not JSON"] }),
 	]);
 
-	assert.equal(byId(view, "t").merged, false);
-	assert.deepEqual(view.turns[0].work.map((each) => each.id), ["a", "t"]);
-	assert.deepEqual(cardNotes(byId(view, "t")), ["SigNoz could not read all of this span's messages: gen_ai.tool.call.result: not JSON"]);
-	// The model's call still shows the result.
-	assert.equal((partsOf(byId(view, "a").output)[0] as CallPart).result?.content.text, "shipped");
+	const steps = workSteps(view, view.turns[0], "en-US");
+	// One row for the one run: failed, with its result and what SigNoz could not read.
+	assert.deepEqual(steps.map((step) => [step.kind, step.name, step.failed]), [["model", "chat", false], ["tool", "lookup_order", true]]);
+	assert.equal(steps[1].call?.result?.content.text, "shipped");
+	assert.deepEqual(steps[1].notes, ["SigNoz could not read all of this span's messages: gen_ai.tool.call.result: not JSON"]);
+	assert.deepEqual(workSummary(view, view.turns[0], steps).tools.map((tool) => tool.state), ["failed"]);
+});
+
+test("a turn's time counts its own spans, not the tools of a turn its input sends again", () => {
+	// A changed system message keeps the second input from folding, so it holds the first turn's call again.
+	const lookup = call("c1", "lookup_order", { order_id: "o1" });
+	const ask = message("user", text("Where is my order?"));
+	const view = draw([
+		span({ id: "a", name: "chat", at: 0, took: 10, attributes: llm(1, 1), input: [message("system", text("It is 10:00.")), ask], output: [output("tool_call", lookup)] }),
+		span({ id: "t", name: "execute_tool lookup_order", at: 10, took: 5, attributes: { "gen_ai.tool.name": "lookup_order" }, input: [message("assistant", lookup)], output: [message("tool", answer("c1", "shipped"))] }),
+		span({ id: "b", name: "chat", at: 20, took: 10, attributes: llm(1, 1), input: [message("system", text("It is 10:00.")), ask, message("assistant", lookup), message("tool", answer("c1", "shipped"))], output: [output("stop", text("It has shipped."))] }),
+		span({ id: "c", name: "chat", at: 5000, took: 200, attributes: llm(1, 1), input: [message("system", text("It is 10:05.")), ask, message("assistant", lookup), message("tool", answer("c1", "shipped")), message("assistant", text("It has shipped.")), message("user", text("Thanks. When will it arrive?"))], output: [output("stop", text("Tomorrow."))] }),
+	]);
+
+	assert.equal(view.turns.length, 2);
+	assert.equal(turnClock(view, view.turns[1]), (T0 + 5000) / 1000);
+});
+
+test("tools a model called at once are listed as they started, and a span named for more than its tool says so", () => {
+	const slow = call("c1", "search", { q: "a" });
+	const fast = call("c2", "fetch", { url: "b" });
+	const tool = (id: string, name: string, at: number, asked: Record<string, unknown>, callId: string) =>
+		span({ id, name, at, took: 5, attributes: { "gen_ai.tool.name": id }, input: [message("assistant", asked)], output: [message("tool", answer(callId, "ok"))] });
+	const view = draw([
+		span({ id: "a", name: "chat", at: 0, took: 10, attributes: llm(1, 1), input: [message("user", text("go"))], output: [output("tool_call", slow, fast)] }),
+		tool("fetch", "execute_tool fetch", 15, fast, "c2"),
+		tool("search", "web.search attempt 2", 50, slow, "c1"),
+		span({ id: "b", name: "chat", at: 80, took: 10, attributes: llm(1, 1), input: [message("user", text("go")), message("assistant", slow, fast), message("tool", answer("c1", "ok"), answer("c2", "ok"))], output: [output("stop", text("Done."))] }),
+	]);
+
+	const steps = workSteps(view, view.turns[0], "en-US");
+	assert.deepEqual(steps.slice(1).map((step) => [step.name, offsetWords(step.offset, "en-US"), step.facts]), [
+		["fetch", "+15 ms", ["5 ms"]],
+		["search", "+50 ms", ["span web.search attempt 2", "5 ms"]],
+	]);
+});
+
+test("without the trace's start, steps show no offsets and the work no duration; a failed model step is said in words", () => {
+	const spans = [
+		span({ id: "a", name: "chat", at: 0, took: 10, attributes: llm(1, 1), input: [message("user", text("go"))], output: [output("tool_call", call("c1", "search", {}))], error: "rate limited" }),
+		span({ id: "b", name: "chat", at: 20, took: 10, attributes: llm(1, 1), input: [message("user", text("go")), message("assistant", call("c1", "search", {}))], output: [output("stop", text("Done."))] }),
+	];
+	const view = thread(buildView({ traceId: TRACE }, result({ spans, summary: { ...summary(), startTimestampMillis: undefined } })));
+
+	const steps = workSteps(view, view.turns[0], "en-US");
+	assert.deepEqual(steps.map((step) => step.offset), [null, null]);
+	const summed = workSummary(view, view.turns[0], steps);
+	assert.equal(workWords(summed, "en-US"), "Worked, 1 step failed");
+	// The model asked for a tool no span ran and nothing answered: not known, not done.
+	assert.deepEqual(summed.tools.map((tool) => tool.state), ["unknown"]);
 });
 
 test("a call without an id takes no result outside a tool span", () => {

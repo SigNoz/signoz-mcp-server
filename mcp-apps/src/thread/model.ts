@@ -556,9 +556,7 @@ function linkCalls(cards: Card[]): void {
 		}
 		const only = asked.length === 1 && asked[0].kind === "call" && asked[0].id !== "" ? asked[0] : null;
 		const ran = only ? recorded.get(callKey(only.id, only.server))?.at(-1) : undefined;
-		// A span with something to say of its own messages stays a card: a call has no place for its notes.
-		const quiet = card.warnings.length === 0 && card.unread === 0;
-		if (card.kind === "tool" && quiet && only && ran && ran.name === only.name && card.repeated.length === 0 && answered.every((part) => part.kind === "result" && part.id === only.id && part.server === only.server)) {
+		if (card.kind === "tool" && only && ran && ran.name === only.name && card.repeated.length === 0 && answered.every((part) => part.kind === "result" && part.id === only.id && part.server === only.server)) {
 			card.merged = true;
 			ran.ran = { card: card.index, name: card.name, duration: card.duration, error: card.error, statusMessage: card.statusMessage };
 			const first = answered[0];
@@ -791,11 +789,6 @@ export function buildView(input: ToolInput | undefined, result: ToolResult, loca
 	return buildThread(envelope, title, locale);
 }
 
-/** A card's kind in words. */
-export function kindLabel(card: Card): string {
-	return { llm: "LLM call", tool: "Tool call", agent: "Agent", span: "Span" }[card.kind];
-}
-
 /** Tokens as a card or the totals show them: in and out, then the cache and reasoning counts SigNoz has. */
 export function tokenWords(tokens: Tokens, locale?: string): string {
 	const words: string[] = [];
@@ -844,30 +837,6 @@ export function cardFacts(card: Card, locale?: string): string[] {
 		facts.push(costWords(card.cost, locale));
 	}
 	return facts;
-}
-
-/** A card's accessible name: its kind, name, the facts its header shows, and an error. */
-export function cardLabel(card: Card, locale?: string): string {
-	return `${kindLabel(card)} ${card.name}: ${cardFacts(card, locale).join(", ")}${card.error ? ", failed" : ""}`;
-}
-
-/** Tool calls drawn on their calls, as a turn's work counts them. */
-function ranCalls(cards: Card[]): CallPart[] {
-	return cards.flatMap((card) => partsOf(card.output)).filter((part): part is CallPart => part.kind === "call" && part.ran !== null);
-}
-
-/** The label of a turn's work: what it holds, and how many of its spans failed. */
-export function workLabel(work: Card[], locale?: string): string {
-	const ran = ranCalls(work);
-	const counts: [number, string, string][] = [
-		[work.filter((card) => card.kind === "llm").length, "model call", "model calls"],
-		[work.filter((card) => card.kind === "tool").length + ran.length, "tool call", "tool calls"],
-		[work.filter((card) => card.kind === "agent").length, "agent span", "agent spans"],
-		[work.filter((card) => card.kind === "span").length, "other span", "other spans"],
-	];
-	const words = counts.filter(([count]) => count > 0).map(([count, one, many]) => plural(count, one, many, locale));
-	const failed = work.filter((card) => card.error).length + ran.filter((call) => call.ran?.error === true).length;
-	return `Work: ${words.join(", ") || "nothing recorded"}${failed > 0 ? `, ${plural(failed, "error", "errors", locale)}` : ""}`;
 }
 
 /** The totals over the conversation, as label and value pairs. */
@@ -922,11 +891,6 @@ export function cardNotes(card: Card, locale?: string): string[] {
 	return notes;
 }
 
-/** The words of a disclosure that holds messages a card repeats from above. */
-export function repeatedLabel(count: number, locale?: string): string {
-	return `${plural(count, "earlier message", "earlier messages", locale)}, repeated from above`;
-}
-
 /** What a mark says where a tool result was, when the result is drawn with its call. */
 export function movedResultWords(part: ResultPart): string {
 	return `Result of ${part.callName || "the tool call"}: shown with its call.`;
@@ -976,7 +940,8 @@ export function persona(thread: Thread, fallback: string): Persona {
 /** The cards a turn holds, the tool spans drawn on its calls included. */
 function turnCards(thread: Thread, turn: Turn): Card[] {
 	const own = [...turn.work, ...(turn.answer ? [turn.answer] : [])];
-	const ran = own.flatMap((card) => [...card.input, ...card.output].flatMap((message) => message.parts)).flatMap((part) => (part.kind === "call" && part.ran ? [thread.cards[part.ran.card]] : []));
+	// Only calls a card made: a call in its input is the conversation sent again, and its span ran in an earlier turn.
+	const ran = own.flatMap((card) => card.output.flatMap((message) => message.parts)).flatMap((part) => (part.kind === "call" && part.ran ? [thread.cards[part.ran.card]] : []));
 	return [...own, ...ran].filter((card): card is Card => card !== undefined);
 }
 
@@ -1023,6 +988,8 @@ export interface Step {
 	/** What the row says after its name: model, duration, tokens, cost. */
 	facts: string[];
 	failed: boolean;
+	/** Whether a span of the result ran this step: a call with none is only what the model asked for. */
+	ran: boolean;
 	/** The span's status message, shown when it failed. */
 	error: string;
 	/** For a tool step, the call with its arguments and its result, or null. */
@@ -1058,20 +1025,28 @@ export function contextOf(card: Card, locale?: string): Context | null {
 	return { words: words.join(", "), messages };
 }
 
-function stepOfCall(thread: Thread, call: CallPart, turnFrom: number, locale?: string): Step {
+/** A span's name on a tool's row, unless it only repeats the tool's name, as the usual "execute_tool name" does. */
+function spanFacts(spanName: string, toolName: string): string[] {
+	return spanName === "" || spanName === toolName || spanName === `execute_tool ${toolName}` ? [] : [`span ${spanName}`];
+}
+
+function stepOfCall(thread: Thread, call: CallPart, turnFrom: number | null, locale?: string): Step {
 	const ran = call.ran ? thread.cards[call.ran.card] : undefined;
+	const name = call.name || "(no name)";
 	return {
 		kind: "tool",
-		offset: ran ? ran.start - turnFrom : null,
-		name: call.name || "(no name)",
-		facts: call.ran ? [formatDuration(call.ran.duration, locale)] : [],
+		offset: ran && turnFrom !== null ? ran.start - turnFrom : null,
+		name,
+		facts: [...(call.server ? ["server tool"] : []), ...(call.ran ? [...spanFacts(call.ran.name, name), formatDuration(call.ran.duration, locale)] : [])],
 		failed: call.ran?.error === true,
+		ran: call.ran !== null,
 		error: call.ran?.error ? call.ran.statusMessage : "",
 		call,
 		parts: [],
 		messages: [],
 		context: null,
-		notes: [],
+		// The span drawn on this call has no card of its own: what SigNoz could not read of it is said here.
+		notes: ran ? cardNotes(ran, locale).filter((note) => note !== NO_MESSAGES_NOTE) : [],
 	};
 }
 
@@ -1083,30 +1058,30 @@ function stepOfCall(thread: Thread, call: CallPart, turnFrom: number, locale?: s
  * span records messages, the rows do not each say so: the chat says it once.
  */
 export function workSteps(thread: Thread, turn: Turn, locale?: string): Step[] {
-	const from = turnStart(thread, turn) ?? 0;
+	// Without the trace's start no span has a time, so no step has an offset.
+	const from = thread.startMillis === null ? null : turnStart(thread, turn);
 	const silent = silentThread(thread);
 	// An agent span rarely records messages, and a silent thread says it once: neither repeats the note on its row.
 	const notesOf = (card: Card): string[] => cardNotes(card, locale).filter((note) => !((silent || card.kind === "agent") && note === NO_MESSAGES_NOTE));
 	const steps: Step[] = [];
 	for (const card of turn.work) {
-		const base = { offset: card.start - from, name: card.name, failed: card.error, error: card.error ? card.statusMessage : "", call: null, parts: [], messages: [], context: null, notes: notesOf(card) };
+		const base = { offset: from === null ? null : card.start - from, name: card.name, failed: card.error, ran: true, error: card.error ? card.statusMessage : "", call: null, parts: [], messages: [], context: null, notes: notesOf(card) };
 		if (card.kind === "llm") {
 			const outputParts = card.output.flatMap((message) => message.parts);
 			// A step cut short or filtered says so on its row, as a reply does under its bubble.
 			const stopped = card.output.flatMap((message) => finishWarning(message) ?? []);
 			steps.push({ ...base, kind: "model", facts: [...cardFacts(card, locale), ...finishFacts(card)], parts: outputParts.filter((part) => part.kind !== "call"), context: contextOf(card, locale), notes: [...base.notes, ...stopped] });
-			for (const part of outputParts) {
-				if (part.kind === "call") {
-					steps.push(stepOfCall(thread, part, from, locale));
-				}
-			}
+			// Tools a model called at once start in their own order; a call with no span keeps its place after them.
+			const called = outputParts.filter((part): part is CallPart => part.kind === "call").map((part) => stepOfCall(thread, part, from, locale));
+			steps.push(...called.filter((step) => step.offset !== null).sort((a, b) => (a.offset ?? 0) - (b.offset ?? 0)), ...called.filter((step) => step.offset === null));
 			continue;
 		}
 		if (card.kind === "tool") {
 			const calls = card.input.flatMap((message) => message.parts).filter((part): part is CallPart => part.kind === "call");
 			const call = calls.length === 1 ? calls[0] : null;
 			const messages = [...card.repeated, ...card.input, ...card.output].filter((message) => !(call && message.parts.every((part) => part === call || (part.kind === "result" && part.shownWithCall))));
-			steps.push({ ...base, kind: "tool", name: card.toolName || call?.name || card.name, facts: [formatDuration(card.duration, locale)], call, messages });
+			const name = card.toolName || call?.name || card.name;
+			steps.push({ ...base, kind: "tool", name, facts: [...(call?.server ? ["server tool"] : []), ...spanFacts(card.name, name), ...cardFacts(card, locale)], call, messages });
 			continue;
 		}
 		steps.push({ ...base, kind: card.kind === "agent" ? "agent" : "span", facts: cardFacts(card, locale), messages: [...card.repeated, ...card.input, ...card.output] });
@@ -1131,6 +1106,8 @@ export interface WorkSummary {
 	/** Model calls among the steps. */
 	models: number;
 	failed: number;
+	/** Failed steps that are not tools: the line names them in words, since no tool mark shows them. */
+	failedOther: number;
 	/** The work starts open when a step failed or when no reply follows it. */
 	open: boolean;
 }
@@ -1138,7 +1115,7 @@ export interface WorkSummary {
 const MARKS: Record<ToolMark["state"], [string, string]> = { done: ["✓", "done"], failed: ["✕", "failed"], unknown: ["…", "no result recorded"] };
 
 export function workSummary(thread: Thread, turn: Turn, steps: Step[]): WorkSummary {
-	const from = turnStart(thread, turn);
+	const from = thread.startMillis === null ? null : turnStart(thread, turn);
 	let worked: number | null = null;
 	if (from !== null && turn.answer) {
 		worked = Math.max(0, turn.answer.start - from);
@@ -1150,22 +1127,20 @@ export function workSummary(thread: Thread, turn: Turn, steps: Step[]): WorkSumm
 		.filter((step) => step.kind === "tool")
 		.map((step): ToolMark => {
 			// A tool span that ended without an error ran; a call with no span and no result recorded is not known.
-			const ranSpan = step.call === null || step.call.ran !== null;
-			const state = step.failed ? "failed" : step.call?.result || ranSpan ? "done" : "unknown";
+			const state = step.failed ? "failed" : step.call?.result || step.ran ? "done" : "unknown";
 			const [mark, words] = MARKS[state];
 			return { name: step.name, state, mark, words };
 		});
 	const failed = steps.filter((step) => step.failed).length;
-	return { worked, tools, models: steps.filter((step) => step.kind === "model").length, failed, open: failed > 0 || turn.answer === null };
+	const failedOther = steps.filter((step) => step.failed && step.kind !== "tool").length;
+	return { worked, tools, models: steps.filter((step) => step.kind === "model").length, failed, failedOther, open: failed > 0 || turn.answer === null };
 }
 
 /** The words of the work's one-line summary before its tools: how long, and what ran when no tool did. */
 export function workWords(summary: WorkSummary, locale?: string): string {
 	const time = summary.worked === null ? "Worked" : `Worked for ${formatDuration(summary.worked, locale)}`;
-	if (summary.tools.length > 0) {
-		return time;
-	}
-	return summary.models > 0 ? `${time}: ${plural(summary.models, "model call", "model calls", locale)}` : time;
+	const what = summary.tools.length === 0 && summary.models > 0 ? `: ${plural(summary.models, "model call", "model calls", locale)}` : "";
+	return `${time}${what}${summary.failedOther > 0 ? `, ${plural(summary.failedOther, "step", "steps", locale)} failed` : ""}`;
 }
 
 /** A step's offset from the start of its turn, as the rail shows it: "+1.9 s". */
@@ -1210,6 +1185,11 @@ export function finishWarning(message: Message): string | null {
 	const why: Record<string, string> = { length: "it reached its output limit", content_filter: "a content filter stopped it", error: "it ended in an error" };
 	const reason = message.finishReason.toLowerCase();
 	return `The reply stopped early: ${why[reason] ?? reason} (finish reason ${message.finishReason}).`;
+}
+
+/** How a message inside a step ended, when not in an ordinary stop: the warning a reply gives, or the reason as sent. */
+export function finishWords(message: Message): string | null {
+	return finishWarning(message) ?? (message.finishReason && message.tone === "info" ? `Finish reason ${message.finishReason}` : null);
 }
 
 /** Whether no span of the thread records a message: the chat then shows what the agent did instead of a conversation. */

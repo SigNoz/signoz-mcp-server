@@ -229,6 +229,29 @@ test("markup, an image address, and inline data in a message stay words: no imag
 	});
 });
 
+test("a long unbroken sender name, role, or part type wraps inside the frame, in the chat and in an opened context", async () => {
+	const long = "x".repeat(240);
+	const asked = { role: "user", name: long, parts: [text("hi"), { type: long, value: 1 }] };
+	const odd = result({
+		spans: [
+			span({ id: "a", name: "chat", at: 0, took: 10, attributes: llm(1, 1), input: [asked], output: [output("stop", text("hello"))] }),
+			span({ id: "b", name: "chat", at: 20, took: 10, attributes: llm(1, 1), input: [asked, message("assistant", text("hello")), { role: long, parts: [text("more")] }], output: [output("stop", text("ok"))] }),
+		],
+	}) as Record<string, unknown>;
+	await inEachFrame(async (frame, label) => {
+		const shown = await draw(threadIn(frame), { input, result: odd });
+		await shown.frame.waitForSelector(".reply");
+		assert.deepEqual(await texts(shown.frame, ".row.user .sender"), [long], label);
+		for (const context of await shown.frame.$$(".context > summary")) {
+			await context.click();
+		}
+		await shown.frame.waitForSelector(".context[open] .quiet-role");
+		assert.ok((await texts(shown.frame, ".context[open] .quiet-role")).some((role) => role.includes(long)), label);
+		// settle fails the case when the page scrolls sideways.
+		await settle(shown, label);
+	});
+});
+
 test("a failed call, a trace without AI spans, and a result of another shape each say what happened", async () => {
 	await inEachFrame(async (frame, label) => {
 		const failed = await draw(threadIn(frame), { input, result: { isError: true, content: [{ type: "text", text: "SigNoz said no" }] } });

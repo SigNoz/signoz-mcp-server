@@ -167,6 +167,9 @@
 
 .sender {
 	margin: 0 4px 0 0;
+	min-width: 0;
+	max-width: 100%;
+	overflow-wrap: anywhere;
 	color: var(--color-text-secondary);
 	font-size: 11px;
 	line-height: 14px;
@@ -623,6 +626,9 @@ code.step-name,
 .call-kind,
 .quiet-role {
 	margin: 0;
+	/* A role, a sender's name, or a part's type is text from the trace: it wraps, however long. */
+	min-width: 0;
+	overflow-wrap: anywhere;
 	color: var(--color-text-secondary);
 	font-size: 11px;
 	line-height: 16px;

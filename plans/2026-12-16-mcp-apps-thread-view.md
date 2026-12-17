@@ -219,8 +219,22 @@ markdown, no icon library.
 - Departures from the owner's sketch: the receipt says "answered in 1.2 s" rather than a bare
   duration; the dot for a failed step is square as well as red; offsets of 0 read "+0".
 - Colours are thread-local (`--thread-*`), mixed from the host's accent and surface with
-  `color-mix()` or set with `light-dark()`; red only for errors. `layTurns`, `linkCalls`,
-  `readCards`, and the parsing are unchanged; the helpers only read the built thread.
+  `color-mix()` or set with `light-dark()`; red only for errors. `layTurns`, `readCards`, and
+  the parsing are unchanged; the helpers only read the built thread.
+- From review of the chat layout (GPT 6.3 Astra): a tool span with formatter warnings is drawn
+  on its call again, and the rail's step carries its notes. Kept as a card it made a second row
+  for one run, so this replaces the bot-finding decision above. A turn's time counts only the
+  calls its own spans made, not calls an unfolded input sends again. Tools a model called at
+  once are listed as they started. A tool's row names its span when the name says more than
+  "execute_tool name", and says "server tool". A span-backed tool step with no result is done,
+  not unknown. Without the trace's start, steps show no offsets and the work no duration. A
+  failed model or agent step is said in words on the work line. A finish reason this view does
+  not know shows as sent; a model step cut short says so on its row. Long unbroken sender
+  names, roles, and part types wrap. The old drawing's labels (`workLabel`, `cardLabel`,
+  `kindLabel`, `repeatedLabel`) are removed.
+- Declined from that review as rare shapes: a tool span whose call shares a message with text;
+  a model call with several output messages read as one bubble; a host time zone change
+  resetting open disclosures.
 
 ## Reference Links
 

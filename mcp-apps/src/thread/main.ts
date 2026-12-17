@@ -16,7 +16,7 @@ import type { McpUiHostContext } from "@modelcontextprotocol/ext-apps";
 import { formatDuration, formatNumber, formatTimestamp } from "../chart/format.ts";
 import type { Locale } from "../chart/format.ts";
 import { FAULT_LABEL, FAULT_TEXT, guarded, resultWait, stateReadout, watchFaults } from "../shared/fallbacks.ts";
-import { LATE_RESULT, SILENT_NOTE, buildView, cardNotes, contextOf, cutWords, endNote, finishWarning, movedResultWords, notesAbove, offsetWords, pendingTitle, persona, pillLabel, replyReceipt, silentThread, speaker, stepKindWords, totalsRows, turnClock, workSteps, workSummary, workWords } from "./model.ts";
+import { LATE_RESULT, SILENT_NOTE, buildView, cardNotes, contextOf, cutWords, endNote, finishWarning, finishWords, movedResultWords, notesAbove, offsetWords, pendingTitle, persona, pillLabel, replyReceipt, silentThread, speaker, stepKindWords, totalsRows, turnClock, workSteps, workSummary, workWords } from "./model.ts";
 import type { CallPart, Card, Context, Message, Part, Persona, Step, Text, Thread, ToolInput, ToolResult, Turn, WorkSummary } from "./model.ts";
 
 const root = document.getElementById("app") as HTMLElement;
@@ -210,7 +210,7 @@ function whoSays(who: string): HTMLElement {
 /** A system or developer message: a closed pill in the middle of the conversation. */
 function drawPill(message: Message): HTMLElement {
 	const box = el("details", "pill");
-	const summary = el("summary", undefined, pillLabel(message));
+	const summary = el("summary", undefined, message.name ? `${pillLabel(message)} (${message.name})` : pillLabel(message));
 	box.append(summary);
 	const body = el("div", "pill-body");
 	body.append(...message.parts.map(drawPart));
@@ -263,6 +263,10 @@ function drawQuietMessage(message: Message): HTMLElement {
 	const box = el("div", `quiet-message role-${speaker(message).side}`);
 	const who = speaker(message);
 	box.append(el("p", "quiet-role", who.name ? `${who.who} (${who.name})` : who.who), ...message.parts.map(drawPart));
+	const finish = finishWords(message);
+	if (finish) {
+		box.append(el("p", "finish-warning", finish));
+	}
 	return box;
 }
 
