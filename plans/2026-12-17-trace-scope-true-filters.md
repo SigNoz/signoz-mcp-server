@@ -1,8 +1,8 @@
 # Plan: Explain which trace filters accept only true
 
-Status: In Progress
+Status: Done
 Issue: https://github.com/SigNoz/nerve-pod/issues/685
-PR:
+PR: https://github.com/SigNoz/signoz-mcp-server/pull/522
 
 ## Context
 
@@ -30,7 +30,7 @@ A model can construct a filter without reading the guide or using a grouping fie
 
 ## Verification
 
-Compared `433c432` with this change (Go source blob `ab8fec4`) using Go 1.26.11, Claude Code 2.1.351 in safe mode and `claude-haiku-5-5`. Each fresh session loaded the server instructions and one registered tool schema up front. Alternated builds three times per prompt. Each plan took one model turn. No exclusions.
+Compared `433c432` with `3fa5306` using Go 1.26.11, Claude Code 2.1.351 in safe mode and `claude-haiku-5-5`. Each fresh session loaded the server instructions and one registered tool schema up front. Alternated builds three times per prompt. Each plan took one model turn. No exclusions.
 
 Replayed 23 calls per build through stdio against a loopback recorder with empty scalar or span results. Checked the outgoing requests with the trace statement builder and HTTP error renderer at SigNoz commit `c3fb8e700` using fixture metadata. A pass required the requested aggregation or span selection, valid filters, the checkout service and a one-hour window. Relative windows could drift by up to 2 ms between calls. This measures argument construction on one model. It does not cover discovery, recovery or live ClickHouse results.
 
@@ -46,8 +46,6 @@ Replayed 23 calls per build through stdio against a loopback recorder with empty
 All `make ci` targets passed across runs. The initial browser run missed the waterfall ticks and retries intermittently timed out on chart zoom. All 21 unchanged browser tests passed in Chrome Headless Shell with `--disable-gpu --disable-gpu-vsync --disable-frame-rate-limit`. The race suite, guardrails, protocol and conformance checks passed on the first run.
 
 ## Outcome
-
-Implementation and evaluation are complete locally. The plan stays in progress until the follow-up PR has a link.
 
 Valid plans rose from 11/18 to 17/18. The six plans that added `isRoot = false` on the base build all used valid filters with the new guidance. One direct request per build still grouped by both fields. [SigNoz/signoz#13986](https://github.com/SigNoz/signoz/pull/13986) returns a validation error for that case.
 
