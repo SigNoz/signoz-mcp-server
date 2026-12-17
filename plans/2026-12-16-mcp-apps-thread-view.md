@@ -328,6 +328,17 @@ Claude Opus 5.5 in Claude Code, 2026-12-16.
   measurement (C13), and an input that replays only the second of two calls sharing an id and a
   tool (C14).
 
+- 2026-12-17, the chat layout (Claude Opus 5.5 drew it; Claude Fable 5.2 fixed the review
+  findings, in T3 Code): `make -k ci` on the final head passes every target but the local
+  `check-deps`: 153 model tests and 36 browser cases, 15 of them the thread view's, among them the
+  no-messages thread, a turn with no prompt, a turn with no reply, the work opening on a failed
+  step, more spans following, and long unbroken names at 360 px. Each test added for a review
+  finding fails on the build before its fix. The committed page was drawn through the browser
+  tests' host and looked at, at 700 px light and 360 px dark, with the work closed and open, for
+  the synthetic conversation, the result captured from SigNoz, and each state above.
+  `chart.html` and `trace.html` are byte-identical to `main`. Three review rounds with GPT 6.3
+  Astra at xhigh effort, the last an approval.
+
 ### EVL-1: before and after prompts
 
 Claude Code 2.1.348 headless (`claude -p`) with `claude-sonnet-5-5`, a fresh empty directory per
