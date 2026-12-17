@@ -43,7 +43,7 @@ func TestGuardrail_ToolResultsRemainJSONSafeThroughProductionTransport(t *testin
 			m := NewMCPServer(logger, h, cfg, noopanalytics.New(), nil)
 			s := m.newSDKServer()
 
-			h.AddTool(s, mcp.NewTool("json_safety_probe"), func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			h.AddTool(s, mcp.NewTool("json_safety_probe", "Json safety probe"), func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 				return mcp.NewToolResultStructured(map[string]any{"value": tt.value}, "ok"), nil
 			})
 			encoded := callToolWireForTest(t, s, "json_safety_probe", json.RawMessage(`{}`))

@@ -11,7 +11,7 @@ import (
 func (h *Handler) RegisterTopMetricsHandlers(s *mcp.Server) {
 	h.logger.Debug("Registering top metrics handlers")
 
-	tool := mcp.NewTool("signoz_get_top_metrics",
+	tool := mcp.NewTool("signoz_get_top_metrics", "Find metrics with the highest ingestion volume",
 		withReadOnlyToolAnnotations(),
 		mcp.WithDescription(
 			"Use this when the user wants to know which metrics drive ingestion volume or cost. It returns a fixed top 100 ranked by ingested sample count with pre-computed percentages for the requested window. Do not use it for metric values or trends (signoz_query_metrics), dashboard or alert dependencies (signoz_check_metric_usage), or label cardinality (signoz_check_metric_cardinality). This ranking has no offset pagination."),

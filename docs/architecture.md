@@ -305,7 +305,10 @@ each view:
   hosts from before the stable specification read.
 - Each view is a `ui://` resource with MIME type `text/html;profile=mcp-app`: the chart view
   (`ui://signoz/chart-v1.html`) and the trace view (`ui://signoz/trace-v1.html`). Its listing and
-  its read contents carry `_meta.ui.csp` with no origins.
+  its read contents carry `_meta.ui.csp` with no origins. Both use ChatGPT's
+  [`_meta["openai/widgetDomain"]` alias](https://developers.openai.com/plugins/reference) for
+  `https://signoz.io`. This keeps `ui.domain` unset for [Claude](https://claude.com/docs/connectors/building/mcp-apps/troubleshooting#ui-domain-validation-fails),
+  which validates it against the connector URL and cannot use it on stdio.
 
 Discovery follows what the client behind each request declared, read from
 `capabilities.extensions["io.modelcontextprotocol/ui"].mimeTypes` by `mcpapps.DiscoveryFrom` and
