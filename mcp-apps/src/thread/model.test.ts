@@ -462,6 +462,19 @@ test("under a reply: its receipt, an early stop when it did not end as usual, an
 	const cut = draw([span({ id: "a", name: "chat", at: 0, took: 1, attributes: llm(1, 1), input: [message("user", text("go"))], output: [output("length", text("It was a long"))] })]);
 	assert.equal(finishWarning(cut.turns[0].answer!.output[0]), "The reply stopped early: it reached its output limit (finish reason length).");
 	assert.equal(contextOf(cut.turns[0].answer!), null, "a reply sent only its prompt has no context to show");
+	// A finish reason this view does not know is shown as sent, on the receipt.
+	const odd = draw([span({ id: "a", name: "chat", at: 0, took: 1, attributes: llm(1, 1), input: [message("user", text("go"))], output: [output("max_tokens", text("It was a long"))] })]);
+	assert.equal(replyReceipt(odd.turns[0].answer!, "en-US").at(-1), "finish reason max_tokens");
+});
+
+test("a model step that was cut short says so on its row", () => {
+	const view = draw([
+		span({ id: "a", name: "chat", at: 0, took: 1, attributes: llm(1, 1), input: [message("user", text("go"))], output: [output("length", text("Let me"))] }),
+		span({ id: "b", name: "chat", at: 5, took: 1, attributes: llm(1, 1), input: [message("user", text("go")), message("assistant", text("Let me"))], output: [output("stop", text("Done."))] }),
+	]);
+
+	const [step] = workSteps(view, view.turns[0], "en-US");
+	assert.deepEqual(step.notes, ["The reply stopped early: it reached its output limit (finish reason length)."]);
 });
 
 test("a thread whose spans record no messages says it once and shows what the agent did", () => {

@@ -1092,7 +1092,9 @@ export function workSteps(thread: Thread, turn: Turn, locale?: string): Step[] {
 		const base = { offset: card.start - from, name: card.name, failed: card.error, error: card.error ? card.statusMessage : "", call: null, parts: [], messages: [], context: null, notes: notesOf(card) };
 		if (card.kind === "llm") {
 			const outputParts = card.output.flatMap((message) => message.parts);
-			steps.push({ ...base, kind: "model", facts: cardFacts(card, locale), parts: outputParts.filter((part) => part.kind !== "call"), context: contextOf(card, locale) });
+			// A step cut short or filtered says so on its row, as a reply does under its bubble.
+			const stopped = card.output.flatMap((message) => finishWarning(message) ?? []);
+			steps.push({ ...base, kind: "model", facts: [...cardFacts(card, locale), ...finishFacts(card)], parts: outputParts.filter((part) => part.kind !== "call"), context: contextOf(card, locale), notes: [...base.notes, ...stopped] });
 			for (const part of outputParts) {
 				if (part.kind === "call") {
 					steps.push(stepOfCall(thread, part, from, locale));
@@ -1192,7 +1194,12 @@ export function replyReceipt(card: Card, locale?: string): string[] {
 	if (card.cost !== null) {
 		facts.push(costWords(card.cost, locale));
 	}
-	return facts;
+	return [...facts, ...finishFacts(card)];
+}
+
+/** A finish reason that is neither an ordinary stop nor a warning, such as one this view does not know: shown as sent, quietly. */
+function finishFacts(card: Card): string[] {
+	return card.output.flatMap((message) => (message.finishReason && message.tone === "info" ? [`finish reason ${message.finishReason}`] : []));
 }
 
 /** What a reply says of how it ended, only when it did not end in an ordinary stop: a cut-off answer, a filter, an error. */
