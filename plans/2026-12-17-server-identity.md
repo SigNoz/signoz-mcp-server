@@ -2,7 +2,7 @@
 
 Status: Done
 Issue:
-PR: https://github.com/SigNoz/signoz-mcp-server/pulls?q=is%3Apr+head%3Afeat%2Fmcp-server-identity
+PR: https://github.com/SigNoz/signoz-mcp-server/pull/524
 
 ## Context
 
