@@ -2,7 +2,7 @@
 
 Status: Done
 Issue:
-PR: https://github.com/SigNoz/signoz-mcp-server/pulls?q=is%3Apr+head%3Afix%2Fmcp-publishing-metadata
+PR: https://github.com/SigNoz/signoz-mcp-server/pull/523
 
 ## Context
 
