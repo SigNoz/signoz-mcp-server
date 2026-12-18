@@ -1320,6 +1320,8 @@ Runs a SigNoz Query Builder v5 request that the dedicated tools cannot express, 
 | `OTEL_TRACES_EXPORTER` | Set to `none` to disable internal trace export even when an OTLP endpoint is configured. | No |
 | `OTEL_METRICS_EXPORTER` | Set to `none` to disable internal metrics export and runtime metrics even when an OTLP endpoint is configured. | No |
 
+To find calls across a SigNoz Cloud deployment's hostnames, filter the server's traces by `signoz.tenant.name`. The server looks up the deployment name with the request's credential before validating tool arguments and caches it with the SigNoz client. The name appears on the request, tool, and child spans, including locally rejected calls. If SigNoz cannot supply a name, the call continues without that attribute. You can still filter by `mcp.tenant_url`.
+
 The MCP server does not run an OTLP log exporter; logs are emitted as JSON to stderr. `OTEL_LOGS_EXPORTER` is therefore not used.
 
 ### Agent feedback

@@ -58,6 +58,16 @@ func (h *Handler) DocsIndexReady() bool {
 	return h != nil && h.docsIndex != nil && h.docsIndex.Ready()
 }
 
+// CachedOAuthTenantName never creates a client or makes a request with a
+// credential recovered from an expired grant.
+func (h *Handler) CachedOAuthTenantName(apiKey, signozURL string) string {
+	key := util.HashTenantKey(signozclient.SignozApiKey, apiKey, h.config.ResolveInstanceURL(signozURL))
+	if client, ok := h.clientCache.Peek(key); ok {
+		return client.CachedTenantName()
+	}
+	return ""
+}
+
 func NewHandler(log *slog.Logger, cfg *config.Config) *Handler {
 	return &Handler{
 		logger:        log,

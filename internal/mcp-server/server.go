@@ -346,6 +346,7 @@ func (m *MCPServer) detachedAnalyticsContext(parent context.Context) (context.Co
 	if signozURL, ok := util.GetSigNozURL(parent); ok && signozURL != "" {
 		ctx = util.SetSigNozURL(ctx, signozURL)
 	}
+	ctx = otelpkg.WithTenantName(ctx, otelpkg.TenantName(parent))
 	if searchContext, ok := util.GetSearchContext(parent); ok && searchContext != "" {
 		ctx = util.SetSearchContext(ctx, searchContext)
 	}
@@ -759,6 +760,10 @@ func (m *MCPServer) receivingMiddleware(isRegisteredTool, isRegisteredResource f
 			start := time.Now()
 			observedMethod := otelpkg.NormalizeMCPMethod(method)
 			ctx, span := otel.Tracer("signoz-mcp-server").Start(ctx, observedMethod, trace.WithSpanKind(trace.SpanKindServer))
+			// Stdio has no outer HTTP span or auth middleware.
+			if m.config.TransportMode == "stdio" {
+				ctx = m.withTenantName(ctx)
+			}
 			toolName := ""
 			// The share of each declared MCP Apps state, on the three methods it shapes.
 			var appsAttrs []attribute.KeyValue
@@ -1322,6 +1327,17 @@ func (m *MCPServer) logAuthFailure(ctx context.Context, r *http.Request, status 
 	m.logger.LogAttrs(ctx, level, msg, logAttrs...)
 }
 
+func (m *MCPServer) withTenantName(ctx context.Context) context.Context {
+	if !trace.SpanFromContext(ctx).IsRecording() || m.handler == nil {
+		return ctx
+	}
+	client, err := m.handler.GetClient(ctx)
+	if err != nil {
+		return ctx
+	}
+	return otelpkg.WithTenantName(ctx, client.TenantName(ctx))
+}
+
 func (m *MCPServer) authMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
@@ -1390,6 +1406,9 @@ func (m *MCPServer) authMiddleware(next http.Handler) http.Handler {
 						if attr, ok := otelpkg.TenantURLAttr(ctx); ok {
 							trace.SpanFromContext(ctx).SetAttributes(attr)
 						}
+						if m.handler != nil && trace.SpanFromContext(ctx).IsRecording() {
+							ctx = otelpkg.WithTenantName(ctx, m.handler.CachedOAuthTenantName(decryptedAPIKey, decryptedURL))
+						}
 					}
 					m.logAuthFailure(ctx, r, http.StatusUnauthorized, authFailureExpiredOAuthToken, authMode, "OAuth access token expired")
 					m.setOAuthChallenge(w, `error="invalid_token", error_description="access token expired"`)
@@ -1438,20 +1457,13 @@ func (m *MCPServer) authMiddleware(next http.Handler) http.Handler {
 		if usedOAuthToken {
 			signozURL = m.config.ResolveInstanceURL(signozURL)
 			ctx = util.SetSigNozURL(ctx, signozURL)
-			if attr, ok := otelpkg.TenantURLAttr(ctx); ok {
-				trace.SpanFromContext(ctx).SetAttributes(attr)
-			}
 			if !m.enforceInstanceURLAllowlist(ctx, w, r, signozURL, authMode) {
+				if attr, ok := otelpkg.TenantURLAttr(ctx); ok {
+					trace.SpanFromContext(ctx).SetAttributes(attr)
+				}
 				return
 			}
-			decorateAuthSpan(ctx, r, authMode)
-			r = r.WithContext(ctx)
-			next.ServeHTTP(w, r)
-			return
-		}
-
-		// Determine final URL with precedence: X-SigNoz-URL header > config URL
-		if customURL != "" {
+		} else if customURL != "" {
 			trimmed := strings.TrimSuffix(customURL, "/")
 			normalized, err := util.NormalizeSigNozURL(trimmed)
 			if err != nil {
@@ -1476,9 +1488,9 @@ func (m *MCPServer) authMiddleware(next http.Handler) http.Handler {
 			if !m.enforceInstanceURLAllowlist(ctx, w, r, normalized, authMode) {
 				return
 			}
-			signozURL = normalized
 		} else if m.config.URL != "" {
 			signozURL = m.config.URL
+			ctx = util.SetSigNozURL(ctx, signozURL)
 			m.logger.DebugContext(ctx, "Using URL from environment config", slog.String("mcp.tenant_url", signozURL))
 		} else {
 			m.logAuthFailure(ctx, r, http.StatusBadRequest, authFailureMissingSignozURL, authMode, "No SigNoz URL found in X-SigNoz-URL header or environment")
@@ -1486,12 +1498,13 @@ func (m *MCPServer) authMiddleware(next http.Handler) http.Handler {
 			return
 		}
 
-		ctx = util.SetSigNozURL(ctx, signozURL)
-
 		// Decorate the otelhttp root span with tenant_url so every /mcp
 		// request trace is queryable per customer in SigNoz.
 		if attr, ok := otelpkg.TenantURLAttr(ctx); ok {
 			trace.SpanFromContext(ctx).SetAttributes(attr)
+		}
+		if r.Method == http.MethodPost {
+			ctx = m.withTenantName(ctx)
 		}
 		decorateAuthSpan(ctx, r, authMode)
 

@@ -1,0 +1,1 @@
+{"status":"success","data":{"name":"quiet-otter","state":"ACTIVE","tier":"basic","hosts":[{"name":"store","is_default":true,"url":"https://store.us.signoz.cloud"},{"name":"checkout","is_default":false,"url":"https://checkout.us.signoz.cloud"}]}}

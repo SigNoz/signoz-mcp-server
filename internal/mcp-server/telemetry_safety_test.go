@@ -45,7 +45,7 @@ func testServerWithTelemetry(t *testing.T, logger *slog.Logger) (*MCPServer, *sd
 	}
 
 	exporter := tracetest.NewInMemoryExporter()
-	tracerProvider := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter))
+	tracerProvider := otelpkg.NewTracerProvider(sdktrace.WithSyncer(exporter))
 	previous := otel.GetTracerProvider()
 	otel.SetTracerProvider(tracerProvider)
 	t.Cleanup(func() {

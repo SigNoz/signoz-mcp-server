@@ -11,6 +11,7 @@ import (
 // Client defines the interface for interacting with the SigNoz API.
 // Handler code depends on this interface, enabling mock-based unit testing.
 type Client interface {
+	TenantName(ctx context.Context) string
 	GetExternalURL(ctx context.Context) (string, error)
 	GetAnalyticsIdentity(ctx context.Context) (*AnalyticsIdentity, error)
 	GetOrgOverview(ctx context.Context) (json.RawMessage, error)

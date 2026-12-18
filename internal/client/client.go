@@ -98,6 +98,10 @@ type SigNoz struct {
 	identityMu       sync.Mutex
 	cachedIdentity   *AnalyticsIdentity
 	identityCachedAt time.Time
+	tenantMu         sync.Mutex
+	tenantName       string
+	tenantLookupDone bool
+	tenantRetryAt    time.Time
 	webURLMu         sync.Mutex
 	cachedWebURL     string
 	webURLExpiresAt  time.Time
@@ -144,7 +148,9 @@ func NewClient(log *slog.Logger, baseURL, apiKey, authHeaderName string, customH
 			//
 			// All clients share sharedTransport so connections to a SigNoz host
 			// are pooled/reused process-wide regardless of how many clients exist.
-			Transport: otelhttp.NewTransport(sharedTransport),
+			Transport: otelhttp.NewTransport(sharedTransport, otelhttp.WithFilter(func(r *http.Request) bool {
+				return r.Context().Value(tenantLookupKey{}) == nil
+			})),
 			// The SigNoz API never redirects. Following one would carry the
 			// API key and the custom headers to a host the destination checks
 			// never saw.

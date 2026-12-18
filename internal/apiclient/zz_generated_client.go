@@ -924,6 +924,13 @@ type ClientInterface interface {
 	// Corresponds with GET /api/v2/users/me (the `GetMyUser` operationId).
 	GetMyUser(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetHosts Get host info from Zeus.
+	//
+	// This endpoint gets the host info from zeus.
+	//
+	// Corresponds with GET /api/v2/zeus/hosts (the `GetHosts` operationId).
+	GetHosts(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetMetricDashboardsV2 Get metric dashboards (v2)
 	//
 	// This endpoint returns associated v2 dashboards for a specified metric.
@@ -2032,6 +2039,23 @@ func (c *Client) UpdateSavedView(ctx context.Context, id string, body UpdateSave
 // Corresponds with GET /api/v2/users/me (the `GetMyUser` operationId).
 func (c *Client) GetMyUser(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetMyUserRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetHosts Get host info from Zeus.
+//
+// This endpoint gets the host info from zeus.
+//
+// Corresponds with GET /api/v2/zeus/hosts (the `GetHosts` operationId).
+func (c *Client) GetHosts(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetHostsRequest(c.Server)
 	if err != nil {
 		return nil, err
 	}
@@ -5115,6 +5139,33 @@ func NewGetMyUserRequest(server string) (*http.Request, error) {
 	return req, nil
 }
 
+// NewGetHostsRequest constructs an http.Request for the GetHosts method
+func NewGetHostsRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v2/zeus/hosts")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewGetMetricDashboardsV2Request constructs an http.Request for the GetMetricDashboardsV2 method
 func NewGetMetricDashboardsV2Request(server string, params *GetMetricDashboardsV2Params) (*http.Request, error) {
 	var err error
@@ -5911,6 +5962,15 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with GET /api/v2/users/me (the `GetMyUser` operationId).
 	GetMyUserWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetMyUserResponse, error)
+
+	// GetHostsWithResponse Get host info from Zeus.
+	//
+	// This endpoint gets the host info from zeus.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/v2/zeus/hosts (the `GetHosts` operationId).
+	GetHostsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetHostsResponse, error)
 
 	// GetMetricDashboardsV2WithResponse Get metric dashboards (v2)
 	//
@@ -9624,6 +9684,88 @@ func (r GetMyUserResponse) ContentType() string {
 	return ""
 }
 
+type GetHostsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *struct {
+		Data   apitypes.ZeustypesGettableHost `json:"data"`
+		Status string                         `json:"status"`
+	}
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *apitypes.RenderErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *apitypes.RenderErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *apitypes.RenderErrorResponse
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *apitypes.RenderErrorResponse
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *apitypes.RenderErrorResponse
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetHostsResponse) GetJSON200() *struct {
+	Data   apitypes.ZeustypesGettableHost `json:"data"`
+	Status string                         `json:"status"`
+} {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r GetHostsResponse) GetJSON400() *apitypes.RenderErrorResponse {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r GetHostsResponse) GetJSON401() *apitypes.RenderErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r GetHostsResponse) GetJSON403() *apitypes.RenderErrorResponse {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r GetHostsResponse) GetJSON404() *apitypes.RenderErrorResponse {
+	return r.JSON404
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r GetHostsResponse) GetJSON500() *apitypes.RenderErrorResponse {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r GetHostsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetHostsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetHostsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetHostsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type GetMetricDashboardsV2Response struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -10771,6 +10913,21 @@ func (c *ClientWithResponses) GetMyUserWithResponse(ctx context.Context, reqEdit
 		return nil, err
 	}
 	return ParseGetMyUserResponse(rsp)
+}
+
+// GetHostsWithResponse Get host info from Zeus.
+//
+// This endpoint gets the host info from zeus.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/v2/zeus/hosts (the `GetHosts` operationId).
+func (c *ClientWithResponses) GetHostsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetHostsResponse, error) {
+	rsp, err := c.GetHosts(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetHostsResponse(rsp)
 }
 
 // GetMetricDashboardsV2WithResponse Get metric dashboards (v2)
@@ -13655,6 +13812,70 @@ func ParseGetMyUserResponse(rsp *http.Response) (*GetMyUserResponse, error) {
 			return nil, err
 		}
 		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest apitypes.RenderErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetHostsResponse parses an HTTP response from a GetHostsWithResponse call
+func ParseGetHostsResponse(rsp *http.Response) (*GetHostsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetHostsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			Data   apitypes.ZeustypesGettableHost `json:"data"`
+			Status string                         `json:"status"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest apitypes.RenderErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest apitypes.RenderErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest apitypes.RenderErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest apitypes.RenderErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest apitypes.RenderErrorResponse

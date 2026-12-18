@@ -25,13 +25,17 @@ func InitTracerProvider(ctx context.Context, res *resource.Resource) (func(conte
 		return nil, status, err
 	}
 
-	tp := sdktrace.NewTracerProvider(
+	tp := NewTracerProvider(
 		sdktrace.WithBatcher(traceExporter),
 		sdktrace.WithResource(res),
 	)
 
 	otel.SetTracerProvider(tp)
 	return tp.Shutdown, status, nil
+}
+
+func NewTracerProvider(opts ...sdktrace.TracerProviderOption) *sdktrace.TracerProvider {
+	return sdktrace.NewTracerProvider(append(opts, sdktrace.WithSpanProcessor(tenantSpanProcessor{}))...)
 }
 
 func setTextMapPropagator() {

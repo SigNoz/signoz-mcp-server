@@ -129,8 +129,8 @@ LOOKUP -.->|read/write| LRU_C
 
 ### SigNoz API client layers
 
-`internal/client` is the only package that calls SigNoz. Every API call except credential
-validation goes through one transport, the `doer` in `internal/client/doer.go`, which stamps the auth and custom headers, retries
+`internal/client` is the only package that calls SigNoz. Except for credential validation and
+deployment identification, API calls go through the `doer` in `internal/client/doer.go`, which stamps the auth and custom headers, retries
 replay-safe requests on transport errors and 429/502/503/504, and buffers each response under a
 size cap (`maxResponseBytes`). Requests reach the `doer` in one of two ways:
 
@@ -154,8 +154,8 @@ size cap (`maxResponseBytes`). Requests reach the `doer` in one of two ways:
   HTML page too.
   Query parameters the spec omits for a documented route, such as the Alertmanager filters of
   `GET /api/v1/alerts`, are appended to the generated request with a request editor. Credential
-  validation builds its requests with the generated constructors but sends them outside the
-  `doer`, because a credential check must not retry.
+  validation and deployment identification use generated request constructors with a single
+  attempt and a 64 KiB response limit.
 
 The hand-written path is legacy, not a route for new tools: `CLAUDE.md` asks for new tools to use
 routes in the spec. `TestGuardrail_HandWrittenUpstreamRoutesAreAllowlisted` flags a direct call to
@@ -166,6 +166,20 @@ Both paths return the raw response body. Tools pass it through or parse only the
 so fields the spec doesn't model still reach clients. Request bodies go through the generated
 `WithBody` methods with the bytes the tool built, and the generated enum `Valid()` helpers are
 never called, so SigNoz stays the only validator.
+
+### Deployment names in traces
+
+For recorded spans, HTTP resolves the deployment after credential and URL checks. Stdio does
+it at the start of each MCP method. Both run before tool validation. The first request for
+a URL, auth header and credential reads `data.name` from `GET /api/v2/zeus/hosts` with a
+one-second timeout. The client caches a name or a missing or unsupported route (404 or
+501) for its lifetime. Other failures can retry after a minute. An expired OAuth token
+can use a cached name only. Signing in and refreshing tokens do not trigger lookups.
+
+The server sets `signoz.tenant.name` on the active span. A span processor copies the name
+from the local request context to child spans, including HTTP client spans. It stays out of
+metrics and outgoing baggage. The lookup itself runs without tracing. If the deployment
+is unknown, the server omits the name and preserves the tool result and `mcp.tenant_url`.
 
 ### Field names in query tools
 
