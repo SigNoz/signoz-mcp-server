@@ -2,7 +2,7 @@
 
 Status: Done
 Issue: [SigNoz/nerve-pod#729](https://github.com/SigNoz/nerve-pod/issues/729)
-PR: [Pull request for this branch](https://github.com/SigNoz/signoz-mcp-server/pulls?q=is%3Apr+head%3Afeat%2Ftenant-name-spans)
+PR: https://github.com/SigNoz/signoz-mcp-server/pull/528
 
 ## Context
 
@@ -57,7 +57,12 @@ rejecting a disallowed host each prevented the lookup.
 five times with the race detector. In a local concurrency check, 32 calls on
 the same client shared one request, even with a stalled backend. Temporary
 checks covered token refresh without a lookup and retry behavior for missing,
-unsupported, rate-limited and temporarily unavailable endpoints.
+unsupported, rate-limited and temporarily unavailable endpoints. With four
+credentials on one host, all 84 spans from 32 concurrent requests carried
+the expected deployment name or omitted it when the lookup was denied.
+
+`GOTOOLCHAIN=go1.26.11 make ci READY=1` passed, including protocol conformance
+and all 21 browser tests.
 
 ## Outcome
 
