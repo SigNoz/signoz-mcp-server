@@ -25,6 +25,7 @@
 //   omittedMessages             set when the first span left messages out to fit:
 //                               {spanId, formattedInput?, formattedOutput?} counts
 //   truncatedFieldCount         how many values were cut short; each ends in "… [cut: N characters]"
+//   webUrl                      the trace's Thread tab in SigNoz, absent when the server knows no SigNoz address
 //
 // A part is {type, ...}: text {content}, reasoning {content}, compaction
 // {content?}, tool_call {id?, name, arguments}, tool_call_response {id?,
@@ -205,6 +206,11 @@ export interface Thread {
 	cards: Card[];
 	turns: Turn[];
 	totals: Totals;
+	/** Whether more spans follow the ones in this result (pagination.hasMore): later messages, the final reply among them, may be missing. */
+	more: boolean;
+	/** The server's link to the conversation in SigNoz, as sent, when it is an absolute http or https URL; else null. */
+	webUrl: string | null;
+	/** Notes for the reader above the conversation: values shortened, entries this view cannot read. */
 	notes: string[];
 }
 
@@ -760,12 +766,9 @@ function buildThread(envelope: Json, title: string, locale?: string): View {
 	linkCalls(cards);
 	const turns = layTurns(cards);
 	const notes: string[] = [];
-	if (more) {
-		notes.push(`More of the conversation follows these ${plural(cards.length, "span", "spans", locale)}. This view cannot load it: the call in the result's pagination.nextCall, signoz_get_trace_details with view "thread", reads it.`);
-	}
 	const cut = asNumber(envelope.truncatedFieldCount) ?? 0;
 	if (cut > 0) {
-		notes.push(`${plural(cut, "value is", "values are", locale)} cut short to fit the result, each marked where it is. signoz_get_trace_details with the trace ID and a span's ID returns that span whole.`);
+		notes.push(`${plural(cut, "long value is", "long values are", locale)} shortened to fit, each marked where it is cut. To see one in full, ask the assistant to read that span.`);
 	}
 	if (unreadSpans > 0) {
 		notes.push(`${plural(unreadSpans, "span of the result is", "spans of the result are", locale)} not in a shape this view can read, so ${unreadSpans === 1 ? "it is" : "they are"} left out.`);
@@ -773,7 +776,28 @@ function buildThread(envelope: Json, title: string, locale?: string): View {
 	if (unreadMessages > 0) {
 		notes.push(`${plural(unreadMessages, "message is", "messages are", locale)} not in a shape this view can read, in whole or in part, so what cannot be read is left out.`);
 	}
-	return { kind: "thread", title, thread: { traceId: asString(envelope.traceId), startMillis: asNumber(summary.startTimestampMillis), cards, turns, totals: readTotals(summary, cards, more), notes } };
+	return {
+		kind: "thread",
+		title,
+		thread: { traceId: asString(envelope.traceId), startMillis: asNumber(summary.startTimestampMillis), cards, turns, totals: readTotals(summary, cards, more), more, webUrl: linkTarget(envelope.webUrl), notes },
+	};
+}
+
+/**
+ * The server's link, unchanged, when it is an absolute http or https URL, or
+ * null. The page hands it to the host to open and never builds or edits one,
+ * so a relative path or another scheme (javascript:, data:) is no link at all.
+ */
+export function linkTarget(value: unknown): string | null {
+	if (typeof value !== "string") {
+		return null;
+	}
+	try {
+		const { protocol } = new URL(value);
+		return protocol === "http:" || protocol === "https:" ? value : null;
+	} catch {
+		return null;
+	}
 }
 
 /**
@@ -889,7 +913,7 @@ export function cardNotes(card: Card, locale?: string): string[] {
 		if (card.omitted.output > 0) {
 			parts.push(`its ${plural(card.omitted.output, "last output message", "last output messages", locale)}`);
 		}
-		notes.push(`To fit the result, this span leaves out ${parts.join(" and ")}. signoz_get_trace_details with the trace ID and span ${card.id} returns it whole.`);
+		notes.push(`To fit, this span leaves out ${parts.join(" and ")}. To see them, ask the assistant to read span ${card.id} in full.`);
 	}
 	for (const warning of card.warnings) {
 		notes.push(`SigNoz could not read all of this span's messages: ${warning}`);
@@ -907,7 +931,7 @@ export function movedResultWords(part: ResultPart): string {
 
 /** What a value cut to fit the result says. */
 export function cutWords(content: Text, locale?: string): string | null {
-	return content.cutFrom === null ? null : `Cut to fit the result: ${formatNumber(content.cutFrom, locale, "exact")} characters in all.`;
+	return content.cutFrom === null ? null : `Shortened to fit: ${formatNumber(content.cutFrom, locale, "exact")} characters in all.`;
 }
 
 // The chat layout. Everything below derives what the page draws from a built
@@ -1103,7 +1127,7 @@ export function workSteps(thread: Thread, turn: Turn, locale?: string): Step[] {
 	return timed.sort((a, b) => a.at - b.at).map(({ step }) => step);
 }
 
-/** A tool as the work's one-line summary names it: done, failed, or with no result recorded. */
+/** A tool as the work's one-line summary names it: done, failed, or with no result in the spans shown. */
 export interface ToolMark {
 	name: string;
 	state: "done" | "failed" | "unknown";
@@ -1126,7 +1150,8 @@ export interface WorkSummary {
 	open: boolean;
 }
 
-const MARKS: Record<ToolMark["state"], [string, string]> = { done: ["✓", "done"], failed: ["✕", "failed"], unknown: ["…", "no result recorded"] };
+// "In the spans shown": when more spans follow, the result may be in one of them.
+const MARKS: Record<ToolMark["state"], [string, string]> = { done: ["✓", "done"], failed: ["✕", "failed"], unknown: ["…", "no result in the spans shown"] };
 
 export function workSummary(thread: Thread, turn: Turn, steps: Step[]): WorkSummary {
 	const from = thread.startMillis === null ? null : turnStart(thread, turn);
@@ -1211,13 +1236,34 @@ export function silentThread(thread: Thread): boolean {
 	return thread.cards.length > 0 && thread.cards.every((card) => !card.recorded);
 }
 
-/** The notes the page shows above the conversation: all but the one that more of it follows, which ends the transcript. */
-export function notesAbove(thread: Thread): string[] {
-	// buildThread puts the "more follows" note first, and only when pagination says more follows.
-	return thread.totals.more ? thread.notes.slice(1) : thread.notes;
+/** The banner above a partial conversation: a heading, then what is shown and how to read the rest. */
+export interface PartialBanner {
+	heading: string;
+	lines: string[];
+}
+
+/**
+ * What the page says above the conversation when more spans follow, or null
+ * when the result holds all of it. It counts only the spans shown and claims
+ * no total. linkable is whether the page shows the button that opens the
+ * thread in SigNoz.
+ */
+export function partialBanner(thread: Thread, linkable: boolean, locale?: string): PartialBanner | null {
+	if (!thread.more) {
+		return null;
+	}
+	const shown = thread.cards.length === 1 ? "Showing only the first span." : `Showing the first ${formatNumber(thread.cards.length, locale, "exact")} spans.`;
+	return {
+		heading: "Partial conversation",
+		lines: [`${shown} Later messages, including the final reply, may be missing.`, `To read the rest, ask the assistant to read the remaining spans of this thread${linkable ? ", or open the thread in SigNoz with the button above" : ""}.`],
+	};
 }
 
 /** What ends the transcript when more of the conversation follows the spans shown, or null. */
 export function endNote(thread: Thread): string | null {
-	return thread.totals.more ? `The conversation continues. ${thread.notes[0]}` : null;
+	return thread.more ? "The conversation continues past this point. Later messages are not shown." : null;
 }
+
+/** The button's label and what the page says when the host does not open the link. */
+export const OPEN_LABEL = "Open thread in SigNoz";
+export const OPEN_FAILED = "The thread could not be opened from here. Copy this address into your browser:";

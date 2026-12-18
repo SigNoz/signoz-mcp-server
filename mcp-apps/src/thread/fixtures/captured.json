@@ -239,7 +239,7 @@
       "totalSpansCount": 4
     },
     "traceId": "0b84fef47beb49a6a6a5bda4f72ffa26",
-    "webUrl": "https://signoz.example.com/trace/0b84fef47beb49a6a6a5bda4f72ffa26"
+    "webUrl": "https://signoz.example.com/trace/0b84fef47beb49a6a6a5bda4f72ffa26?tab=thread"
   },
   "isError": false
 }

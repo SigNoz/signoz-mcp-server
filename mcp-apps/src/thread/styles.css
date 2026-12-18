@@ -86,6 +86,74 @@
 	overflow-wrap: anywhere;
 }
 
+/* The button that opens the thread in SigNoz, under the trace line, and what it says when the host would not. */
+.open-link {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 4px 10px;
+	margin-top: 6px;
+	min-width: 0;
+}
+
+.open-button {
+	color: var(--color-text-primary);
+}
+
+.link-status {
+	flex-basis: 100%;
+	margin: 0;
+	color: var(--color-text-warning);
+	font-size: var(--font-text-xs-size);
+	line-height: var(--font-text-xs-line-height);
+	overflow-wrap: anywhere;
+}
+
+.link-status:empty {
+	display: none;
+}
+
+.link-address {
+	color: var(--color-text-primary);
+	font-family: var(--thread-mono);
+	font-size: 11px;
+	user-select: all;
+}
+
+/*
+ * A partial conversation: the one banner of the page, above the first turn.
+ * A tinted box with a heavier left edge, so it reads apart from the quiet
+ * notes under it and from the end marker.
+ */
+.partial {
+	margin: 0 0 12px;
+	padding: 8px 12px;
+	border: var(--border-width-regular) solid color-mix(in srgb, var(--color-text-warning) 35%, var(--color-background-primary));
+	border-left-width: 4px;
+	border-radius: var(--border-radius-md);
+	background-color: var(--color-background-warning);
+	overflow-wrap: anywhere;
+}
+
+.partial-heading {
+	margin: 0 0 2px;
+	color: var(--color-text-warning);
+	font-size: var(--font-text-sm-size);
+	line-height: var(--font-text-sm-line-height);
+	font-weight: var(--font-weight-semibold);
+}
+
+.partial-line {
+	margin: 0;
+	color: var(--color-text-primary);
+	font-size: var(--font-text-xs-size);
+	line-height: var(--font-text-xs-line-height);
+}
+
+.partial-line + .partial-line {
+	margin-top: 4px;
+}
+
 .panel-note,
 .end-note,
 .notice {

@@ -4,7 +4,9 @@
 // arguments and result over postMessage. The page draws them and asks the
 // server for nothing: every message on screen came from the one tool result
 // the model also received. model.ts decides what each turn, card, and part
-// says; this file draws it.
+// says; this file draws it. The one thing it asks of the host is to open the
+// result's webUrl, unchanged, when the reader presses its button and the host
+// declared it can open links.
 //
 // Message text is the user's data. It goes into the page with textContent
 // only, never as markup, and no part is loaded: the page has no img, no link,
@@ -16,7 +18,7 @@ import type { McpUiHostContext } from "@modelcontextprotocol/ext-apps";
 import { formatDuration, formatNumber, formatTimestamp } from "../chart/format.ts";
 import type { Locale } from "../chart/format.ts";
 import { FAULT_LABEL, FAULT_TEXT, guarded, resultWait, stateReadout, watchFaults } from "../shared/fallbacks.ts";
-import { LATE_RESULT, SILENT_NOTE, buildView, cardNotes, contextOf, cutWords, endNote, finishWarning, finishWords, movedResultWords, notesAbove, offsetWords, pendingTitle, persona, pillLabel, replyReceipt, silentThread, speaker, stepKindWords, totalsRows, turnClock, workSteps, workSummary, workWords } from "./model.ts";
+import { LATE_RESULT, OPEN_FAILED, OPEN_LABEL, SILENT_NOTE, buildView, cardNotes, contextOf, cutWords, endNote, finishWarning, finishWords, movedResultWords, offsetWords, partialBanner, pendingTitle, persona, pillLabel, replyReceipt, silentThread, speaker, stepKindWords, totalsRows, turnClock, workSteps, workSummary, workWords } from "./model.ts";
 import type { CallPart, Card, Context, Message, Part, Persona, Step, Text, Thread, ToolInput, ToolResult, Turn, WorkSummary } from "./model.ts";
 
 const root = document.getElementById("app") as HTMLElement;
@@ -32,6 +34,10 @@ let input: ToolInput | undefined;
 let result: ToolResult | undefined;
 let cancelled: string | undefined;
 let where: Locale = {};
+/** The link the host last refused to open, kept so a redraw still shows the address to copy. */
+let refusedLink: string | null = null;
+/** Whether the last drawing of a conversation showed the button. */
+let drewLink = false;
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] {
 	const node = document.createElement(tag);
@@ -407,7 +413,59 @@ function drawTurn(thread: Thread, turn: Turn, at: number, persona: Persona): HTM
 	return box;
 }
 
-function chatHeader(title: string, persona: Persona | null, subtitle: string): HTMLElement {
+/** Whether the host declared it opens links for a view. Known once the handshake is done. */
+function hostOpensLinks(): boolean {
+	return app.getHostCapabilities()?.openLinks !== undefined;
+}
+
+/** Says the host did not open the link, with the address as plain text to copy. */
+function showRefusal(status: HTMLElement, url: string): void {
+	status.replaceChildren(el("span", undefined, OPEN_FAILED), " ", el("span", "link-address", url));
+}
+
+/** Asks the host to open the server's link as sent. A refusal, answered or thrown, is said in words; nothing leaves the click. */
+async function openThread(url: string, status: HTMLElement): Promise<void> {
+	try {
+		status.replaceChildren();
+		let refused: boolean;
+		try {
+			refused = (await app.openLink({ url })).isError === true;
+		} catch {
+			refused = true;
+		}
+		refusedLink = refused ? url : null;
+		if (!refused) {
+			return;
+		}
+		if (status.isConnected) {
+			showRefusal(status, url);
+		} else {
+			render();
+		}
+	} catch {
+		fault();
+	}
+}
+
+/** The button that opens the conversation in SigNoz, and the live region that says when the host would not. */
+function openControl(url: string): HTMLElement {
+	const box = el("div", "open-link");
+	const button = el("button", "control open-button", OPEN_LABEL);
+	button.type = "button";
+	const status = el("p", "link-status");
+	status.setAttribute("role", "status");
+	status.setAttribute("aria-live", "polite");
+	if (refusedLink === url) {
+		showRefusal(status, url);
+	}
+	button.addEventListener("click", () => {
+		void openThread(url, status);
+	});
+	box.append(button, status);
+	return box;
+}
+
+function chatHeader(title: string, persona: Persona | null, subtitle: string, link: string | null): HTMLElement {
 	const block = el("header", "header chat-header");
 	if (persona) {
 		const avatar = el("span", "avatar", persona.initials);
@@ -419,14 +477,33 @@ function chatHeader(title: string, persona: Persona | null, subtitle: string): H
 	if (subtitle) {
 		heading.append(el("p", "subtitle", subtitle));
 	}
+	if (link !== null) {
+		heading.append(openControl(link));
+	}
 	block.append(heading);
 	return block;
+}
+
+/** The banner above a partial conversation: a region named by its heading. */
+function drawPartial(thread: Thread, linkable: boolean): HTMLElement | null {
+	const banner = partialBanner(thread, linkable, where.locale);
+	if (!banner) {
+		return null;
+	}
+	const box = el("section", "partial");
+	const heading = el("h2", "partial-heading", banner.heading);
+	heading.id = "partial-heading";
+	box.setAttribute("aria-labelledby", heading.id);
+	box.append(heading, ...banner.lines.map((line) => el("p", "partial-line", line)));
+	return box;
 }
 
 function renderThread(thread: Thread, title: string): void {
 	const who = persona(thread, title);
 	const subtitle = [thread.traceId ? `trace ${thread.traceId}` : "", thread.startMillis === null ? "" : formatTimestamp(thread.startMillis / 1000, 1, where)].filter(Boolean).join(" · ");
-	root.append(chatHeader(who.name, who, subtitle));
+	const link = thread.webUrl !== null && hostOpensLinks() ? thread.webUrl : null;
+	drewLink = link !== null;
+	root.append(chatHeader(who.name, who, subtitle, link));
 	const totals = el("section", "totals");
 	totals.setAttribute("aria-label", "Totals");
 	const list = el("dl", "totals-list");
@@ -437,7 +514,11 @@ function renderThread(thread: Thread, title: string): void {
 	}
 	totals.append(list);
 	root.append(totals);
-	for (const note of notesAbove(thread)) {
+	const partial = drawPartial(thread, link !== null);
+	if (partial) {
+		root.append(partial);
+	}
+	for (const note of thread.notes) {
 		root.append(el("p", "panel-note", note));
 	}
 	const turns = el("ol", "turns");
@@ -497,6 +578,7 @@ function draw(): void {
 	const lateNow = !result && cancelled === undefined && late;
 	report(lateNow ? LATE_RESULT : "");
 	root.replaceChildren();
+	drewLink = false;
 	if (cancelled !== undefined) {
 		root.append(header(pendingTitle(input)), el("p", "message", cancelled));
 		return;
@@ -580,6 +662,7 @@ app.ontoolinput = guarded(fault, (params) => {
 	input = (params.arguments ?? {}) as ToolInput;
 	result = undefined;
 	cancelled = undefined;
+	refusedLink = null;
 	late = false;
 	waiting.start();
 	render();
@@ -589,6 +672,7 @@ app.ontoolresult = guarded(fault, (params) => {
 	late = false;
 	result = params as ToolResult;
 	cancelled = undefined;
+	refusedLink = null;
 	render();
 });
 app.ontoolcancelled = guarded(fault, (params) => {
@@ -613,7 +697,9 @@ app.connect().then(
 		if (!result && cancelled === undefined) {
 			waiting.start();
 		}
-		if (applyHostContext(app.getHostContext())) {
+		// The host's capabilities are known from here: a result drawn before them shows the button only now.
+		const linkChanged = result !== undefined && drewLink !== hostOpensLinks();
+		if (applyHostContext(app.getHostContext()) || linkChanged) {
 			render();
 		}
 	}),

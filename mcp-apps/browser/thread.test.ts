@@ -8,7 +8,7 @@ import { after, test } from "node:test";
 
 import { FAULT_TEXT, RESULT_WAIT_MS } from "../src/shared/fallbacks.ts";
 import { LONG_ANSWER, TRACE, conversation, llm, message, midway, output, result, silent, span, text, unanswered } from "../src/thread/fixtures.ts";
-import { LATE_RESULT, MAX_TEXT_LENGTH, NO_AI_SPANS, SILENT_NOTE } from "../src/thread/model.ts";
+import { LATE_RESULT, MAX_TEXT_LENGTH, NO_AI_SPANS, OPEN_FAILED, SILENT_NOTE } from "../src/thread/model.ts";
 import { THEME_FAILS, announcedDuring, closeBrowser, draw, inEachFrame, liveTexts, settle, show, texts } from "./harness.ts";
 import type { Frame, Show } from "./harness.ts";
 
@@ -184,18 +184,116 @@ test("work that went well starts closed and opens on a failed step", async () =>
 	});
 });
 
-test("when more of the conversation follows, a note ends the transcript and the totals say so", async () => {
-	const more = result({ spans: conversation(), pagination: { hasMore: true, nextCall: { tool: "signoz_get_trace_details", arguments: { traceId: TRACE, view: "thread", cursor: "c" } } } }) as Record<string, unknown>;
+const MORE = { hasMore: true, nextCall: { tool: "signoz_get_trace_details", arguments: { traceId: TRACE, view: "thread", cursor: "c" } } };
+const WEB_URL = `https://signoz.example.com/trace/${TRACE}?tab=thread`;
+const PARTIAL = ["Partial conversation", "Showing the first 7 spans. Later messages, including the final reply, may be missing.", "To read the rest, ask the assistant to read the remaining spans of this thread."];
+const SHORTENED = "3 long values are shortened to fit, each marked where it is cut. To see one in full, ask the assistant to read that span.";
+
+/** The partial banner's heading and lines, or [] when the page shows none. */
+async function banner(shown: Awaited<ReturnType<typeof draw>>): Promise<string[]> {
+	return texts(shown.frame, "section.partial > *");
+}
+
+test("a partial conversation opens with a banner that counts the spans shown and ends with a marker; a complete one has neither", async () => {
+	const more = result({ spans: conversation(), pagination: MORE }) as Record<string, unknown>;
 	await inEachFrame(async (frame, label) => {
-		const shown = await draw(threadIn(frame), { input, result: more });
-		await shown.frame.waitForSelector(".end-note");
-		const end = (await texts(shown.frame, ".end-note"))[0];
-		assert.ok(end.startsWith("The conversation continues. More of the conversation follows these 7 spans.") && end.includes("pagination.nextCall"), `${label}: ${end}`);
-		assert.equal(await shown.frame.$eval("#app", (app) => app.lastElementChild?.className), "end-note", label);
-		assert.deepEqual(await texts(shown.frame, ".panel-note"), [], label);
-		assert.ok((await texts(shown.frame, ".total"))[0].includes("more follow"), label);
+		const partial = await draw(threadIn(frame), { input, result: more });
+		await partial.frame.waitForSelector(".turn");
+		assert.deepEqual(await banner(partial), PARTIAL, label);
+		// A region named by its heading, between the totals and the first turn.
+		assert.equal(await partial.frame.$eval("section.partial", (node) => document.getElementById(node.getAttribute("aria-labelledby") ?? "")?.textContent), "Partial conversation", label);
+		const [totals, box, first] = await Promise.all([".totals", "section.partial", ".turn"].map((selector) => partial.frame.$eval(selector, (node) => node.getBoundingClientRect().toJSON() as DOMRect)));
+		assert.ok(totals.bottom <= box.top && box.bottom <= first.top, `${label}: the banner is not between the totals and the first turn`);
+		assert.deepEqual(await texts(partial.frame, ".end-note"), ["The conversation continues past this point. Later messages are not shown."], label);
+		assert.equal(await partial.frame.$eval("#app", (app) => app.lastElementChild?.className), "end-note", label);
+		assert.deepEqual(await texts(partial.frame, ".panel-note"), [], label);
+		assert.ok((await texts(partial.frame, ".total"))[0].includes("more follow"), label);
+		await settle(partial, `${label} partial`);
+
+		const whole = await draw(threadIn(frame), call);
+		await whole.frame.waitForSelector(".turn");
+		assert.deepEqual(await banner(whole), [], label);
+		assert.deepEqual(await texts(whole.frame, ".end-note"), [], label);
+		await settle(whole, `${label} whole`);
+	});
+});
+
+test("values shortened to fit are a quiet note apart from the banner: alone with every span, beside it when more follow", async () => {
+	await inEachFrame(async (frame, label) => {
+		const cut = await draw(threadIn(frame), { input, result: result({ spans: conversation(), truncatedFieldCount: 3 }) as Record<string, unknown> });
+		await cut.frame.waitForSelector(".turn");
+		assert.deepEqual(await banner(cut), [], label);
+		assert.deepEqual(await texts(cut.frame, ".panel-note"), [SHORTENED], label);
+		await settle(cut, `${label} cut`);
+
+		const both = await draw(threadIn(frame), { input, result: result({ spans: conversation(), truncatedFieldCount: 3, pagination: MORE }) as Record<string, unknown> });
+		await both.frame.waitForSelector(".turn");
+		assert.deepEqual(await banner(both), PARTIAL, label);
+		assert.deepEqual(await texts(both.frame, ".panel-note"), [SHORTENED], label);
+		assert.equal(await both.frame.$$eval("section.partial .panel-note, .panel-note section", (nodes) => nodes.length), 0, `${label}: the note and the banner are one block`);
+		await settle(both, `${label} partial and cut`);
+	});
+});
+
+test("a host that opens links gets a button that asks it to open the server's address as sent, by mouse and by keyboard", async () => {
+	const linked = result({ spans: conversation(), pagination: MORE, webUrl: WEB_URL }) as Record<string, unknown>;
+	await inEachFrame(async (frame, label) => {
+		const shown = await draw(threadIn(frame, { host: { openLink: "open" } }), { input, result: linked });
+		await shown.frame.waitForSelector(".open-button");
+		assert.deepEqual(await texts(shown.frame, "header button"), ["Open thread in SigNoz"], label);
+		// The banner points at the button.
+		assert.equal((await banner(shown))[2], "To read the rest, ask the assistant to read the remaining spans of this thread, or open the thread in SigNoz with the button above.", label);
+		await shown.frame.click(".open-button");
+		await shown.page.waitForFunction(() => window.host.opened().length === 1);
+		await shown.frame.focus(".open-button");
+		await shown.page.keyboard.press("Enter");
+		await shown.page.waitForFunction(() => window.host.opened().length === 2);
+		assert.deepEqual(await shown.opened(), [WEB_URL, WEB_URL], label);
+		assert.deepEqual(await texts(shown.frame, ".link-status"), [], `${label}: an opened link says it failed`);
 		await settle(shown, label);
 	});
+});
+
+test("no button without a host that opens links or without an absolute http address, and the banner still says how to read on", async () => {
+	const cases: { name: string; host?: Show["host"]; webUrl?: string }[] = [
+		{ name: "host without openLinks", host: { capabilities: { serverTools: {}, logging: {} } }, webUrl: WEB_URL },
+		{ name: "no webUrl" },
+		{ name: "javascript: webUrl", webUrl: "javascript:alert(document.domain)" },
+		{ name: "relative webUrl", webUrl: `/trace/${TRACE}?tab=thread` },
+	];
+	await inEachFrame(async (frame, label) => {
+		for (const each of cases) {
+			const shown = await draw(threadIn(frame, { host: each.host }), { input, result: result({ spans: conversation(), pagination: MORE, ...(each.webUrl === undefined ? {} : { webUrl: each.webUrl }) }) as Record<string, unknown> });
+			await shown.frame.waitForSelector(".turn");
+			assert.equal(await shown.frame.$$eval("button.open-button, .link-status", (nodes) => nodes.length), 0, `${label} ${each.name}`);
+			assert.deepEqual(await banner(shown), PARTIAL, `${label} ${each.name}`);
+			await settle(shown, `${label} ${each.name}`);
+		}
+	});
+});
+
+test("a host that will not open the link: the page says so, shows the address to copy, and the button tries again", async () => {
+	const linked = result({ spans: conversation(), webUrl: WEB_URL }) as Record<string, unknown>;
+	for (const refusal of ["isError", "throw"] as const) {
+		await inEachFrame(async (frame, label) => {
+			const name = `${label} ${refusal}`;
+			const shown = await draw(threadIn(frame, { host: { openLink: refusal } }), { input, result: linked });
+			await shown.frame.waitForSelector(".open-button");
+			await shown.frame.click(".open-button");
+			await shown.frame.waitForSelector(".link-status .link-address");
+			assert.deepEqual(await texts(shown.frame, "[role=status].link-status"), [`${OPEN_FAILED} ${WEB_URL}`], name);
+			assert.deepEqual(await texts(shown.frame, ".link-address"), [WEB_URL], name);
+			// Still a button to press, and pressing it asks again.
+			await shown.frame.click(".open-button");
+			await shown.page.waitForFunction(() => window.host.opened().length === 2);
+			assert.deepEqual(await shown.opened(), [WEB_URL, WEB_URL], name);
+			await shown.frame.waitForSelector(".link-status .link-address");
+			// A redraw for a new locale keeps the address in sight.
+			await shown.change({ locale: "en-GB" });
+			await shown.frame.waitForSelector(".link-status .link-address");
+			await settle(shown, name, { errors: /as the test asked/ });
+		});
+	}
 });
 
 test("markup, an image address, and inline data in a message stay words: no image, no link, no request", async () => {

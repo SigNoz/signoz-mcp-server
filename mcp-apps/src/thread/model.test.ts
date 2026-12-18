@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { MAX_TEXT_LENGTH, NO_AI_SPANS, NO_MESSAGES_NOTE, buildView, cardFacts, cardNotes, contextOf, endNote, finishWarning, initials, notesAbove, offsetWords, pendingTitle, persona, pillLabel, replyReceipt, silentThread, speaker, textOf, totalsRows, turnClock, workSteps, workSummary, workWords } from "./model.ts";
+import { MAX_TEXT_LENGTH, NO_AI_SPANS, NO_MESSAGES_NOTE, buildView, cardFacts, cardNotes, contextOf, endNote, finishWarning, initials, linkTarget, offsetWords, partialBanner, pendingTitle, persona, pillLabel, replyReceipt, silentThread, speaker, textOf, totalsRows, turnClock, workSteps, workSummary, workWords } from "./model.ts";
 import type { CallPart, Card, Message, Part, ResultPart, Thread, View } from "./model.ts";
 import { LONG_ANSWER, T0, TRACE, answer, call, conversation, llm, message, midway, output, result, silent, span, summary, text, unanswered } from "./fixtures.ts";
 
@@ -363,7 +363,6 @@ test("a card shows its model, duration, tokens, and cost, and the totals are Sig
 		["Duration", "9.38 s"],
 		["Errors", "1 span in the trace, 1 shown here"],
 	]);
-	assert.ok(view.notes[0].startsWith("More of the conversation follows these 7 spans."), view.notes[0]);
 
 	// Without SigNoz's ai totals, the counts are added up from the spans shown, and say so.
 	const own = thread(buildView({ traceId: TRACE }, result({ spans: conversation(), summary: summary({ ai: undefined }) })));
@@ -430,9 +429,9 @@ test("a span with no messages, warnings from SigNoz, and messages left out to fi
 	assert.deepEqual(cardNotes(byId(view, "agent")), ["This span has no input or output messages recorded."]);
 	// A span that left out every message it had recorded some.
 	const emptied = draw([span({ id: "c", name: "chat", at: 0, took: 5, attributes: llm(1, 1) })], { omittedMessages: { spanId: "c", formattedInput: 3 } });
-	assert.deepEqual(cardNotes(byId(emptied, "c")), ["To fit the result, this span leaves out its 3 earliest input messages. signoz_get_trace_details with the trace ID and span c returns it whole."]);
+	assert.deepEqual(cardNotes(byId(emptied, "c")), ["To fit, this span leaves out its 3 earliest input messages. To see them, ask the assistant to read span c in full."]);
 	assert.deepEqual(cardNotes(byId(view, "b")), [
-		"To fit the result, this span leaves out its 412 earliest input messages. signoz_get_trace_details with the trace ID and span b returns it whole.",
+		"To fit, this span leaves out its 412 earliest input messages. To see them, ask the assistant to read span b in full.",
 		`SigNoz could not read all of this span's messages: gen_ai.output.messages: unknown part type "audio_delta"`,
 	]);
 });
@@ -590,11 +589,54 @@ test("a thread whose spans record no messages says it once and shows what the ag
 	assert.equal(summed.open, true);
 });
 
-test("when more of the conversation follows, the note ends the transcript instead of opening it", () => {
-	const more = draw(conversation(), { pagination: { hasMore: true, nextCall: { tool: "signoz_get_trace_details", arguments: { traceId: TRACE, view: "thread", cursor: "c" } } } });
-	assert.deepEqual(notesAbove(more), []);
-	assert.equal(endNote(more), `The conversation continues. ${more.notes[0]}`);
+const MORE = { pagination: { hasMore: true, nextCall: { tool: "signoz_get_trace_details", arguments: { traceId: TRACE, view: "thread", cursor: "c" } } } };
+const SHORTENED = "3 long values are shortened to fit, each marked where it is cut. To see one in full, ask the assistant to read that span.";
+
+test("a partial conversation says so above the chat, counting only the spans shown, and again where it ends", () => {
+	const more = draw(conversation(), MORE);
+	assert.deepEqual(partialBanner(more, false, "en-US"), {
+		heading: "Partial conversation",
+		lines: ["Showing the first 7 spans. Later messages, including the final reply, may be missing.", "To read the rest, ask the assistant to read the remaining spans of this thread."],
+	});
+	// With the button to open the thread in SigNoz, the banner points at it.
+	assert.equal(partialBanner(more, true, "en-US")?.lines[1], "To read the rest, ask the assistant to read the remaining spans of this thread, or open the thread in SigNoz with the button above.");
+	assert.equal(endNote(more), "The conversation continues past this point. Later messages are not shown.");
+	assert.deepEqual(more.notes, [], "no other note repeats that more follows");
+	assert.equal(partialBanner(draw(conversation().slice(0, 1), MORE), false, "en-US")?.lines[0], "Showing only the first span. Later messages, including the final reply, may be missing.");
+
 	const whole = draw(conversation());
+	assert.equal(partialBanner(whole, true, "en-US"), null);
 	assert.equal(endNote(whole), null);
-	assert.deepEqual(notesAbove(whole), whole.notes);
+});
+
+test("values shortened to fit are a note of their own: with every span there is no banner, with more to come there are both", () => {
+	const cut = draw(conversation(), { truncatedFieldCount: 3 });
+	assert.equal(partialBanner(cut, true, "en-US"), null);
+	assert.deepEqual(cut.notes, [SHORTENED]);
+
+	const both = draw(conversation(), { ...MORE, truncatedFieldCount: 3 });
+	assert.equal(partialBanner(both, false, "en-US")?.heading, "Partial conversation");
+	assert.deepEqual(both.notes, [SHORTENED]);
+});
+
+test("when more follows, a call whose result is not in the spans shown does not say it has none", () => {
+	// The first model call asks for a tool; its span and the reply are past the end of the result.
+	const view = draw(conversation().slice(0, 2), MORE);
+	const [turn] = view.turns;
+	assert.equal(turn.answer, null);
+	const summed = workSummary(view, turn, workSteps(view, turn, "en-US"));
+	assert.deepEqual(
+		summed.tools.map((tool) => [tool.name, tool.mark, tool.words]),
+		[["lookup_order", "…", "no result in the spans shown"]],
+	);
+});
+
+test("the link to SigNoz is the server's, unchanged, only when it is an absolute http or https URL", () => {
+	const url = `https://signoz.example.com/trace/${TRACE}?tab=thread`;
+	assert.equal(draw(conversation(), { webUrl: url }).webUrl, url);
+	assert.equal(draw(conversation()).webUrl, null, "a server with no SigNoz address sends none");
+	assert.equal(linkTarget("http://localhost:8080/trace/a?tab=thread"), "http://localhost:8080/trace/a?tab=thread");
+	for (const value of ["javascript:alert(1)", "data:text/html,hi", `/trace/${TRACE}?tab=thread`, "signoz.example.com/trace/a", "", 42, null]) {
+		assert.equal(linkTarget(value), null, String(value));
+	}
 });
