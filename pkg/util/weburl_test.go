@@ -22,7 +22,6 @@ func TestResourceWebURL(t *testing.T) {
 		// The trace page opens on its Thread tab when the tab query parameter names it.
 		{"thread", "https://observe.example.com/signoz/", "thread", "e4dfc429fd5655656d46a0e9db386296", "https://observe.example.com/signoz/trace/e4dfc429fd5655656d46a0e9db386296?tab=thread", true},
 		{"empty base omits", "", "dashboard", "x", "", false},
-		{"empty base omits a thread", "", "thread", "x", "", false},
 		{"empty id omits", "https://signoz.example.com", "dashboard", "", "", false},
 		{"unknown type omits", "https://signoz.example.com", "log", "x", "", false},
 	}

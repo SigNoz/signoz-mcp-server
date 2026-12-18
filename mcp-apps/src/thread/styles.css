@@ -91,7 +91,7 @@
 	display: flex;
 	flex-wrap: wrap;
 	align-items: baseline;
-	gap: 4px 10px;
+	gap: 0 10px;
 	margin-top: 6px;
 	min-width: 0;
 }
@@ -109,8 +109,8 @@
 	overflow-wrap: anywhere;
 }
 
-.link-status:empty {
-	display: none;
+.link-status:not(:empty) {
+	margin-top: 4px;
 }
 
 .link-address {

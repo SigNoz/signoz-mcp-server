@@ -427,6 +427,7 @@ function showRefusal(status: HTMLElement, url: string): void {
 async function openThread(url: string, status: HTMLElement): Promise<void> {
 	try {
 		status.replaceChildren();
+		status.parentElement?.querySelector(".link-kept")?.remove();
 		let refused: boolean;
 		try {
 			refused = (await app.openLink({ url })).isError === true;
@@ -452,16 +453,20 @@ function openControl(url: string): HTMLElement {
 	const box = el("div", "open-link");
 	const button = el("button", "control open-button", OPEN_LABEL);
 	button.type = "button";
+	// Empty until a refusal, and in the page from the start, so assistive tech is listening when it fills.
 	const status = el("p", "link-status");
 	status.setAttribute("role", "status");
 	status.setAttribute("aria-live", "polite");
-	if (refusedLink === url) {
-		showRefusal(status, url);
-	}
 	button.addEventListener("click", () => {
 		void openThread(url, status);
 	});
 	box.append(button, status);
+	if (refusedLink === url) {
+		// After a redraw the refusal is shown again outside the live region, so it is not announced twice.
+		const kept = el("p", "link-status link-kept");
+		showRefusal(kept, url);
+		box.append(kept);
+	}
 	return box;
 }
 

@@ -8,7 +8,8 @@ import { after, test } from "node:test";
 
 import { FAULT_TEXT, RESULT_WAIT_MS } from "../src/shared/fallbacks.ts";
 import { LONG_ANSWER, TRACE, conversation, llm, message, midway, output, result, silent, span, text, unanswered } from "../src/thread/fixtures.ts";
-import { LATE_RESULT, MAX_TEXT_LENGTH, NO_AI_SPANS, OPEN_FAILED, SILENT_NOTE } from "../src/thread/model.ts";
+import { LATE_RESULT, MAX_TEXT_LENGTH, NO_AI_SPANS, OPEN_FAILED, OPEN_LABEL, SILENT_NOTE, buildView, endNote, partialBanner } from "../src/thread/model.ts";
+import type { Thread } from "../src/thread/model.ts";
 import { THEME_FAILS, announcedDuring, closeBrowser, draw, inEachFrame, liveTexts, settle, show, texts } from "./harness.ts";
 import type { Frame, Show } from "./harness.ts";
 
@@ -186,25 +187,38 @@ test("work that went well starts closed and opens on a failed step", async () =>
 
 const MORE = { hasMore: true, nextCall: { tool: "signoz_get_trace_details", arguments: { traceId: TRACE, view: "thread", cursor: "c" } } };
 const WEB_URL = `https://signoz.example.com/trace/${TRACE}?tab=thread`;
-const PARTIAL = ["Partial conversation", "Showing the first 7 spans. Later messages, including the final reply, may be missing.", "To read the rest, ask the assistant to read the remaining spans of this thread."];
-const SHORTENED = "3 long values are shortened to fit, each marked where it is cut. To see one in full, ask the assistant to read that span.";
+const NO_LINKS = "#app img, #app a, #app script, #app [src], #app [href]";
 
-/** The partial banner's heading and lines, or [] when the page shows none. */
+// The words are the model's (model.test.ts pins them); these cases check where and when the page draws them.
+function modelOf(sent: Record<string, unknown>): Thread {
+	const view = buildView(input, sent, "en-US");
+	assert.equal(view.kind, "thread");
+	return (view as Extract<typeof view, { kind: "thread" }>).thread;
+}
+
+/** The banner's heading and lines as the model words them for this result, never empty. */
+function bannerOf(sent: Record<string, unknown>, linkable: boolean): string[] {
+	const words = partialBanner(modelOf(sent), linkable, "en-US");
+	assert.ok(words, "the model has no banner for a partial result");
+	return [words.heading, ...words.lines];
+}
+
+/** The partial banner's heading and lines as the page shows them, or [] when it shows none. */
 async function banner(shown: Awaited<ReturnType<typeof draw>>): Promise<string[]> {
 	return texts(shown.frame, "section.partial > *");
 }
 
-test("a partial conversation opens with a banner that counts the spans shown and ends with a marker; a complete one has neither", async () => {
+test("a partial conversation opens with a banner between the totals and the first turn and ends with a marker; a complete one has neither", async () => {
 	const more = result({ spans: conversation(), pagination: MORE }) as Record<string, unknown>;
 	await inEachFrame(async (frame, label) => {
 		const partial = await draw(threadIn(frame), { input, result: more });
 		await partial.frame.waitForSelector(".turn");
-		assert.deepEqual(await banner(partial), PARTIAL, label);
+		assert.deepEqual(await banner(partial), bannerOf(more, false), label);
 		// A region named by its heading, between the totals and the first turn.
 		assert.equal(await partial.frame.$eval("section.partial", (node) => document.getElementById(node.getAttribute("aria-labelledby") ?? "")?.textContent), "Partial conversation", label);
 		const [totals, box, first] = await Promise.all([".totals", "section.partial", ".turn"].map((selector) => partial.frame.$eval(selector, (node) => node.getBoundingClientRect().toJSON() as DOMRect)));
 		assert.ok(totals.bottom <= box.top && box.bottom <= first.top, `${label}: the banner is not between the totals and the first turn`);
-		assert.deepEqual(await texts(partial.frame, ".end-note"), ["The conversation continues past this point. Later messages are not shown."], label);
+		assert.deepEqual(await texts(partial.frame, ".end-note"), [endNote(modelOf(more))], label);
 		assert.equal(await partial.frame.$eval("#app", (app) => app.lastElementChild?.className), "end-note", label);
 		assert.deepEqual(await texts(partial.frame, ".panel-note"), [], label);
 		assert.ok((await texts(partial.frame, ".total"))[0].includes("more follow"), label);
@@ -219,19 +233,22 @@ test("a partial conversation opens with a banner that counts the spans shown and
 });
 
 test("values shortened to fit are a quiet note apart from the banner: alone with every span, beside it when more follow", async () => {
+	const cut = result({ spans: conversation(), truncatedFieldCount: 3 }) as Record<string, unknown>;
+	const both = result({ spans: conversation(), truncatedFieldCount: 3, pagination: MORE }) as Record<string, unknown>;
+	assert.equal(modelOf(cut).notes.length, 1, "the model has one note for shortened values");
 	await inEachFrame(async (frame, label) => {
-		const cut = await draw(threadIn(frame), { input, result: result({ spans: conversation(), truncatedFieldCount: 3 }) as Record<string, unknown> });
-		await cut.frame.waitForSelector(".turn");
-		assert.deepEqual(await banner(cut), [], label);
-		assert.deepEqual(await texts(cut.frame, ".panel-note"), [SHORTENED], label);
-		await settle(cut, `${label} cut`);
+		const alone = await draw(threadIn(frame), { input, result: cut });
+		await alone.frame.waitForSelector(".turn");
+		assert.deepEqual(await banner(alone), [], label);
+		assert.deepEqual(await texts(alone.frame, ".panel-note"), modelOf(cut).notes, label);
+		await settle(alone, `${label} cut`);
 
-		const both = await draw(threadIn(frame), { input, result: result({ spans: conversation(), truncatedFieldCount: 3, pagination: MORE }) as Record<string, unknown> });
-		await both.frame.waitForSelector(".turn");
-		assert.deepEqual(await banner(both), PARTIAL, label);
-		assert.deepEqual(await texts(both.frame, ".panel-note"), [SHORTENED], label);
-		assert.equal(await both.frame.$$eval("section.partial .panel-note, .panel-note section", (nodes) => nodes.length), 0, `${label}: the note and the banner are one block`);
-		await settle(both, `${label} partial and cut`);
+		const beside = await draw(threadIn(frame), { input, result: both });
+		await beside.frame.waitForSelector(".turn");
+		assert.deepEqual(await banner(beside), bannerOf(both, false), label);
+		assert.deepEqual(await texts(beside.frame, ".panel-note"), modelOf(both).notes, label);
+		assert.equal(await beside.frame.$$eval("section.partial .panel-note", (nodes) => nodes.length), 0, `${label}: the note on shortened values is inside the banner`);
+		await settle(beside, `${label} partial and cut`);
 	});
 });
 
@@ -240,16 +257,17 @@ test("a host that opens links gets a button that asks it to open the server's ad
 	await inEachFrame(async (frame, label) => {
 		const shown = await draw(threadIn(frame, { host: { openLink: "open" } }), { input, result: linked });
 		await shown.frame.waitForSelector(".open-button");
-		assert.deepEqual(await texts(shown.frame, "header button"), ["Open thread in SigNoz"], label);
+		assert.deepEqual(await texts(shown.frame, "header button"), [OPEN_LABEL], label);
 		// The banner points at the button.
-		assert.equal((await banner(shown))[2], "To read the rest, ask the assistant to read the remaining spans of this thread, or open the thread in SigNoz with the button above.", label);
+		assert.deepEqual(await banner(shown), bannerOf(linked, true), label);
+		assert.equal(await shown.frame.$$eval(NO_LINKS, (nodes) => nodes.length), 0, `${label}: the button is a link`);
 		await shown.frame.click(".open-button");
 		await shown.page.waitForFunction(() => window.host.opened().length === 1);
 		await shown.frame.focus(".open-button");
 		await shown.page.keyboard.press("Enter");
 		await shown.page.waitForFunction(() => window.host.opened().length === 2);
 		assert.deepEqual(await shown.opened(), [WEB_URL, WEB_URL], label);
-		assert.deepEqual(await texts(shown.frame, ".link-status"), [], `${label}: an opened link says it failed`);
+		assert.equal(await shown.frame.$eval(".link-status", (node) => node.textContent), "", `${label}: an opened link says it failed`);
 		await settle(shown, label);
 	});
 });
@@ -263,10 +281,11 @@ test("no button without a host that opens links or without an absolute http addr
 	];
 	await inEachFrame(async (frame, label) => {
 		for (const each of cases) {
-			const shown = await draw(threadIn(frame, { host: each.host }), { input, result: result({ spans: conversation(), pagination: MORE, ...(each.webUrl === undefined ? {} : { webUrl: each.webUrl }) }) as Record<string, unknown> });
+			const sent = result({ spans: conversation(), pagination: MORE, ...(each.webUrl === undefined ? {} : { webUrl: each.webUrl }) }) as Record<string, unknown>;
+			const shown = await draw(threadIn(frame, { host: each.host }), { input, result: sent });
 			await shown.frame.waitForSelector(".turn");
 			assert.equal(await shown.frame.$$eval("button.open-button, .link-status", (nodes) => nodes.length), 0, `${label} ${each.name}`);
-			assert.deepEqual(await banner(shown), PARTIAL, `${label} ${each.name}`);
+			assert.deepEqual(await banner(shown), bannerOf(sent, false), `${label} ${each.name}`);
 			await settle(shown, `${label} ${each.name}`);
 		}
 	});
@@ -280,17 +299,18 @@ test("a host that will not open the link: the page says so, shows the address to
 			const shown = await draw(threadIn(frame, { host: { openLink: refusal } }), { input, result: linked });
 			await shown.frame.waitForSelector(".open-button");
 			await shown.frame.click(".open-button");
-			await shown.frame.waitForSelector(".link-status .link-address");
+			await shown.frame.waitForSelector("[role=status].link-status .link-address");
 			assert.deepEqual(await texts(shown.frame, "[role=status].link-status"), [`${OPEN_FAILED} ${WEB_URL}`], name);
 			assert.deepEqual(await texts(shown.frame, ".link-address"), [WEB_URL], name);
+			assert.equal(await shown.frame.$$eval(NO_LINKS, (nodes) => nodes.length), 0, `${name}: the address is a link`);
 			// Still a button to press, and pressing it asks again.
 			await shown.frame.click(".open-button");
 			await shown.page.waitForFunction(() => window.host.opened().length === 2);
 			assert.deepEqual(await shown.opened(), [WEB_URL, WEB_URL], name);
-			await shown.frame.waitForSelector(".link-status .link-address");
-			// A redraw for a new locale keeps the address in sight.
-			await shown.change({ locale: "en-GB" });
-			await shown.frame.waitForSelector(".link-status .link-address");
+			await shown.frame.waitForSelector("[role=status].link-status .link-address");
+			// A redraw for a new locale keeps the address in sight and does not announce the refusal again.
+			assert.deepEqual(await announcedDuring(shown.frame, () => shown.change({ locale: "en-GB" })), [], `${name}: announced again after a locale change`);
+			assert.deepEqual(await texts(shown.frame, ".open-link .link-address"), [WEB_URL], name);
 			await settle(shown, name, { errors: /as the test asked/ });
 		});
 	}
