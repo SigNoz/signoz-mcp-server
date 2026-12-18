@@ -20,6 +20,13 @@ When writing PromQL queries in SigNoz, you MUST follow these rules:
 3. Metric name MUST be the first parameter inside curly braces (without a label operator)
 4. Quote names with double quotes (single quotes also work)
 5. Traditional metric names (letters, numbers, underscores only) can use old or new format, but prefer new format for consistency
+6. Use literal ranges such as [5m] in alerts and portable queries. SigNoz does
+   not calculate Grafana's $__interval or $__rate_interval. An unbound variable
+   fails to parse. In signoz_execute_builder_query you can supply a value
+   explicitly. For rate(http_requests_total[$__rate_interval]), set
+   query.variables to {"__rate_interval":{"type":"text","value":"5m"}}.
+   Bind $__interval the same way under "__interval". A test binding applies
+   only to that execution. Check the saved dashboard's variables separately.
 ================================================================================
 SYNTAX PATTERN
 ================================================================================

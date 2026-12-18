@@ -180,6 +180,24 @@ condition.thresholds defines one or more routing tiers. Each tier can route to d
 - **op**: canonical above, below, equal, not_equal, above_or_equal, below_or_equal, outside_bounds. Short forms accepted: eq, not_eq, above_or_eq, below_or_eq. Symbolic accepted: >, <, =, !=, >=, <=.
 - **channels**: existing notification channel displayName values for this tier. Direct v2 routing requires at least one exact returned displayName from signoz_list_notification_channels on every tier. Reuse only a same-operation, still-current list result; otherwise call the fully paginated tool, refreshing if state may have changed. With notificationSettings.usePolicy=true, tier channels may be omitted, but supplied displayName values are still validated.
 
+### Read a stored threshold
+signoz_get_alert can return numeric strings in data.condition.thresholds.spec[].
+Decode each tier separately. Use the names below in create and update requests.
+Report unfamiliar codes as unknown.
+
+| Stored string | op             | matchType     |
+|---------------|----------------|---------------|
+| "1"           | above          | at_least_once |
+| "2"           | below          | all_the_times |
+| "3"           | equal          | on_average    |
+| "4"           | not_equal      | in_total      |
+| "5"           | above_or_equal | last          |
+| "6"           | below_or_equal |               |
+| "7"           | outside_bounds |               |
+
+For example, "op":"1" and "matchType":"2" require every evaluated point to
+be above the target during the window.
+
 ### Choosing targetUnit
 - Set targetUnit when the threshold value is in a different unit from the query series. Example: the series emits nanoseconds (compositeQuery.unit="ns") but you want to threshold at "5 seconds". Set target=5, targetUnit="s". SigNoz converts during evaluation.
 - Set compositeQuery.unit to the unit of the query series whenever a tier sets targetUnit. SigNoz does not copy targetUnit onto compositeQuery.unit; when it is empty the target is not converted to the series unit, and the rule compares the wrong number (a 5 s target on a nanosecond series is compared as 5 ns).
@@ -239,6 +257,12 @@ A general evaluation kind, independent of signal/source. Use it for any period-t
 Set groupBy on high-cardinality queries to reduce noise. usePolicy=false (the default) requires existing channels on every threshold tier; usePolicy=true routes by the organization's notification policies, so tier channels may be omitted.
 
 ## Labels & Routing
+
+In rule labels and annotations, use the exact query group key. A query
+grouped by service.name can use "{{$service.name}} reached {{$value}}".
+The form {{$labels.service_name}} looks up a different key and can render
+blank even when the rule saves. Static rule labels are unavailable to these
+templates. Use {{$threshold}} for the threshold.
 
 - labels.severity: does not set the severity of a fired alert. An alert fired by a threshold tier carries severity and threshold.name equal to that tier, and SigNoz drops rule labels with those names from every alert. The alert-rule list reads severity from this label only, so a rule without it lists with no severity.
 - Additional labels like team, service, environment enable routing policies.

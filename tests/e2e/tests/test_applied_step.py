@@ -10,6 +10,7 @@ handler tests pin the notes' wording.
 """
 
 import re
+import time
 
 import pytest
 
@@ -104,3 +105,27 @@ def test_metric_and_cost_meter_steps_are_raised_to_the_window_minimum(
     # The guide says a Cost Meter step is never below 3600 s, and that passing 3600 gives hourly buckets.
     assert applied_step("1h", 60, source="meter") == 3600, "the Cost Meter floor moved"
     assert applied_step("1h", 3600, source="meter") == 3600, "Cost Meter must accept its own minimum"
+
+    # Query Builder can raise the meter step without returning an interval warning.
+    now = int(time.time() * 1000)
+    spec = {
+        "name": "A",
+        "signal": "metrics",
+        "source": "meter",
+        "stepInterval": "1m",
+        "aggregations": [{"metricName": metric, "timeAggregation": "avg", "spaceAggregation": "avg"}],
+    }
+    query = {
+        "schemaVersion": "v1",
+        "start": now - 3_600_000,
+        "end": now,
+        "requestType": "time_series",
+        "compositeQuery": {"queries": [{"type": "builder_query", "spec": spec}]},
+    }
+    result = assert_tool_ok(
+        mcp_client.call_tool(
+            "signoz_execute_builder_query", {"searchContext": "meter volume by minute", "query": query}
+        )
+    )
+    assert _applied_step(result) == 3600
+    assert any("60s to 3600s" in line for line in _step_lines(result)), note_blocks(result)

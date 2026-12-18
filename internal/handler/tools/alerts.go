@@ -66,7 +66,7 @@ func (h *Handler) RegisterAlertsHandlers(s *mcp.Server) {
 	getAlertTool := mcp.NewTool("signoz_get_alert", "Get an alert rule",
 		withReadOnlyToolAnnotations(),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
-		mcp.WithDescription("Use this when the user wants one configured alert rule's full definition, or before signoz_update_alert when a complete current definition is not already available for the prepared operation. Reuse a still-current definition fetched for that operation instead of repeating this preflight. It requires a known rule ID; use signoz_list_alert_rules to discover IDs. Do not use it for current alert instances or firing history: use signoz_list_alerts or signoz_get_alert_history."),
+		mcp.WithDescription("Use this when the user wants one configured alert rule's full definition, or before signoz_update_alert when a complete current definition is not already available for the prepared operation. Reuse a still-current definition fetched for that operation instead of repeating this preflight. It requires a known rule ID; use signoz_list_alert_rules to discover IDs. Decode each tier's stored op and matchType strings with the table in signoz://alert/instructions. Use signoz_list_alerts for current instances and signoz_get_alert_history for firing history."),
 		// Not declared mcp.Required(): the legacy alias "ruleId" must remain a
 		// valid call for schema-aware clients that validate args against the
 		// advertised inputSchema. The handler validates that one of id/ruleId is
@@ -78,12 +78,12 @@ func (h *Handler) RegisterAlertsHandlers(s *mcp.Server) {
 	alertHistoryTool := mcp.NewTool("signoz_get_alert_history", "Get alert history",
 		withReadOnlyToolAnnotations(),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
-		mcp.WithDescription("Use this when the user wants alert firing history or the state-transition timeline of one configured rule; use signoz_list_alerts for current instances and signoz_get_alert for the rule definition. It requires a rule ID from signoz_list_alert_rules, defaults to the last 6 hours, and supports state/filter narrowing. For the next page, pass data.nextCursor as cursor and repeat the original filters, time range, and order."),
+		mcp.WithDescription("Use this for one rule's firing history or state transitions. Get its ID from signoz_list_alert_rules. Default window is 6h. For a rule-wide count omit state and filter. Follow data.nextCursor as cursor with the same bounds, filters and order. Count distinct (ruleId, unixMilli) with overallStateChanged=true and overallState=firing across all pages. An incomplete count is a lower bound. A group can start firing while the rule stays firing. For one group, count stateChanged=true and state=firing by fingerprint. Firing does not prove notification delivery. Use signoz_list_alerts for current instances and signoz_get_alert for the definition."),
 		mcp.WithString("id", mcp.Description("Alert rule ID. Required; obtain it from signoz_list_alert_rules.")),
 		mcp.WithString("timeRange", mcp.DefaultString("6h"), mcp.Description(timeRangeParamDescription("Defaults to last 6 hours if not provided."))),
 		mcp.WithString("start", intOrStringType(), mcp.Description(startParamDescription)),
 		mcp.WithString("end", intOrStringType(), mcp.Description(endParamDescription)),
-		mcp.WithString("state", mcp.Description("Filter by alert state: inactive, pending, recovering, firing, nodata, or disabled. Omit to return all transitions.")),
+		mcp.WithString("state", mcp.Description("Filter by group state. Use inactive for resolution. recovering is transitional. Other states are pending, firing, nodata and disabled. Omit for all transitions.")),
 		mcp.WithString("filter", mcp.Description("Filter timeline labels using SigNoz query-builder syntax. Combine conditions with AND, OR, and parentheses; quote string values with single quotes and use operators such as =, !=, IN, and NOT IN. Example: \"severity = 'critical' AND (team = 'payments' OR service.name = 'checkout')\". To discover label keys, first call without a filter and inspect data.items[].labels[].key.name. If a filter returns no matches, retry unfiltered and verify the key spelling; malformed expressions return validation errors.")),
 		mcp.WithString("cursor", mcp.Description("Opaque continuation cursor. Repeat the original time range, state, filter, and order when fetching the next page. Omit cursor for the first page.")),
 		mcp.WithString("limit", mcp.DefaultString("20"), intOrStringType(), mcp.Description("Rows per page. Default: 20; max: 10000 (higher values are clamped).")),

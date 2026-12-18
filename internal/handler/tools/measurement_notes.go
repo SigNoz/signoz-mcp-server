@@ -29,6 +29,7 @@ const (
 	ruleTraceAllSpans        measurementRule = "trace_all_spans"
 	rulePercentileOfSteps    measurementRule = "percentile_of_steps"
 	ruleStepAlignment        measurementRule = "step_alignment"
+	ruleRaisedStep           measurementRule = "raised_step"
 	ruleRateSummed           measurementRule = "rate_summed"
 	ruleCounterRunningTotal  measurementRule = "counter_running_total"
 	ruleSpanMetricsAllSpans  measurementRule = "span_metrics_all_spans"
@@ -647,12 +648,36 @@ func spanMetricsAllSpansNote(m metricMeasurement) (measurementNote, bool) {
 
 // --- signoz_execute_builder_query ---
 
+// A meter query can clear interval warnings for earlier queries too. Only
+// suppress an adjustment already reported for this query and both steps.
+func raisedStepNote(name string, step any, applied int64, warnings []string) (measurementNote, bool) {
+	requested := numberValue(step)
+	if raw, ok := step.(string); ok {
+		d, err := time.ParseDuration(raw)
+		if err != nil {
+			return measurementNote{}, false
+		}
+		requested = d.Seconds()
+	}
+	if name == "" || requested <= 0 || float64(applied) <= requested {
+		return measurementNote{}, false
+	}
+	prefix := fmt.Sprintf("Query %s is requesting aggregation interval %g seconds, which is smaller than the minimum allowed interval of %d seconds", name, requested, applied)
+	for _, message := range warnings {
+		if strings.HasPrefix(message, prefix) {
+			return measurementNote{}, false
+		}
+	}
+	return measurementNote{rule: ruleRaisedStep, text: fmt.Sprintf(
+		"note: in query %q, SigNoz raised stepInterval from %gs to %ds.", name, requested, applied)}, true
+}
+
 // builderQueryMeasurementNotes runs the trace and metric rules over each
 // enabled builder query of a query_range request, plus the formula-input
 // limit rule. steps is the step SigNoz reported per query name. Metric types are
 // unknown here, so the counter rule does not run. Each per-query note names
 // its query, because two queries can measure the same way.
-func builderQueryMeasurementNotes(request map[string]any, steps map[string]int64) []measurementNote {
+func builderQueryMeasurementNotes(request map[string]any, steps map[string]int64, warnings []string) []measurementNote {
 	composite, _ := request["compositeQuery"].(map[string]any)
 	queries, _ := composite["queries"].([]any)
 	// SigNoz skips a metrics query on a missing metric and reports no step for
@@ -681,15 +706,15 @@ func builderQueryMeasurementNotes(request map[string]any, steps map[string]int64
 	formulaInputs := querybuilder.FormulaInputNames(request)
 	for _, raw := range queries {
 		envelope, _ := raw.(map[string]any)
-		if envelope["type"] != "builder_query" {
-			continue
-		}
 		spec, _ := envelope["spec"].(map[string]any)
-		if spec == nil || spec["disabled"] == true {
-			continue
-		}
 		name, _ := spec["name"].(string)
-		if formulaInputs[strings.ToLower(strings.TrimSpace(name))] {
+		// Hidden formula inputs still run at their own step. Raw rows have no buckets.
+		if requestType == "time_series" || (requestType == "scalar" && spec["signal"] == "metrics") {
+			if note, ok := raisedStepNote(name, spec["stepInterval"], steps[name], warnings); ok {
+				notes = append(notes, note)
+			}
+		}
+		if envelope["type"] != "builder_query" || spec["disabled"] == true || formulaInputs[strings.ToLower(strings.TrimSpace(name))] {
 			continue
 		}
 		filter := ""

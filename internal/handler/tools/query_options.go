@@ -12,8 +12,8 @@ import (
 // Shared descriptions for the result-shaping parameters the query tools expose.
 const (
 	// functionsIgnoredOnScalarNote tells the caller why functions had no effect.
-	// timeShift is the exception: SigNoz moves a scalar request's window too.
-	functionsIgnoredOnScalarNote = "note: functions other than timeShift were not applied: SigNoz applies them to time_series results only. Set requestType to time_series to use them."
+	// timeshift is the exception: SigNoz moves a scalar request's window too.
+	functionsIgnoredOnScalarNote = "note: functions other than timeshift were not applied: SigNoz applies them to time_series results only. Set requestType to time_series to use them."
 
 	// Notes on builder_ai_query results: what the AI values mean and why a
 	// window can hide them, which agents otherwise misreport.
@@ -74,14 +74,14 @@ func parseFunctionsArg(raw any) ([]querybuilder.Function, error) {
 	var functions []querybuilder.Function
 	present, err := decodeJSONArg("functions", raw, &functions)
 	if err != nil {
-		return nil, fmt.Errorf(`%w; pass an array of {name, args} objects, for example [{"name": "cutOffMin", "args": [{"value": 10}]}]`, err)
+		return nil, fmt.Errorf(`%w; pass an array of {name, args} objects, for example [{"name": "cutoffmin", "args": [{"value": 10}]}]`, err)
 	}
 	if !present {
 		return nil, nil
 	}
 	for i, function := range functions {
 		if function.Name == nil || strings.TrimSpace(string(*function.Name)) == "" {
-			return nil, fmt.Errorf(`%s "functions" item %d has no name; each item needs a name such as "cutOffMin" and optional args`, validationErrorPrefix, i+1)
+			return nil, fmt.Errorf(`%s "functions" item %d has no name; each item needs a name such as "cutoffmin" and optional args`, validationErrorPrefix, i+1)
 		}
 	}
 	return functions, nil

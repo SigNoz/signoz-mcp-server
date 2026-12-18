@@ -23,12 +23,12 @@ const (
 	// functionsParamDescription teaches the functions parameter; each tool adds
 	// what a scalar request does with it, because metrics and logs or traces differ.
 	functionsParamDescription = "Post-query transforms applied in order to each series: an array of {name, args} objects, or a JSON-encoded string of that array; each arg is {\"value\": <number>}. " +
-		"timeShift reads the window that many seconds earlier and returns its points on the current window's timestamps; 604800 gives the same window last week. " +
-		"To compare two windows, call once without timeShift and once with it. For A - B or A / B in one result, use signoz_execute_builder_query with two builder queries, the second with timeShift, and a builder_formula. " +
-		"cutOffMin and cutOffMax drop points below or above a threshold; clampMin and clampMax set them to it. runningDiff gives the change from the point before; cumulativeSum gives a running total. " +
-		"ewma3, ewma5, ewma7, median3, median5, and median7 smooth a series; fillZero adds 0 at steps with no data; absolute, log2, and log10 transform each value. SigNoz validates names and args. "
+		"timeshift reads the window that many seconds earlier and returns its points on the current window's timestamps; 604800 gives the same window last week. " +
+		"To compare two windows, call once without timeshift and once with it. For A - B or A / B in one result, use signoz_execute_builder_query with two builder queries, the second with timeshift, and a builder_formula. " +
+		"cutoffmin and cutoffmax drop points below or above a threshold; clampmin and clampmax set them to it. runningdiff gives the change from the point before; cumulativesum gives a running total. " +
+		"ewma3, ewma5, ewma7, median3, median5, and median7 smooth a series; fillzero adds 0 at steps with no data; absolute, log2, and log10 transform each value. SigNoz validates names and args. "
 	aggregateFunctionsParamDescription = functionsParamDescription +
-		"On a scalar request SigNoz applies only timeShift; set requestType to time_series for the others."
+		"On a scalar request SigNoz applies only timeshift; set requestType to time_series for the others."
 	metricsFunctionsParamDescription = functionsParamDescription +
 		"On a scalar request they run on each series before reduceTo."
 )

@@ -14,8 +14,8 @@ type SpantypesTraceHighlights struct {
 	// Links First page of the links view.
 	Links *SpantypesSpanList `json:"links,omitempty" jsonschema:"First page of the links view."`
 
-	// Services Highest own time first.
-	Services []SpantypesTraceServiceStats `json:"services" jsonschema:"Highest own time first."`
+	// Services Sorted by ownTimeNano, highest first.
+	Services []SpantypesTraceServiceStats `json:"services" jsonschema:"Sorted by ownTimeNano, highest first."`
 
 	// TimeSpent First page of the time_spent view.
 	TimeSpent *SpantypesSpanList `json:"timeSpent,omitempty" jsonschema:"First page of the time_spent view."`
