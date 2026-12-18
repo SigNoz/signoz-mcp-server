@@ -14,8 +14,9 @@ function thread(view: View): Thread {
 	return (view as Extract<View, { kind: "thread" }>).thread;
 }
 
+// Drawn for en-US, so the numbers in the words do not follow the locale of the machine running the tests.
 function draw(spans: Record<string, unknown>[], extra: Record<string, unknown> = {}): Thread {
-	return thread(buildView({ traceId: TRACE }, result({ spans, ...extra })));
+	return thread(buildView({ traceId: TRACE }, result({ spans, ...extra }), "en-US"));
 }
 
 function words(messages: Message[]): string[] {
@@ -438,11 +439,11 @@ test("a span with no messages, warnings from SigNoz, and messages left out to fi
 		{ omittedMessages: { spanId: "b", formattedInput: 412 } },
 	);
 
-	assert.deepEqual(cardNotes(byId(view, "agent")), ["This span has no input or output messages recorded."]);
+	assert.deepEqual(cardNotes(byId(view, "agent"), "en-US"), ["This span has no input or output messages recorded."]);
 	// A span that left out every message it had recorded some.
 	const emptied = draw([span({ id: "c", name: "chat", at: 0, took: 5, attributes: llm(1, 1) })], { omittedMessages: { spanId: "c", formattedInput: 3 } });
-	assert.deepEqual(cardNotes(byId(emptied, "c")), ["To fit, this span leaves out its 3 earliest input messages. To see them, ask the assistant to read span c in full."]);
-	assert.deepEqual(cardNotes(byId(view, "b")), [
+	assert.deepEqual(cardNotes(byId(emptied, "c"), "en-US"), ["To fit, this span leaves out its 3 earliest input messages. To see them, ask the assistant to read span c in full."]);
+	assert.deepEqual(cardNotes(byId(view, "b"), "en-US"), [
 		"To fit, this span leaves out its 412 earliest input messages. To see them, ask the assistant to read span b in full.",
 		`SigNoz could not read all of this span's messages: gen_ai.output.messages: unknown part type "audio_delta"`,
 	]);
@@ -490,7 +491,7 @@ test("a failed call, a trace without AI spans, a result of another shape, and un
 	const view = draw([...conversation(), { name: "no id" }, span({ id: "odd", name: "chat", at: 9000, took: 1, attributes: llm(1, 1), input: [{ parts: [] }, message("user", "not a part" as unknown as Record<string, unknown>)] })]);
 	assert.ok(view.notes.includes("1 span of the result is not in a shape this view can read, so it is left out."), view.notes.join("\n"));
 	assert.ok(view.notes.includes("2 messages are not in a shape this view can read, in whole or in part, so what cannot be read is left out."), view.notes.join("\n"));
-	assert.deepEqual(cardNotes(byId(view, "odd")), ["2 messages of this span are not in a shape this view can read, in whole or in part."]);
+	assert.deepEqual(cardNotes(byId(view, "odd"), "en-US"), ["2 messages of this span are not in a shape this view can read, in whole or in part."]);
 });
 
 test("the chat is with the agent: its name and initials, else the service's", () => {

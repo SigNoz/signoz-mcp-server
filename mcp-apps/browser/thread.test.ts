@@ -361,6 +361,12 @@ test("only the latest press on the result shown has an outcome: an older answer 
 		await shown.answer(5, "open");
 		assert.deepEqual(await texts(shown.frame, `${live} .link-address`), [WEB_URL], `${label}: an earlier press that opened took away the later press's refusal`);
 
+		// The host replaces the result while that refusal shows: the new drawing starts without it.
+		await shown.frame.$eval(".open-button", (button) => button.setAttribute("data-replaced", ""));
+		await shown.result(linked);
+		await shown.frame.waitForSelector(".open-button:not([data-replaced])");
+		assert.deepEqual(await texts(shown.frame, ".link-address"), [], `${label}: the new result keeps the old result's refusal`);
+
 		// A press by keyboard on a result the host then replaces, with no new input before it: the new drawing does not take focus, and the old press's refusal leaves it as the reader has it.
 		await shown.frame.focus(".open-button");
 		await shown.page.keyboard.press("Enter");
@@ -369,7 +375,6 @@ test("only the latest press on the result shown has an outcome: an older answer 
 		await shown.result(linked);
 		await shown.frame.waitForSelector(".open-button:not([data-replaced])");
 		assert.equal(await shown.frame.evaluate(() => document.activeElement === document.querySelector(".open-button")), false, `${label}: a new result took focus to its button`);
-		assert.deepEqual(await texts(shown.frame, ".link-address"), [], `${label}: the new result keeps the old result's refusal`);
 		await shown.frame.click(".turn:nth-child(1) details.work > summary");
 		await shown.answer(7, "isError");
 		assert.deepEqual(await texts(shown.frame, ".link-address"), [], `${label}: the new result shows the old press's refusal`);

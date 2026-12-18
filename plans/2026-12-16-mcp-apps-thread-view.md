@@ -243,8 +243,9 @@ markdown, no icon library.
 
 ### 2026-12-19 — a partial conversation, the Thread tab link, and how to read on
 
-A long conversation returns only its first spans, and the view said so only in a small note at
-the end, in tool jargon, so a reader could miss that the final reply was not there.
+A long conversation returns only its first spans. The view said so in the totals ("more follow")
+and in a small note at the end, in tool jargon, so a reader could miss that the final reply was
+not there.
 
 - Partial: `Thread.more` (from `pagination.hasMore`) replaces the "more follows" note, so
   `notes` no longer depends on that note being first. `partialBanner` draws a region named by its
@@ -299,9 +300,9 @@ the end, in tool jargon, so a reader could miss that the final reply was not the
 - Tests by layer: the model tests pin the banner, end line, notes, and link check words; the
   browser cases take those words from the model and check where and when the page draws them,
   the button, and the URL it sends.
-- Not added: an e2e case for the continuation. The seeded conversation fits one result, and a
-  partial one would need spans past 40,000 characters; the handler test proves it through the
-  real client and the details tool.
+- Not added: an e2e case for the continuation. The seeded conversation fits one result; a
+  partial one needs spans past 40,000 characters or more spans than one page of SigNoz's thread
+  route. The handler test proves the continuation through the real client and the details tool.
 
 Verification, Claude Opus 5.5 in Claude Code, 2026-12-19 (Go 1.26.11, Helium as Chrome,
 `MCP_PROTOCOL_PORT=18089`):
