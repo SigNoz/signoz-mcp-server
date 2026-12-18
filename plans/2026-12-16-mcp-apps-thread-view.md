@@ -9,7 +9,7 @@ PR: https://github.com/SigNoz/signoz-mcp-server/pull/521
 A user who asks to see the conversation of an AI agent trace gets `signoz_get_trace_details`
 with `view: "thread"` as JSON, which a model then retells. SigNoz's own trace page has a Thread
 tab that draws it. An MCP Apps host can draw it too, as the chart and trace tools draw theirs.
-No other vendor's MCP server ships a thread or conversation view as an MCP App (Mastra had one
+No vendor MCP server we could check ships a thread or conversation view as an MCP App (Mastra had one
 and removed it); several return a thread as text.
 
 The details tool must stay unlinked: a host mounts a view on every call of a linked tool, and
@@ -238,6 +238,88 @@ markdown, no icon library.
 - Declined from that review as rare shapes: a tool span whose call shares a message with text;
   a model call with several output messages read as one bubble; a host time zone change
   resetting open disclosures.
+
+### 2026-12-19 — a partial conversation, the Thread tab link, and how to read on
+
+A long conversation returns only its first spans, and the view said so only in a small note at
+the end, in tool jargon, so a reader could miss that the final reply was not there.
+
+- Partial: `Thread.more` (from `pagination.hasMore`) replaces the "more follows" note, so
+  `notes` no longer depends on that note being first. `partialBanner` draws a region named by its
+  heading, between the totals and the first turn: "Partial conversation", "Showing the first 7
+  spans. Later messages, including the final reply, may be missing." ("Showing only the first
+  span." for one), counting only the spans shown, then "To read the rest, ask the assistant to
+  read the remaining spans of this thread", with ", or open the thread in SigNoz with the button
+  above" when the button shows. A tinted warning box with a heavier left edge, painted with
+  `background-color` from the host's warning variables. `endNote` is now one short line: "The
+  conversation continues past this point. Later messages are not shown." A complete
+  conversation shows neither.
+- Three things stay apart: spans left out (the banner), values shortened to fit (the quiet note,
+  now "3 long values are shortened to fit, each marked where it is cut. To see one in full, ask
+  the assistant to read that span."; a value's own line is "Shortened to fit: N characters in
+  all."), and a first span's messages left out (its card note, now "To fit, this span leaves out
+  its 3 earliest input messages. To see them, ask the assistant to read span c in full."). The
+  view's notes name no tool.
+- The last turn when more follows: no state there said a reply was never recorded (the typing
+  dots are only for a missing result, and a turn with no reply only opens its work), but a tool
+  call whose span is past the end was marked "no result recorded". The mark now says "no result
+  in the spans shown", true for a complete result too.
+- Link: `signoz_render_thread`'s `webUrl` is the trace page on its Thread tab,
+  `<base>/trace/<traceId>?tab=thread` (`util.ResourceWebURL` type `"thread"`; at the pin the trace
+  page reads `tab`, `Thread = 'thread'` in `frontend/src/pages/TraceDetailsV3/constants.ts`, and
+  `TraceDetailsThread.stories.tsx` names the route `/trace/:id?tab=thread`), in the size
+  measurement too.
+  `signoz_get_trace_details` and `signoz_render_trace` keep `/trace/<traceId>`. The tool
+  description, parameter descriptions, result notes, and `pagination.nextCall` are unchanged, so
+  no EVL-1 run was needed.
+- Button: "Open thread in SigNoz", a `button` under the trace line in the header, shown only when
+  the host declares `openLinks` (read after connect; a result drawn before it is drawn again once
+  it is known) and `linkTarget` accepts `webUrl`: a string that `new URL()` parses with no base,
+  as `http:` or `https:`, passed to `app.openLink` as sent, never rebuilt. No `a`, `href`, or
+  `window.open`. A refusal, `isError: true` or a thrown request, fills a live region beside the
+  button with "The thread could not be opened from here. Copy this address into your browser:"
+  and the address as selectable text; the button stays, and a redraw (a locale change) keeps the
+  message. Nothing leaves the click handler. No host capability or no usable address: no button,
+  no error, and the banner's first sentence of guidance stands alone.
+- Continuation: unchanged on the server. The view gives a person words to ask the assistant;
+  it sends no `ui/message` and calls no tool.
+- Test host: `host.ts` takes the capabilities to declare and how to answer `ui/open-link`
+  (refuse, the default, which records a problem and throws, so a chart or trace case that asks
+  still fails; open; `isError`; throw), and records the URLs sent. `captured.json`'s `webUrl` now
+  ends in `?tab=thread`, as the server returns it.
+- Not added: an e2e case for the continuation. The seeded conversation fits one result, and a
+  partial one would need spans past 40,000 characters; the handler test proves it through the
+  real client and the details tool.
+
+Verification, Claude Opus 5.5 in Claude Code, 2026-12-19 (Go 1.26.11, Helium as Chrome,
+`MCP_PROTOCOL_PORT=18089`):
+
+- Handler: `DrawsTheConversationOfATrace` asserts the new `webUrl` and that a call with no SigNoz
+  address returns none; `KeepsWholeSpansAndCutsLongValues` now gives the render's `nextCall` to
+  `signoz_get_trace_details` and asserts it returns the next two spans, starting at the first one
+  left out. `TestResourceWebURL` covers `"thread"` with a base path and with no base. The URL
+  assertions failed before the server change; the no-address and continuation assertions passed
+  before it too, since that behavior already held.
+- E2E: `test_render_thread.py` asserts `webUrl` ends in `/trace/<traceId>?tab=thread`. Not run
+  locally; the PR's e2e check runs it.
+- Model: four new tests (the banner and end line, with and without the button and for one span;
+  shortened values with and without the banner; the mark of a call whose span is past the end;
+  `linkTarget` for http, https, `javascript:`, `data:`, relative, bare host, empty, and non-string
+  values), and the left-out-messages test reworded. All five fail on the model before the change.
+- Browser: five new or rewritten cases, each at 700 px light and 360 px dark: partial (banner
+  between the totals and the first turn, named by its heading, end line last) and complete
+  (neither); shortened values alone and beside the banner; the button opening the exact
+  `webUrl` by mouse and by Enter, with the banner pointing at it; no button for a host without
+  `openLinks`, no `webUrl`, a `javascript:` and a relative `webUrl`; a refusal by `isError` and
+  by a throw, said with the address, tried again, and kept through a locale change. All five
+  fail against the page built before the change (`MCP_APPS_PAGES`). The hostile-markup case is
+  unchanged and passes. The page was drawn and looked at at 700 px light and 360 px dark and
+  light: partial with the button and shortened values, partial with no button, and a refusal.
+- `chart.html`, `trace.html`, `src/shared`, `src/chart`, and `src/trace` are byte-identical to
+  `origin/main`; only the thread page's `size`, `serializedLength`, and `sha256` changed in the
+  wire catalog.
+- `make -k ci` passed every target, `check-deps` included this time (`go mod verify`: all modules
+  verified): 157 model tests and 40 browser cases, 19 of them the thread view's.
 
 ## Reference Links
 

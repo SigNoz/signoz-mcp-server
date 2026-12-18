@@ -362,9 +362,12 @@ envelope of its request type.
 Each page is built from `mcp-apps/` by `make apps` into `internal/mcpapps/assets/`, one
 self-contained file with script and styles inlined. It gets the call's arguments and result
 from the host over `postMessage`, calls no server tool, and loads nothing from the network, the
-host's font CSS included. Beyond the handshake and its size reports, the one thing a page asks
-of the host is the chart view's request to enter or leave full screen, made only when the host
-lists that display mode. The model that turns a result into what the page draws is plain
+host's font CSS included. Beyond the handshake and its size reports, a page asks two things of
+the host: the chart view's request to enter or leave full screen, made only when the host lists
+that display mode, and the thread view's request to open the result's `webUrl` (`ui/open-link`),
+made only when the reader presses its button, which it shows only when the host declares
+`openLinks` and the address is absolute `http` or `https`. The page passes the server's address
+unchanged and never builds one. The model that turns a result into what the page draws is plain
 TypeScript tested with `node --test`: the chart's against results captured from SigNoz, the
 trace's against synthetic span list items in the shape SigNoz returns, and the thread's against
 synthetic thread spans in that shape. `make check-apps-browser`
@@ -411,9 +414,13 @@ longest of `threadValueLimits` that lets every span of the page fit, and at the 
 gives up spans from the end. When the spans do not all fit, it asks SigNoz again for
 only the ones kept (`shortThreadCursor`, shared with `signoz_get_trace_details`), so the
 `nextCall` it names, `signoz_get_trace_details` with `view: "thread"`, starts at the first span
-left out. The view (`mcp-apps/src/thread/model.ts`) lays the conversation out by turn, folds the
+left out. Its `webUrl` is the trace page on its Thread tab (`util.ResourceWebURL` type
+`"thread"`, `/trace/<id>?tab=thread`), counted in the size budget like the other trace links. The
+view (`mcp-apps/src/thread/model.ts`) lays the conversation out by turn, folds the
 conversation an LLM call sends again, and draws each tool call with its result, as a chat with the
-agent's work on a timeline rail; it draws message text as text only and loads no part.
+agent's work on a timeline rail; it draws message text as text only and loads no part. When more
+spans follow, a banner above the first turn says the conversation is partial and how to read the
+rest.
 
 `signoz_query_dashboard_panel` (`internal/handler/tools/panels.go`) runs one panel of a saved
 dashboard for any client, and links the chart view so a host with MCP Apps draws it.
