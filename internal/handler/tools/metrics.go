@@ -14,7 +14,7 @@ import (
 func (h *Handler) RegisterMetricsHandlers(s *mcp.Server) {
 	h.logger.Debug("Registering metrics handlers")
 
-	listMetricsTool := mcp.NewTool("signoz_list_metrics",
+	listMetricsTool := mcp.NewTool("signoz_list_metrics", "List metrics",
 		withReadOnlyToolAnnotations(),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
 		mcp.WithDescription("Use this when the user needs to discover metric names or inspect catalog metadata such as type, temporality, unit, and monotonicity. It lists metrics active in the requested window; searchText filters names by substring. Do not use it for metric values or trends; use signoz_query_metrics, which can query a known exact name directly and auto-fetch missing metadata. Use source=\"meter\" only for Cost Meter metrics. Results have a limit but no offset pagination, so narrow the search if the cap is reached."),
@@ -29,7 +29,7 @@ func (h *Handler) RegisterMetricsHandlers(s *mcp.Server) {
 	h.addTool(s, listMetricsTool, h.handleListMetrics)
 
 	// signoz_query_metrics — metrics query tool that fills aggregation defaults
-	queryMetricsTool := mcp.NewTool("signoz_query_metrics",
+	queryMetricsTool := mcp.NewTool("signoz_query_metrics", "Query metrics",
 		withReadOnlyToolAnnotations(),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
 		mcp.WithDescription(

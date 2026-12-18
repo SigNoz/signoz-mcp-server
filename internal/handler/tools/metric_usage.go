@@ -13,7 +13,7 @@ import (
 func (h *Handler) RegisterMetricUsageHandlers(s *mcp.Server) {
 	h.logger.Debug("Registering metric usage handlers")
 
-	tool := mcp.NewTool("signoz_check_metric_usage",
+	tool := mcp.NewTool("signoz_check_metric_usage", "Find dashboards and alerts that use a metric",
 		mcp.WithOutputSchema[map[string]signozclient.MetricUsage](),
 		withReadOnlyToolAnnotations(),
 		mcp.WithDescription(

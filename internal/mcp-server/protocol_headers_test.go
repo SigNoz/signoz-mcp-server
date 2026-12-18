@@ -140,7 +140,7 @@ func TestModernHTTPHeaderMismatchRejectsBeforeToolHandler(t *testing.T) {
 	m := NewMCPServer(logger, h, cfg, nil, nil)
 	server := m.newSDKServer()
 	called := false
-	h.AddTool(server, mcpcontract.NewTool("header_probe"), func(context.Context, mcpcontract.CallToolRequest) (*mcpcontract.CallToolResult, error) {
+	h.AddTool(server, mcpcontract.NewTool("header_probe", "Header probe"), func(context.Context, mcpcontract.CallToolRequest) (*mcpcontract.CallToolResult, error) {
 		called = true
 		return mcpcontract.NewToolResultText("called"), nil
 	})

@@ -33,7 +33,7 @@ const fieldDataTypeParamDesc = "Restrict results to a single field data type (op
 func (h *Handler) RegisterFieldsHandlers(s *mcp.Server) {
 	h.logger.Debug("Registering fields handlers")
 
-	getFieldKeysTool := mcp.NewTool("signoz_get_field_keys",
+	getFieldKeysTool := mcp.NewTool("signoz_get_field_keys", "List field names",
 		withReadOnlyToolAnnotations(),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
 		mcp.WithDescription("Use this when the user needs to discover field names available for filtering or grouping metrics, traces, or logs. It returns keys, not their observed values, scoped by signal and optional metric, context, or data type. Keys come from all retained metadata; this tool takes no time range. SigNoz sets data.complete=false when it cut the list; narrow with searchText or fieldContext, or raise limit. For AI trace fields (per-trace cost, tokens, call counts, gen_ai.*), set queryType=builder_ai_query. After choosing a key, use signoz_get_field_values to discover valid values."),
@@ -49,7 +49,7 @@ func (h *Handler) RegisterFieldsHandlers(s *mcp.Server) {
 
 	h.addTool(s, getFieldKeysTool, h.handleGetFieldKeys)
 
-	getFieldValuesTool := mcp.NewTool("signoz_get_field_values",
+	getFieldValuesTool := mcp.NewTool("signoz_get_field_values", "List field values",
 		withReadOnlyToolAnnotations(),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
 		mcp.WithDescription("Use this when the user knows a field key and needs its observed values for a metrics, traces, or logs filter. It returns values, not field names; use signoz_get_field_keys when the key is unknown. Match signal and fieldContext to the query that will use the value. Values come from all retained metadata; this tool takes no time range. SigNoz sets data.complete=false when it cut the list; narrow with searchText, or raise limit."),

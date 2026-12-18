@@ -16,7 +16,7 @@ func TestWithInputSchema_GeneratedUnionListsItsVariantTypes(t *testing.T) {
 		Value    *apitypes.Querybuildertypesv5VariableItem_Value `json:"value"`
 		Envelope apitypes.Querybuildertypesv5QueryEnvelope       `json:"envelope"`
 	}
-	tool := NewTool("x", WithInputSchema[args]())
+	tool := NewTool("x", "X", WithInputSchema[args]())
 	raw, err := json.Marshal(tool.InputSchema)
 	if err != nil {
 		t.Fatal(err)

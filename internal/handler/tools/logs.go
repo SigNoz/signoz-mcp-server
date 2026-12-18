@@ -16,7 +16,7 @@ func (h *Handler) RegisterLogsHandlers(s *mcp.Server) {
 	h.logger.Debug("Registering logs handlers")
 
 	// aggregate_logs: compute statistics over logs with GROUP BY
-	aggregateLogsTool := mcp.NewTool("signoz_aggregate_logs",
+	aggregateLogsTool := mcp.NewTool("signoz_aggregate_logs", "Aggregate logs",
 		withReadOnlyToolAnnotations(),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
 		mcp.WithDescription("Use this when the user wants log counts, error counts, rates, averages, percentiles, or grouped or top-N breakdowns over logs, rather than individual log records. Use signoz_search_logs for log rows and message inspection; use signoz_execute_builder_query only for queries this tool cannot express. Log fields are workspace-specific, so discover unfamiliar keys with signoz_get_field_keys before filtering on them; signoz://logs/query-builder-guide has the filter grammar. "+logsAuditToolSentence+" Defaults to the last 1 hour."),
@@ -41,7 +41,7 @@ func (h *Handler) RegisterLogsHandlers(s *mcp.Server) {
 
 	// search_logs: log search with optional filters
 	// ToDo: use this function for error logs or logs by service
-	searchLogsTool := mcp.NewTool("signoz_search_logs",
+	searchLogsTool := mcp.NewTool("signoz_search_logs", "Search logs",
 		withReadOnlyToolAnnotations(),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
 		mcp.WithDescription("Use this when the user wants individual log records or messages matching text, service, severity, or field filters. It returns paginated rows, not counts, trends, or grouped breakdowns; use signoz_aggregate_logs for those, and signoz_execute_builder_query only for queries this tool cannot express. Each row is the complete log record: log columns such as body and severity_text, attributes in attributes_string, attributes_number, and attributes_bool, and resource attributes such as service.name in resources_string. Name fields in selectFields to get only those fields. Discover unfamiliar fields with signoz_get_field_keys before filtering on them; signoz://logs/query-builder-guide has the filter grammar. "+logsAuditToolSentence+" Defaults to the last 1 hour."),

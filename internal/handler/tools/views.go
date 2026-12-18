@@ -19,7 +19,7 @@ import (
 func (h *Handler) RegisterViewHandlers(s *mcp.Server) {
 	h.logger.Debug("Registering view handlers")
 
-	listTool := mcp.NewTool("signoz_list_views",
+	listTool := mcp.NewTool("signoz_list_views", "List saved views",
 		withReadOnlyToolAnnotations(),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
 		mcp.WithDescription("Use this when the user wants to discover saved views or find a view UUID for the Logs, Traces, Metrics, Audit, or Cost Meter explorer pages. A view stores one query spec; it is not a multi-widget dashboard. Apply name filters before pagination, and follow pagination.nextOffset while pagination.hasMore is true before concluding a view is absent. Use signoz_get_view for one full definition."),
@@ -30,7 +30,7 @@ func (h *Handler) RegisterViewHandlers(s *mcp.Server) {
 	)
 	h.addTool(s, listTool, h.handleListViews)
 
-	getTool := mcp.NewTool("signoz_get_view",
+	getTool := mcp.NewTool("signoz_get_view", "Get a saved view",
 		withReadOnlyToolAnnotations(),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
 		mcp.WithDescription("Use this when the user wants the complete definition of one known saved view. Use signoz_list_views first when its UUID is unknown. The returned data object is the required base for signoz_update_view because updates fully replace a view. Do not use this for multi-widget dashboards; use signoz_get_dashboard."),
@@ -40,7 +40,7 @@ func (h *Handler) RegisterViewHandlers(s *mcp.Server) {
 	)
 	h.addTool(s, getTool, h.handleGetView)
 
-	createTool := mcp.NewTool("signoz_create_view",
+	createTool := mcp.NewTool("signoz_create_view", "Create a saved view",
 		withCreateToolAnnotations(),
 		mcp.WithDescription(
 			"Use this when the user wants to save one reusable query spec for Logs, Traces, Metrics, Audit, or Cost Meter; use signoz_create_dashboard for a multi-widget dashboard. Match each builder_query signal to the view source. For audit use signal logs and builder source audit. For Cost Meter use signal metrics and builder source meter. SigNoz accepts mismatches. signoz://view/instructions and signoz://view/examples have the spec fields and complete payloads. Do not send server-populated IDs or timestamps.",
@@ -49,7 +49,7 @@ func (h *Handler) RegisterViewHandlers(s *mcp.Server) {
 	)
 	h.addTool(s, createTool, h.handleCreateView)
 
-	updateTool := mcp.NewTool("signoz_update_view",
+	updateTool := mcp.NewTool("signoz_update_view", "Replace a saved view",
 		withUpdateToolAnnotations(),
 		mcp.WithDescription(
 			"Use this when the user wants to change an existing saved view. This is a full replacement: call signoz_get_view first, modify its data object, preserve every unrequested field, and pass that full object as view. Upstream keeps name immutable on update; the display name lives in spec.displayName. Read signoz://view/instructions and signoz://view/examples when changing source or spec. Match each builder_query signal to the view source. For audit use signal logs and builder source audit. For Cost Meter use signal metrics and builder source meter. SigNoz accepts mismatches. Keep the UUID only in id; omit server-populated IDs and timestamps from view.",
@@ -58,7 +58,7 @@ func (h *Handler) RegisterViewHandlers(s *mcp.Server) {
 	)
 	h.addTool(s, updateTool, h.handleUpdateView)
 
-	deleteTool := mcp.NewTool("signoz_delete_view",
+	deleteTool := mcp.NewTool("signoz_delete_view", "Delete a saved view",
 		withDeleteToolAnnotations(),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
 		mcp.WithDescription("Use this when the user has confirmed they want to permanently delete one saved view. The deletion is irreversible. Use signoz_list_views to discover the UUID when needed; do not use this for dashboards; delete those with signoz_delete_dashboard."),

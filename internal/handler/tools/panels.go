@@ -215,7 +215,7 @@ type panelRowPagination struct {
 func (h *Handler) RegisterPanelHandlers(s *mcp.Server) {
 	h.logger.Debug("Registering panel handlers")
 
-	queryPanelTool := mcp.NewTool(queryPanelToolName,
+	queryPanelTool := mcp.NewTool(queryPanelToolName, "Query a dashboard panel",
 		withReadOnlyToolAnnotations(),
 		mcp.WithMeta(mcpapps.ToolMeta(mcpapps.ChartResourceURI)),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),

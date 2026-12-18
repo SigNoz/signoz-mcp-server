@@ -139,10 +139,11 @@ func AdaptPromptHandler(next PromptHandlerFunc) official.PromptHandler {
 	}
 }
 
-func NewTool(name string, opts ...ToolOption) Tool {
+func NewTool(name, title string, opts ...ToolOption) Tool {
 	trueValue := true
 	t := Tool{
-		Name: name,
+		Name:  name,
+		Title: title,
 		InputSchema: map[string]any{
 			"type": "object", "properties": map[string]any{}, "required": []string{},
 		},
