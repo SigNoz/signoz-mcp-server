@@ -355,10 +355,12 @@ Review of this change, GPT 6.3 Astra on xhigh, and what it changed (Claude Fable
   them.
 - A blob cut to fit says the length SigNoz recorded, and the shortened-values note no longer
   promises a mark on every value: "Text that is cut says so where it ends."
-- A redraw keeps keyboard focus on the button when the reader was on it.
-- Declined as cases a real result cannot reach: a refusal that arrives while a redraw has
-  failed (the page then shows its last-resort message), and a cut mark whose count is not a
-  number SigNoz could write.
+- A redraw of the same result keeps keyboard focus on the button when the reader was on it,
+  without scrolling the page to it; a new result does not take focus.
+- A blob's length is written for the host's locale, as the view's other numbers are.
+- Declined as rare: a refusal that arrives while a redraw has failed is shown with its address
+  but not announced (the page is then on its last-resort message), and a message whose text
+  ends in a forged cut mark with a count too long to be a number shows that count as written.
 - Tests: a browser case with a host that holds each ask until the test answers it, and whose
   answer resolves only after the view answered a ping sent behind it (a late refusal after a
   redraw with focus kept, two presses answered in both orders, a press on a replaced result).

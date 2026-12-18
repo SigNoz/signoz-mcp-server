@@ -36,8 +36,10 @@ let cancelled: string | undefined;
 let where: Locale = {};
 /** The link the host last refused to open, kept so a redraw still shows the address to copy. */
 let refusedLink: string | null = null;
-/** Counts presses of the button and results received: an answer to a request counted before the latest is dropped. */
+/** Counts presses of the button and results received: an answer to a request counted before the latest is dropped. A new tool input needs no count: it draws no button, and its result counts. */
 let asks = 0;
+/** The result the page last drew, so a redraw of it can keep focus where it was. */
+let drawnFor: ToolResult | undefined;
 /** Whether the last drawing of a conversation showed the button. */
 let drewLink = false;
 
@@ -587,11 +589,12 @@ watchFaults(fault);
 function render(): void {
 	faulted = false;
 	try {
-		// A redraw replaces the button: a reader who pressed it by keyboard keeps their place on the new one.
-		const onButton = document.activeElement?.classList.contains("open-button") === true;
+		// A redraw of the same result replaces the button: a reader on it by keyboard keeps their place, and the page stays where they scrolled it.
+		const onButton = result === drawnFor && document.activeElement?.classList.contains("open-button") === true;
 		draw();
+		drawnFor = result;
 		if (onButton) {
-			root.querySelector<HTMLElement>(".open-button")?.focus();
+			root.querySelector<HTMLElement>(".open-button")?.focus({ preventScroll: true });
 		}
 	} catch {
 		fault();
@@ -687,7 +690,6 @@ app.ontoolinput = guarded(fault, (params) => {
 	result = undefined;
 	cancelled = undefined;
 	refusedLink = null;
-	asks++;
 	late = false;
 	waiting.start();
 	render();

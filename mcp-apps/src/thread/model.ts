@@ -313,7 +313,7 @@ function resultView(value: unknown): ToolResultView {
 }
 
 /** Words for a part that holds or points at a file: never loaded, named instead. */
-function mediaWords(part: Json): string {
+function mediaWords(part: Json, locale?: string): string {
 	const type = asString(part.type);
 	const modality = asString(part.modality) || "content";
 	const mime = asString(part.mime_type);
@@ -322,7 +322,7 @@ function mediaWords(part: Json): string {
 		// A blob cut to fit says the length SigNoz recorded, not the length left after the cut.
 		const data = asString(part.content);
 		const cut = CUT_MARK.exec(data);
-		return `${kind}: ${formatNumber(cut ? Number(cut[1]) : data.length, undefined, "exact")} characters of inline base64 data, not shown.`;
+		return `${kind}: ${formatNumber(cut ? Number(cut[1]) : data.length, locale, "exact")} characters of inline base64 data, not shown.`;
 	}
 	if (type === "file") {
 		return `${kind}: file ${asString(part.file_id) || "with no id"} uploaded to the provider, not shown.`;
@@ -331,7 +331,7 @@ function mediaWords(part: Json): string {
 }
 
 /** A part as the view draws it, or null when it is not an object with a type. */
-function readPart(raw: unknown): Part | null {
+function readPart(raw: unknown, locale?: string): Part | null {
 	if (!isObject(raw) || typeof raw.type !== "string") {
 		return null;
 	}
@@ -361,7 +361,7 @@ function readPart(raw: unknown): Part | null {
 		case "blob":
 		case "file":
 		case "uri":
-			return { kind: "media", words: mediaWords(raw) };
+			return { kind: "media", words: mediaWords(raw, locale) };
 		default: {
 			const { type, ...rest } = raw;
 			const content = textOf(type === "generic" && "content" in rest ? rest.content : rest);
@@ -371,11 +371,11 @@ function readPart(raw: unknown): Part | null {
 }
 
 /** A message as the view draws it, or null when it has no role or no list of parts. */
-function readMessage(raw: unknown): { message: Message; unreadParts: number } | null {
+function readMessage(raw: unknown, locale?: string): { message: Message; unreadParts: number } | null {
 	if (!isObject(raw) || typeof raw.role !== "string" || !Array.isArray(raw.parts)) {
 		return null;
 	}
-	const parts = raw.parts.map(readPart);
+	const parts = raw.parts.map((part) => readPart(part, locale));
 	const read = parts.filter((part): part is Part => part !== null);
 	const finishReason = asString(raw.finish_reason);
 	return {
@@ -471,7 +471,7 @@ interface ReadSpans {
  * run from the first message counts, so a message is never hidden for
  * looking like another.
  */
-function readCards(spans: unknown[], startMillis: number | null, omitted: Json | null): ReadSpans {
+function readCards(spans: unknown[], startMillis: number | null, omitted: Json | null, locale?: string): ReadSpans {
 	const cards: Card[] = [];
 	const seen: string[][] = [];
 	let unreadSpans = 0;
@@ -490,7 +490,7 @@ function readCards(spans: unknown[], startMillis: number | null, omitted: Json |
 		let unread = 0;
 		const read = (list: unknown[]): Message[] =>
 			list.flatMap((item) => {
-				const message = readMessage(item);
+				const message = readMessage(item, locale);
 				if (message === null) {
 					unread += 1;
 					return [];
@@ -764,7 +764,7 @@ function buildThread(envelope: Json, title: string, locale?: string): View {
 	const pagination = isObject(envelope.pagination) ? envelope.pagination : {};
 	const more = pagination.hasMore === true;
 	const omitted = isObject(envelope.omittedMessages) ? envelope.omittedMessages : null;
-	const { cards, unreadSpans, unreadMessages } = readCards(asArray(envelope.spans), asNumber(summary.startTimestampMillis), omitted);
+	const { cards, unreadSpans, unreadMessages } = readCards(asArray(envelope.spans), asNumber(summary.startTimestampMillis), omitted, locale);
 	if (cards.length === 0) {
 		const rest = more ? ` ${MORE_UNSHOWN}` : "";
 		if (unreadSpans > 0) {
@@ -1253,8 +1253,8 @@ export interface PartialBanner {
 
 /**
  * What the page says above the conversation when more spans follow, or null
- * when the result holds all of it. It counts only the spans shown and claims
- * no total. linkable is whether the page shows the button that opens the
+ * when the result holds all of it. It counts the spans of the result, saying
+ * how many of them are shown when some cannot be read, and claims no total. linkable is whether the page shows the button that opens the
  * thread in SigNoz.
  */
 export function partialBanner(thread: Thread, linkable: boolean, locale?: string): PartialBanner | null {

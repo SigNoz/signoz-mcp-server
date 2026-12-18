@@ -328,8 +328,12 @@ test("only the latest press on the result shown has an outcome: an older answer 
 		await shown.frame.focus(".open-button");
 		await shown.page.keyboard.press("Enter");
 		await shown.page.waitForFunction(() => window.host.opened().length === 1);
+		await shown.page.evaluate(() => window.scrollTo(0, 100));
+		const scrolled = await shown.page.evaluate(() => window.scrollY);
+		assert.ok(scrolled > 0, `${label}: the host page has nowhere to scroll, so the case checks nothing`);
 		assert.deepEqual(await announcedDuring(shown.frame, () => shown.change({ locale: "en-GB" })), [], label);
-		assert.equal(await shown.frame.evaluate(() => document.activeElement?.className), "control open-button", `${label}: the redraw took the reader off the button`);
+		assert.equal(await shown.page.evaluate(() => window.scrollY), scrolled, `${label}: keeping focus on the button scrolled the host page to it`);
+		assert.equal(await shown.frame.evaluate(() => document.activeElement === document.querySelector(".open-button")), true, `${label}: the redraw took the reader off the button`);
 		await shown.answer(0, "isError");
 		assert.deepEqual(await texts(shown.frame, `${live} .link-address`), [WEB_URL], label);
 		assert.equal(await shown.frame.$$eval(".link-kept", (nodes) => nodes.length), 0, `${label}: a first refusal is shown outside the live region`);
@@ -339,6 +343,7 @@ test("only the latest press on the result shown has an outcome: an older answer 
 		await shown.frame.click(".open-button");
 		await shown.page.waitForFunction(() => window.host.opened().length === 3);
 		await shown.answer(1, "isError");
+		assert.deepEqual(await texts(shown.frame, ".link-address"), [], `${label}: an earlier press's refusal shows while the later press waits`);
 		await shown.answer(2, "open");
 		assert.deepEqual(await texts(shown.frame, ".link-address"), [], `${label}: a link that opened says it failed`);
 		await shown.frame.click(".open-button");
@@ -348,10 +353,9 @@ test("only the latest press on the result shown has an outcome: an older answer 
 		await shown.answer(3, "throw");
 		assert.deepEqual(await texts(shown.frame, ".link-address"), [], `${label}: an earlier press's refusal shows after a later one opened`);
 
-		// A press on a result since replaced: its refusal leaves the new drawing as the reader has it.
+		// A press on a result the host then replaces, with no new input before it: its refusal leaves the new drawing as the reader has it.
 		await shown.frame.click(".open-button");
 		await shown.page.waitForFunction(() => window.host.opened().length === 6);
-		await shown.input(input);
 		await shown.result(linked);
 		await shown.frame.waitForSelector(".turn:nth-child(1) details.work[open]");
 		await shown.frame.click(".turn:nth-child(1) details.work > summary");

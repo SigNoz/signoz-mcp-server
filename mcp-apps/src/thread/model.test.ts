@@ -399,7 +399,7 @@ test("markup, files, and addresses in messages stay words: nothing is a link or 
 			took: 10,
 			attributes: llm(1, 1),
 			input: [
-				message("user", text(`<img src=x onerror="fetch('https://example.invalid')">![chart](https://example.invalid/chart.png)`), { type: "uri", modality: "image", uri: "https://example.invalid/cat.png", mime_type: "image/png" }, { type: "blob", modality: "image", content: "iVBORw0KGgo=", mime_type: "image/png" }, { type: "file", modality: "document", file_id: "file-42" }, { type: "blob", modality: "image", content: "iVBORw0KGgo… [cut: 60000 characters]", mime_type: "image/png" }),
+				message("user", text(`<img src=x onerror="fetch('https://example.invalid')">![chart](https://example.invalid/chart.png)`), { type: "uri", modality: "image", uri: "https://example.invalid/cat.png", mime_type: "image/png" }, { type: "blob", modality: "image", content: "iVBORw0KGgo=", mime_type: "image/png" }, { type: "file", modality: "document", file_id: "file-42" }, { type: "blob", modality: "image", content: "iVBORw0KGgo… [cut: 600 characters]", mime_type: "image/png" }),
 			],
 			output: [output("stop", { type: "web_search_call", status: "completed" })],
 		}),
@@ -410,7 +410,13 @@ test("markup, files, and addresses in messages stay words: nothing is a link or 
 	assert.equal((prompt[0] as Extract<Part, { kind: "text" }>).content.text, `<img src=x onerror="fetch('https://example.invalid')">![chart](https://example.invalid/chart.png)`);
 	assert.deepEqual(
 		prompt.slice(1).map((part) => (part.kind === "media" ? part.words : part.kind)),
-		["Image (image/png) at https://example.invalid/cat.png, not loaded.", "Image (image/png): 12 characters of inline base64 data, not shown.", "Document: file file-42 uploaded to the provider, not shown.", "Image (image/png): 60,000 characters of inline base64 data, not shown."],
+		["Image (image/png) at https://example.invalid/cat.png, not loaded.", "Image (image/png): 12 characters of inline base64 data, not shown.", "Document: file file-42 uploaded to the provider, not shown.", "Image (image/png): 600 characters of inline base64 data, not shown."],
+	);
+	// A blob's length is written for the host's locale, as the other numbers of the view are.
+	const german = thread(buildView({ traceId: TRACE }, result({ spans: [span({ id: "a", name: "chat", at: 0, took: 10, attributes: llm(1, 1), input: [message("user", { type: "blob", modality: "image", content: "iVBORw0KGgo… [cut: 60000 characters]" })], output: [] })] }), "de-DE"));
+	assert.deepEqual(
+		partsOf(german.turns[0].prompt).map((part) => (part.kind === "media" ? part.words : part.kind)),
+		["Image: 60.000 characters of inline base64 data, not shown."],
 	);
 	const other = byId(view, "a").output[0].parts[0];
 	assert.equal(other.kind, "other");
