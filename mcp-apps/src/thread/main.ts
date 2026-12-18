@@ -587,7 +587,12 @@ watchFaults(fault);
 function render(): void {
 	faulted = false;
 	try {
+		// A redraw replaces the button: a reader who pressed it by keyboard keeps their place on the new one.
+		const onButton = document.activeElement?.classList.contains("open-button") === true;
 		draw();
+		if (onButton) {
+			root.querySelector<HTMLElement>(".open-button")?.focus();
+		}
 	} catch {
 		fault();
 	}

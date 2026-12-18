@@ -99,7 +99,7 @@ export interface Shown {
 	problems(): Promise<string[]>;
 	/** The URLs the view asked the host to open, in a case whose host lets it. */
 	opened(): Promise<string[]>;
-	/** Ends the ask a holding host received at this place in opened(). */
+	/** Ends the ask a holding host received at this place in opened(), and resolves once the view has handled the answer. */
 	answer(at: number, answer: Answer): Promise<void>;
 	close(): Promise<void>;
 }

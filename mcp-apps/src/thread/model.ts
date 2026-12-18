@@ -208,7 +208,7 @@ export interface Thread {
 	totals: Totals;
 	/** Whether more spans follow the ones in this result (pagination.hasMore): later messages, the final reply among them, may be missing. */
 	more: boolean;
-	/** How many spans the result holds, those this view cannot read among them: the banner counts what was sent, and a note says what is left out. */
+	/** How many spans the result holds, those this view cannot read among them: the banner says how many of them are shown, and a note says what is left out. */
 	spanCount: number;
 	/** The server's link to the conversation in SigNoz, as sent, when it is an absolute http or https URL; else null. */
 	webUrl: string | null;
@@ -1261,7 +1261,9 @@ export function partialBanner(thread: Thread, linkable: boolean, locale?: string
 	if (!thread.more) {
 		return null;
 	}
-	const shown = thread.spanCount === 1 ? "Showing only the first span." : `Showing the first ${formatNumber(thread.spanCount, locale, "exact")} spans.`;
+	// With spans this view cannot read, it says how many of those sent it shows, as the totals count them.
+	const sent = formatNumber(thread.spanCount, locale, "exact");
+	const shown = thread.spanCount === 1 ? "Showing only the first span." : thread.cards.length < thread.spanCount ? `Showing ${formatNumber(thread.cards.length, locale, "exact")} of the first ${sent} spans.` : `Showing the first ${sent} spans.`;
 	return {
 		heading: "Partial conversation",
 		lines: [`${shown} Later messages, including the final reply, may be missing.`, `To read the rest, ask the assistant to read the remaining spans of this thread${linkable ? ", or open the thread in SigNoz with the button above" : ""}.`],

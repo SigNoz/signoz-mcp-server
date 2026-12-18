@@ -106,7 +106,12 @@ const host = {
 	load,
 	asked: () => [...asked],
 	opened: () => [...opened],
-	answer: (at: number, answer: Answer) => held[at](answer),
+	// Resolves once the view has handled the answer: the host sends it, then a ping, and the view answers the ping after it.
+	answer: async (at: number, answer: Answer) => {
+		held[at](answer);
+		await new Promise((sent) => setTimeout(sent, 0));
+		await connected().request({ method: "ping" });
+	},
 	input: (args: Record<string, unknown>) => connected().sendToolInput({ arguments: args }),
 	result: (result: Record<string, unknown>) => connected().sendToolResult(result as Parameters<AppBridge["sendToolResult"]>[0]),
 	cancel: (reason?: string) => connected().sendToolCancelled(reason === undefined ? {} : { reason }),

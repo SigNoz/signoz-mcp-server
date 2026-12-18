@@ -250,7 +250,7 @@ the end, in tool jargon, so a reader could miss that the final reply was not the
   `notes` no longer depends on that note being first. `partialBanner` draws a region named by its
   heading, between the totals and the first turn: "Partial conversation", "Showing the first 7
   spans. Later messages, including the final reply, may be missing." ("Showing only the first
-  span." for one), counting only the spans shown, then "To read the rest, ask the assistant to
+  span." for one), counting the spans of the result and claiming no total, then "To read the rest, ask the assistant to
   read the remaining spans of this thread", with ", or open the thread in SigNoz with the button
   above" when the button shows. A tinted warning box with a heavier left edge, painted with
   `background-color` from the host's warning variables. `endNote` is now one short line: "The
@@ -348,14 +348,21 @@ Review of this change, GPT 6.3 Astra on xhigh, and what it changed (Claude Fable
   refusal of one stayed on the page after the other opened.
 - A refusal that arrives after a redraw fills the live region of the drawing now on the page,
   so it is announced once. Before, it was drawn outside the live region as if already said.
-- The banner counts every span the result holds (`Thread.spanCount`), those the view cannot read
-  among them; the note on unreadable spans says what is left out. A partial result that draws no
+- With spans the view cannot read, the banner says how many of those sent it shows ("Showing 1
+  of the first 2 spans", from `Thread.spanCount`), as the totals and the note on unreadable spans
+  count them. A partial result that draws no
   conversation (no readable span, or none at all) still says more spans follow and how to read
   them.
 - A blob cut to fit says the length SigNoz recorded, and the shortened-values note no longer
   promises a mark on every value: "Text that is cut says so where it ends."
-- Tests: a browser case with a host that holds each ask until the test answers it (a late
-  refusal after a redraw, two presses answered in both orders, a press on a replaced result);
+- A redraw keeps keyboard focus on the button when the reader was on it.
+- Declined as cases a real result cannot reach: a refusal that arrives while a redraw has
+  failed (the page then shows its last-resort message), and a cut mark whose count is not a
+  number SigNoz could write.
+- Tests: a browser case with a host that holds each ask until the test answers it, and whose
+  answer resolves only after the view answered a ping sent behind it (a late refusal after a
+  redraw with focus kept, two presses answered in both orders, a press on a replaced result).
+  The browser cases send an address a URL parser would rewrite, so a rewritten one fails them;
   model cases for the span count, the two views with no conversation, the cut blob, and an
   address a URL parser would rewrite, which must come back as the server wrote it. The browser
   case and three model cases fail on the code before these fixes.

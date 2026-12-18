@@ -610,9 +610,10 @@ test("a partial conversation says so above the chat, counting only the spans sho
 });
 
 test("a partial result with spans this view cannot read counts every span sent, and one that draws no conversation still says more follows", () => {
-	// The span left out is the first: the banner counts what the result holds, and the note says one is left out.
+	// The span left out is the first: the banner, the totals, and the note agree that one of the two spans sent is shown.
 	const skipped = draw([{ name: "no id" }, ...conversation().slice(0, 1)], MORE);
-	assert.equal(partialBanner(skipped, false, "en-US")?.lines[0], "Showing the first 2 spans. Later messages, including the final reply, may be missing.");
+	assert.equal(partialBanner(skipped, false, "en-US")?.lines[0], "Showing 1 of the first 2 spans. Later messages, including the final reply, may be missing.");
+	assert.deepEqual(totalsRows(skipped.totals, "en-US")[0], ["Spans shown", "1, more follow"]);
 	assert.deepEqual(skipped.notes, ["1 span of the result is not in a shape this view can read, so it is left out."]);
 
 	const follows = "More spans follow these: ask the assistant to read the rest of this thread.";
