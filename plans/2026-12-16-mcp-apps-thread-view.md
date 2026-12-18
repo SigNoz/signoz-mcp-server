@@ -38,7 +38,9 @@ agents call it many times while investigating.
 - `internal/mcpapps/apps.go`, `internal/mcpapps/assets/thread.html`, `internal/mcp-server/server.go`
   (the page's 24-hour cache hint), `internal/mcp-server/apps_discovery_test.go`
 - `mcp-apps/src/thread/{model.ts,model.test.ts,main.ts,styles.css,fixtures.ts}`,
-  `mcp-apps/build.mjs`, `mcp-apps/browser/thread.test.ts`, `mcp-apps/browser/harness.ts`
+  `mcp-apps/build.mjs`, `mcp-apps/browser/thread.test.ts`, `mcp-apps/browser/harness.ts`,
+  `mcp-apps/browser/host.ts` (2026-12-19)
+- `pkg/util/weburl.go`, `pkg/util/weburl_test.go` (2026-12-19: the `"thread"` link)
 - `manifest.json`, `README.md`, `docs/architecture.md`, `mcp-apps/README.md`, `tests/README.md`
 - `internal/mcp-server/testdata/wire-catalog/`: the tool in `tools-list.json`, the page in
   `resources-list.json` and `resources-content-inventory.json`
@@ -278,8 +280,9 @@ the end, in tool jargon, so a reader could miss that the final reply was not the
   as `http:` or `https:`, passed to `app.openLink` as sent, never rebuilt. No `a`, `href`, or
   `window.open`. A refusal, `isError: true` or a thrown request, fills a live region beside the
   button with "The thread could not be opened from here. Copy this address into your browser:"
-  and the address as selectable text; the button stays, and a redraw (a locale change) keeps the
-  message. Nothing leaves the click handler. No host capability or no usable address: no button,
+  and the address as selectable text; the button stays. The live region is in the page, empty,
+  from the start; a redraw (a locale change) shows the message again outside it, so it is not
+  announced twice. Nothing leaves the click handler. No host capability or no usable address: no button,
   no error, and the banner's first sentence of guidance stands alone.
 - Continuation: unchanged on the server. The view gives a person words to ask the assistant;
   it sends no `ui/message` and calls no tool.
@@ -287,6 +290,15 @@ the end, in tool jargon, so a reader could miss that the final reply was not the
   (refuse, the default, which records a problem and throws, so a chart or trace case that asks
   still fails; open; `isError`; throw), and records the URLs sent. `captured.json`'s `webUrl` now
   ends in `?tab=thread`, as the server returns it.
+- Section 11 review (`docs/mcp-best-practices.md`): the one contract change is the value of
+  `signoz_render_thread`'s `webUrl`, still an absolute link to the same trace (OUT-1), so not a
+  breaking change (CMP-1). Pagination and its next step are unchanged (OUT-3). No description,
+  note, error, or instruction changed, so DSC and EVL-1 do not apply. README and docs updated;
+  SigNoz/agent-skills needs no companion change, since nothing it teaches changed (CMP-3). No
+  `MUST` exception.
+- Tests by layer: the model tests pin the banner, end line, notes, and link check words; the
+  browser cases take those words from the model and check where and when the page draws them,
+  the button, and the URL it sends.
 - Not added: an e2e case for the continuation. The seeded conversation fits one result, and a
   partial one would need spans past 40,000 characters; the handler test proves it through the
   real client and the details tool.
@@ -297,7 +309,7 @@ Verification, Claude Opus 5.5 in Claude Code, 2026-12-19 (Go 1.26.11, Helium as 
 - Handler: `DrawsTheConversationOfATrace` asserts the new `webUrl` and that a call with no SigNoz
   address returns none; `KeepsWholeSpansAndCutsLongValues` now gives the render's `nextCall` to
   `signoz_get_trace_details` and asserts it returns the next two spans, starting at the first one
-  left out. `TestResourceWebURL` covers `"thread"` with a base path and with no base. The URL
+  left out. `TestResourceWebURL` covers `"thread"` with a base path and a trailing slash. The URL
   assertions failed before the server change; the no-address and continuation assertions passed
   before it too, since that behavior already held.
 - E2E: `test_render_thread.py` asserts `webUrl` ends in `/trace/<traceId>?tab=thread`. Not run
@@ -305,21 +317,27 @@ Verification, Claude Opus 5.5 in Claude Code, 2026-12-19 (Go 1.26.11, Helium as 
 - Model: four new tests (the banner and end line, with and without the button and for one span;
   shortened values with and without the banner; the mark of a call whose span is past the end;
   `linkTarget` for http, https, `javascript:`, `data:`, relative, bare host, empty, and non-string
-  values), and the left-out-messages test reworded. All five fail on the model before the change.
+  values), and the left-out-messages test reworded. All five fail on the model before the change
+  (with throwing stand-ins for the two functions it did not have, so each test ran; the mark and
+  reworded tests fail on their words).
 - Browser: five new or rewritten cases, each at 700 px light and 360 px dark: partial (banner
   between the totals and the first turn, named by its heading, end line last) and complete
   (neither); shortened values alone and beside the banner; the button opening the exact
   `webUrl` by mouse and by Enter, with the banner pointing at it; no button for a host without
   `openLinks`, no `webUrl`, a `javascript:` and a relative `webUrl`; a refusal by `isError` and
-  by a throw, said with the address, tried again, and kept through a locale change. All five
-  fail against the page built before the change (`MCP_APPS_PAGES`). The hostile-markup case is
+  by a throw, said with the address, tried again, and kept through a locale change without a
+  second announcement. The button and refusal cases also check the page has no `a` or `href`.
+  All five fail against the page built before the change (`MCP_APPS_PAGES`); the no-button case
+  fails there on its banner, since that page had no button to hide, and the redraw check fails on
+  this change's first build, which re-announced the refusal. The hostile-markup case is
   unchanged and passes. The page was drawn and looked at at 700 px light and 360 px dark and
   light: partial with the button and shortened values, partial with no button, and a refusal.
 - `chart.html`, `trace.html`, `src/shared`, `src/chart`, and `src/trace` are byte-identical to
   `origin/main`; only the thread page's `size`, `serializedLength`, and `sha256` changed in the
   wire catalog.
-- `make -k ci` passed every target, `check-deps` included this time (`go mod verify`: all modules
-  verified): 157 model tests and 40 browser cases, 19 of them the thread view's.
+- `make -k ci` on the final code head (`3a1c48e4`) passed every target, `check-deps` included
+  this time (`go mod verify`: all modules verified): 157 model tests and 40 browser cases, 19 of
+  them the thread view's.
 
 ## Reference Links
 
