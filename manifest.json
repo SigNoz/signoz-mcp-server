@@ -3,12 +3,12 @@
   "name": "signoz",
   "display_name": "SigNoz MCP Server",
   "version": "1.2.0",
-  "description": "Access SigNoz metrics, traces, logs, and dashboards.",
+  "description": "Query SigNoz metrics, traces, and logs. Manage dashboards, alerts, and saved views.",
   "author": {
     "name": "SigNoz Team"
   },
   "homepage": "https://github.com/SigNoz/signoz-mcp-server",
-  "documentation": "https://signoz.io/docs/signoz-mcp-server",
+  "documentation": "https://signoz.io/docs/ai/signoz-mcp-server/",
   "support": "https://github.com/SigNoz/signoz-mcp-server/issues",
   "icon": "signoz_icon.png",
   "server": {
