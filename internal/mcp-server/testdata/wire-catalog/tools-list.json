@@ -14,7 +14,7 @@
     "id": 0,
     "jsonrpc": "2.0",
     "result": {
-      "cacheScope": "public",
+      "cacheScope": "private",
       "tools": [
         {
           "annotations": {
@@ -209,7 +209,7 @@
                 ]
               },
               "filter": {
-                "description": "Filter expression text in SigNoz search syntax, not {\"expression\": ...} (see signoz://traces/query-builder-guide). Use search('text') to find text across span fields. Combine conditions with AND, OR, and parentheses for precedence. An unknown key may not fail: SigNoz can match a guessed attribute and return a `key ... not found in metadata` warning with no rows, so read that warning as an absent key. Keys present in multiple contexts default to resource context; disambiguate with attribute.\u003ckey\u003e, resource.\u003ckey\u003e, or span.\u003ckey\u003e. Bare words and key:value are invalid. Use LIKE 'prefix%' and EXISTS or NOT EXISTS. Discover valid keys with signoz_get_field_keys, then confirm values with signoz_get_field_values, before filtering. Examples: \"service.name = 'payment-svc' AND has_error = true\", \"http_method = 'POST' AND (has_error = true OR duration_nano \u003e 1000000000)\". Combined with service/operation/error/duration params using AND.",
+                "description": "Filter expression text in SigNoz search syntax, not {\"expression\": ...} (see signoz://traces/query-builder-guide). Use search('text') to find text across span fields. Combine with AND, OR and parentheses. isRoot and isEntryPoint accept only '= true'. Never use '= false' for either. 'isEntryPoint = true' already excludes roots. An unknown key may not fail: SigNoz can match a guessed attribute and return a `key ... not found in metadata` warning with no rows, so read that warning as an absent key. Keys present in multiple contexts default to resource context; disambiguate with attribute.\u003ckey\u003e, resource.\u003ckey\u003e, or span.\u003ckey\u003e. Bare words and key:value are invalid. Use LIKE 'prefix%' and EXISTS or NOT EXISTS. Check keys with signoz_get_field_keys and values with signoz_get_field_values. Examples: \"service.name = 'payment-svc' AND has_error = true\", \"http_method = 'POST' AND (has_error = true OR duration_nano \u003e 1000000000)\". Combined with service/operation/error/duration params using AND.",
                 "type": "string"
               },
               "functions": {
@@ -259,7 +259,7 @@
                 ]
               },
               "groupBy": {
-                "description": "Field names to group results by, as an array or a comma-separated string (e.g. [\"service.name\", \"name\"] or 'service.name, name'). Leave empty for a single aggregate value. For values over time, use requestType time_series; grouping by timestamp fails. Client spans to different services can share a span name: to compare the services a caller calls, group by a destination attribute such as server.address; signoz_get_field_keys lists the attributes spans carry.",
+                "description": "Field names to group results by, as an array or a comma-separated string (e.g. [\"service.name\", \"name\"] or 'service.name, name'). Leave empty for a single aggregate value. For traces, keep isRoot and isEntryPoint out of groupBy. Compare roots and non-root service entries over the same time range in separate queries with filters 'isRoot = true' and 'isEntryPoint = true'. For all non-root spans, use parent_span_id != ''. For values over time, use requestType time_series. Grouping by timestamp fails. Client spans to different services can share a span name: to compare the services a caller calls, group by a destination attribute such as server.address; signoz_get_field_keys lists the attributes spans carry.",
                 "items": {
                   "type": "string"
                 },
@@ -5899,7 +5899,7 @@
           "inputSchema": {
             "properties": {
               "query": {
-                "description": "The complete query_range request; apart from the result bounds below it reaches SigNoz verbatim and SigNoz validates it. start and end are required. requestType has no default: use raw, trace, time_series, or scalar. For predictable bounds, supply a positive spec.limit and non-empty spec.order (not dashboard orderBy) on every builder_formula and on each builder_query no formula references; the server inserts signal-aware defaults when they are omitted. Missing or zero standalone and formula-result limits normalize to 100. A builder_query a formula references gets no inserted limit or order, because SigNoz applies its limit before the formula runs; leave its limit unset.",
+                "description": "The complete query_range request; apart from the result bounds below it reaches SigNoz verbatim and SigNoz validates it. start and end are required. requestType has no default: use raw, trace, time_series, or scalar. For traces, keep isRoot and isEntryPoint out of spec.groupBy. To compare roots with non-root service entries, set spec.filter.expression to isRoot = true in one query and isEntryPoint = true in another. For predictable bounds, supply a positive spec.limit and non-empty spec.order (not dashboard orderBy) on every builder_formula and on each builder_query no formula references; the server inserts signal-aware defaults when they are omitted. Missing or zero standalone and formula-result limits normalize to 100. A builder_query a formula references gets no inserted limit or order, because SigNoz applies its limit before the formula runs; leave its limit unset.",
                 "properties": {
                   "compositeQuery": {
                     "description": "The queries to execute together; at least one is required and formulas may reference the others by name.",
@@ -8331,6 +8331,66 @@
           "name": "signoz_patch_dashboard"
         },
         {
+          "_meta": {
+            "ui": {
+              "resourceUri": "ui://signoz/chart-v1.html"
+            },
+            "ui/resourceUri": "ui://signoz/chart-v1.html"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": true,
+            "readOnlyHint": true
+          },
+          "description": "Use this only when the user asks about a panel of a saved SigNoz dashboard: to see, show, or render it, or for the values it shows. It runs the panel's saved query over the panel's time range, with the dashboard's variables filled in, and returns the panel, the request that ran, and SigNoz's result. A client that supports MCP Apps also draws the panel for the user as its type asks: lines, areas, or bars over time, a number, a bar per row, a donut, a table, or a list panel's log or span rows. Treat the chart as shown unless a note in the result says the client shows none or the user says none appeared: do not draw the same data again with another chart tool. To list a dashboard's panels or read their definitions, call signoz_get_dashboard. For data that no panel saves, call signoz_query_metrics, signoz_aggregate_logs, or signoz_aggregate_traces.",
+          "inputSchema": {
+            "properties": {
+              "dashboardId": {
+                "description": "Dashboard id from signoz_list_dashboards.",
+                "type": "string"
+              },
+              "end": {
+                "description": "End of a fixed window, in the same forms as start. Defaults to now; set it only with start.",
+                "type": [
+                  "integer",
+                  "string"
+                ]
+              },
+              "panel": {
+                "description": "The panel to run: its id (its key under spec.panels in signoz_get_dashboard) or its exact title. Time series, area chart, bar chart, number, table, top list, pie chart, and list panels of logs or traces run. When nothing matches, the error lists the dashboard's panels.",
+                "type": "string"
+              },
+              "searchContext": {
+                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "type": "string"
+              },
+              "start": {
+                "description": "Start of a fixed window: an RFC 3339 date-time with Z or an offset (YYYY-MM-DDThh:mm:ssZ), or Unix epoch milliseconds. When set, timeRange is ignored.",
+                "type": [
+                  "integer",
+                  "string"
+                ]
+              },
+              "timeRange": {
+                "description": "Window ending now, as a duration such as \"30m\", \"6h\", \"7d\", or \"2w\" (units s, m, h, d = 24h, w = 7d). Ignored when start is set. Defaults to the panel's own saved range when it has one, then the dashboard's, then 1h.",
+                "type": "string"
+              },
+              "variables": {
+                "additionalProperties": {},
+                "description": "Values for the dashboard's variables, keyed by the name the dashboard gives each variable (spec.variables[].spec.name, the $name its queries use), which is often not the attribute it filters. Pass a string, number, or boolean, or an array to select several values. In builder filters, multiple values require IN or NOT IN. Omit a variable to use its saved selection. For service.name IN $service, pass {\"service\": \"checkout\"}.",
+                "type": "object"
+              }
+            },
+            "required": [
+              "dashboardId",
+              "panel"
+            ],
+            "type": "object"
+          },
+          "name": "signoz_query_dashboard_panel"
+        },
+        {
           "annotations": {
             "destructiveHint": false,
             "idempotentHint": true,
@@ -8570,9 +8630,9 @@
         {
           "_meta": {
             "ui": {
-              "resourceUri": "ui://signoz/chart-v5.html"
+              "resourceUri": "ui://signoz/chart-v1.html"
             },
-            "ui/resourceUri": "ui://signoz/chart-v5.html"
+            "ui/resourceUri": "ui://signoz/chart-v1.html"
           },
           "annotations": {
             "destructiveHint": false,
@@ -8585,7 +8645,7 @@
             "properties": {
               "queryArguments": {
                 "additionalProperties": {},
-                "description": "Arguments for the tool named in queryTool, written as for a direct call to it. requestType defaults to time_series here, which draws lines over time; set it to scalar for one total, or with groupBy one bar per group. Scalar signoz_query_metrics calls require reduceTo. For a counter total, use timeAggregation increase and reduceTo sum. For signoz_execute_builder_query set query.requestType to time_series or scalar. With groupBy, set limit to 10 or fewer, because each group is one line or bar. Example for signoz_aggregate_traces: {\"aggregations\": \"p99(duration_nano)\", \"groupBy\": \"service.name\", \"filter\": \"isEntryPoint = true OR isRoot = true\", \"timeRange\": \"6h\", \"limit\": 5}.",
+                "description": "Arguments for the tool named in queryTool, written as for a direct call to it. requestType defaults to time_series here, which draws lines over time; set it to scalar for one total, or with groupBy one bar per group. Scalar signoz_query_metrics calls require reduceTo. For a counter total, use timeAggregation increase and reduceTo sum. For signoz_execute_builder_query set query.requestType to time_series or scalar. With groupBy, set limit to 10 or fewer, because each group is one line or bar. For traces, keep isRoot and isEntryPoint out of groupBy. Compare roots and non-root service entries over the same time range in separate queries with filters 'isRoot = true' and 'isEntryPoint = true'. For all non-root spans, use parent_span_id != ''. Example for signoz_aggregate_traces: {\"aggregations\": \"p99(duration_nano)\", \"groupBy\": \"service.name\", \"filter\": \"isEntryPoint = true OR isRoot = true\", \"timeRange\": \"6h\", \"limit\": 5}.",
                 "type": "object"
               },
               "queryTool": {
@@ -8614,66 +8674,6 @@
             "type": "object"
           },
           "name": "signoz_render_chart"
-        },
-        {
-          "_meta": {
-            "ui": {
-              "resourceUri": "ui://signoz/chart-v5.html"
-            },
-            "ui/resourceUri": "ui://signoz/chart-v5.html"
-          },
-          "annotations": {
-            "destructiveHint": false,
-            "idempotentHint": true,
-            "openWorldHint": true,
-            "readOnlyHint": true
-          },
-          "description": "Use this only when the user asks to see, show, or render a panel of a saved SigNoz dashboard. It runs the panel's saved query over the panel's time range, with the dashboard's variables filled in, and returns the panel, the request that ran, and SigNoz's result. A client that supports MCP Apps draws it for the user as the panel's type asks: lines, areas, or bars over time, a number, a bar per row, a donut, a table, or a list panel's log or span rows. Treat the chart as shown unless a note in the result says the client shows none or the user says none appeared: do not draw the same data again with another chart tool. To list a dashboard's panels or read their definitions, call signoz_get_dashboard. To chart a query that no panel saves, call signoz_render_chart.",
-          "inputSchema": {
-            "properties": {
-              "dashboardId": {
-                "description": "Dashboard id from signoz_list_dashboards.",
-                "type": "string"
-              },
-              "end": {
-                "description": "End of a fixed window, in the same forms as start. Defaults to now; set it only with start.",
-                "type": [
-                  "integer",
-                  "string"
-                ]
-              },
-              "panel": {
-                "description": "The panel to draw: its id (its key under spec.panels in signoz_get_dashboard) or its exact title. Time series, area chart, bar chart, number, table, top list, pie chart, and list panels of logs or traces are drawn. When nothing matches, the error lists the dashboard's panels.",
-                "type": "string"
-              },
-              "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
-                "type": "string"
-              },
-              "start": {
-                "description": "Start of a fixed window: an RFC 3339 date-time with Z or an offset (YYYY-MM-DDThh:mm:ssZ), or Unix epoch milliseconds. When set, timeRange is ignored.",
-                "type": [
-                  "integer",
-                  "string"
-                ]
-              },
-              "timeRange": {
-                "description": "Window ending now, as a duration such as \"30m\", \"6h\", \"7d\", or \"2w\" (units s, m, h, d = 24h, w = 7d). Ignored when start is set. Defaults to the panel's own saved range when it has one, then the dashboard's, then 1h.",
-                "type": "string"
-              },
-              "variables": {
-                "additionalProperties": {},
-                "description": "Values for the dashboard's variables, keyed by the name the dashboard gives each variable (spec.variables[].spec.name, the $name its queries use), which is often not the attribute it filters. Pass a string, number, or boolean, or an array to select several values. In builder filters, multiple values require IN or NOT IN. Omit a variable to use its saved selection. For service.name IN $service, pass {\"service\": \"checkout\"}.",
-                "type": "object"
-              }
-            },
-            "required": [
-              "dashboardId",
-              "panel"
-            ],
-            "type": "object"
-          },
-          "name": "signoz_render_panel"
         },
         {
           "_meta": {
@@ -8919,7 +8919,7 @@
             "openWorldHint": true,
             "readOnlyHint": true
           },
-          "description": "Use this when the user wants individual span rows matching service, operation, error, duration, or field filters, needs to discover trace IDs, or wants one row per trace (requestType=trace), such as the slowest traces or the most expensive AI traces. It returns paginated rows, not aggregate trends/groups or a full trace hierarchy; use signoz_aggregate_traces for statistics and signoz_get_trace_details for one known trace ID. Each span row is the span's complete record: span fields such as name and duration_nano, the attributes and resource maps (service.name is in resource), events, and links. Name fields in selectFields to get only those fields. Discover unfamiliar workspace fields with signoz_get_field_keys; signoz://traces/query-builder-guide has the filter grammar. For the user's LLM, AI agent, token, cost, model, tool-call, or prompt questions (AI observability), set queryType to builder_ai_query; signoz://ai/query-builder-guide has its fields. Defaults to the last 1 hour.",
+          "description": "Use this when the user wants individual span rows matching service, operation, error, duration, or field filters, needs to discover trace IDs, or wants one row per trace (requestType=trace), such as the slowest traces or the most expensive AI traces. It returns paginated rows, not aggregate trends/groups or a full trace hierarchy; use signoz_aggregate_traces for statistics and signoz_get_trace_details for one known trace ID. With no selectFields, each span row is the span's complete record: span fields, the attributes and resource maps (service.name is in resource), events, and links. selectFields takes span fields or attribute keys, not the attributes, resource, or scope map. Discover unfamiliar workspace fields with signoz_get_field_keys; signoz://traces/query-builder-guide has the filter grammar. For the user's LLM, AI agent, token, cost, model, tool-call, or prompt questions (AI observability), set queryType to builder_ai_query; signoz://ai/query-builder-guide has its fields. Defaults to the last 1 hour.",
           "inputSchema": {
             "properties": {
               "end": {
@@ -8937,7 +8937,7 @@
                 ]
               },
               "filter": {
-                "description": "Filter expression text in SigNoz search syntax, not {\"expression\": ...} (see signoz://traces/query-builder-guide). Use search('text') to find text across span fields. Combine conditions with AND, OR, and parentheses for precedence. An unknown key may not fail: SigNoz can match a guessed attribute and return a `key ... not found in metadata` warning with no rows, so read that warning as an absent key. Keys present in multiple contexts default to resource context; disambiguate with attribute.\u003ckey\u003e, resource.\u003ckey\u003e, or span.\u003ckey\u003e. Bare words and key:value are invalid. Use LIKE 'prefix%' and EXISTS or NOT EXISTS. Discover valid keys with signoz_get_field_keys, then confirm values with signoz_get_field_values, before filtering. Examples: \"service.name = 'payment-svc' AND has_error = true\", \"http_method = 'POST' AND (has_error = true OR duration_nano \u003e 1000000000)\". Combined with shortcut params using AND.",
+                "description": "Filter expression text in SigNoz search syntax, not {\"expression\": ...} (see signoz://traces/query-builder-guide). Use search('text') to find text across span fields. Combine with AND, OR and parentheses. isRoot and isEntryPoint accept only '= true'. Never use '= false' for either. 'isEntryPoint = true' already excludes roots. An unknown key may not fail: SigNoz can match a guessed attribute and return a `key ... not found in metadata` warning with no rows, so read that warning as an absent key. Keys present in multiple contexts default to resource context; disambiguate with attribute.\u003ckey\u003e, resource.\u003ckey\u003e, or span.\u003ckey\u003e. Bare words and key:value are invalid. Use LIKE 'prefix%' and EXISTS or NOT EXISTS. Check keys with signoz_get_field_keys and values with signoz_get_field_values. Examples: \"service.name = 'payment-svc' AND has_error = true\", \"http_method = 'POST' AND (has_error = true OR duration_nano \u003e 1000000000)\". Combined with shortcut params using AND.",
                 "type": "string"
               },
               "limit": {
@@ -8989,7 +8989,7 @@
               },
               "requestType": {
                 "default": "raw",
-                "description": "Row shape. raw (default) returns one row per span. trace returns one row per trace: span-level filters, including operation, error, minDuration, and maxDuration, keep the traces with at least one matching span, and selectFields does not apply. builder_query trace rows carry trace_id, the root span name, service.name, duration_nano, and span_count (the spans matching the filter). builder_ai_query trace rows carry the trace-level fields without the trace. prefix (such as llm_call_count), plus root_span_name, span_count, trace_duration_nano, error_count, and the input and output message JSON.",
+                "description": "Row shape. raw (default) returns one row per span. trace returns one row per trace: span-level filters, including operation, error, minDuration, and maxDuration, keep the traces with at least one matching span, and selectFields does not apply. builder_query trace rows carry trace_id, the root span name, service.name, duration_nano, and span_count (the spans matching the filter). builder_ai_query trace rows carry the trace-level fields without the trace. prefix (such as llm_call_count), plus root_span_name, span_count, trace_duration_nano, error_count, and the input and output message JSON. trace_duration_nano is display only. To check whole-trace duration, compare it on the returned rows.",
                 "enum": [
                   "raw",
                   "trace"
@@ -9001,7 +9001,7 @@
                 "type": "string"
               },
               "selectFields": {
-                "description": "Fields to return on each span row instead of the complete record; SigNoz always adds timestamp, trace_id, and span_id. Pass an array of names or a comma-separated string, at most 50. Names can be span columns (name, duration_nano), resource attributes (service.name, k8s.pod.name), or span attributes (http.route); a resource., attribute., or span. prefix picks the context. Each field comes back as its own row key. Discover names with signoz_get_field_keys (signal=\"traces\"). Example: [\"name\", \"duration_nano\", \"http.route\"].",
+                "description": "Fields to return on each span row instead of the complete record; SigNoz always adds timestamp, trace_id, and span_id. Pass an array of names or a comma-separated string, at most 50. Names can be span columns (name, duration_nano), resource attributes (service.name, k8s.pod.name), or span attributes (http.route); a resource., attribute., or span. prefix picks the context. Each selected name becomes one row key. The attributes, resource, and scope maps cannot be selected whole; a call that names one fails. To check whether a key exists, call signoz_get_field_keys (signal=\"traces\") with searchText; to see everything a span carries, omit selectFields and set a small limit. To read both resource.service.name and attribute.service.name, omit selectFields and read the resource and attributes maps. Example: [\"name\", \"duration_nano\", \"http.route\"].",
                 "items": {
                   "type": "string"
                 },

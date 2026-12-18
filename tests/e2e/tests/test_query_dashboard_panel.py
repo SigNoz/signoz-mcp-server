@@ -1,4 +1,4 @@
-"""A saved panel run by signoz_render_panel, against the pinned release.
+"""A saved panel run by signoz_query_dashboard_panel, against the pinned release.
 
 The tool builds the query_range request the SigNoz UI sends for a panel and
 leaves the dashboard's variables for SigNoz to substitute. SigNoz answers a
@@ -258,7 +258,7 @@ def _dashboard(title: str, small: str, large: str) -> dict:
 
 def _render(mcp_client: MCPClient, dashboard_id: str, panel: str, **extra: object) -> dict:
     return mcp_client.call_tool(
-        "signoz_render_panel",
+        "signoz_query_dashboard_panel",
         {
             "searchContext": f"show the {panel} panel",
             "dashboardId": dashboard_id,

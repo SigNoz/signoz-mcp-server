@@ -20,7 +20,7 @@
           "description": "Read this before AI observability queries: LLM cost, tokens, models, or tool calls, per call or per trace. It covers queryType builder_ai_query on signoz_search_traces and signoz_aggregate_traces, the trace-level fields and where they work, how cost and token totals are computed (including cache tokens), examples for both tools, and saving a builder_ai_query as an alert. Full requests are in signoz://query-builder/examples.",
           "mimeType": "text/markdown",
           "name": "AI Query Builder Guide",
-          "size": 9110,
+          "size": 9258,
           "uri": "signoz://ai/query-builder-guide"
         },
         {
@@ -187,11 +187,11 @@
               "prefersBorder": true
             }
           },
-          "description": "HTML view that an MCP Apps host draws for a signoz_render_chart or signoz_render_panel result. A host loads it by itself; an agent has no reason to read it.",
+          "description": "HTML view that an MCP Apps host draws for a signoz_render_chart or signoz_query_dashboard_panel result. A host loads it by itself; an agent has no reason to read it.",
           "mimeType": "text/html;profile=mcp-app",
           "name": "SigNoz Chart View",
-          "size": 807497,
-          "uri": "ui://signoz/chart-v5.html"
+          "size": 811199,
+          "uri": "ui://signoz/chart-v1.html"
         },
         {
           "description": "Use this resource when an MCP client needs the indexed official SigNoz documentation catalog and page URLs. Use signoz_search_docs for topical discovery and signoz_fetch_doc for page content.",
@@ -212,14 +212,14 @@
           "description": "HTML view that an MCP Apps host draws for a signoz_render_trace result. A host loads it by itself; an agent has no reason to read it.",
           "mimeType": "text/html;profile=mcp-app",
           "name": "SigNoz Trace View",
-          "size": 712890,
+          "size": 714555,
           "uri": "ui://signoz/trace-v1.html"
         },
         {
           "description": "Read this before writing Query Builder v5 JSON for traces or filtering on unfamiliar trace fields. It explains filter syntax, field discovery, built-in span fields, row and aggregate queries, limits, ordering, timestamps, and examples for rows, single values, and time series.",
           "mimeType": "text/markdown",
           "name": "Traces Query Builder Guide",
-          "size": 11384,
+          "size": 11905,
           "uri": "signoz://traces/query-builder-guide"
         }
       ],

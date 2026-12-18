@@ -7,8 +7,8 @@
         "kind": "text",
         "uri": "signoz://ai/query-builder-guide",
         "mimeType": "text/markdown",
-        "serializedLength": 9448,
-        "sha256": "892bb81e17cda6bf87ad4b45ffb91a2fec1000b9ec1de837302511bd633d63be"
+        "serializedLength": 9598,
+        "sha256": "f1da2b91ed75ef9d5122f5519b54994cfac7ae0a0da51a19804a17fc99485641"
       }
     ]
   },
@@ -293,8 +293,8 @@
         "kind": "text",
         "uri": "signoz://traces/query-builder-guide",
         "mimeType": "text/markdown",
-        "serializedLength": 12314,
-        "sha256": "2bdd15e77fcc588c12fa2eed936e036cf12d559a1d1236d8c071dfae368ae549"
+        "serializedLength": 12844,
+        "sha256": "f4fd4c837da2dc1e128668483612c1898db8078e8653b0d4c663c791e54e9ddb"
       }
     ]
   },
@@ -325,12 +325,12 @@
     ]
   },
   {
-    "identity": "ui://signoz/chart-v5.html",
+    "identity": "ui://signoz/chart-v1.html",
     "contents": [
       {
         "index": 0,
         "kind": "text",
-        "uri": "ui://signoz/chart-v5.html",
+        "uri": "ui://signoz/chart-v1.html",
         "mimeType": "text/html;profile=mcp-app",
         "_meta": {
           "ui": {
@@ -341,8 +341,8 @@
             "prefersBorder": true
           }
         },
-        "serializedLength": 882956,
-        "sha256": "e9c7ee58d63d087b8756906b714ca598586a3502390279554a0233019139adb3"
+        "serializedLength": 887008,
+        "sha256": "fdc453543587111a80b3ffd726c4207b1cb5f40cdd4a23dee583af5102823d91"
       }
     ]
   },
@@ -363,8 +363,8 @@
             "prefersBorder": true
           }
         },
-        "serializedLength": 777814,
-        "sha256": "cf60a4b6fc5574ba3e6c1a03e610bb72ccbbcc95a9a1ecdb6c430557e0753ec4"
+        "serializedLength": 779690,
+        "sha256": "d81e1f7122fa684d1d402ce5f830248d7d0b13a237b2f19b1bb1b5585296c3b4"
       }
     ]
   }
