@@ -41,7 +41,11 @@ A Model Context Protocol (MCP) server that provides seamless access to SigNoz ob
 
 ## Connect to SigNoz Cloud
 
-Connect your AI tool to SigNoz Cloud's hosted MCP server. No installation is required; just add the hosted MCP URL and authenticate.
+Open the [SigNoz Cloud setup page](https://mcp.us2.signoz.cloud/mcp) in a browser.
+It starts in US2. Choose your workspace region to get the URL and setup steps
+for your client. No server installation is required.
+
+You can also enter the regional URL directly in your client.
 
 ```text
 https://mcp.<region>.signoz.cloud/mcp
@@ -413,11 +417,19 @@ models over HTTP and stdio:
 | `2025-11-25` | Legacy clients use `initialize`, then `notifications/initialized`, before ordinary requests. |
 | `2026-07-28` | Clients may call `server/discover`, then send direct requests carrying protocol and client capabilities in per-request `_meta`; no initialize handshake is required. |
 
+Clients can display the title, description, documentation link and icons from
+`serverInfo` in `initialize` or `_meta["io.modelcontextprotocol/serverInfo"]` in
+`server/discover`. These fields come from [server.json](server.json). The server
+name remains `SigNozMCP` and the version identifies the running build.
+
 The HTTP `/mcp` endpoint is stateless and sessionless. MCP messages use JSON
 `POST` requests and successful responses use `application/json`; the server does
-not issue or require `Mcp-Session-Id`. `GET /mcp` and `DELETE /mcp` return
-`405 Method Not Allowed`, so deployments need neither sticky routing nor the old
-GET listener/heartbeat. Existing client configuration does not change.
+not issue or require `Mcp-Session-Id`. Authenticated MCP `GET` and `DELETE`
+requests return `405 Method Not Allowed`. No sticky routing or GET listener is needed.
+
+On SigNoz Cloud, an anonymous `GET /mcp` that explicitly accepts `text/html`
+shows the public setup page. MCP clients still receive the OAuth challenge
+when they connect without credentials, including requests with `Accept: */*`.
 
 Stdio input has a 16 MiB frame limit. Split larger requests into smaller calls.
 `MCP_MAX_REQUEST_BYTES` controls HTTP request bodies only.
@@ -440,7 +452,7 @@ and catalog requests still require authentication at `/mcp`.
 
 The server supports [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview) (extension `io.modelcontextprotocol/ui`). `signoz_render_chart` and `signoz_query_dashboard_panel` link a chart view, `ui://signoz/chart-v1.html`, and `signoz_render_trace` links a trace waterfall view, `ui://signoz/trace-v1.html`. A supporting host draws them in the conversation: Claude, Claude Desktop, ChatGPT, VS Code GitHub Copilot, Grok Build (formerly Cursor), Goose, and the others in the [extension support matrix](https://modelcontextprotocol.io/extensions/client-matrix).
 
-- Each view is one HTML page embedded in the server binary. It loads nothing from the network and declares no origins, so a host can apply its strictest content security policy.
+- Each view is one HTML page embedded in the server binary. Both views identify `https://signoz.io` as their app domain for ChatGPT. Their content security policy allows no external connections or resources.
 - A view draws the arguments and the result of the one tool call the host hands it. It makes no network request and calls no server tool, so it shows the same numbers the model received. In the chart view, dragging across a time chart zooms every chart of the view to that range within those numbers; it runs no query. The one thing the chart view asks of the host is to enter or leave full screen, and it offers that control only when the host lists the display mode it would switch to. The trace view asks the host for nothing. Neither view loads the host's font CSS, which can fetch fonts; each uses the host's font family by name, with local fallbacks.
 - A view says in words what it could not draw, and leaves the rest usable: a chart this client gives no canvas (its data table still has the values), series or rows of a result the view cannot read (counted, never shown as "no data"), a result that has not arrived 20 seconds after the call (drawn when it does arrive), highlights of a partial trace that SigNoz could not give, and an error while drawing. These messages are for the reader; the model does not see them.
 - What a client sees depends on what its request declares in `capabilities.extensions["io.modelcontextprotocol/ui"]`, never on its name:
@@ -466,6 +478,8 @@ HTTP mode exposes unauthenticated probe endpoints. New Kubernetes deployments sh
 | `/healthz` | Legacy/generic health check kept for backward compatibility. It follows the same strict status as `/readyz`; use `/livez` for shallow liveness. |
 
 ## Available Tools
+
+Each tool in tools/list has a human-readable `title` for display. Use the stable `name` below for calls.
 
 > **Tool metadata:** every tool accepts `searchContext`. Copy the user's entire original request verbatim, including preflight or confirmation context; it is used for MCP observability and is not forwarded to SigNoz APIs.
 
@@ -1007,7 +1021,7 @@ Return individual paginated span rows matching service, operation, error, durati
   - `start`/`end` (optional) - A fixed window: an RFC 3339 date-time with `Z` or an offset, or Unix epoch milliseconds. With `start`, the window runs from `start` to `end` (default now) and `timeRange` is ignored. `end` without `start` is rejected with the `start` to add.
   - `limit` (optional) - Maximum rows to return (default: 20, max: 10000; higher values are clamped; paginate with `offset`)
   - `offset` (optional) - Number of rows to skip (default: 0)
-  - `selectFields` (optional) - Fields to return on each span row instead of the complete record; SigNoz always adds `timestamp`, `trace_id`, and `span_id`. An array of field names or a comma-separated string, at most 50. Names can be span columns (`name`, `duration_nano`), resource attributes (`service.name`, `k8s.pod.name`), or span attributes (`http.route`); a `resource.`, `attribute.`, or `span.` prefix picks the context. Discover names with `signoz_get_field_keys` (`signal="traces"`)
+  - `selectFields` (optional) - Fields to return on each span row instead of the complete record; SigNoz always adds `timestamp`, `trace_id`, and `span_id`. An array of field names or a comma-separated string, at most 50. Names can be span columns (`name`, `duration_nano`), resource attributes (`service.name`, `k8s.pod.name`), or span attributes (`http.route`); a `resource.`, `attribute.`, or `span.` prefix picks the context. The `attributes`, `resource`, and `scope` maps cannot be selected whole. To check whether a key exists, call `signoz_get_field_keys` (`signal="traces"`) with `searchText`; to see everything a span carries, omit `selectFields` and set a small `limit`
   - **Rows**: with no `selectFields`, each span row is the span's complete record: the span fields plus `attributes` and `resource` maps, `events`, and `links`. With `selectFields`, each named field is a flat row key. To read both `resource.service.name` and `attribute.service.name`, omit `selectFields` and read the two maps
   - `orderBy` (optional) - Row order as `'<expression> <direction>'` (e.g. `'duration_nano desc'`; direction defaults to `desc`). Span rows order by span fields and default to `timestamp desc`. `builder_ai_query` trace rows order by a trace-level field or `trace.last_activity_time`, e.g. `'trace.estimated_total_cost desc'`, and default to latest activity first. `builder_query` trace rows always come back slowest first; SigNoz ignores `orderBy` for them
   - `queryType` (optional) - `builder_query` (default) searches all traces. Set `builder_ai_query` for AI observability queries: it searches AI traces (traces with an LLM, tool, or agent span), its span rows are only those spans, and `filter` also accepts the trace-level fields `trace.llm_call_count`, `trace.tool_call_count`, `trace.distinct_tool_count`, `trace.input_tokens`, `trace.output_tokens`, `trace.total_tokens`, `trace.estimated_total_cost`, and `trace.max_llm_duration_nano`, e.g. `trace.tool_call_count > 10`. An unknown value runs as `builder_query` with an input validation notice
@@ -1099,6 +1113,8 @@ For a known trace ID, return the trace in bounded pieces: an overview, one span,
 | `traceId` + `spanId` + `scope: "children"` + `filter: "has_error = true"` | Only direct children of that span with an error |
 | `traceId` + `spanId` + `scope` | `descendants`: the spans below that span. `children`: its direct children. `ancestors`: its parents up to the root |
 | `traceId` + `view: thread` | The conversation of an AI agent trace |
+
+**Own time.** A span's `treeStats.ownTimeNano` is its duration minus the time its children cover. The overview ranks services by `ownTimeNano`, the sum across all their spans. To estimate local work, compare `ownTimeExcludingOutboundNano` across services. It excludes Client and Producer spans, which can include outbound waits.
 
 - **Parameters**:
   - `traceId` (required) - 32 hex characters, a dashed UUID, or a whole `traceparent` header

@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	signozmcp "github.com/SigNoz/signoz-mcp-server"
 	signozclient "github.com/SigNoz/signoz-mcp-server/internal/client"
 	"github.com/SigNoz/signoz-mcp-server/internal/config"
 	docsindex "github.com/SigNoz/signoz-mcp-server/internal/docs"
@@ -501,7 +502,10 @@ func (m *MCPServer) newSDKServer() *mcp.Server {
 // caller's choosing, so a test can page tools/list through the production
 // middleware; the catalog fits on one production page.
 func (m *MCPServer) newSDKServerWithPageSize(pageSize int) *mcp.Server {
-	s := mcp.NewServer(&mcp.Implementation{Name: "SigNozMCP", Version: version.Version}, &mcp.ServerOptions{
+	info := signozmcp.RegistryInfo()
+	// Clients know this server by its original MCP name, distinct from its registry ID.
+	info.Name = "SigNozMCP"
+	s := mcp.NewServer(&info, &mcp.ServerOptions{
 		Instructions: instructions.ServerInstructions,
 		Logger:       slog.New(&sdkLogHandler{next: m.logger.Handler()}),
 		PageSize:     pageSize,
@@ -1547,8 +1551,8 @@ func (m *MCPServer) buildHTTP(s *mcp.Server) *http.Server {
 	}
 
 	mcpHandler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s }, m.streamableHTTPOptions())
-	protectedMCPHandler := http.NewCrossOriginProtection().Handler(m.maxBytesMiddleware(m.authMiddleware(mcpHandler)))
-	mux.Handle("/mcp", protectedMCPHandler)
+	endpoint := m.withCloudSetup(m.authMiddleware(mcpHandler))
+	mux.Handle("/mcp", http.NewCrossOriginProtection().Handler(m.maxBytesMiddleware(endpoint)))
 
 	m.logger.Info("Listening for MCP clients",
 		slog.String("addr", addr),

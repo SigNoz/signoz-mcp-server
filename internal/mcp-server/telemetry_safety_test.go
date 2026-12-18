@@ -285,7 +285,7 @@ func TestProductionHTTPFailureLogsOmitArgumentAndHeaderSecrets(t *testing.T) {
 			handler := tools.NewHandler(logger, cfg)
 			server := NewMCPServer(logger, handler, cfg, noopanalytics.New(), nil)
 			sdkServer := server.newSDKServer()
-			handler.AddTool(sdkServer, mcpcontract.NewTool("http_failure_probe"), tt.handler)
+			handler.AddTool(sdkServer, mcpcontract.NewTool("http_failure_probe", "Http failure probe"), tt.handler)
 
 			body := protocolRequestJSON(t, 302, "tools/call", map[string]any{
 				"name": "http_failure_probe",

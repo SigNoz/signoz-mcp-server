@@ -26,7 +26,7 @@ func newPanicTransportServer(t *testing.T) (*MCPServer, *mcp.Server) {
 	server := NewMCPServer(logger, h, cfg, nil, nil)
 	sdkServer := server.newSDKServer()
 
-	h.AddTool(sdkServer, mcpcontract.NewTool("panic_probe"), func(context.Context, mcpcontract.CallToolRequest) (*mcpcontract.CallToolResult, error) {
+	h.AddTool(sdkServer, mcpcontract.NewTool("panic_probe", "Panic probe"), func(context.Context, mcpcontract.CallToolRequest) (*mcpcontract.CallToolResult, error) {
 		panic(transportPanicCanary)
 	})
 	sdkServer.AddResource(&mcp.Resource{Name: "panic resource", URI: "test://panic"}, func(context.Context, *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {

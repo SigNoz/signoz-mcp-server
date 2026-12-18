@@ -60,7 +60,7 @@ var chartQueryTools = []string{
 func (h *Handler) RegisterChartHandlers(s *mcp.Server) {
 	h.logger.Debug("Registering chart handlers")
 
-	renderChartTool := mcp.NewTool(renderChartToolName,
+	renderChartTool := mcp.NewTool(renderChartToolName, "Show a chart",
 		withReadOnlyToolAnnotations(),
 		mcp.WithMeta(mcpapps.ToolMeta(mcpapps.ChartResourceURI)),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),

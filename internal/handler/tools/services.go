@@ -22,7 +22,7 @@ import (
 func (h *Handler) RegisterServiceHandlers(s *mcp.Server) {
 	h.logger.Debug("Registering service handlers")
 
-	listTool := mcp.NewTool("signoz_list_services",
+	listTool := mcp.NewTool("signoz_list_services", "List services",
 		withReadOnlyToolAnnotations(),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
 		mcp.WithDescription("Use this when the user wants a service's request rate, error rate, or latency, or the traced services active in a time window. It counts each service's requests at its entry spans, so numCalls is the request count and callRate is requests per second: numCalls divided by the whole requested window. It returns traced-service records sorted by name and paginated; absence means no trace activity in that window, not that a matching service.name never appears in logs. p99 and avgDuration are latencies in nanoseconds, and errorRate and fourXXRate are percentages (0.5 means 0.5%). For log values use signoz_get_field_values with signal=\"logs\" and name=\"service.name\"; for one service's operations use signoz_get_service_top_operations. Follow pagination.nextOffset until hasMore=false before concluding a traced service is absent."),
@@ -35,7 +35,7 @@ func (h *Handler) RegisterServiceHandlers(s *mcp.Server) {
 
 	h.addTool(s, listTool, h.handleListServices)
 
-	getOpsTool := mcp.NewTool("signoz_get_service_top_operations",
+	getOpsTool := mcp.NewTool("signoz_get_service_top_operations", "Get top operations for a service",
 		withReadOnlyToolAnnotations(),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
 		mcp.WithDescription("Use this when the user wants the built-in operation table for one traced service in a time window. It returns operations with the highest p99 latency first, up to limit, each with p50, p95, and p99 latency in nanoseconds, numCalls, and errorCount. Use signoz_list_services to discover active traced service names. For custom aggregation, grouping, time series, cross-service comparison, arbitrary trace filters, or operations ranked by calls or errors, use signoz_aggregate_traces instead. The optional tags parameter is a JSON-encoded TagQueryParam array."),
@@ -49,7 +49,7 @@ func (h *Handler) RegisterServiceHandlers(s *mcp.Server) {
 
 	h.addTool(s, getOpsTool, h.handleGetServiceTopOperations)
 
-	serviceMapTool := mcp.NewTool("signoz_get_service_map",
+	serviceMapTool := mcp.NewTool("signoz_get_service_map", "Get the service map",
 		withReadOnlyToolAnnotations(),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
 		mcp.WithDescription("Use this when the user asks which services call a service, what a service depends on, or which dependency is slow or failing. It returns SigNoz's Service Map graph for a time window: one edge per caller (parent) and callee (child) with callCount, callRate (calls per second), errorRate (percent of calls that failed), and p50 to p99 latency in nanoseconds, from the callee's spans between services. Set service and direction to keep one service's edges, and environment, cluster, or namespace to narrow the graph. Databases and message systems are callees named by their system, such as redis or kafka, measured on the caller's spans; a message system is the child of both its producers and its consumers. Edges come from per-minute rollups of traced calls, so a window shorter than a minute can return nothing, and an uninstrumented caller leaves no edge. Use signoz_list_services for per-service totals, signoz_get_service_top_operations for one service's operations, and signoz_aggregate_traces for span statistics."),
