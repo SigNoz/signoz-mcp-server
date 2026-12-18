@@ -17,7 +17,7 @@ func TestInputMismatchServedBestEffortWithNoticeAndNoLeakedValues(t *testing.T) 
 	logger := slog.New(logpkg.NewContextHandler(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
 	h := &Handler{logger: logger}
 	s := newMCPTestServer()
-	tool := mcp.NewTool("shadow_probe")
+	tool := mcp.NewTool("shadow_probe", "Shadow probe")
 	tool.InputSchema = map[string]any{
 		"type":       "object",
 		"properties": map[string]any{"webhook_password": map[string]any{"type": "number"}},
@@ -62,7 +62,7 @@ func TestOutputMismatchPassesOriginalResultThrough(t *testing.T) {
 	logger := slog.New(logpkg.NewContextHandler(slog.NewJSONHandler(&logs, nil)))
 	h := &Handler{logger: logger}
 	s := newMCPTestServer()
-	tool := mcp.NewTool("output_probe", mcp.WithOutputSchema[struct {
+	tool := mcp.NewTool("output_probe", "Output probe", mcp.WithOutputSchema[struct {
 		Count int `json:"count"`
 	}]())
 	h.addTool(s, tool, func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -81,7 +81,7 @@ func TestOutputSchemaSuccessWithoutStructuredContentFailsOpen(t *testing.T) {
 	logger := slog.New(logpkg.NewContextHandler(slog.NewJSONHandler(&logs, nil)))
 	h := &Handler{logger: logger}
 	s := newMCPTestServer()
-	tool := mcp.NewTool("nil_output_probe", mcp.WithOutputSchema[struct {
+	tool := mcp.NewTool("nil_output_probe", "Nil output probe", mcp.WithOutputSchema[struct {
 		Count int `json:"count"`
 	}]())
 	h.addTool(s, tool, func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error) {

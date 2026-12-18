@@ -89,7 +89,7 @@ func TestStringFormIntegerAboveFloat53ReachesHandlerExactly(t *testing.T) {
 			var got int64
 			h := &Handler{logger: logpkg.New("error")}
 			s := newMCPTestServer()
-			tool := mcp.NewTool("precision_probe",
+			tool := mcp.NewTool("precision_probe", "Precision probe",
 				mcp.WithString("metricName", mcp.Required()),
 				mcp.WithString("start", intOrStringType()))
 			h.addTool(s, tool, func(_ context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {

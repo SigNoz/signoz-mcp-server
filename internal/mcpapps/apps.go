@@ -42,7 +42,7 @@ const (
 
 // ChartHTML is the chart view: one self-contained HTML document with its script
 // and styles inlined, built from mcp-apps/ by `make apps`. It loads nothing
-// from the network, which is why ResourceMeta declares no origins.
+// from the network, which is why the CSP lists no origins.
 //
 //go:embed assets/chart.html
 var ChartHTML string
@@ -65,6 +65,9 @@ func ToolMeta(resourceURI string) map[string]any {
 // host applies its most restrictive content security policy.
 func ResourceMeta() map[string]any {
 	return map[string]any{
+		// Claude requires a connector-specific hash in ui.domain and rejects it on stdio.
+		// The ChatGPT alias leaves each other host in control of its sandbox.
+		"openai/widgetDomain": "https://signoz.io",
 		"ui": map[string]any{
 			"csp": map[string]any{
 				"connectDomains":  []string{},
