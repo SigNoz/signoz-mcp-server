@@ -25,7 +25,7 @@ func (h *Handler) RegisterTracesHandlers(s *mcp.Server) {
 	h.logger.Debug("Registering traces handlers")
 
 	// aggregate_traces: compute statistics over traces with GROUP BY
-	aggregateTracesTool := mcp.NewTool("signoz_aggregate_traces",
+	aggregateTracesTool := mcp.NewTool("signoz_aggregate_traces", "Aggregate trace spans",
 		withReadOnlyToolAnnotations(),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
 		mcp.WithDescription("Use this when the user wants request counts, rates, latency percentiles, error counts, grouped or top-N breakdowns, or time series over spans, rather than individual span rows or a full trace hierarchy. SigNoz aggregates every span the filter matches: for a service's requests, filter on "+querybuilder.EntrySpanFilter+", as signoz_list_services does. For the built-in operation table for one traced service, ranked by p99, use signoz_get_service_top_operations. Use signoz_search_traces for raw spans, trace-ID discovery, or one row per trace (such as the most expensive AI traces), and signoz_get_trace_details for one known trace ID. Discover unfamiliar workspace fields with signoz_get_field_keys; signoz://traces/query-builder-guide has the filter grammar and span fields. For the user's LLM, AI agent, token, cost, model, tool-call, or prompt questions (AI observability), set queryType to builder_ai_query; signoz://ai/query-builder-guide has its fields. Defaults to the last 1 hour."),
@@ -51,7 +51,7 @@ func (h *Handler) RegisterTracesHandlers(s *mcp.Server) {
 
 	h.addTool(s, aggregateTracesTool, h.handleAggregateTraces)
 
-	searchTracesTool := mcp.NewTool("signoz_search_traces",
+	searchTracesTool := mcp.NewTool("signoz_search_traces", "Search trace spans",
 		withReadOnlyToolAnnotations(),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
 		mcp.WithDescription("Use this when the user wants individual span rows matching service, operation, error, duration, or field filters, needs to discover trace IDs, or wants one row per trace (requestType=trace), such as the slowest traces or the most expensive AI traces. It returns paginated rows, not aggregate trends/groups or a full trace hierarchy; use signoz_aggregate_traces for statistics and signoz_get_trace_details for one known trace ID. With no selectFields, each span row is the span's complete record: span fields, the attributes and resource maps (service.name is in resource), events, and links. selectFields takes span fields or attribute keys, not the attributes, resource, or scope map. Discover unfamiliar workspace fields with signoz_get_field_keys; signoz://traces/query-builder-guide has the filter grammar. For the user's LLM, AI agent, token, cost, model, tool-call, or prompt questions (AI observability), set queryType to builder_ai_query; signoz://ai/query-builder-guide has its fields. Defaults to the last 1 hour."),
@@ -74,7 +74,7 @@ func (h *Handler) RegisterTracesHandlers(s *mcp.Server) {
 
 	h.addTool(s, searchTracesTool, h.handleSearchTraces)
 
-	getTraceDetailsTool := mcp.NewTool("signoz_get_trace_details",
+	getTraceDetailsTool := mcp.NewTool("signoz_get_trace_details", "Get trace details",
 		withReadOnlyToolAnnotations(),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
 		mcp.WithDescription(traceDetailsToolDescription),

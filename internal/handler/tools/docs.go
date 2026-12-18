@@ -20,7 +20,7 @@ import (
 func (h *Handler) RegisterDocsHandlers(s *mcp.Server) {
 	h.logger.Debug("Registering docs handlers")
 
-	searchTool := mcp.NewTool("signoz_search_docs",
+	searchTool := mcp.NewTool("signoz_search_docs", "Search SigNoz documentation",
 		mcp.WithOutputSchema[docsindex.SearchResponse](),
 		withReadOnlyToolAnnotations(),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
@@ -37,7 +37,7 @@ func (h *Handler) RegisterDocsHandlers(s *mcp.Server) {
 	)
 	h.addTool(s, searchTool, h.handleSearchDocs)
 
-	fetchTool := mcp.NewTool("signoz_fetch_doc",
+	fetchTool := mcp.NewTool("signoz_fetch_doc", "Read a SigNoz documentation page",
 		mcp.WithOutputSchema[docsindex.FetchResult](),
 		withReadOnlyToolAnnotations(),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),

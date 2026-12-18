@@ -18,7 +18,7 @@ func (h *Handler) RegisterQueryBuilderV5Handlers(s *mcp.Server) {
 	h.logger.Debug("Registering query builder v5 handlers")
 
 	// SigNoz Query Builder v5 tool - LLM builds structured query JSON and executes it
-	executeQuery := mcp.NewTool("signoz_execute_builder_query",
+	executeQuery := mcp.NewTool("signoz_execute_builder_query", "Run a Query Builder query",
 		withReadOnlyToolAnnotations(),
 		mcp.WithDescription(
 			"Use this only when dedicated log, trace, and metric tools cannot express the request, such as multi-query requests, formulas, PromQL, or ClickHouse SQL. "+

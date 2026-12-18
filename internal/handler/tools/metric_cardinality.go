@@ -10,7 +10,7 @@ import (
 func (h *Handler) RegisterMetricCardinalityHandlers(s *mcp.Server) {
 	h.logger.Debug("Registering metric cardinality handlers")
 
-	tool := mcp.NewTool("signoz_check_metric_cardinality",
+	tool := mcp.NewTool("signoz_check_metric_cardinality", "Check metric cardinality",
 		withReadOnlyToolAnnotations(),
 		mcp.WithDescription(
 			"Use this when the user wants to find high-cardinality labels or attributes on one metric. It returns keys sorted by cardinality count with sample values, helping distinguish unbounded values such as UUIDs from bounded dimensions such as status codes. Do not use it to find dashboard or alert dependencies (signoz_check_metric_usage) or rank metric ingestion (signoz_get_top_metrics). This does not show whether the metric is used; check usage before recommending a drop."),

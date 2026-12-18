@@ -172,7 +172,8 @@
             ],
             "type": "object"
           },
-          "name": "signoz_aggregate_logs"
+          "name": "signoz_aggregate_logs",
+          "title": "Aggregate logs"
         },
         {
           "annotations": {
@@ -353,7 +354,8 @@
             ],
             "type": "object"
           },
-          "name": "signoz_aggregate_traces"
+          "name": "signoz_aggregate_traces",
+          "title": "Aggregate trace spans"
         },
         {
           "annotations": {
@@ -398,7 +400,8 @@
             ],
             "type": "object"
           },
-          "name": "signoz_check_metric_cardinality"
+          "name": "signoz_check_metric_cardinality",
+          "title": "Check metric cardinality"
         },
         {
           "annotations": {
@@ -506,7 +509,8 @@
             },
             "required": [],
             "type": "object"
-          }
+          },
+          "title": "Find dashboards and alerts that use a metric"
         },
         {
           "annotations": {
@@ -741,7 +745,8 @@
             ],
             "type": "object"
           },
-          "name": "signoz_create_alert"
+          "name": "signoz_create_alert",
+          "title": "Create an alert rule"
         },
         {
           "annotations": {
@@ -5558,7 +5563,8 @@
             ],
             "type": "object"
           },
-          "name": "signoz_create_dashboard"
+          "name": "signoz_create_dashboard",
+          "title": "Create a dashboard"
         },
         {
           "annotations": {
@@ -5614,7 +5620,8 @@
             ],
             "type": "object"
           },
-          "name": "signoz_create_notification_channel"
+          "name": "signoz_create_notification_channel",
+          "title": "Create a notification channel"
         },
         {
           "annotations": {
@@ -5784,7 +5791,8 @@
             ],
             "type": "object"
           },
-          "name": "signoz_create_view"
+          "name": "signoz_create_view",
+          "title": "Create a saved view"
         },
         {
           "annotations": {
@@ -5808,7 +5816,8 @@
             "required": [],
             "type": "object"
           },
-          "name": "signoz_delete_alert"
+          "name": "signoz_delete_alert",
+          "title": "Delete an alert rule"
         },
         {
           "annotations": {
@@ -5834,7 +5843,8 @@
             ],
             "type": "object"
           },
-          "name": "signoz_delete_dashboard"
+          "name": "signoz_delete_dashboard",
+          "title": "Delete a dashboard"
         },
         {
           "annotations": {
@@ -5862,7 +5872,8 @@
             ],
             "type": "object"
           },
-          "name": "signoz_delete_notification_channel"
+          "name": "signoz_delete_notification_channel",
+          "title": "Delete a notification channel"
         },
         {
           "annotations": {
@@ -5886,7 +5897,8 @@
             "required": [],
             "type": "object"
           },
-          "name": "signoz_delete_view"
+          "name": "signoz_delete_view",
+          "title": "Delete a saved view"
         },
         {
           "annotations": {
@@ -6020,7 +6032,8 @@
             ],
             "type": "object"
           },
-          "name": "signoz_execute_builder_query"
+          "name": "signoz_execute_builder_query",
+          "title": "Run a Query Builder query"
         },
         {
           "annotations": {
@@ -6123,7 +6136,8 @@
               "last_fetched_at"
             ],
             "type": "object"
-          }
+          },
+          "title": "Read a SigNoz documentation page"
         },
         {
           "annotations": {
@@ -6172,7 +6186,8 @@
             "required": [],
             "type": "object"
           },
-          "name": "signoz_get_ai_pricing"
+          "name": "signoz_get_ai_pricing",
+          "title": "Get AI model pricing"
         },
         {
           "annotations": {
@@ -6196,7 +6211,8 @@
             "required": [],
             "type": "object"
           },
-          "name": "signoz_get_alert"
+          "name": "signoz_get_alert",
+          "title": "Get an alert rule"
         },
         {
           "annotations": {
@@ -6268,7 +6284,8 @@
             "required": [],
             "type": "object"
           },
-          "name": "signoz_get_alert_history"
+          "name": "signoz_get_alert_history",
+          "title": "Get alert history"
         },
         {
           "annotations": {
@@ -6294,7 +6311,8 @@
             ],
             "type": "object"
           },
-          "name": "signoz_get_dashboard"
+          "name": "signoz_get_dashboard",
+          "title": "Get a dashboard"
         },
         {
           "annotations": {
@@ -6371,7 +6389,8 @@
             ],
             "type": "object"
           },
-          "name": "signoz_get_field_keys"
+          "name": "signoz_get_field_keys",
+          "title": "List field names"
         },
         {
           "annotations": {
@@ -6439,7 +6458,8 @@
             ],
             "type": "object"
           },
-          "name": "signoz_get_field_values"
+          "name": "signoz_get_field_values",
+          "title": "List field values"
         },
         {
           "annotations": {
@@ -6467,7 +6487,8 @@
             ],
             "type": "object"
           },
-          "name": "signoz_get_notification_channel"
+          "name": "signoz_get_notification_channel",
+          "title": "Get a notification channel"
         },
         {
           "annotations": {
@@ -7306,7 +7327,8 @@
               "data"
             ],
             "type": "object"
-          }
+          },
+          "title": "Get an organization overview"
         },
         {
           "annotations": {
@@ -7387,7 +7409,8 @@
             "required": [],
             "type": "object"
           },
-          "name": "signoz_get_service_map"
+          "name": "signoz_get_service_map",
+          "title": "Get the service map"
         },
         {
           "annotations": {
@@ -7444,7 +7467,8 @@
             ],
             "type": "object"
           },
-          "name": "signoz_get_service_top_operations"
+          "name": "signoz_get_service_top_operations",
+          "title": "Get top operations for a service"
         },
         {
           "annotations": {
@@ -7483,7 +7507,8 @@
             "required": [],
             "type": "object"
           },
-          "name": "signoz_get_top_metrics"
+          "name": "signoz_get_top_metrics",
+          "title": "Find metrics with the highest ingestion volume"
         },
         {
           "annotations": {
@@ -7565,7 +7590,8 @@
             ],
             "type": "object"
           },
-          "name": "signoz_get_trace_details"
+          "name": "signoz_get_trace_details",
+          "title": "Get trace details"
         },
         {
           "annotations": {
@@ -7589,7 +7615,8 @@
             "required": [],
             "type": "object"
           },
-          "name": "signoz_get_view"
+          "name": "signoz_get_view",
+          "title": "Get a saved view"
         },
         {
           "annotations": {
@@ -7615,7 +7642,8 @@
             ],
             "type": "object"
           },
-          "name": "signoz_import_dashboard"
+          "name": "signoz_import_dashboard",
+          "title": "Import a dashboard from a template"
         },
         {
           "annotations": {
@@ -7635,7 +7663,8 @@
             "required": [],
             "type": "object"
           },
-          "name": "signoz_list_ai_attribute_mappings"
+          "name": "signoz_list_ai_attribute_mappings",
+          "title": "List AI attribute mappings"
         },
         {
           "annotations": {
@@ -7801,7 +7830,8 @@
               "pagination"
             ],
             "type": "object"
-          }
+          },
+          "title": "List alert rules"
         },
         {
           "annotations": {
@@ -7952,7 +7982,8 @@
               "pagination"
             ],
             "type": "object"
-          }
+          },
+          "title": "List current alerts"
         },
         {
           "annotations": {
@@ -7976,7 +8007,8 @@
             "required": [],
             "type": "object"
           },
-          "name": "signoz_list_dashboard_templates"
+          "name": "signoz_list_dashboard_templates",
+          "title": "List dashboard templates"
         },
         {
           "annotations": {
@@ -8033,7 +8065,8 @@
             "required": [],
             "type": "object"
           },
-          "name": "signoz_list_dashboards"
+          "name": "signoz_list_dashboards",
+          "title": "List dashboards"
         },
         {
           "annotations": {
@@ -8088,7 +8121,8 @@
             "required": [],
             "type": "object"
           },
-          "name": "signoz_list_metrics"
+          "name": "signoz_list_metrics",
+          "title": "List metrics"
         },
         {
           "annotations": {
@@ -8151,7 +8185,8 @@
             },
             "type": "object"
           },
-          "name": "signoz_list_notification_channels"
+          "name": "signoz_list_notification_channels",
+          "title": "List notification channels"
         },
         {
           "annotations": {
@@ -8206,7 +8241,8 @@
             "required": [],
             "type": "object"
           },
-          "name": "signoz_list_services"
+          "name": "signoz_list_services",
+          "title": "List services"
         },
         {
           "annotations": {
@@ -8250,7 +8286,8 @@
             "required": [],
             "type": "object"
           },
-          "name": "signoz_list_views"
+          "name": "signoz_list_views",
+          "title": "List saved views"
         },
         {
           "annotations": {
@@ -8328,7 +8365,8 @@
             ],
             "type": "object"
           },
-          "name": "signoz_patch_dashboard"
+          "name": "signoz_patch_dashboard",
+          "title": "Edit selected dashboard fields"
         },
         {
           "_meta": {
@@ -8388,7 +8426,8 @@
             ],
             "type": "object"
           },
-          "name": "signoz_query_dashboard_panel"
+          "name": "signoz_query_dashboard_panel",
+          "title": "Query a dashboard panel"
         },
         {
           "annotations": {
@@ -8625,7 +8664,8 @@
             ],
             "type": "object"
           },
-          "name": "signoz_query_metrics"
+          "name": "signoz_query_metrics",
+          "title": "Query metrics"
         },
         {
           "_meta": {
@@ -8673,7 +8713,8 @@
             ],
             "type": "object"
           },
-          "name": "signoz_render_chart"
+          "name": "signoz_render_chart",
+          "title": "Show a chart"
         },
         {
           "_meta": {
@@ -8709,7 +8750,8 @@
             ],
             "type": "object"
           },
-          "name": "signoz_render_trace"
+          "name": "signoz_render_trace",
+          "title": "Show a trace waterfall"
         },
         {
           "annotations": {
@@ -8808,7 +8850,8 @@
               "total_matches"
             ],
             "type": "object"
-          }
+          },
+          "title": "Search SigNoz documentation"
         },
         {
           "annotations": {
@@ -8910,7 +8953,8 @@
             "required": [],
             "type": "object"
           },
-          "name": "signoz_search_logs"
+          "name": "signoz_search_logs",
+          "title": "Search logs"
         },
         {
           "annotations": {
@@ -9030,7 +9074,8 @@
             "required": [],
             "type": "object"
           },
-          "name": "signoz_search_traces"
+          "name": "signoz_search_traces",
+          "title": "Search trace spans"
         },
         {
           "annotations": {
@@ -9085,7 +9130,8 @@
             ],
             "type": "object"
           },
-          "name": "signoz_submit_feedback"
+          "name": "signoz_submit_feedback",
+          "title": "Send feedback to SigNoz"
         },
         {
           "annotations": {
@@ -9299,7 +9345,8 @@
             ],
             "type": "object"
           },
-          "name": "signoz_test_ai_attribute_mapping"
+          "name": "signoz_test_ai_attribute_mapping",
+          "title": "Test an AI attribute mapping"
         },
         {
           "annotations": {
@@ -9542,7 +9589,8 @@
             ],
             "type": "object"
           },
-          "name": "signoz_update_alert"
+          "name": "signoz_update_alert",
+          "title": "Replace an alert rule"
         },
         {
           "annotations": {
@@ -14360,7 +14408,8 @@
             ],
             "type": "object"
           },
-          "name": "signoz_update_dashboard"
+          "name": "signoz_update_dashboard",
+          "title": "Replace a dashboard"
         },
         {
           "annotations": {
@@ -14400,7 +14449,8 @@
             ],
             "type": "object"
           },
-          "name": "signoz_update_notification_channel"
+          "name": "signoz_update_notification_channel",
+          "title": "Replace a notification channel configuration"
         },
         {
           "annotations": {
@@ -14569,7 +14619,8 @@
             ],
             "type": "object"
           },
-          "name": "signoz_update_view"
+          "name": "signoz_update_view",
+          "title": "Replace a saved view"
         }
       ],
       "ttlMs": 0

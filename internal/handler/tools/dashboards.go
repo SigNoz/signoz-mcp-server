@@ -207,7 +207,7 @@ var (
 func (h *Handler) RegisterDashboardHandlers(s *mcp.Server) {
 	h.logger.Debug("Registering dashboard handlers")
 
-	tool := mcp.NewTool("signoz_list_dashboards",
+	tool := mcp.NewTool("signoz_list_dashboards", "List dashboards",
 		withReadOnlyToolAnnotations(),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
 		mcp.WithDescription("Use this when the user wants to discover tenant dashboards, browse their summaries, or find a dashboard id. It returns names, descriptions, tags, timestamps, source, and a total count, not panel/query definitions; use signoz_get_dashboard for one full definition. source is user or integration; only user dashboards can be updated, patched, or deleted. source is not a list-filter column: filter by name, description, tags, creator, timestamps, or locked state, then distinguish user vs integration client-side across pages. When looking for a specific dashboard, page by raising offset by limit until you have covered total before concluding it is absent."),
@@ -222,7 +222,7 @@ func (h *Handler) RegisterDashboardHandlers(s *mcp.Server) {
 
 	h.addTool(s, tool, h.handleListDashboards)
 
-	getDashboardTool := mcp.NewTool("signoz_get_dashboard",
+	getDashboardTool := mcp.NewTool("signoz_get_dashboard", "Get a dashboard",
 		withReadOnlyToolAnnotations(),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
 		mcp.WithDescription("Use this when the user wants the complete definition of one known tenant dashboard, including its layout, variables, panels, and queries. Use signoz_list_dashboards first when the id is unknown. Do not use this to browse: signoz_list_dashboards lists tenant summaries and signoz_list_dashboard_templates lists curated templates. Get-by-id can return source user, system, or integration; keep source as returned. Only source=user dashboards can be updated, patched, or deleted; system and integration writes fail with a coded upstream error."),
@@ -232,7 +232,7 @@ func (h *Handler) RegisterDashboardHandlers(s *mcp.Server) {
 	h.addTool(s, getDashboardTool, h.handleGetDashboard)
 
 	createDashboardTool := mcp.NewTool(
-		"signoz_create_dashboard",
+		"signoz_create_dashboard", "Create a dashboard",
 		withCreateToolAnnotations(),
 		mcp.WithDescription(
 			"Use this when the user wants a custom SigNoz dashboard built from a complete title, layout, variables, and panel configuration; use signoz_import_dashboard instead when a curated template fits. "+
@@ -245,7 +245,7 @@ func (h *Handler) RegisterDashboardHandlers(s *mcp.Server) {
 	h.addTool(s, createDashboardTool, h.handleCreateDashboard)
 
 	updateDashboardTool := mcp.NewTool(
-		"signoz_update_dashboard",
+		"signoz_update_dashboard", "Replace a dashboard",
 		withUpdateToolAnnotations(),
 		mcp.WithDescription(
 			"Use this when the user wants to change an existing SigNoz dashboard. This is a full replacement, not a partial patch: fetch it with signoz_get_dashboard, take the \"data\" object out of that response, merge only the requested changes into it, and preserve every other field. Send that object's fields at the top level; the {status, data} response envelope is not accepted as input. For small, targeted edits prefer signoz_patch_dashboard, which avoids re-sending the whole dashboard. "+
@@ -258,7 +258,7 @@ func (h *Handler) RegisterDashboardHandlers(s *mcp.Server) {
 	h.addTool(s, updateDashboardTool, h.handleUpdateDashboard)
 
 	patchDashboardTool := mcp.NewTool(
-		"signoz_patch_dashboard",
+		"signoz_patch_dashboard", "Edit selected dashboard fields",
 		withPatchToolAnnotations(),
 		mcp.WithDescription(
 			"Apply a partial update to a v2 dashboard using an RFC 6902 JSON Patch, without re-sending the whole dashboard. "+
@@ -274,7 +274,7 @@ func (h *Handler) RegisterDashboardHandlers(s *mcp.Server) {
 
 	h.addTool(s, patchDashboardTool, h.handlePatchDashboard)
 
-	deleteDashboardTool := mcp.NewTool("signoz_delete_dashboard",
+	deleteDashboardTool := mcp.NewTool("signoz_delete_dashboard", "Delete a dashboard",
 		withDeleteToolAnnotations(),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
 		mcp.WithDescription("Use this when the user has confirmed they want to permanently delete one user dashboard. The deletion is irreversible. Use signoz_list_dashboards to discover the id when needed. Only user dashboards can be deleted; upstream returns a coded denial for others. Use signoz_delete_view for saved Explorer views."),
@@ -284,7 +284,7 @@ func (h *Handler) RegisterDashboardHandlers(s *mcp.Server) {
 	h.addTool(s, deleteDashboardTool, h.handleDeleteDashboard)
 
 	importDashboardTool := mcp.NewTool(
-		"signoz_import_dashboard",
+		"signoz_import_dashboard", "Import a dashboard from a template",
 		withCreateToolAnnotations(),
 		mcp.WithDescription(
 			"Use this when the user wants a new dashboard from a curated SigNoz/dashboards template, not a custom configuration. Pass a known relative template path; if it is unknown, call signoz_list_dashboard_templates first. The server fetches the selected template and creates the dashboard (the v2 API validates it). Use signoz_create_dashboard for a custom layout or queries.",
@@ -296,7 +296,7 @@ func (h *Handler) RegisterDashboardHandlers(s *mcp.Server) {
 	h.addTool(s, importDashboardTool, h.handleImportDashboard)
 
 	listTemplatesTool := mcp.NewTool(
-		"signoz_list_dashboard_templates",
+		"signoz_list_dashboard_templates", "List dashboard templates",
 		withReadOnlyToolAnnotations(),
 		mcp.WithDescription(
 			"Use this when the user wants to browse curated dashboard templates or discover a path for signoz_import_dashboard. It returns the matching bundled templates with id, title, path, description, category, and keywords, plus their total. Pass searchText with the technology the user named; omit it only to browse the full catalog. It does not list dashboards already created in the tenant; use signoz_list_dashboards for those.",
