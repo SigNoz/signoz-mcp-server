@@ -17,7 +17,7 @@ import type { Browser, BrowserContext, Frame as PageFrame, Page } from "playwrig
 
 import { FAULT_TEXT } from "../src/shared/fallbacks.ts";
 import { chromeExecutable } from "./chrome.ts";
-import type { HostOptions } from "./host.ts";
+import type { Answer, HostOptions } from "./host.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -99,6 +99,8 @@ export interface Shown {
 	problems(): Promise<string[]>;
 	/** The URLs the view asked the host to open, in a case whose host lets it. */
 	opened(): Promise<string[]>;
+	/** Ends the ask a holding host received at this place in opened(). */
+	answer(at: number, answer: Answer): Promise<void>;
 	close(): Promise<void>;
 }
 
@@ -193,6 +195,7 @@ function shownOf(context: BrowserContext, page: Page, frame: PageFrame, problems
 			return [...problems, ...asked.map((method) => `asked the host: ${method}`)];
 		},
 		opened: () => page.evaluate(() => window.host.opened()),
+		answer: (at, answer) => page.evaluate(([place, how]) => window.host.answer(place, how), [at, answer] as const),
 		close: () => context.close(),
 	};
 }

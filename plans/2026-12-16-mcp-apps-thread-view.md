@@ -257,8 +257,8 @@ the end, in tool jargon, so a reader could miss that the final reply was not the
   conversation continues past this point. Later messages are not shown." A complete
   conversation shows neither.
 - Three things stay apart: spans left out (the banner), values shortened to fit (the quiet note,
-  now "3 long values are shortened to fit, each marked where it is cut. To see one in full, ask
-  the assistant to read that span."; a value's own line is "Shortened to fit: N characters in
+  now "3 long values are shortened to fit. Text that is cut says so where it ends. To see a
+  value in full, ask the assistant to read that span."; a value's own line is "Shortened to fit: N characters in
   all."), and a first span's messages left out (its card note, now "To fit, this span leaves out
   its 3 earliest input messages. To see them, ask the assistant to read span c in full."). The
   view's notes name no tool.
@@ -312,8 +312,9 @@ Verification, Claude Opus 5.5 in Claude Code, 2026-12-19 (Go 1.26.11, Helium as 
   left out. `TestResourceWebURL` covers `"thread"` with a base path and a trailing slash. The URL
   assertions failed before the server change; the no-address and continuation assertions passed
   before it too, since that behavior already held.
-- E2E: `test_render_thread.py` asserts `webUrl` ends in `/trace/<traceId>?tab=thread`. Not run
-  locally; the PR's e2e check runs it.
+- E2E: `test_render_thread.py` is unchanged: it still asserts only that `webUrl` is a trace
+  link. The exact address is the handler's and `TestResourceWebURL`'s to check, and an e2e
+  assertion on the server's own string says nothing about SigNoz (from review).
 - Model: four new tests (the banner and end line, with and without the button and for one span;
   shortened values with and without the banner; the mark of a call whose span is past the end;
   `linkTarget` for http, https, `javascript:`, `data:`, relative, bare host, empty, and non-string
@@ -338,6 +339,27 @@ Verification, Claude Opus 5.5 in Claude Code, 2026-12-19 (Go 1.26.11, Helium as 
 - `make -k ci` on the final code head (`3a1c48e4`) passed every target, `check-deps` included
   this time (`go mod verify`: all modules verified): 157 model tests and 40 browser cases, 19 of
   them the thread view's.
+
+Review of this change, GPT 6.3 Astra on xhigh, and what it changed (Claude Fable 5.2):
+
+- Only the latest press on the result now shown has an outcome (`asks` in `main.ts`, counted on
+  each press and each tool input or result). Before, an answer to a press on a result since
+  replaced drew the new result again and could show it the old refusal, and with two presses a
+  refusal of one stayed on the page after the other opened.
+- A refusal that arrives after a redraw fills the live region of the drawing now on the page,
+  so it is announced once. Before, it was drawn outside the live region as if already said.
+- The banner counts every span the result holds (`Thread.spanCount`), those the view cannot read
+  among them; the note on unreadable spans says what is left out. A partial result that draws no
+  conversation (no readable span, or none at all) still says more spans follow and how to read
+  them.
+- A blob cut to fit says the length SigNoz recorded, and the shortened-values note no longer
+  promises a mark on every value: "Text that is cut says so where it ends."
+- Tests: a browser case with a host that holds each ask until the test answers it (a late
+  refusal after a redraw, two presses answered in both orders, a press on a replaced result);
+  model cases for the span count, the two views with no conversation, the cut blob, and an
+  address a URL parser would rewrite, which must come back as the server wrote it. The browser
+  case and three model cases fail on the code before these fixes.
+- The e2e assertion on the exact address is back to what it was; see above.
 
 ## Reference Links
 
@@ -488,4 +510,5 @@ attributes, a failing span, non-empty `formatterWarnings`, or parts other than t
 
 Open: replayed history fills most of a result, so a long agent session draws only its first 10
 to 15 spans; folding the replay on the server would fit many more and is a follow-up that changes
-the result shape. No production host drew the view.
+the result shape. SigNoz/nerve-pod#765 tracks doing it in SigNoz, for its own Thread tab and this
+view alike. No production host drew the view, and none has opened the link.

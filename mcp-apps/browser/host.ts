@@ -10,10 +10,13 @@ import type { McpUiHostCapabilities, McpUiHostContext } from "@modelcontextproto
 /**
  * How the host answers a view that asks it to open a link: refuse (the
  * default: the ask is recorded as a problem and throws, so a view that must
- * not ask fails its case), open it, answer isError, or throw. Every mode but
- * refuse records the URL in opened() instead.
+ * not ask fails its case), open it, answer isError, throw, or hold each ask
+ * until the test answers it with answer(). Every mode but refuse records the
+ * URL in opened() instead.
  */
-export type OpenLink = "refuse" | "open" | "isError" | "throw";
+export type OpenLink = "refuse" | "open" | "isError" | "throw" | "hold";
+/** How a held ask ends. */
+export type Answer = "open" | "isError" | "throw";
 
 export interface HostOptions {
 	/** The capabilities the host declares. Default: every capability a view could use. */
@@ -35,6 +38,8 @@ const EVERY_CAPABILITY: McpUiHostCapabilities = { openLinks: {}, downloadFile: {
 const asked: string[] = [];
 /** The URLs a view asked the host to open, in a case that lets it. */
 const opened: string[] = [];
+/** The asks a holding host has not answered yet, in the order they came. */
+const held: ((answer: Answer) => void)[] = [];
 let bridge: AppBridge | undefined;
 let frame: HTMLIFrameElement | undefined;
 
@@ -77,10 +82,11 @@ async function load(spec: Load): Promise<void> {
 			return record("ui/open-link");
 		}
 		opened.push(url);
-		if (openLink === "throw") {
+		const answer = openLink === "hold" ? await new Promise<Answer>((resolve) => held.push(resolve)) : openLink;
+		if (answer === "throw") {
 			throw new Error("the host could not open the link, as the test asked");
 		}
-		return openLink === "isError" ? { isError: true } : {};
+		return answer === "isError" ? { isError: true } : {};
 	};
 	bridge.ondownloadfile = async () => record("ui/download-file");
 	bridge.onupdatemodelcontext = async () => record("ui/update-model-context");
@@ -100,6 +106,7 @@ const host = {
 	load,
 	asked: () => [...asked],
 	opened: () => [...opened],
+	answer: (at: number, answer: Answer) => held[at](answer),
 	input: (args: Record<string, unknown>) => connected().sendToolInput({ arguments: args }),
 	result: (result: Record<string, unknown>) => connected().sendToolResult(result as Parameters<AppBridge["sendToolResult"]>[0]),
 	cancel: (reason?: string) => connected().sendToolCancelled(reason === undefined ? {} : { reason }),

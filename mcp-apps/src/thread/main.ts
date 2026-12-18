@@ -36,6 +36,8 @@ let cancelled: string | undefined;
 let where: Locale = {};
 /** The link the host last refused to open, kept so a redraw still shows the address to copy. */
 let refusedLink: string | null = null;
+/** Counts presses of the button and results received: an answer to a request counted before the latest is dropped. */
+let asks = 0;
 /** Whether the last drawing of a conversation showed the button. */
 let drewLink = false;
 
@@ -419,29 +421,41 @@ function hostOpensLinks(): boolean {
 }
 
 /** Says the host did not open the link, with the address as plain text to copy. */
-function showRefusal(status: HTMLElement, url: string): void {
+function showRefusal(status: Element, url: string): void {
 	status.replaceChildren(el("span", undefined, OPEN_FAILED), " ", el("span", "link-address", url));
 }
 
-/** Asks the host to open the server's link as sent. A refusal, answered or thrown, is said in words; nothing leaves the click. */
-async function openThread(url: string, status: HTMLElement): Promise<void> {
+/** Takes a refusal off the page: a new press starts clean, and a link that then opens leaves no failure behind. */
+function clearRefusal(): void {
+	refusedLink = null;
+	root.querySelector(".link-status[role='status']")?.replaceChildren();
+	root.querySelector(".link-kept")?.remove();
+}
+
+/**
+ * Asks the host to open the server's link as sent. A refusal, answered or
+ * thrown, is said in words; nothing leaves the click. Only the latest press on
+ * the result now shown has an outcome: an answer to an earlier press, or to a
+ * press on a result since replaced, changes nothing.
+ */
+async function openThread(url: string): Promise<void> {
 	try {
-		status.replaceChildren();
-		status.parentElement?.querySelector(".link-kept")?.remove();
+		const ask = ++asks;
+		clearRefusal();
 		let refused: boolean;
 		try {
 			refused = (await app.openLink({ url })).isError === true;
 		} catch {
 			refused = true;
 		}
-		refusedLink = refused ? url : null;
-		if (!refused) {
+		if (ask !== asks || !refused) {
 			return;
 		}
-		if (status.isConnected) {
+		refusedLink = url;
+		// The live region of the drawing now on the page, which a redraw since the press may have replaced: filling it announces the refusal once.
+		const status = root.querySelector(".link-status[role='status']");
+		if (status) {
 			showRefusal(status, url);
-		} else {
-			render();
 		}
 	} catch {
 		fault();
@@ -458,7 +472,7 @@ function openControl(url: string): HTMLElement {
 	status.setAttribute("role", "status");
 	status.setAttribute("aria-live", "polite");
 	button.addEventListener("click", () => {
-		void openThread(url, status);
+		void openThread(url);
 	});
 	box.append(button, status);
 	if (refusedLink === url) {
@@ -668,6 +682,7 @@ app.ontoolinput = guarded(fault, (params) => {
 	result = undefined;
 	cancelled = undefined;
 	refusedLink = null;
+	asks++;
 	late = false;
 	waiting.start();
 	render();
@@ -678,6 +693,7 @@ app.ontoolresult = guarded(fault, (params) => {
 	result = params as ToolResult;
 	cancelled = undefined;
 	refusedLink = null;
+	asks++;
 	render();
 });
 app.ontoolcancelled = guarded(fault, (params) => {

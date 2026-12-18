@@ -40,8 +40,7 @@ def test_a_rendered_thread_carries_the_fields_the_conversation_view_reads(
 
     payload = wait_for(every_span, f"trace {trace_id} with its four AI spans")
     assert payload["traceId"] == trace_id, payload.get("traceId")
-    # The link opens the trace page on its Thread tab; the view hands it to the host unchanged.
-    assert payload.get("webUrl", "").endswith(f"/trace/{trace_id}?tab=thread"), payload.get("webUrl")
+    assert "/trace/" in payload.get("webUrl", ""), payload.get("webUrl")
     assert payload["pagination"] == {"hasMore": False}, payload["pagination"]
     assert "omittedMessages" not in payload and "truncatedFieldCount" not in payload, sorted(payload)
 

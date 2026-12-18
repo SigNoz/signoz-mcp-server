@@ -399,7 +399,7 @@ test("markup, files, and addresses in messages stay words: nothing is a link or 
 			took: 10,
 			attributes: llm(1, 1),
 			input: [
-				message("user", text(`<img src=x onerror="fetch('https://example.invalid')">![chart](https://example.invalid/chart.png)`), { type: "uri", modality: "image", uri: "https://example.invalid/cat.png", mime_type: "image/png" }, { type: "blob", modality: "image", content: "iVBORw0KGgo=", mime_type: "image/png" }, { type: "file", modality: "document", file_id: "file-42" }),
+				message("user", text(`<img src=x onerror="fetch('https://example.invalid')">![chart](https://example.invalid/chart.png)`), { type: "uri", modality: "image", uri: "https://example.invalid/cat.png", mime_type: "image/png" }, { type: "blob", modality: "image", content: "iVBORw0KGgo=", mime_type: "image/png" }, { type: "file", modality: "document", file_id: "file-42" }, { type: "blob", modality: "image", content: "iVBORw0KGgo… [cut: 60000 characters]", mime_type: "image/png" }),
 			],
 			output: [output("stop", { type: "web_search_call", status: "completed" })],
 		}),
@@ -410,7 +410,7 @@ test("markup, files, and addresses in messages stay words: nothing is a link or 
 	assert.equal((prompt[0] as Extract<Part, { kind: "text" }>).content.text, `<img src=x onerror="fetch('https://example.invalid')">![chart](https://example.invalid/chart.png)`);
 	assert.deepEqual(
 		prompt.slice(1).map((part) => (part.kind === "media" ? part.words : part.kind)),
-		["Image (image/png) at https://example.invalid/cat.png, not loaded.", "Image (image/png): 12 characters of inline base64 data, not shown.", "Document: file file-42 uploaded to the provider, not shown."],
+		["Image (image/png) at https://example.invalid/cat.png, not loaded.", "Image (image/png): 12 characters of inline base64 data, not shown.", "Document: file file-42 uploaded to the provider, not shown.", "Image (image/png): 60,000 characters of inline base64 data, not shown."],
 	);
 	const other = byId(view, "a").output[0].parts[0];
 	assert.equal(other.kind, "other");
@@ -590,7 +590,7 @@ test("a thread whose spans record no messages says it once and shows what the ag
 });
 
 const MORE = { pagination: { hasMore: true, nextCall: { tool: "signoz_get_trace_details", arguments: { traceId: TRACE, view: "thread", cursor: "c" } } } };
-const SHORTENED = "3 long values are shortened to fit, each marked where it is cut. To see one in full, ask the assistant to read that span.";
+const SHORTENED = "3 long values are shortened to fit. Text that is cut says so where it ends. To see a value in full, ask the assistant to read that span.";
 
 test("a partial conversation says so above the chat, counting only the spans shown, and again where it ends", () => {
 	const more = draw(conversation(), MORE);
@@ -607,6 +607,17 @@ test("a partial conversation says so above the chat, counting only the spans sho
 	const whole = draw(conversation());
 	assert.equal(partialBanner(whole, true, "en-US"), null);
 	assert.equal(endNote(whole), null);
+});
+
+test("a partial result with spans this view cannot read counts every span sent, and one that draws no conversation still says more follows", () => {
+	// The span left out is the first: the banner counts what the result holds, and the note says one is left out.
+	const skipped = draw([{ name: "no id" }, ...conversation().slice(0, 1)], MORE);
+	assert.equal(partialBanner(skipped, false, "en-US")?.lines[0], "Showing the first 2 spans. Later messages, including the final reply, may be missing.");
+	assert.deepEqual(skipped.notes, ["1 span of the result is not in a shape this view can read, so it is left out."]);
+
+	const follows = "More spans follow these: ask the assistant to read the rest of this thread.";
+	assert.deepEqual(buildView({ traceId: TRACE }, result({ spans: [{ name: "no id" }], ...MORE })), { kind: "unsupported", title: `Thread of trace ${TRACE}`, message: `SigNoz returned 1 span that is not in a shape this view can read. ${follows}` });
+	assert.deepEqual(buildView({ traceId: TRACE }, result({ spans: [], ...MORE })), { kind: "empty", title: `Thread of trace ${TRACE}`, message: `This result holds no spans from AI-related actions. ${follows}` });
 });
 
 test("values shortened to fit are a note of their own: with every span there is no banner, with more to come there are both", () => {
@@ -636,6 +647,8 @@ test("the link to SigNoz is the server's, unchanged, only when it is an absolute
 	assert.equal(draw(conversation(), { webUrl: url }).webUrl, url);
 	assert.equal(draw(conversation()).webUrl, null, "a server with no SigNoz address sends none");
 	assert.equal(linkTarget("http://localhost:8080/trace/a?tab=thread"), "http://localhost:8080/trace/a?tab=thread");
+	// An address a URL parser would rewrite (scheme and host case, the default port) stays as the server wrote it.
+	assert.equal(linkTarget("HTTPS://Monitor.example:443/signoz/trace/abc?tab=thread"), "HTTPS://Monitor.example:443/signoz/trace/abc?tab=thread");
 	for (const value of ["javascript:alert(1)", "data:text/html,hi", `/trace/${TRACE}?tab=thread`, "signoz.example.com/trace/a", "", 42, null]) {
 		assert.equal(linkTarget(value), null, String(value));
 	}

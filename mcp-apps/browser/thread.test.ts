@@ -11,7 +11,7 @@ import { LONG_ANSWER, TRACE, conversation, llm, message, midway, output, result,
 import { LATE_RESULT, MAX_TEXT_LENGTH, NO_AI_SPANS, OPEN_FAILED, OPEN_LABEL, SILENT_NOTE, buildView, endNote, partialBanner } from "../src/thread/model.ts";
 import type { Thread } from "../src/thread/model.ts";
 import { THEME_FAILS, announcedDuring, closeBrowser, draw, inEachFrame, liveTexts, settle, show, texts } from "./harness.ts";
-import type { Frame, Show } from "./harness.ts";
+import type { Frame, Show, Shown } from "./harness.ts";
 
 after(closeBrowser);
 
@@ -314,6 +314,54 @@ test("a host that will not open the link: the page says so, shows the address to
 			await settle(shown, name, { errors: /as the test asked/ });
 		});
 	}
+});
+
+test("only the latest press on the result shown has an outcome: an older answer changes nothing, and a late refusal is still announced", async () => {
+	const linked = result({ spans: conversation(), webUrl: WEB_URL }) as Record<string, unknown>;
+	const live = "[role=status].link-status";
+	// The view has handled every answer the host sent before this resolves: each reaches it as a message, ahead of these timers.
+	const handled = (shown: Shown): Promise<void> => shown.frame.evaluate(() => new Promise<void>((done) => setTimeout(() => setTimeout(done, 0), 0)));
+	await inEachFrame(async (frame, label) => {
+		const shown = await draw(threadIn(frame, { host: { openLink: "hold" } }), { input, result: linked });
+		await shown.frame.waitForSelector(".open-button");
+
+		// A redraw between the press and the refusal: the refusal fills the live region now on the page, so it is announced.
+		await shown.frame.click(".open-button");
+		await shown.page.waitForFunction(() => window.host.opened().length === 1);
+		assert.deepEqual(await announcedDuring(shown.frame, () => shown.change({ locale: "en-GB" })), [], label);
+		await shown.answer(0, "isError");
+		await shown.frame.waitForSelector(`${live} .link-address`);
+		assert.equal(await shown.frame.$$eval(".link-kept", (nodes) => nodes.length), 0, `${label}: a first refusal is shown outside the live region`);
+
+		// Two presses: the first is refused after the second, which opens. Nothing says the link failed, in either order of answers.
+		await shown.frame.click(".open-button");
+		await shown.frame.click(".open-button");
+		await shown.page.waitForFunction(() => window.host.opened().length === 3);
+		await shown.answer(1, "isError");
+		await shown.answer(2, "open");
+		await handled(shown);
+		assert.deepEqual(await texts(shown.frame, ".link-address"), [], `${label}: a link that opened says it failed`);
+		await shown.frame.click(".open-button");
+		await shown.frame.click(".open-button");
+		await shown.page.waitForFunction(() => window.host.opened().length === 5);
+		await shown.answer(4, "open");
+		await shown.answer(3, "throw");
+		await handled(shown);
+		assert.deepEqual(await texts(shown.frame, ".link-address"), [], `${label}: an earlier press's refusal shows after a later one opened`);
+
+		// A press on a result since replaced: its refusal leaves the new drawing as the reader has it.
+		await shown.frame.click(".open-button");
+		await shown.page.waitForFunction(() => window.host.opened().length === 6);
+		await shown.input(input);
+		await shown.result(linked);
+		await shown.frame.waitForSelector(".turn:nth-child(1) details.work[open]");
+		await shown.frame.click(".turn:nth-child(1) details.work > summary");
+		await shown.answer(5, "isError");
+		await handled(shown);
+		assert.deepEqual(await texts(shown.frame, ".link-address"), [], `${label}: the new result shows the old press's refusal`);
+		assert.equal(await shown.frame.$$eval(".turn:nth-child(1) details.work[open]", (nodes) => nodes.length), 0, `${label}: the old press's answer drew the new result again`);
+		await settle(shown, label, { errors: /as the test asked/ });
+	});
 });
 
 test("markup, an image address, and inline data in a message stay words: no image, no link, no request", async () => {

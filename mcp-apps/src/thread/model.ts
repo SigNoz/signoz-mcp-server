@@ -208,6 +208,8 @@ export interface Thread {
 	totals: Totals;
 	/** Whether more spans follow the ones in this result (pagination.hasMore): later messages, the final reply among them, may be missing. */
 	more: boolean;
+	/** How many spans the result holds, those this view cannot read among them: the banner counts what was sent, and a note says what is left out. */
+	spanCount: number;
 	/** The server's link to the conversation in SigNoz, as sent, when it is an absolute http or https URL; else null. */
 	webUrl: string | null;
 	/** Notes for the reader above the conversation: values shortened, entries this view cannot read. */
@@ -317,7 +319,10 @@ function mediaWords(part: Json): string {
 	const mime = asString(part.mime_type);
 	const kind = `${modality.charAt(0).toUpperCase()}${modality.slice(1)}${mime ? ` (${mime})` : ""}`;
 	if (type === "blob") {
-		return `${kind}: ${formatNumber(asString(part.content).length, undefined, "exact")} characters of inline base64 data, not shown.`;
+		// A blob cut to fit says the length SigNoz recorded, not the length left after the cut.
+		const data = asString(part.content);
+		const cut = CUT_MARK.exec(data);
+		return `${kind}: ${formatNumber(cut ? Number(cut[1]) : data.length, undefined, "exact")} characters of inline base64 data, not shown.`;
 	}
 	if (type === "file") {
 		return `${kind}: file ${asString(part.file_id) || "with no id"} uploaded to the provider, not shown.`;
@@ -742,6 +747,9 @@ function readTotals(summary: Json, cards: Card[], more: boolean): Totals {
 /** What the view says when the result has not come within the wait. src/shared/fallbacks.ts holds the other views' words. */
 export const LATE_RESULT = "The result has not arrived yet. It may still come, and the conversation draws when it does. If it does not, ask for the thread again.";
 
+/** What a result that draws no conversation adds when more spans follow it. */
+const MORE_UNSHOWN = "More spans follow these: ask the assistant to read the rest of this thread.";
+
 /** What the view says of a trace with no AI spans, after the SigNoz UI's words (ThreadNoAiSpans). */
 export const NO_AI_SPANS = "This trace has no spans from AI-related actions, so it has no conversation to show.";
 
@@ -758,17 +766,18 @@ function buildThread(envelope: Json, title: string, locale?: string): View {
 	const omitted = isObject(envelope.omittedMessages) ? envelope.omittedMessages : null;
 	const { cards, unreadSpans, unreadMessages } = readCards(asArray(envelope.spans), asNumber(summary.startTimestampMillis), omitted);
 	if (cards.length === 0) {
+		const rest = more ? ` ${MORE_UNSHOWN}` : "";
 		if (unreadSpans > 0) {
-			return { kind: "unsupported", title, message: `SigNoz returned ${plural(unreadSpans, "span that is", "spans that are", locale)} not in a shape this view can read.` };
+			return { kind: "unsupported", title, message: `SigNoz returned ${plural(unreadSpans, "span that is", "spans that are", locale)} not in a shape this view can read.${rest}` };
 		}
-		return { kind: "empty", title, message: NO_AI_SPANS };
+		return { kind: "empty", title, message: more ? `This result holds no spans from AI-related actions.${rest}` : NO_AI_SPANS };
 	}
 	linkCalls(cards);
 	const turns = layTurns(cards);
 	const notes: string[] = [];
 	const cut = asNumber(envelope.truncatedFieldCount) ?? 0;
 	if (cut > 0) {
-		notes.push(`${plural(cut, "long value is", "long values are", locale)} shortened to fit, each marked where it is cut. To see one in full, ask the assistant to read that span.`);
+		notes.push(`${plural(cut, "long value is", "long values are", locale)} shortened to fit. Text that is cut says so where it ends. To see a value in full, ask the assistant to read that span.`);
 	}
 	if (unreadSpans > 0) {
 		notes.push(`${plural(unreadSpans, "span of the result is", "spans of the result are", locale)} not in a shape this view can read, so ${unreadSpans === 1 ? "it is" : "they are"} left out.`);
@@ -779,7 +788,7 @@ function buildThread(envelope: Json, title: string, locale?: string): View {
 	return {
 		kind: "thread",
 		title,
-		thread: { traceId: asString(envelope.traceId), startMillis: asNumber(summary.startTimestampMillis), cards, turns, totals: readTotals(summary, cards, more), more, webUrl: linkTarget(envelope.webUrl), notes },
+		thread: { traceId: asString(envelope.traceId), startMillis: asNumber(summary.startTimestampMillis), cards, turns, totals: readTotals(summary, cards, more), more, spanCount: cards.length + unreadSpans, webUrl: linkTarget(envelope.webUrl), notes },
 	};
 }
 
@@ -1252,7 +1261,7 @@ export function partialBanner(thread: Thread, linkable: boolean, locale?: string
 	if (!thread.more) {
 		return null;
 	}
-	const shown = thread.cards.length === 1 ? "Showing only the first span." : `Showing the first ${formatNumber(thread.cards.length, locale, "exact")} spans.`;
+	const shown = thread.spanCount === 1 ? "Showing only the first span." : `Showing the first ${formatNumber(thread.spanCount, locale, "exact")} spans.`;
 	return {
 		heading: "Partial conversation",
 		lines: [`${shown} Later messages, including the final reply, may be missing.`, `To read the rest, ask the assistant to read the remaining spans of this thread${linkable ? ", or open the thread in SigNoz with the button above" : ""}.`],
