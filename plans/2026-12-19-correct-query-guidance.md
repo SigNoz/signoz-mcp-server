@@ -2,7 +2,7 @@
 
 Status: Done
 Issue: https://github.com/SigNoz/nerve-pod/issues/683
-PR: https://github.com/SigNoz/signoz-mcp-server/pulls?q=is%3Apr+head%3Afix%2Fmcp-query-guidance
+PR: https://github.com/SigNoz/signoz-mcp-server/pull/530
 
 ## Context
 
@@ -54,9 +54,11 @@ intent, so the guides show how to check them.
 - On an unaligned Cost Meter window, four complete volume buckets remained
   after excluding both partial edges. The seven groups summed to the same
   total as the ungrouped series. The formula lost the partial markers.
-- `make ci` passed with Go 1.26.11 and Chrome for Testing. The separate
-  Foundry end-to-end suite runs in CI. The local checks used no writes to
-  a SigNoz tenant.
+- `make ci` passed with Go 1.26.11 and Chrome for Testing. All 11 tests in
+  `test_applied_step.py` and `test_result_shaping.py` passed over HTTP on an
+  isolated Foundry stack. SigNoz returned `stepIntervals.A=3600` for the
+  one-minute meter step and MCP reported the increase once. The test stack
+  and seeded data were removed after the run.
 
 ### Model evaluation
 
