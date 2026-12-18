@@ -21,9 +21,9 @@ Each entry is a Query Builder v5 envelope with type plus spec:
     { "type": "builder_query",
       "spec": { ...builder_query fields... } }
 
-Only builder_query envelopes carry signal/source, and only they fall
-under the rules below. promql and clickhouse_sql envelopes are
-allowed but skipped by the signal check.
+The signal and source rules apply to builder_query entries. A builder_formula
+references inputs by name. SigNoz skips the signal check for promql and
+clickhouse_sql.
 
 ### builder_query spec fields
 
@@ -36,7 +36,7 @@ allowed but skipped by the signal check.
 | filter       | object   | { "expression": "SigNoz filter expression" } |
 | having       | object   | { "expression": "" } unless aggregating |
 | aggregations | array    | Required for metrics graphs (see metrics example) |
-| limit        | integer  | Result bound. Use 100 by default for list/raw and graph/table/value aggregate views |
+| limit        | integer  | Default to 100 for standalone results. Omit on formula inputs unless ranking them first |
 | order        | array    | Query Builder v5 wire order. List logs: timestamp desc then id desc; list traces: timestamp desc; metrics/formulas: __result desc; log/trace aggregates: primary aggregation desc. Do not use dashboard orderBy |
 
 ## Rules
@@ -63,11 +63,26 @@ allowed but skipped by the signal check.
   signoz_get_field_keys with the view's signal and fieldContext; use
   signoz_get_field_values when observed values help verify a predicate. Do not
   copy tenant-specific attributes from an example without checking them.
-- **Always bound and order builder results:** every builder_query must include a
-  positive limit and non-empty v5 order. For time-series views,
-  the limit selects groups over the whole requested range, so a short-lived
-  locally significant series can fall outside the returned top N.
+- **Limit the output.** Set limit (default 100) and order on standalone
+  builder queries and on the builder_formula result. Leave limit and order
+  off inputs unless the user asks for the top N before the calculation.
+  SigNoz applies an input limit before combining series. A time-series limit
+  ranks groups over the whole window.
 - **Full Query Builder v5 spec:** https://signoz.io/docs/userguide/query-builder-v5/
+
+## Save a query you ran
+
+1. Copy query.compositeQuery.queries from the successful input to
+   signoz_execute_builder_query into view.spec.queries. Keep the envelopes,
+   names, order, filters, grouping, disabled inputs and formulas together.
+   Resolve any variables first. Leave out the execution wrapper, time bounds,
+   pagination cursor, searchContext and response data.
+2. Set view.source, spec.displayName, spec.panelType, spec.requestType and
+   spec.selectedFields for the Explorer. For example, save a logs time series
+   as source "logs", panelType "graph", requestType "time_series".
+3. For a top-ten ratio F1 = A / B, keep A and B unbounded. Set limit 10 and
+   order [{"key":{"name":"__result"},"direction":"desc"}] on F1's spec.
+   Call signoz_create_view with the assembled view.
 
 ## Update flow
 
@@ -108,7 +123,7 @@ forget, but omitting them up front is clearer.)
           }
         }],
         "selectedFields": [
-          {"name": "service.name", "signal": "traces", "fieldContext": "attribute", "fieldDataType": "string"},
+          {"name": "service.name", "signal": "traces", "fieldContext": "resource", "fieldDataType": "string"},
           {"name": "duration_nano", "signal": "traces", "fieldContext": "span", "fieldDataType": "int64"}
         ],
         "display": {"maxLines": 2, "fontSize": "small", "format": "table", "color": "default"}

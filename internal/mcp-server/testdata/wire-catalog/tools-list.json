@@ -48,11 +48,11 @@
                 "type": "string"
               },
               "functions": {
-                "description": "Post-query transforms applied in order to each series: an array of {name, args} objects, or a JSON-encoded string of that array; each arg is {\"value\": \u003cnumber\u003e}. timeShift reads the window that many seconds earlier and returns its points on the current window's timestamps; 604800 gives the same window last week. To compare two windows, call once without timeShift and once with it. For A - B or A / B in one result, use signoz_execute_builder_query with two builder queries, the second with timeShift, and a builder_formula. cutOffMin and cutOffMax drop points below or above a threshold; clampMin and clampMax set them to it. runningDiff gives the change from the point before; cumulativeSum gives a running total. ewma3, ewma5, ewma7, median3, median5, and median7 smooth a series; fillZero adds 0 at steps with no data; absolute, log2, and log10 transform each value. SigNoz validates names and args. On a scalar request SigNoz applies only timeShift; set requestType to time_series for the others.",
+                "description": "Post-query transforms applied in order to each series: an array of {name, args} objects, or a JSON-encoded string of that array; each arg is {\"value\": \u003cnumber\u003e}. timeshift reads the window that many seconds earlier and returns its points on the current window's timestamps; 604800 gives the same window last week. To compare two windows, call once without timeshift and once with it. For A - B or A / B in one result, use signoz_execute_builder_query with two builder queries, the second with timeshift, and a builder_formula. cutoffmin and cutoffmax drop points below or above a threshold; clampmin and clampmax set them to it. runningdiff gives the change from the point before; cumulativesum gives a running total. ewma3, ewma5, ewma7, median3, median5, and median7 smooth a series; fillzero adds 0 at steps with no data; absolute, log2, and log10 transform each value. SigNoz validates names and args. On a scalar request SigNoz applies only timeshift; set requestType to time_series for the others.",
                 "items": {
                   "properties": {
                     "args": {
-                      "description": "The function arguments; which ones are required depends on the function, for example a threshold for the cutOff and clamp functions.",
+                      "description": "Arguments depend on the function. For example, supply a threshold for cutoffmin or clampmax and a duration in seconds for timeshift.",
                       "items": {
                         "properties": {
                           "name": {
@@ -63,7 +63,7 @@
                             ]
                           },
                           "value": {
-                            "description": "The argument value as a number, string or boolean, for example the threshold for cutOffMin or the duration for timeShift.",
+                            "description": "The argument value as a number, string or boolean, for example the threshold for cutoffmin or the duration for timeshift.",
                             "type": [
                               "null",
                               "number",
@@ -79,7 +79,7 @@
                       ]
                     },
                     "name": {
-                      "description": "The function to apply, such as cutOffMin, cutOffMax, clampMin, clampMax, absolute, runningDiff, log2, log10, cumulativeSum, ewma3, ewma5, ewma7, median3, median5, median7, timeShift, anomaly or fillZero.",
+                      "description": "Use a lowercase name from the enum. Supported functions include cutoffmin, cutoffmax, clampmin, clampmax, absolute, runningdiff, log2, log10, cumulativesum, ewma3, ewma5, ewma7, median3, median5, median7, timeshift, anomaly and fillzero.",
                       "type": [
                         "null",
                         "string"
@@ -214,11 +214,11 @@
                 "type": "string"
               },
               "functions": {
-                "description": "Post-query transforms applied in order to each series: an array of {name, args} objects, or a JSON-encoded string of that array; each arg is {\"value\": \u003cnumber\u003e}. timeShift reads the window that many seconds earlier and returns its points on the current window's timestamps; 604800 gives the same window last week. To compare two windows, call once without timeShift and once with it. For A - B or A / B in one result, use signoz_execute_builder_query with two builder queries, the second with timeShift, and a builder_formula. cutOffMin and cutOffMax drop points below or above a threshold; clampMin and clampMax set them to it. runningDiff gives the change from the point before; cumulativeSum gives a running total. ewma3, ewma5, ewma7, median3, median5, and median7 smooth a series; fillZero adds 0 at steps with no data; absolute, log2, and log10 transform each value. SigNoz validates names and args. On a scalar request SigNoz applies only timeShift; set requestType to time_series for the others.",
+                "description": "Post-query transforms applied in order to each series: an array of {name, args} objects, or a JSON-encoded string of that array; each arg is {\"value\": \u003cnumber\u003e}. timeshift reads the window that many seconds earlier and returns its points on the current window's timestamps; 604800 gives the same window last week. To compare two windows, call once without timeshift and once with it. For A - B or A / B in one result, use signoz_execute_builder_query with two builder queries, the second with timeshift, and a builder_formula. cutoffmin and cutoffmax drop points below or above a threshold; clampmin and clampmax set them to it. runningdiff gives the change from the point before; cumulativesum gives a running total. ewma3, ewma5, ewma7, median3, median5, and median7 smooth a series; fillzero adds 0 at steps with no data; absolute, log2, and log10 transform each value. SigNoz validates names and args. On a scalar request SigNoz applies only timeshift; set requestType to time_series for the others.",
                 "items": {
                   "properties": {
                     "args": {
-                      "description": "The function arguments; which ones are required depends on the function, for example a threshold for the cutOff and clamp functions.",
+                      "description": "Arguments depend on the function. For example, supply a threshold for cutoffmin or clampmax and a duration in seconds for timeshift.",
                       "items": {
                         "properties": {
                           "name": {
@@ -229,7 +229,7 @@
                             ]
                           },
                           "value": {
-                            "description": "The argument value as a number, string or boolean, for example the threshold for cutOffMin or the duration for timeShift.",
+                            "description": "The argument value as a number, string or boolean, for example the threshold for cutoffmin or the duration for timeshift.",
                             "type": [
                               "null",
                               "number",
@@ -245,7 +245,7 @@
                       ]
                     },
                     "name": {
-                      "description": "The function to apply, such as cutOffMin, cutOffMax, clampMin, clampMax, absolute, runningDiff, log2, log10, cumulativeSum, ewma3, ewma5, ewma7, median3, median5, median7, timeShift, anomaly or fillZero.",
+                      "description": "Use a lowercase name from the enum. Supported functions include cutoffmin, cutoffmax, clampmin, clampmax, absolute, runningdiff, log2, log10, cumulativesum, ewma3, ewma5, ewma7, median3, median5, median7, timeshift, anomaly and fillzero.",
                       "type": [
                         "null",
                         "string"
@@ -534,7 +534,7 @@
                 "additionalProperties": {
                   "type": "string"
                 },
-                "description": "Free text attached to every alert, conventionally summary and description. Values may use Go templates with $value, $threshold and $labels.",
+                "description": "Free text attached to every alert, conventionally summary and description. Use {{$value}} and {{$threshold}} for the measured value and threshold. Reference query group keys directly, for example {{$service.name}} for service.name.",
                 "type": [
                   "null",
                   "object"
@@ -652,7 +652,7 @@
                 "additionalProperties": {
                   "type": "string"
                 },
-                "description": "Labels attached to every alert the rule fires. Keys match [a-zA-Z_.][a-zA-Z0-9_.]*; values may use Go templates such as {{$labels.service_name}}. A label named after one the engine writes, such as severity or threshold.name, is ignored.",
+                "description": "Labels attached to every alert the rule fires. Keys match [a-zA-Z_.][a-zA-Z0-9_.]*. Values can include Go templates such as {{$service.name}} when the query groups by service.name. A label named after one the engine writes, such as severity or threshold.name, is ignored.",
                 "type": [
                   "null",
                   "object"
@@ -862,7 +862,7 @@
                     "description": "The filter that selects spans, in the query filter syntax, for example service.name = 'frontend' AND http.response.status_code \u003e= 500."
                   },
                   "functions": {
-                    "description": "Post-processing functions applied in order to each result series, such as absolute, cumulativeSum, timeShift or anomaly.",
+                    "description": "Post-processing functions applied in order to each result series, such as absolute, cumulativesum, timeshift or anomaly.",
                     "items": {
                       "$ref": "#/$defs/Querybuildertypesv5Function"
                     },
@@ -4200,7 +4200,7 @@
               "Querybuildertypesv5Function": {
                 "properties": {
                   "args": {
-                    "description": "The function arguments; which ones are required depends on the function, for example a threshold for the cutOff and clamp functions.",
+                    "description": "Arguments depend on the function. For example, supply a threshold for cutoffmin or clampmax and a duration in seconds for timeshift.",
                     "items": {
                       "$ref": "#/$defs/Querybuildertypesv5FunctionArg"
                     },
@@ -4215,7 +4215,7 @@
                         "$ref": "#/$defs/Querybuildertypesv5FunctionName"
                       }
                     ],
-                    "description": "The function to apply, such as cutOffMin, cutOffMax, clampMin, clampMax, absolute, runningDiff, log2, log10, cumulativeSum, ewma3, ewma5, ewma7, median3, median5, median7, timeShift, anomaly or fillZero."
+                    "description": "Use a lowercase name from the enum. Supported functions include cutoffmin, cutoffmax, clampmin, clampmax, absolute, runningdiff, log2, log10, cumulativesum, ewma3, ewma5, ewma7, median3, median5, median7, timeshift, anomaly and fillzero."
                   }
                 },
                 "type": "object"
@@ -4227,7 +4227,7 @@
                     "type": "string"
                   },
                   "value": {
-                    "description": "The argument value as a number, string or boolean, for example the threshold for cutOffMin or the duration for timeShift.",
+                    "description": "The argument value as a number, string or boolean, for example the threshold for cutoffmin or the duration for timeshift.",
                     "oneOf": [
                       {
                         "type": "number"
@@ -4637,7 +4637,7 @@
                     "description": "The filter that selects log records, in the query filter syntax, for example severity_text = 'ERROR' AND body CONTAINS 'timeout'."
                   },
                   "functions": {
-                    "description": "Post-processing functions applied in order to each result series, such as absolute, cumulativeSum, timeShift or anomaly.",
+                    "description": "Post-processing functions applied in order to each result series, such as absolute, cumulativesum, timeshift or anomaly.",
                     "items": {
                       "$ref": "#/$defs/Querybuildertypesv5Function"
                     },
@@ -4781,7 +4781,7 @@
                     "description": "The filter that selects series by their attributes, in the query filter syntax, for example k8s.namespace.name = 'prod' AND k8s.pod.name LIKE 'api%'."
                   },
                   "functions": {
-                    "description": "Post-processing functions applied in order to each result series, such as absolute, cumulativeSum, timeShift or anomaly.",
+                    "description": "Post-processing functions applied in order to each result series, such as absolute, cumulativesum, timeshift or anomaly.",
                     "items": {
                       "$ref": "#/$defs/Querybuildertypesv5Function"
                     },
@@ -4925,7 +4925,7 @@
                     "description": "The filter that selects spans, in the query filter syntax, for example service.name = 'frontend' AND http.response.status_code \u003e= 500."
                   },
                   "functions": {
-                    "description": "Post-processing functions applied in order to each result series, such as absolute, cumulativeSum, timeShift or anomaly.",
+                    "description": "Post-processing functions applied in order to each result series, such as absolute, cumulativesum, timeshift or anomaly.",
                     "items": {
                       "$ref": "#/$defs/Querybuildertypesv5Function"
                     },
@@ -6196,7 +6196,7 @@
             "openWorldHint": true,
             "readOnlyHint": true
           },
-          "description": "Use this when the user wants one configured alert rule's full definition, or before signoz_update_alert when a complete current definition is not already available for the prepared operation. Reuse a still-current definition fetched for that operation instead of repeating this preflight. It requires a known rule ID; use signoz_list_alert_rules to discover IDs. Do not use it for current alert instances or firing history: use signoz_list_alerts or signoz_get_alert_history.",
+          "description": "Use this when the user wants one configured alert rule's full definition, or before signoz_update_alert when a complete current definition is not already available for the prepared operation. Reuse a still-current definition fetched for that operation instead of repeating this preflight. It requires a known rule ID; use signoz_list_alert_rules to discover IDs. Decode each tier's stored op and matchType strings with the table in signoz://alert/instructions. Use signoz_list_alerts for current instances and signoz_get_alert_history for firing history.",
           "inputSchema": {
             "properties": {
               "id": {
@@ -6221,7 +6221,7 @@
             "openWorldHint": true,
             "readOnlyHint": true
           },
-          "description": "Use this when the user wants alert firing history or the state-transition timeline of one configured rule; use signoz_list_alerts for current instances and signoz_get_alert for the rule definition. It requires a rule ID from signoz_list_alert_rules, defaults to the last 6 hours, and supports state/filter narrowing. For the next page, pass data.nextCursor as cursor and repeat the original filters, time range, and order.",
+          "description": "Use this for one rule's firing history or state transitions. Get its ID from signoz_list_alert_rules. Default window is 6h. For a rule-wide count omit state and filter. Follow data.nextCursor as cursor with the same bounds, filters and order. Count distinct (ruleId, unixMilli) with overallStateChanged=true and overallState=firing across all pages. An incomplete count is a lower bound. A group can start firing while the rule stays firing. For one group, count stateChanged=true and state=firing by fingerprint. Firing does not prove notification delivery. Use signoz_list_alerts for current instances and signoz_get_alert for the definition.",
           "inputSchema": {
             "properties": {
               "cursor": {
@@ -6272,7 +6272,7 @@
                 ]
               },
               "state": {
-                "description": "Filter by alert state: inactive, pending, recovering, firing, nodata, or disabled. Omit to return all transitions.",
+                "description": "Filter by group state. Use inactive for resolution. recovering is transitional. Other states are pending, firing, nodata and disabled. Omit for all transitions.",
                 "type": "string"
               },
               "timeRange": {
@@ -8017,7 +8017,7 @@
             "openWorldHint": true,
             "readOnlyHint": true
           },
-          "description": "Use this when the user wants to discover tenant dashboards, browse their summaries, or find a dashboard id. It returns names, descriptions, tags, timestamps, source, and a total count, not panel/query definitions; use signoz_get_dashboard for one full definition. source is user or integration; only user dashboards can be updated, patched, or deleted. source is not a list-filter column: filter by name, description, tags, creator, timestamps, or locked state, then distinguish user vs integration client-side across pages. When looking for a specific dashboard, page by raising offset by limit until you have covered total before concluding it is absent.",
+          "description": "Use this when the user wants to discover tenant dashboards, browse their summaries, or find a dashboard id. It returns names, descriptions, tags, timestamps, source and a total count. For full definitions use signoz_get_dashboard. A legacy: true row is a fallback summary because v2 decoding failed, often for v1 data. Migrate or repair it before a v2 read or edit. source is user or integration; only user dashboards can be updated, patched, or deleted. source is not a list-filter column: filter by name, description, tags, creator, timestamps, or locked state, then distinguish user vs integration client-side across pages. When looking for a specific dashboard, page by raising offset by limit until you have covered total before concluding it is absent.",
           "inputSchema": {
             "properties": {
               "filter": {
@@ -8520,11 +8520,11 @@
                 ]
               },
               "functions": {
-                "description": "Post-query transforms applied in order to each series: an array of {name, args} objects, or a JSON-encoded string of that array; each arg is {\"value\": \u003cnumber\u003e}. timeShift reads the window that many seconds earlier and returns its points on the current window's timestamps; 604800 gives the same window last week. To compare two windows, call once without timeShift and once with it. For A - B or A / B in one result, use signoz_execute_builder_query with two builder queries, the second with timeShift, and a builder_formula. cutOffMin and cutOffMax drop points below or above a threshold; clampMin and clampMax set them to it. runningDiff gives the change from the point before; cumulativeSum gives a running total. ewma3, ewma5, ewma7, median3, median5, and median7 smooth a series; fillZero adds 0 at steps with no data; absolute, log2, and log10 transform each value. SigNoz validates names and args. On a scalar request they run on each series before reduceTo.",
+                "description": "Post-query transforms applied in order to each series: an array of {name, args} objects, or a JSON-encoded string of that array; each arg is {\"value\": \u003cnumber\u003e}. timeshift reads the window that many seconds earlier and returns its points on the current window's timestamps; 604800 gives the same window last week. To compare two windows, call once without timeshift and once with it. For A - B or A / B in one result, use signoz_execute_builder_query with two builder queries, the second with timeshift, and a builder_formula. cutoffmin and cutoffmax drop points below or above a threshold; clampmin and clampmax set them to it. runningdiff gives the change from the point before; cumulativesum gives a running total. ewma3, ewma5, ewma7, median3, median5, and median7 smooth a series; fillzero adds 0 at steps with no data; absolute, log2, and log10 transform each value. SigNoz validates names and args. On a scalar request they run on each series before reduceTo.",
                 "items": {
                   "properties": {
                     "args": {
-                      "description": "The function arguments; which ones are required depends on the function, for example a threshold for the cutOff and clamp functions.",
+                      "description": "Arguments depend on the function. For example, supply a threshold for cutoffmin or clampmax and a duration in seconds for timeshift.",
                       "items": {
                         "properties": {
                           "name": {
@@ -8535,7 +8535,7 @@
                             ]
                           },
                           "value": {
-                            "description": "The argument value as a number, string or boolean, for example the threshold for cutOffMin or the duration for timeShift.",
+                            "description": "The argument value as a number, string or boolean, for example the threshold for cutoffmin or the duration for timeshift.",
                             "type": [
                               "null",
                               "number",
@@ -8551,7 +8551,7 @@
                       ]
                     },
                     "name": {
-                      "description": "The function to apply, such as cutOffMin, cutOffMax, clampMin, clampMax, absolute, runningDiff, log2, log10, cumulativeSum, ewma3, ewma5, ewma7, median3, median5, median7, timeShift, anomaly or fillZero.",
+                      "description": "Use a lowercase name from the enum. Supported functions include cutoffmin, cutoffmax, clampmin, clampmax, absolute, runningdiff, log2, log10, cumulativesum, ewma3, ewma5, ewma7, median3, median5, median7, timeshift, anomaly and fillzero.",
                       "type": [
                         "null",
                         "string"
@@ -9370,7 +9370,7 @@
                 "additionalProperties": {
                   "type": "string"
                 },
-                "description": "Free text attached to every alert, conventionally summary and description. Values may use Go templates with $value, $threshold and $labels.",
+                "description": "Free text attached to every alert, conventionally summary and description. Use {{$value}} and {{$threshold}} for the measured value and threshold. Reference query group keys directly, for example {{$service.name}} for service.name.",
                 "type": [
                   "null",
                   "object"
@@ -9492,7 +9492,7 @@
                 "additionalProperties": {
                   "type": "string"
                 },
-                "description": "Labels attached to every alert the rule fires. Keys match [a-zA-Z_.][a-zA-Z0-9_.]*; values may use Go templates such as {{$labels.service_name}}. A label named after one the engine writes, such as severity or threshold.name, is ignored.",
+                "description": "Labels attached to every alert the rule fires. Keys match [a-zA-Z_.][a-zA-Z0-9_.]*. Values can include Go templates such as {{$service.name}} when the query groups by service.name. A label named after one the engine writes, such as severity or threshold.name, is ignored.",
                 "type": [
                   "null",
                   "object"
@@ -9706,7 +9706,7 @@
                     "description": "The filter that selects spans, in the query filter syntax, for example service.name = 'frontend' AND http.response.status_code \u003e= 500."
                   },
                   "functions": {
-                    "description": "Post-processing functions applied in order to each result series, such as absolute, cumulativeSum, timeShift or anomaly.",
+                    "description": "Post-processing functions applied in order to each result series, such as absolute, cumulativesum, timeshift or anomaly.",
                     "items": {
                       "$ref": "#/$defs/Querybuildertypesv5Function"
                     },
@@ -13044,7 +13044,7 @@
               "Querybuildertypesv5Function": {
                 "properties": {
                   "args": {
-                    "description": "The function arguments; which ones are required depends on the function, for example a threshold for the cutOff and clamp functions.",
+                    "description": "Arguments depend on the function. For example, supply a threshold for cutoffmin or clampmax and a duration in seconds for timeshift.",
                     "items": {
                       "$ref": "#/$defs/Querybuildertypesv5FunctionArg"
                     },
@@ -13059,7 +13059,7 @@
                         "$ref": "#/$defs/Querybuildertypesv5FunctionName"
                       }
                     ],
-                    "description": "The function to apply, such as cutOffMin, cutOffMax, clampMin, clampMax, absolute, runningDiff, log2, log10, cumulativeSum, ewma3, ewma5, ewma7, median3, median5, median7, timeShift, anomaly or fillZero."
+                    "description": "Use a lowercase name from the enum. Supported functions include cutoffmin, cutoffmax, clampmin, clampmax, absolute, runningdiff, log2, log10, cumulativesum, ewma3, ewma5, ewma7, median3, median5, median7, timeshift, anomaly and fillzero."
                   }
                 },
                 "type": "object"
@@ -13071,7 +13071,7 @@
                     "type": "string"
                   },
                   "value": {
-                    "description": "The argument value as a number, string or boolean, for example the threshold for cutOffMin or the duration for timeShift.",
+                    "description": "The argument value as a number, string or boolean, for example the threshold for cutoffmin or the duration for timeshift.",
                     "oneOf": [
                       {
                         "type": "number"
@@ -13481,7 +13481,7 @@
                     "description": "The filter that selects log records, in the query filter syntax, for example severity_text = 'ERROR' AND body CONTAINS 'timeout'."
                   },
                   "functions": {
-                    "description": "Post-processing functions applied in order to each result series, such as absolute, cumulativeSum, timeShift or anomaly.",
+                    "description": "Post-processing functions applied in order to each result series, such as absolute, cumulativesum, timeshift or anomaly.",
                     "items": {
                       "$ref": "#/$defs/Querybuildertypesv5Function"
                     },
@@ -13625,7 +13625,7 @@
                     "description": "The filter that selects series by their attributes, in the query filter syntax, for example k8s.namespace.name = 'prod' AND k8s.pod.name LIKE 'api%'."
                   },
                   "functions": {
-                    "description": "Post-processing functions applied in order to each result series, such as absolute, cumulativeSum, timeShift or anomaly.",
+                    "description": "Post-processing functions applied in order to each result series, such as absolute, cumulativesum, timeshift or anomaly.",
                     "items": {
                       "$ref": "#/$defs/Querybuildertypesv5Function"
                     },
@@ -13769,7 +13769,7 @@
                     "description": "The filter that selects spans, in the query filter syntax, for example service.name = 'frontend' AND http.response.status_code \u003e= 500."
                   },
                   "functions": {
-                    "description": "Post-processing functions applied in order to each result series, such as absolute, cumulativeSum, timeShift or anomaly.",
+                    "description": "Post-processing functions applied in order to each result series, such as absolute, cumulativesum, timeshift or anomaly.",
                     "items": {
                       "$ref": "#/$defs/Querybuildertypesv5Function"
                     },

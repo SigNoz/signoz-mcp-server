@@ -651,7 +651,7 @@ Demonstrates the full notificationSettings surface: `groupBy` merges alerts acro
             ],
             "disabled": true,
             "filter": {
-              "expression": "service.name CONTAINS 'api' AND http.status_code >= 500"
+              "expression": "service.name CONTAINS 'api' AND (isEntryPoint = true OR isRoot = true) AND http.status_code >= 500"
             },
             "groupBy": [
               {
@@ -680,7 +680,7 @@ Demonstrates the full notificationSettings surface: `groupBy` merges alerts acro
             ],
             "disabled": true,
             "filter": {
-              "expression": "service.name CONTAINS 'api'"
+              "expression": "service.name CONTAINS 'api' AND (isEntryPoint = true OR isRoot = true)"
             },
             "groupBy": [
               {
@@ -906,9 +906,9 @@ Two tiers (warning and critical) in a single rule, each with its own target, op,
 }
 ```
 
-### 9. traces_error_rate_formula — Traces error rate error spans / total spans × 100
+### 9. traces_error_rate_formula — Request error rate by service and route
 
-Two disabled trace count queries (A = error spans where hasError=true, B = total spans) combined via a builder_formula into a percentage. Mirrors the common request-error-rate dashboard shape.
+Both queries count only root spans and spans where a request enters the service. A counts failed requests and B counts all requests. The formula returns their ratio as a percentage.
 
 ```json
 {
@@ -931,7 +931,7 @@ Two disabled trace count queries (A = error spans where hasError=true, B = total
             ],
             "disabled": true,
             "filter": {
-              "expression": "service.name = 'search-api' AND hasError = true"
+              "expression": "service.name = 'search-api' AND (isEntryPoint = true OR isRoot = true) AND has_error = true"
             },
             "groupBy": [
               {
@@ -960,7 +960,7 @@ Two disabled trace count queries (A = error spans where hasError=true, B = total
             ],
             "disabled": true,
             "filter": {
-              "expression": "service.name = 'search-api'"
+              "expression": "service.name = 'search-api' AND (isEntryPoint = true OR isRoot = true)"
             },
             "groupBy": [
               {

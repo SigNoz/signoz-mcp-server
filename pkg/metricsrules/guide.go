@@ -313,6 +313,20 @@ example ` + "`signoz.meter.log.size`" + ` (bytes), ` + "`signoz.meter.span.count
 with ` + "`spaceAggregation: sum`" + ` is correct. Verify type/unit per metric via signoz_list_metrics
 rather than relying on this example list.
 
+### Total usage over complete hours
+
+1. Prefer hour-aligned bounds over completed hours. For a Delta ingestion counter
+   use a time series with timeAggregation="increase" and spaceAggregation="sum".
+   For Delta increments, timeAggregation="sum" also gives bucket volumes.
+   Adding rates gives the wrong total. Check the metric unit in signoz_list_metrics
+   and the applied seconds in data.meta.stepIntervals by query name.
+2. On the original volume series, drop points marked partial: true at either
+   edge before summing. Formulas can drop that flag. Report the covered hours,
+   unit and any gaps. An absent point does not establish zero usage.
+3. Run the same query without grouping for the total. Compare the grouped sum
+   over the same complete buckets. A top-N limit can omit groups. Report any
+   difference separately.
+
 ### Example: Log Bytes Ingested Over Time
 
 Add a ` + "`groupBy`" + ` (e.g. a service or environment attribute) to break the volume down by
@@ -322,6 +336,7 @@ dimension, just like any other metric.
   "start": 1711123200000,
   "end": 1711209600000,
   "requestType": "time_series",
+  "formatOptions": {"fillGaps": false},
   "compositeQuery": {
     "queries": [{
       "type": "builder_query",

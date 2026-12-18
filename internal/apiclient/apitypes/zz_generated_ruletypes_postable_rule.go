@@ -26,8 +26,8 @@ type RuletypesPostableRule struct {
 	// AlertType The signal the rule evaluates: METRIC_BASED_ALERT, TRACES_BASED_ALERT, LOGS_BASED_ALERT, EXCEPTIONS_BASED_ALERT or AI_TRACES_BASED_ALERT.
 	AlertType RuletypesAlertType `json:"alertType" jsonschema:"The signal the rule evaluates: METRIC_BASED_ALERT, TRACES_BASED_ALERT, LOGS_BASED_ALERT, EXCEPTIONS_BASED_ALERT or AI_TRACES_BASED_ALERT."`
 
-	// Annotations Free text attached to every alert, conventionally summary and description. Values may use Go templates with $value, $threshold and $labels.
-	Annotations *map[string]string `json:"annotations,omitempty" jsonschema:"Free text attached to every alert, conventionally summary and description. Values may use Go templates with $value, $threshold and $labels."`
+	// Annotations Free text attached to every alert, conventionally summary and description. Use {{$value}} and {{$threshold}} for the measured value and threshold. Reference query group keys directly, for example {{$service.name}} for service.name.
+	Annotations *map[string]string `json:"annotations,omitempty" jsonschema:"Free text attached to every alert, conventionally summary and description. Use {{$value}} and {{$threshold}} for the measured value and threshold. Reference query group keys directly, for example {{$service.name}} for service.name."`
 
 	// Condition The query to evaluate and the thresholds applied to its result.
 	Condition RuletypesRuleCondition `json:"condition" jsonschema:"The query to evaluate and the thresholds applied to its result."`
@@ -41,8 +41,8 @@ type RuletypesPostableRule struct {
 	// Evaluation The evaluation window, as a kind and spec.
 	Evaluation RuletypesEvaluationEnvelope `json:"evaluation" jsonschema:"The evaluation window, as a kind and spec."`
 
-	// Labels Labels attached to every alert the rule fires. Keys match [a-zA-Z_.][a-zA-Z0-9_.]*; values may use Go templates such as {{$labels.service_name}}. A label named after one the engine writes, such as severity or threshold.name, is ignored.
-	Labels *map[string]string `json:"labels,omitempty" jsonschema:"Labels attached to every alert the rule fires. Keys match [a-zA-Z_.][a-zA-Z0-9_.]*; values may use Go templates such as {{$labels.service_name}}. A label named after one the engine writes, such as severity or threshold.name, is ignored."`
+	// Labels Labels attached to every alert the rule fires. Keys match [a-zA-Z_.][a-zA-Z0-9_.]*. Values can include Go templates such as {{$service.name}} when the query groups by service.name. A label named after one the engine writes, such as severity or threshold.name, is ignored.
+	Labels *map[string]string `json:"labels,omitempty" jsonschema:"Labels attached to every alert the rule fires. Keys match [a-zA-Z_.][a-zA-Z0-9_.]*. Values can include Go templates such as {{$service.name}} when the query groups by service.name. A label named after one the engine writes, such as severity or threshold.name, is ignored."`
 
 	// NotificationSettings Grouping, re-notification and routing behaviour.
 	NotificationSettings RuletypesNotificationSettings `json:"notificationSettings" jsonschema:"Grouping, re-notification and routing behaviour."`

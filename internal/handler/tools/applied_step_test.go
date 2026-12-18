@@ -115,3 +115,35 @@ func TestAggregateTools_SayWhenSigNozRaisedTheStep(t *testing.T) {
 		}
 	}
 }
+
+func TestExecuteBuilderQuery_ReportsOnlyUnannouncedStepIncreases(t *testing.T) {
+	const arguments = `{"query":{"schemaVersion":"v1","start":1700000000000,"end":1700003600000,"requestType":"time_series",
+		"compositeQuery":{"queries":[
+			{"type":"builder_query","spec":{"name":"L","signal":"logs","stepInterval":1,"aggregations":[{"expression":"count()"}]}},
+			{"type":"builder_query","spec":{"name":"M","signal":"metrics","source":"meter","stepInterval":"1m","disabled":true,
+				"aggregations":[{"metricName":"signoz.meter.log.size","timeAggregation":"increase","spaceAggregation":"sum"}]}},
+			{"type":"builder_formula","spec":{"name":"F","expression":"M / 1000"}},
+			{"type":"builder_query","spec":{"name":"T","signal":"traces","stepInterval":1,"aggregations":[{"expression":"count()"}]}}
+		]}}}`
+	const warning = "Query T is requesting aggregation interval 1 seconds, which is smaller than the minimum allowed interval of 5 seconds for selected time range. Using the minimum instead"
+	const reply = `{"status":"success","data":{"type":"time_series","data":{"results":[]},"meta":{"stepIntervals":{"T":5,"L":5,"M":3600,"F":3600}},
+		"warning":{"warnings":[{"message":"` + warning + `"}]}}}`
+	h, _ := newAIToolsHandler(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(reply))
+	})
+	server := newMCPTestServer()
+	h.RegisterQueryBuilderV5Handlers(server)
+	result := callRegisteredTool(t, server, "signoz_execute_builder_query", arguments)
+	notes := resultNotes(t, result)
+	if !strings.Contains(textContent(t, result), warning) {
+		t.Fatal("the backend warning for T must stay in the original payload")
+	}
+	for _, want := range []string{`query "L", SigNoz raised stepInterval from 1s to 5s`, `query "M", SigNoz raised stepInterval from 60s to 3600s`} {
+		if !strings.Contains(notes, want) {
+			t.Errorf("adjustment missing for a query without a warning, want %q in %q", want, notes)
+		}
+	}
+	if strings.Count(notes, "raised stepInterval") != 2 {
+		t.Errorf("only L and M need step notes, T already has a warning and F requested no step: %s", notes)
+	}
+}

@@ -35,8 +35,8 @@ type DashboardtypesAIBuilderQuerySpec struct {
 	// Filter The filter that selects spans, in the query filter syntax, for example service.name = 'frontend' AND http.response.status_code >= 500.
 	Filter *Querybuildertypesv5Filter `json:"filter,omitempty" jsonschema:"The filter that selects spans, in the query filter syntax, for example service.name = 'frontend' AND http.response.status_code >= 500."`
 
-	// Functions Post-processing functions applied in order to each result series, such as absolute, cumulativeSum, timeShift or anomaly.
-	Functions *[]Querybuildertypesv5Function `json:"functions,omitempty" jsonschema:"Post-processing functions applied in order to each result series, such as absolute, cumulativeSum, timeShift or anomaly."`
+	// Functions Post-processing functions applied in order to each result series, such as absolute, cumulativesum, timeshift or anomaly.
+	Functions *[]Querybuildertypesv5Function `json:"functions,omitempty" jsonschema:"Post-processing functions applied in order to each result series, such as absolute, cumulativesum, timeshift or anomaly."`
 
 	// GroupBy The fields to group aggregations by; each group becomes a series or a row with the field as a label or column.
 	GroupBy *[]Querybuildertypesv5GroupByKey `json:"groupBy,omitempty" jsonschema:"The fields to group aggregations by; each group becomes a series or a row with the field as a label or column."`

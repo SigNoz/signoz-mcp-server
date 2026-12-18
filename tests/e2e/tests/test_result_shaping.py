@@ -110,7 +110,7 @@ def test_aggregate_traces_functions_change_time_series_and_not_scalars(
     scalar = assert_tool_ok(aggregate(functions=[{"name": "clampMax", "args": [{"value": 1}]}]))
     scalar_rows = [row for r in first_block_json(scalar)["data"]["data"]["results"] for row in r.get("data") or []]
     assert [row[-1] for row in scalar_rows] == [3], f"the scalar count must come back unchanged: {scalar_rows}"
-    assert "functions other than timeShift were not applied" in note_blocks(scalar), (
+    assert "functions other than timeshift were not applied" in note_blocks(scalar), (
         f"scalar results must say clampMax did nothing: {note_blocks(scalar)!r}"
     )
 

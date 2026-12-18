@@ -394,9 +394,9 @@ anomaly is the one function with named arguments. seasonality says which past pe
 }
 ```
 
-### 11. function_cumulativesum_errors_so_far — cumulativeSum: 5xx responses since the start of the window
+### 11. function_cumulativesum_errors_so_far — cumulativesum: 5xx responses since the start of the window
 
-cumulativeSum replaces each point with the sum of every point up to and including it, so a per-step count becomes a running total whose first point is the first count. It takes no arguments. The total resets with the window, so a longer time range gives a larger final value; it is a view of the window, not a counter.
+cumulativesum replaces each point with the sum of every point up to and including it, so a per-step count becomes a running total whose first point is the first count. It takes no arguments. The total resets with the window, so a longer time range gives a larger final value; it is a view of the window, not a counter.
 
 ```json
 {
@@ -411,11 +411,11 @@ cumulativeSum replaces each point with the sum of every point up to and includin
             }
           ],
           "filter": {
-            "expression": "http.response.status_code >= 500"
+            "expression": "http.response.status_code >= 500 AND (isEntryPoint = true OR isRoot = true)"
           },
           "functions": [
             {
-              "name": "cumulativeSum"
+              "name": "cumulativesum"
             }
           ],
           "groupBy": [
@@ -439,9 +439,9 @@ cumulativeSum replaces each point with the sum of every point up to and includin
 }
 ```
 
-### 12. function_cutoffmin_hide_idle_hosts — cutOffMin: drop hosts below 5% CPU from the chart
+### 12. function_cutoffmin_hide_idle_hosts — cutoffmin: drop hosts below 5% CPU from the chart
 
-The four threshold functions take one number. cutOffMin and cutOffMax remove the points below or above the threshold, so an idle host disappears from the chart instead of drawing a line along the bottom. clampMin and clampMax keep the points and replace the value with the threshold, which caps spikes without hiding them. system.cpu.utilization is a ratio, so 0.05 is 5%.
+The four threshold functions take one number. cutoffmin and cutoffmax remove the points below or above the threshold, so an idle host disappears from the chart instead of drawing a line along the bottom. clampmin and clampmax keep the points and replace the value with the threshold, which caps spikes without hiding them. system.cpu.utilization is a ratio, so 0.05 is 5%.
 
 ```json
 {
@@ -463,7 +463,7 @@ The four threshold functions take one number. cutOffMin and cutOffMax remove the
                   "value": 0.05
                 }
               ],
-              "name": "cutOffMin"
+              "name": "cutoffmin"
             }
           ],
           "groupBy": [
@@ -534,9 +534,9 @@ ewma3, ewma5 and ewma7 replace each point with an exponentially weighted average
 }
 ```
 
-### 14. function_fillzero_sparse_errors — fillZero: a zero at every step with no failed spans
+### 14. function_fillzero_sparse_errors — fillzero: a zero at every step with no failed spans
 
-A count over sparse events returns a point only for steps that had a match, so a chart of failed spans has gaps where nothing failed. fillZero adds a zero at every missing step. With no arguments the server fills the request window at the query's step, which is the common case. The three optional arguments are start, end and step in milliseconds, for callers that want to fill a different grid.
+A count over sparse events returns a point only for steps that had a match, so a chart of failed spans has gaps where nothing failed. fillzero adds a zero at every missing step. With no arguments the server fills the request window at the query's step, which is the common case. The three optional arguments are start, end and step in milliseconds, for callers that want to fill a different grid.
 
 ```json
 {
@@ -555,7 +555,7 @@ A count over sparse events returns a point only for steps that had a match, so a
           },
           "functions": [
             {
-              "name": "fillZero"
+              "name": "fillzero"
             }
           ],
           "groupBy": [
@@ -668,9 +668,9 @@ median3, median5 and median7 replace each point with the median of the surroundi
 }
 ```
 
-### 17. function_runningdiff_disk_growth — runningDiff then clampMin: bytes written to disk per step
+### 17. function_runningdiff_disk_growth — runningdiff then clampmin: bytes written to disk per step
 
-runningDiff turns a gauge into the change between consecutive points, so a filesystem usage gauge becomes bytes written per step. It takes no arguments and drops the first point of the window, since that point has nothing to difference against; the server reads one step before the window to keep the first interval. Functions apply in order: clampMin with 0 runs on the differences and replaces the negative value a cleanup or a volume reset produces with zero.
+runningdiff turns a gauge into the change between consecutive points, so a filesystem usage gauge becomes bytes written per step. It takes no arguments and drops the first point of the window, since that point has nothing to difference against; the server reads one step before the window to keep the first interval. Functions apply in order: clampmin with 0 runs on the differences and replaces the negative value a cleanup or a volume reset produces with zero.
 
 ```json
 {
@@ -690,7 +690,7 @@ runningDiff turns a gauge into the change between consecutive points, so a files
           },
           "functions": [
             {
-              "name": "runningDiff"
+              "name": "runningdiff"
             },
             {
               "args": [
@@ -698,7 +698,7 @@ runningDiff turns a gauge into the change between consecutive points, so a files
                   "value": 0
                 }
               ],
-              "name": "clampMin"
+              "name": "clampmin"
             }
           ],
           "groupBy": [
@@ -722,9 +722,9 @@ runningDiff turns a gauge into the change between consecutive points, so a files
 }
 ```
 
-### 18. function_timeshift_week_over_week — timeShift: this week's error logs next to last week's
+### 18. function_timeshift_week_over_week — timeshift: this week's error logs next to last week's
 
-timeShift moves every point of its query forward by the argument, in seconds, so a series read from the past lands on the current timestamps. B here reads the hour exactly seven days (604800 s) before the requested window and comes back on this week's timestamps, so it overlays A on a chart and the formula can subtract it point by point. The argument is positive; it says how far back to read.
+timeshift moves every point of its query forward by the argument, in seconds, so a series read from the past lands on the current timestamps. B here reads the hour exactly seven days (604800 s) before the requested window and comes back on this week's timestamps, so it overlays A on a chart and the formula can subtract it point by point. The argument is positive; it says how far back to read.
 
 ```json
 {
@@ -765,7 +765,7 @@ timeShift moves every point of its query forward by the argument, in seconds, so
                   "value": 604800
                 }
               ],
-              "name": "timeShift"
+              "name": "timeshift"
             }
           ],
           "name": "B",
