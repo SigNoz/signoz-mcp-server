@@ -227,11 +227,15 @@ def test_trace_details_finds_a_trace_by_id_alone(mcp_client: MCPClient, test_id:
         result = call({})
         return {} if result.get("isError", False) else first_block_json(result)
 
-    summary = wait_for(overview, f"trace {trace_id} found by ID")["summary"]
+    trace = wait_for(overview, f"trace {trace_id} found by ID")
+    summary = trace["summary"]
     assert summary.get("totalSpansCount") == 2, f"the overview counts other spans: {summary}"
     assert summary.get("rootServiceName") == service, f"the overview names another root service: {summary}"
 
     listed = first_block_json(assert_tool_ok(call({"scope": "all"})))
+    # The 250 ms root includes a 100 ms child in the same service.
+    assert {s["serviceName"]: s["ownTimeNano"] for s in trace["services"]} == {service: 250_000_000}
+    assert [item["treeStats"]["ownTimeNano"] for item in listed["items"]] == [150_000_000, 100_000_000]
     spans = [item["span"] for item in listed["items"]]
     assert [s.get("trace_id") for s in spans] == [trace_id, trace_id], f"the span list returned other spans: {spans}"
     assert spans[0].get("resource", {}).get("service.name") == service, f"list span missing service.name: {spans[0]}"

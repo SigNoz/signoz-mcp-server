@@ -1091,6 +1091,8 @@ For a known trace ID, return the trace in bounded pieces: an overview, one span,
 | `traceId` + `spanId` + `scope` | `descendants`: the spans below that span. `children`: its direct children. `ancestors`: its parents up to the root |
 | `traceId` + `view: thread` | The conversation of an AI agent trace |
 
+**Own time.** A span's `treeStats.ownTimeNano` is its duration minus the time its children cover. The overview ranks services by `ownTimeNano`, the sum across all their spans. To estimate local work, compare `ownTimeExcludingOutboundNano` across services. It excludes Client and Producer spans, which can include outbound waits.
+
 - **Parameters**:
   - `traceId` (required) - 32 hex characters, a dashed UUID, or a whole `traceparent` header
   - `spanId` (optional) - A span ID of the trace. Alone it returns that span; with `scope`, `view`, or `filter` it narrows the list to the spans around it
