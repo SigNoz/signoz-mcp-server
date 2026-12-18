@@ -20,7 +20,8 @@ const (
 
 	renderChartQueryToolParamDescription = "Tool that runs the query: signoz_query_metrics for a metric, signoz_aggregate_traces for span statistics, signoz_aggregate_logs for log counts and statistics, or signoz_execute_builder_query for a formula across queries, PromQL, or ClickHouse SQL."
 
-	renderChartQueryArgumentsParamDescription = "Arguments for the tool named in queryTool, written as for a direct call to it. requestType defaults to time_series here, which draws lines over time; set it to scalar for one total, or with groupBy one bar per group. Scalar signoz_query_metrics calls require reduceTo. For a counter total, use timeAggregation increase and reduceTo sum. For signoz_execute_builder_query set query.requestType to time_series or scalar. With groupBy, set limit to 10 or fewer, because each group is one line or bar. Example for signoz_aggregate_traces: {\"aggregations\": \"p99(duration_nano)\", \"groupBy\": \"service.name\", \"filter\": \"isEntryPoint = true OR isRoot = true\", \"timeRange\": \"6h\", \"limit\": 5}."
+	renderChartQueryArgumentsParamDescription = "Arguments for the tool named in queryTool, written as for a direct call to it. requestType defaults to time_series here, which draws lines over time; set it to scalar for one total, or with groupBy one bar per group. Scalar signoz_query_metrics calls require reduceTo. For a counter total, use timeAggregation increase and reduceTo sum. For signoz_execute_builder_query set query.requestType to time_series or scalar. With groupBy, set limit to 10 or fewer, because each group is one line or bar. " +
+		traceScopeGroupingGuidance + " Example for signoz_aggregate_traces: {\"aggregations\": \"p99(duration_nano)\", \"groupBy\": \"service.name\", \"filter\": \"isEntryPoint = true OR isRoot = true\", \"timeRange\": \"6h\", \"limit\": 5}."
 
 	renderChartTitleParamDescription = "Chart heading, such as \"Checkout p99 latency\". Defaults to the metric or aggregation. Leave out the time range; the chart shows it."
 
@@ -59,7 +60,7 @@ var chartQueryTools = []string{
 func (h *Handler) RegisterChartHandlers(s *mcp.Server) {
 	h.logger.Debug("Registering chart handlers")
 
-	renderChartTool := mcp.NewTool(renderChartToolName,
+	renderChartTool := mcp.NewTool(renderChartToolName, "Show a chart",
 		withReadOnlyToolAnnotations(),
 		mcp.WithMeta(mcpapps.ToolMeta(mcpapps.ChartResourceURI)),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),

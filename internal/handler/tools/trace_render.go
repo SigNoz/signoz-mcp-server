@@ -65,7 +65,7 @@ var (
 func (h *Handler) RegisterTraceViewHandlers(s *mcp.Server) {
 	h.logger.Debug("Registering trace view handlers")
 
-	renderTraceTool := mcp.NewTool(renderTraceToolName,
+	renderTraceTool := mcp.NewTool(renderTraceToolName, "Show a trace waterfall",
 		withReadOnlyToolAnnotations(),
 		mcp.WithMeta(mcpapps.ToolMeta(mcpapps.TraceResourceURI)),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),

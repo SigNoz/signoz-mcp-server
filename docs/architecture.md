@@ -36,6 +36,7 @@ subgraph HTTPPath["HTTP Transport — Multi Tenant"]
     HEALTHCHECK -->|/readyz| READY["200 when docs index is ready<br/>503 while docs index is warming"]
     HEALTHCHECK -->|/.well-known/*<br/>/oauth/*| OAUTHFLOW["OAuth 2.1 Endpoints<br/>(no auth required)"]
     HEALTHCHECK -->|/mcp| AUTH["authMiddleware"]
+    HEALTHCHECK -->|"Cloud /mcp browser GET accepting HTML"| GUIDE["Public setup HTML"]
 
     AUTH --> APIKEY{"Authorization header?"}
     APIKEY -->|Yes + OAuth enabled| TRYDECRYPT["Try decrypt as OAuth token"]
@@ -193,8 +194,8 @@ production catalog supports both lifecycle models on HTTP and stdio:
 The `/mcp` handler uses the official SDK with `Stateless: true` and
 `JSONResponse: true`. Requests are authenticated and resolve the SigNoz URL on
 every POST. The handler does not issue or require `Mcp-Session-Id`; inbound
-session headers have no effect, so any instance can serve any request without sticky routing. `GET /mcp` and
-`DELETE /mcp` return `405 Method Not Allowed`; the former GET listener and its
+session headers have no effect, so any instance can serve any request without sticky routing.
+Authenticated MCP `GET` and `DELETE` requests return `405 Method Not Allowed`. The former GET listener and its
 heartbeat were intentionally removed because this server sends no
 server-initiated messages.
 
@@ -208,6 +209,13 @@ dispatch, while non-browser and same-origin clients continue normally. Modern bo
 transport before dispatch. Request cancellation is propagated for modern HTTP
 calls; legacy clients should use MCP cancellation notifications because
 disconnect-only cancellation is not guaranteed by the official transport.
+
+On hosted OAuth deployments, the server renders a static guide at startup when
+the configured issuer matches a regional endpoint in [server.json](../server.json).
+After the origin and size checks, only anonymous `GET /mcp` requests explicitly
+accepting HTML can receive the guide. Credentials, instance or protocol headers,
+JSON and event-stream requests all follow the usual authentication path. The
+guide uses no request or tenant data and cannot invoke tools.
 
 The migration intentionally accepts the official SDK's protocol-owned behavior:
 no advertised logging capability, no discovery-order guarantee, standard
@@ -306,7 +314,10 @@ each view:
 - Each view is a `ui://` resource with MIME type `text/html;profile=mcp-app`: the chart view
   (`ui://signoz/chart-v1.html`), the trace view (`ui://signoz/trace-v1.html`), and the thread
   view (`ui://signoz/thread-v1.html`). Its listing and its read contents carry `_meta.ui.csp`
-  with no origins.
+  with no origins. Each uses ChatGPT's
+  [`_meta["openai/widgetDomain"]` alias](https://developers.openai.com/plugins/reference) for
+  `https://signoz.io`. This keeps `ui.domain` unset for [Claude](https://claude.com/docs/connectors/building/mcp-apps/troubleshooting#ui-domain-validation-fails),
+  which validates it against the connector URL and cannot use it on stdio.
 
 Discovery follows what the client behind each request declared, read from
 `capabilities.extensions["io.modelcontextprotocol/ui"].mimeTypes` by `mcpapps.DiscoveryFrom` and

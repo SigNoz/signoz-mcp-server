@@ -65,7 +65,7 @@ var (
 func (h *Handler) RegisterThreadViewHandlers(s *mcp.Server) {
 	h.logger.Debug("Registering thread view handlers")
 
-	renderThreadTool := mcp.NewTool(renderThreadToolName,
+	renderThreadTool := mcp.NewTool(renderThreadToolName, "Show an AI agent conversation",
 		withReadOnlyToolAnnotations(),
 		mcp.WithMeta(mcpapps.ToolMeta(mcpapps.ThreadResourceURI)),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
