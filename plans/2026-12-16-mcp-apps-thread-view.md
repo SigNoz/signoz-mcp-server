@@ -343,7 +343,7 @@ Verification, Claude Opus 5.5 in Claude Code, 2026-12-19 (Go 1.26.11, Helium as 
 Review of this change, GPT 6.3 Astra on xhigh, and what it changed (Claude Fable 5.2):
 
 - Only the latest press on the result now shown has an outcome (`asks` in `main.ts`, counted on
-  each press and each tool input or result). Before, an answer to a press on a result since
+  each press and each tool result; a tool input draws no button, and its result counts). Before, an answer to a press on a result since
   replaced drew the new result again and could show it the old refusal, and with two presses a
   refusal of one stayed on the page after the other opened.
 - A refusal that arrives after a redraw fills the live region of the drawing now on the page,
@@ -358,9 +358,10 @@ Review of this change, GPT 6.3 Astra on xhigh, and what it changed (Claude Fable
 - A redraw of the same result keeps keyboard focus on the button when the reader was on it,
   without scrolling the page to it; a new result does not take focus.
 - A blob's length is written for the host's locale, as the view's other numbers are.
-- Declined as rare: a refusal that arrives while a redraw has failed is shown with its address
-  but not announced (the page is then on its last-resort message), and a message whose text
-  ends in a forged cut mark with a count too long to be a number shows that count as written.
+- Declined as rare: a refusal that arrives while a drawing fault has left the page with no
+  button is not announced, and shows with its address only if a later drawing of the same
+  result succeeds; and text that ends in a forged cut mark with a count too long to be a number
+  keeps that text as written while its "Shortened to fit" line says ∞ characters.
 - Tests: a browser case with a host that holds each ask until the test answers it, and whose
   answer resolves only after the view answered a ping sent behind it (a late refusal after a
   redraw with focus kept, two presses answered in both orders, a press on a replaced result).
