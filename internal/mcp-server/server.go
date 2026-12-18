@@ -1550,8 +1550,8 @@ func (m *MCPServer) buildHTTP(s *mcp.Server) *http.Server {
 	}
 
 	mcpHandler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s }, m.streamableHTTPOptions())
-	protectedMCPHandler := http.NewCrossOriginProtection().Handler(m.maxBytesMiddleware(m.authMiddleware(mcpHandler)))
-	mux.Handle("/mcp", protectedMCPHandler)
+	endpoint := m.withCloudSetup(m.authMiddleware(mcpHandler))
+	mux.Handle("/mcp", http.NewCrossOriginProtection().Handler(m.maxBytesMiddleware(endpoint)))
 
 	m.logger.Info("Listening for MCP clients",
 		slog.String("addr", addr),

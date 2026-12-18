@@ -41,7 +41,11 @@ A Model Context Protocol (MCP) server that provides seamless access to SigNoz ob
 
 ## Connect to SigNoz Cloud
 
-Connect your AI tool to SigNoz Cloud's hosted MCP server. No installation is required; just add the hosted MCP URL and authenticate.
+Open the [SigNoz Cloud setup page](https://mcp.us2.signoz.cloud/mcp) in a browser.
+It starts in US2. Choose your workspace region to get the URL and setup steps
+for your client. No server installation is required.
+
+You can also enter the regional URL directly in your client.
 
 ```text
 https://mcp.<region>.signoz.cloud/mcp
@@ -420,9 +424,12 @@ name remains `SigNozMCP` and the version identifies the running build.
 
 The HTTP `/mcp` endpoint is stateless and sessionless. MCP messages use JSON
 `POST` requests and successful responses use `application/json`; the server does
-not issue or require `Mcp-Session-Id`. `GET /mcp` and `DELETE /mcp` return
-`405 Method Not Allowed`, so deployments need neither sticky routing nor the old
-GET listener/heartbeat. Existing client configuration does not change.
+not issue or require `Mcp-Session-Id`. Authenticated MCP `GET` and `DELETE`
+requests return `405 Method Not Allowed`. No sticky routing or GET listener is needed.
+
+On SigNoz Cloud, an anonymous `GET /mcp` that explicitly accepts `text/html`
+shows the public setup page. MCP clients still receive the OAuth challenge
+when they connect without credentials, including requests with `Accept: */*`.
 
 Stdio input has a 16 MiB frame limit. Split larger requests into smaller calls.
 `MCP_MAX_REQUEST_BYTES` controls HTTP request bodies only.
