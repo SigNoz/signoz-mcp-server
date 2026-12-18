@@ -33,9 +33,11 @@ The authenticated `GET /api/v2/zeus/hosts` response names the deployment in
 from a hostname, caller-supplied header, unverified token claim or user name.
 Use the existing client cache partitioned by URL, auth header and credential.
 Limit the lookup to recorded requests and keep the new attribute off metrics
-and outgoing baggage. Bound a cold lookup to one second. Cache a missing or
+and outgoing baggage. Bound a cold lookup to one second including any wait
+for another caller. Honor each caller's cancellation. Cache a missing or
 unsupported route (404 or 501) for the client's lifetime. Retry other failures
-after a minute. An expired OAuth token can only read an existing entry.
+after a minute. An expired OAuth token only reads an existing entry and never
+waits for a lookup.
 
 ## Reference Links
 
@@ -55,11 +57,15 @@ rejecting a disallowed host each prevented the lookup.
 
 `make gen-check` reproduced the generated client. The regression tests passed
 five times with the race detector. In a local concurrency check, 32 calls on
-the same client shared one request, even with a stalled backend. Temporary
-checks covered token refresh without a lookup and retry behavior for missing,
-unsupported, rate-limited and temporarily unavailable endpoints. With four
-credentials on one host, all 84 spans from 32 concurrent requests carried
-the expected deployment name or omitted it when the lookup was denied.
+the same client shared one request, even with a stalled backend. Client tests
+verify lookup deadlines, cancellation, cache reads and retry behavior. A stalled
+request previously delayed a caller with a 15 ms deadline for a second. The
+regression failed before the fix and passed 50 times with the race detector.
+
+Temporary checks covered token refresh without a lookup and retries after
+rate limiting or authorization failures. With four credentials on one host,
+all 84 spans from 32 concurrent requests carried the expected deployment name
+or omitted it when the lookup was denied.
 
 `GOTOOLCHAIN=go1.26.11 make ci READY=1` passed, including protocol conformance
 and all 21 browser tests.

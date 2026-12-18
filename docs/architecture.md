@@ -172,9 +172,11 @@ never called, so SigNoz stays the only validator.
 For recorded spans, HTTP resolves the deployment after credential and URL checks. Stdio does
 it at the start of each MCP method. Both run before tool validation. The first request for
 a URL, auth header and credential reads `data.name` from `GET /api/v2/zeus/hosts` with a
-one-second timeout. The client caches a name or a missing or unsupported route (404 or
-501) for its lifetime. Other failures can retry after a minute. An expired OAuth token
-can use a cached name only. Signing in and refreshing tokens do not trigger lookups.
+one-second timeout. Concurrent callers share the lookup. Each caller's timeout includes
+time spent waiting, and cancellation stops its wait. The client caches a name or a missing
+or unsupported route (404 or 501) for its lifetime. Other failures can retry after a minute.
+An expired OAuth token can read a cached name without waiting for an in-flight lookup.
+Signing in and refreshing tokens do not trigger lookups.
 
 The server sets `signoz.tenant.name` on the active span. A span processor copies the name
 from the local request context to child spans, including HTTP client spans. It stays out of

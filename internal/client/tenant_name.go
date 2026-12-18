@@ -16,23 +16,38 @@ type tenantLookupKey struct{}
 // TenantName is for tracing only. The deployment name is stable for the
 // lifetime of the credential-scoped client, even when the hostname is an alias.
 func (s *SigNoz) TenantName(ctx context.Context) string {
-	s.tenantMu.Lock()
-	defer s.tenantMu.Unlock()
-	if s.tenantLookupDone || time.Now().Before(s.tenantRetryAt) || ctx.Err() != nil {
-		return s.tenantName
+	if name := s.tenantName.Load(); name != nil {
+		return *name
 	}
 
-	s.tenantName, s.tenantLookupDone = s.fetchTenantName(ctx)
-	if !s.tenantLookupDone && ctx.Err() == nil {
+	// Waiting for another caller and making the request share the same budget.
+	lookupCtx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	if err := s.tenantLookup.Acquire(lookupCtx, 1); err != nil {
+		return ""
+	}
+	defer s.tenantLookup.Release(1)
+	if name := s.tenantName.Load(); name != nil {
+		return *name
+	}
+	if time.Now().Before(s.tenantRetryAt) {
+		return ""
+	}
+
+	name, done := s.fetchTenantName(lookupCtx)
+	if done {
+		s.tenantName.Store(&name)
+	} else if ctx.Err() == nil {
 		s.tenantRetryAt = time.Now().Add(time.Minute)
 	}
-	return s.tenantName
+	return name
 }
 
 func (s *SigNoz) CachedTenantName() string {
-	s.tenantMu.Lock()
-	defer s.tenantMu.Unlock()
-	return s.tenantName
+	if name := s.tenantName.Load(); name != nil {
+		return *name
+	}
+	return ""
 }
 
 func (s *SigNoz) fetchTenantName(ctx context.Context) (name string, done bool) {
@@ -44,8 +59,6 @@ func (s *SigNoz) fetchTenantName(ctx context.Context) (name string, done bool) {
 
 	// The lookup cannot carry its own result. Skip instrumentation for this
 	// one request and use the same single, size-limited read as /me.
-	ctx, cancel := context.WithTimeout(ctx, time.Second)
-	defer cancel()
 	status, body, err := s.doValidationRequest(context.WithValue(ctx, tenantLookupKey{}, true), req)
 	if err != nil || status != http.StatusOK {
 		s.logger.DebugContext(ctx, "SigNoz deployment name unavailable for tracing", slog.Int("status", status))

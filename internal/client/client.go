@@ -11,11 +11,13 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/trace"
+	"golang.org/x/sync/semaphore"
 
 	"github.com/SigNoz/signoz-mcp-server/internal/apiclient"
 	"github.com/SigNoz/signoz-mcp-server/internal/apiclient/apitypes"
@@ -98,9 +100,8 @@ type SigNoz struct {
 	identityMu       sync.Mutex
 	cachedIdentity   *AnalyticsIdentity
 	identityCachedAt time.Time
-	tenantMu         sync.Mutex
-	tenantName       string
-	tenantLookupDone bool
+	tenantLookup     *semaphore.Weighted
+	tenantName       atomic.Pointer[string] // A stored empty name means the route is unavailable.
 	tenantRetryAt    time.Time
 	webURLMu         sync.Mutex
 	cachedWebURL     string
@@ -137,6 +138,7 @@ func NewClient(log *slog.Logger, baseURL, apiKey, authHeaderName string, customH
 		apiKey:         apiKey,
 		authHeaderName: authHeaderName,
 		customHeaders:  customHeaders,
+		tenantLookup:   semaphore.NewWeighted(1),
 		httpClient: &http.Client{
 			// Default client span name is just the HTTP method (per OTel HTTP
 			// semconv — the client doesn't know a templated route). We keep
