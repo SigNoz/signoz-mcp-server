@@ -49,6 +49,14 @@ func threadMessage(role string, parts ...map[string]any) map[string]any {
 	return map[string]any{"role": role, "parts": list}
 }
 
+func threadSpanIDs(spans any) []string {
+	var ids []string
+	for _, span := range spans.([]any) {
+		ids = append(ids, span.(map[string]any)["span_id"].(string))
+	}
+	return ids
+}
+
 func textPart(content string) map[string]any {
 	return map[string]any{"type": "text", "content": content}
 }
@@ -82,7 +90,8 @@ func TestRenderThread_DrawsTheConversationOfATrace(t *testing.T) {
 	require.Equal(t, []string{testTraceBase + "/summary?", testTraceBase + "/thread?limit=100"}, *requests)
 	require.Equal(t, testTraceID, payload["traceId"])
 	require.EqualValues(t, 812, payload["summary"].(map[string]any)["ai"].(map[string]any)["tokens"].(map[string]any)["input"])
-	require.Equal(t, "https://signoz.example.com/trace/"+testTraceID, payload["webUrl"])
+	// The link opens the trace on its Thread tab, where SigNoz draws this conversation.
+	require.Equal(t, "https://signoz.example.com/trace/"+testTraceID+"?tab=thread", payload["webUrl"])
 	require.Empty(t, logs.String(), "a result the view reads logged a warning")
 
 	spans := payload["spans"].([]any)
@@ -110,6 +119,14 @@ func TestRenderThread_DrawsTheConversationOfATrace(t *testing.T) {
 	read := callTool(testCtx(), t, server, traceDetailsToolName, mustJSON(t, next["arguments"]))
 	require.False(t, read.IsError, allTextBlocks(read))
 	require.Equal(t, []string{testTraceBase + "/thread?after=" + fixtureData(t, "thread.json")["nextCursor"].(string)}, *requests)
+
+	// Without a SigNoz address for the tenant there is no link, and the conversation still comes back.
+	bare := callTool(testCtx(), t, server, renderThreadToolName, `{"traceId":"`+testTraceID+`"}`)
+	require.False(t, bare.IsError, allTextBlocks(bare))
+	var unlinked map[string]any
+	require.NoError(t, json.Unmarshal([]byte(textContent(t, bare)), &unlinked))
+	require.NotContains(t, unlinked, "webUrl")
+	require.Len(t, unlinked["spans"], 2)
 }
 
 // Every span of a result is whole: long message values are cut, not whole
@@ -137,9 +154,11 @@ func TestRenderThread_KeepsWholeSpansAndCutsLongValues(t *testing.T) {
 		thread + "?limit=100":      traceJSON(map[string]any{"spans": spans}),
 		thread:                     traceJSON(map[string]any{"spans": []any{}}),
 	}
-	// SigNoz's cursor after a shorter page names the last span on it.
+	// SigNoz's cursor after a shorter page names the last span on it, and reading after it returns the spans that
+	// follow (two, which fit the details tool's page whole).
 	for n := 1; n < len(spans); n++ {
 		routes[fmt.Sprintf("%s?limit=%d", thread, n)] = traceJSON(map[string]any{"spans": spans[:n], "nextCursor": fmt.Sprintf("after-s%02d", n-1)})
+		routes[fmt.Sprintf("%s?after=after-s%02d", thread, n-1)] = traceJSON(map[string]any{"spans": spans[n:min(n+2, len(spans))]})
 	}
 	server, requests, _ := renderTraceServer(t, routes)
 
@@ -172,6 +191,9 @@ func TestRenderThread_KeepsWholeSpansAndCutsLongValues(t *testing.T) {
 	read := callTool(testCtx(), t, server, traceDetailsToolName, mustJSON(t, next["arguments"]))
 	require.False(t, read.IsError, allTextBlocks(read))
 	require.Equal(t, []string{fmt.Sprintf("%s?after=after-s%02d", thread, len(kept)-1)}, *requests)
+	var rest map[string]any
+	require.NoError(t, json.Unmarshal([]byte(textContent(t, read)), &rest))
+	require.Equal(t, []string{fmt.Sprintf("s%02d", len(kept)), fmt.Sprintf("s%02d", len(kept)+1)}, threadSpanIDs(rest["spans"]), "the next call starts at the first span the render left out")
 }
 
 // A conversation that fits one result keeps its messages whole: values are cut

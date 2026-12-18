@@ -119,7 +119,7 @@ func (h *Handler) handleRenderThread(ctx context.Context, req mcp.CallToolReques
 	if errResult != nil {
 		return errResult, nil
 	}
-	webURL, _ := util.ResourceWebURL(signozURL, "trace", traceID)
+	webURL, _ := util.ResourceWebURL(signozURL, "thread", traceID)
 
 	// The summary first: as on the other trace tools, its 404 is an unknown trace.
 	summary, errResult := h.fetchTrace(ctx, traceID, "summary", nil, func() (json.RawMessage, error) {
