@@ -437,6 +437,9 @@ tinted rounded box, a thick left stripe, a coloured bold title.
   on shortened values under it by its label and dot.
 - Looked at before and after at 700 px and 360 px, in the page's light theme and with dark
   host variables close to Claude Desktop's. No test for the look.
+- Review, GPT 6.3 Astra on xhigh, approved, with two points taken: the label's column is capped
+  at two fifths of the width, so a long label cannot squeeze the lines to nothing, and the dot
+  has an edge in forced-colours mode, where its fill is painted as the page.
 
 ## Reference Links
 

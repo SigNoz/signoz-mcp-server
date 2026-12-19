@@ -134,7 +134,8 @@ html:not(.scrolls) {
  */
 .partial {
 	display: grid;
-	grid-template-columns: auto minmax(0, 1fr);
+	/* The label takes at most two fifths, so a long one leaves the lines their room. */
+	grid-template-columns: fit-content(40%) minmax(0, 1fr);
 	gap: 2px 16px;
 	margin: 0 0 12px;
 	padding-bottom: 10px;
@@ -172,6 +173,13 @@ html:not(.scrolls) {
 
 .partial-line + .partial-line {
 	color: var(--color-text-secondary);
+}
+
+/* Forced colours paint the dot's fill as the page: an edge keeps it. */
+@media (forced-colors: active) {
+	.partial-heading::before {
+		border: 1px solid CanvasText;
+	}
 }
 
 @media (max-width: 480px) {
