@@ -20,6 +20,8 @@
 	--thread-avatar: color-mix(in srgb, var(--series-7) 22%, var(--color-background-primary));
 	--thread-avatar-text: color-mix(in srgb, var(--series-7) 70%, var(--color-text-primary));
 	--thread-done: light-dark(#007a5e, #3cc9a5);
+	/* Where the conversation is cut: the rule under the partial banner and over the line that ends the transcript. */
+	--thread-cut: color-mix(in srgb, var(--color-text-warning) 55%, var(--color-background-primary));
 	--thread-gutter: 28px;
 	--thread-mono: var(--font-mono), ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
@@ -126,37 +128,64 @@ html:not(.scrolls) {
 }
 
 /*
- * A partial conversation: the one banner of the page, above the first turn.
- * A tinted box with a heavier left edge, so it reads apart from the quiet
- * notes under it and from the end marker.
+ * A partial conversation, above the first turn. No box and no fill: a label
+ * with one dot of the warning colour beside what it says, closed by the dashed
+ * rule that also ends the transcript, so the two read as the edges of a cut.
  */
 .partial {
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr);
+	gap: 2px 16px;
 	margin: 0 0 12px;
-	padding: 8px 12px;
-	border: var(--border-width-regular) solid color-mix(in srgb, var(--color-text-warning) 35%, var(--color-background-primary));
-	border-left-width: 4px;
-	border-radius: var(--border-radius-md);
-	background-color: var(--color-background-warning);
+	padding-bottom: 10px;
+	border-bottom: var(--border-width-regular) dashed var(--thread-cut);
 	overflow-wrap: anywhere;
 }
 
 .partial-heading {
-	margin: 0 0 2px;
-	color: var(--color-text-warning);
-	font-size: var(--font-text-sm-size);
-	line-height: var(--font-text-sm-line-height);
+	grid-row: 1 / span 2;
+	display: flex;
+	align-items: baseline;
+	gap: 7px;
+	margin: 0;
+	font-size: var(--font-text-xs-size);
+	line-height: var(--font-text-xs-line-height);
 	font-weight: var(--font-weight-semibold);
 }
 
+/* The one mark of colour: the rest is the page's own text and rules. */
+.partial-heading::before {
+	content: "";
+	flex: none;
+	width: 7px;
+	height: 7px;
+	border-radius: 50%;
+	background-color: var(--color-text-warning);
+}
+
 .partial-line {
+	grid-column: 2;
 	margin: 0;
-	color: var(--color-text-primary);
 	font-size: var(--font-text-xs-size);
 	line-height: var(--font-text-xs-line-height);
 }
 
 .partial-line + .partial-line {
-	margin-top: 4px;
+	color: var(--color-text-secondary);
+}
+
+@media (max-width: 480px) {
+	.partial {
+		grid-template-columns: minmax(0, 1fr);
+	}
+
+	.partial-heading {
+		grid-row: auto;
+	}
+
+	.partial-line {
+		grid-column: 1;
+	}
 }
 
 .panel-note,
@@ -172,7 +201,7 @@ html:not(.scrolls) {
 .end-note {
 	margin: 16px 0 0;
 	padding-top: 10px;
-	border-top: var(--border-width-regular) dashed var(--thread-hairline);
+	border-top: var(--border-width-regular) dashed var(--thread-cut);
 	text-align: center;
 }
 

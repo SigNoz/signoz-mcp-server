@@ -253,8 +253,8 @@ not there.
   spans. Later messages, including the final reply, may be missing." ("Showing only the first
   span." for one), counting the spans of the result and claiming no total, then "To read the rest, ask the assistant to
   read the remaining spans of this thread", with ", or open the thread in SigNoz with the button
-  above" when the button shows. A tinted warning box with a heavier left edge, painted with
-  `background-color` from the host's warning variables. `endNote` is now one short line: "The
+  above" when the button shows. First drawn as a tinted warning box with a heavier left edge;
+  redrawn without the box later the same day (below). `endNote` is now one short line: "The
   conversation continues past this point. Later messages are not shown." A complete
   conversation shows neither.
 - Three things stay apart: spans left out (the banner), values shortened to fit (the quiet note,
@@ -402,8 +402,12 @@ and asked for two changes to the strip on top and about a flicker on every toggl
 - Not changed: the chart and trace views share the cause. They are released pages; a fix there
   is its own change.
 - Limits: a host that caps the frame without saying so in `containerDimensions` gets a page
-  that scrolls with no scrollbar. The flicker's end is confirmed in the test host only until the
-  owner tries the new build in Claude Desktop.
+  that scrolls with no scrollbar.
+- Confirmed by the owner in Claude Desktop on the build from `1741077a`: the flicker is gone,
+  the "Open thread in SigNoz" button shows and opens the trace's Thread tab, and a 121-span
+  conversation sent to a demo workspace draws its first 16 spans under the banner.
+- `make -k ci` passed every target on `1741077a`: 158 model tests and 42 browser cases, 21 of
+  them the thread view's.
 - Tests: a browser case checks the scrollbar rule against the host's limit (no limit, a limit
   the page fits, one it grows past and fits again by a row and by safe-area padding, a fixed
   height under it); the model and browser totals cases have the new entries. No test samples
@@ -416,6 +420,23 @@ and asked for two changes to the strip on top and about a flicker on every toggl
   nothing, as before this change: the library's own size reporting needs it. Left as it is:
   just under the limit a scrollbar can stay after a row closes, because the narrower page is
   taller; it held on the commit before too and does not flip back and forth.
+
+### 2026-12-19 — the banner without the alert box
+
+The owner saw the banner in Claude Desktop and said it looked like a stock generated alert: a
+tinted rounded box, a thick left stripe, a coloured bold title.
+
+- The banner is now drawn with what the page already has: its label, "Partial conversation", in
+  the page's text colour beside the two lines, with one dot of the host's warning colour, and a
+  dashed rule under it. No box and no fill, so it does not depend on the host's warning
+  background. At 480 px and under, the label sits above the lines.
+- The line that ends the transcript has the same dashed rule (`--thread-cut`), so the two read
+  as the edges of a cut.
+- The words, the heading, the named region, and its place between the totals and the first turn
+  are unchanged, so the model and its tests are unchanged, and it stays apart from the grey note
+  on shortened values under it by its label and dot.
+- Looked at before and after at 700 px and 360 px, in the page's light theme and with dark
+  host variables close to Claude Desktop's. No test for the look.
 
 ## Reference Links
 
@@ -567,5 +588,5 @@ attributes, a failing span, non-empty `formatterWarnings`, or parts other than t
 Open: replayed history fills most of a result, so a long agent session draws only its first 10
 to 15 spans; folding the replay on the server would fit many more and is a follow-up that changes
 the result shape. SigNoz/nerve-pod#765 tracks doing it in SigNoz, for its own Thread tab and this
-view alike. Claude Desktop drew the view from a local build (2026-12-19); whether it shows the
-link button and opens the link is not confirmed.
+view alike. Claude Desktop drew the view from a local build (2026-12-19): the conversation, the
+partial banner, and the link button, which opened the Thread tab. No other host has drawn it.
