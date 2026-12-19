@@ -393,7 +393,8 @@ and asked for two changes to the strip on top and about a flicker on every toggl
   the test host, in a Chrome that shows scrollbars: 700 px wide, 685 for a frame, 700 again.
   The page now shows a scrollbar only when it is taller than the host says it makes the frame
   (`containerDimensions.height` or `maxHeight`; `html.scrolls`, set from the page's height by a
-  `ResizeObserver`), and none while the host sizes the frame to it (`scrollbar-width: none`).
+  `ResizeObserver` on its border box, so the host's safe-area padding counts), and none while
+  the host sizes the frame to it (`scrollbar-width: none`).
   The same recording on the new build stays 700 px wide.
 - Not chosen: hiding the scrollbar always, which would leave a host that caps the frame with a
   page that scrolls with no bar to show it; and `scrollbar-gutter: stable`, which the recording
@@ -404,9 +405,16 @@ and asked for two changes to the strip on top and about a flicker on every toggl
   that scrolls with no scrollbar. The flicker's end is confirmed in the test host only until the
   owner tries the new build in Claude Desktop.
 - Tests: a browser case checks the scrollbar rule against the host's limit (no limit, a limit
-  the page fits, one it grows past and fits again, a fixed height under it); the model and
-  browser totals cases have the new entries. No test samples frames: the recording was a
-  one-off.
+  the page fits, one it grows past and fits again by a row and by safe-area padding, a fixed
+  height under it); the model and browser totals cases have the new entries. No test samples
+  frames: the recording was a one-off.
+- Review, GPT 6.3 Astra on xhigh: the observer watched the content box, so safe-area padding
+  alone could push the page past the host's limit with no scrollbar (fixed, with the padding
+  step in the browser case); a browser without `ResizeObserver` stopped at that line before the
+  handshake (now skipped there, untested: such a browser cannot report its size to the host
+  either); and the case now checks that the page's overflow stays scrollable. Left as it is:
+  just under the limit a scrollbar can stay after a row closes, because the narrower page is
+  taller; it held on the commit before too and does not flip back and forth.
 
 ## Reference Links
 

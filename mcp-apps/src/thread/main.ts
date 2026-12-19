@@ -660,7 +660,10 @@ function fitScrollbar(): void {
 	const height = Math.ceil(root.getBoundingClientRect().height);
 	document.documentElement.classList.toggle("scrolls", tallest !== null && height > tallest);
 }
-new ResizeObserver(fitScrollbar).observe(root);
+// The border box: the host's safe-area insets change the padding alone. A browser without the observer keeps what the host's limit last decided.
+if (typeof ResizeObserver !== "undefined") {
+	new ResizeObserver(fitScrollbar).observe(root, { box: "border-box" });
+}
 
 /** What the host last sent of the things the page is drawn with. */
 let painted = "";
