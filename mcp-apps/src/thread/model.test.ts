@@ -354,12 +354,13 @@ test("a card shows its model, duration, tokens, and cost, and the totals are Sig
 	assert.deepEqual(cardFacts(byId(view, "llm1"), "en-US"), ["gpt-4o", "1.9 s", "812 in / 41 out tokens", "$0.00243"]);
 	assert.deepEqual(cardFacts(byId(view, "tool2"), "en-US"), ["refund_payment", "3 s"]);
 	assert.deepEqual(totalsRows(view.totals, "en-US"), [
-		["Spans shown", "7, more follow"],
 		["LLM calls", "4"],
 		["Tool calls", "2"],
 		["Models (spans shown)", "gpt-4o"],
 		// Input counts the cache read once: OpenAI counts it inside the input.
-		["Tokens", "4,310 in / 380 out (1,024 cache read)"],
+		["Tokens", "4,310 in / 380 out"],
+		// The cache has an entry of its own, with the zero SigNoz counted.
+		["Cache tokens", "1,024 read / 0 write"],
 		["Cost", "$0.01853"],
 		["Duration", "9.38 s"],
 		["Errors", "1 span in the trace, 1 shown here"],
@@ -371,6 +372,8 @@ test("a card shows its model, duration, tokens, and cost, and the totals are Sig
 	assert.equal(rows["LLM calls (spans shown)"], "4");
 	assert.equal(rows["Tool calls (spans shown)"], "2");
 	assert.equal(rows["Tokens (spans shown)"], "4,310 in / 380 out");
+	// No span carries a cache count, so the totals claim none.
+	assert.equal(rows["Cache tokens (spans shown)"], undefined);
 	assert.equal(rows["Cost (spans shown)"], "$0.00243");
 	assert.equal(rows.Models, "gpt-4o");
 });
@@ -472,11 +475,11 @@ test("a result captured from SigNoz reads as one turn, its tool call drawn with 
 	assert.equal((partsOf(turn.answer?.input ?? [])[0] as ResultPart).shownWithCall, true);
 	// SigNoz recorded no cost for these spans, so no cost is shown.
 	assert.deepEqual(totalsRows(view.totals, "en-US"), [
-		["Spans shown", "4"],
 		["LLM calls", "2"],
 		["Tool calls", "1"],
 		["Models", "gpt-4o-mini"],
 		["Tokens", "700 in / 50 out"],
+		["Cache tokens", "0 read / 0 write"],
 		["Duration", "900 ms"],
 	]);
 });
@@ -623,10 +626,9 @@ test("a partial conversation says so above the chat, counting only the spans sho
 });
 
 test("a partial result with spans this view cannot read counts every span sent, and one that draws no conversation still says more follows", () => {
-	// The span left out is the first: the banner, the totals, and the note agree that one of the two spans sent is shown.
+	// The span left out is the first: the banner and the note agree that one of the two spans sent is shown.
 	const skipped = thread(buildView({ traceId: TRACE }, result({ spans: [{ name: "no id" }, ...conversation().slice(0, 1)], ...MORE }), "en-US"));
 	assert.equal(partialBanner(skipped, false, "en-US")?.lines[0], "Showing 1 of the first 2 spans. Later messages, including the final reply, may be missing.");
-	assert.deepEqual(totalsRows(skipped.totals, "en-US")[0], ["Spans shown", "1, more follow"]);
 	assert.deepEqual(skipped.notes, ["1 span of the result is not in a shape this view can read, so it is left out."]);
 
 	const follows = "More spans follow these: ask the assistant to read the rest of this thread.";

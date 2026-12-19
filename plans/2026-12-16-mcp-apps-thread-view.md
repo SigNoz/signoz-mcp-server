@@ -337,9 +337,11 @@ Verification, Claude Opus 5.5 in Claude Code, 2026-12-19 (Go 1.26.11, Helium as 
 - `chart.html`, `trace.html`, `src/shared`, `src/chart`, and `src/trace` are byte-identical to
   `origin/main`; only the thread page's `size`, `serializedLength`, and `sha256` changed in the
   wire catalog.
-- `make -k ci` on the final code head (`3a1c48e4`) passed every target, `check-deps` included
-  this time (`go mod verify`: all modules verified): 157 model tests and 40 browser cases, 19 of
-  them the thread view's.
+- `make -k ci` passed every target on Opus's head (`3a1c48e4`), `check-deps` included this time
+  (`go mod verify`: all modules verified), and again after each of the first three review
+  rounds' fixes, the last on `b8cb2e12`, the last commit of that review to change the page: 158
+  model tests and 41 browser cases, 20 of them the thread view's. Rounds 4 and 5 changed tests
+  and this plan only, and reran the view checks and the browser cases.
 
 Review of this change, GPT 6.3 Astra on xhigh, and what it changed (Claude Fable 5.2):
 
@@ -350,8 +352,8 @@ Review of this change, GPT 6.3 Astra on xhigh, and what it changed (Claude Fable
 - A refusal that arrives after a redraw fills the live region of the drawing now on the page,
   so it is announced once. Before, it was drawn outside the live region as if already said.
 - With spans the view cannot read, the banner says how many of those sent it shows ("Showing 1
-  of the first 2 spans", from `Thread.spanCount`), as the totals and the note on unreadable spans
-  count them. A partial result that draws no
+  of the first 2 spans", from `Thread.spanCount`), as the note on unreadable spans counts
+  them. A partial result that draws no
   conversation (no readable span, or none at all) still says more spans follow and how to read
   them.
 - A blob cut to fit says the length SigNoz recorded, and the shortened-values note no longer
@@ -371,6 +373,40 @@ Review of this change, GPT 6.3 Astra on xhigh, and what it changed (Claude Fable
   address a URL parser would rewrite, which must come back as the server wrote it. The browser
   case and three model cases fail on the code before these fixes.
 - The e2e assertion on the exact address is back to what it was; see above.
+
+### 2026-12-19 — first run in Claude Desktop: the totals and a flicker
+
+The owner drew a demo trace's conversation in Claude Desktop (the Code tab) with a local build,
+and asked for two changes to the strip on top and about a flicker on every toggle.
+
+- "Spans shown" is gone from the totals. The count of spans said little beside the calls, and
+  when more follow, the banner under the totals already says how many are shown. `Totals.spans`
+  went with it.
+- Cache tokens have an entry of their own, "Cache tokens: 1,024 read / 0 write", whenever SigNoz
+  has the counts, zeros included (`cacheWords`). Before, the totals named a cache count only
+  when it was above zero, so a trace that cached nothing looked as if the view had no such
+  count; the SigNoz UI's token breakdown shows the zeros too. A card still names its cache
+  counts only when it has some.
+- The flicker was the page's: with macOS set to always show scroll bars, opening a row made the
+  page taller than its frame until the host grew the frame, and for that moment the page showed
+  a 15 px scrollbar and wrapped its text narrower, then wide again. Recorded frame by frame in
+  the test host, in a Chrome that shows scrollbars: 700 px wide, 685 for a frame, 700 again.
+  The page now shows a scrollbar only when it is taller than the host says it makes the frame
+  (`containerDimensions.height` or `maxHeight`; `html.scrolls`, set from the page's height by a
+  `ResizeObserver`), and none while the host sizes the frame to it (`scrollbar-width: none`).
+  The same recording on the new build stays 700 px wide.
+- Not chosen: hiding the scrollbar always, which would leave a host that caps the frame with a
+  page that scrolls with no bar to show it; and `scrollbar-gutter: stable`, which the recording
+  showed does not stop the re-wrap in a frame.
+- Not changed: the chart and trace views share the cause. They are released pages; a fix there
+  is its own change.
+- Limits: a host that caps the frame without saying so in `containerDimensions` gets a page
+  that scrolls with no scrollbar. The flicker's end is confirmed in the test host only until the
+  owner tries the new build in Claude Desktop.
+- Tests: a browser case checks the scrollbar rule against the host's limit (no limit, a limit
+  the page fits, one it grows past and fits again, a fixed height under it); the model and
+  browser totals cases have the new entries. No test samples frames: the recording was a
+  one-off.
 
 ## Reference Links
 
@@ -522,4 +558,5 @@ attributes, a failing span, non-empty `formatterWarnings`, or parts other than t
 Open: replayed history fills most of a result, so a long agent session draws only its first 10
 to 15 spans; folding the replay on the server would fit many more and is a follow-up that changes
 the result shape. SigNoz/nerve-pod#765 tracks doing it in SigNoz, for its own Thread tab and this
-view alike. No production host drew the view, and none has opened the link.
+view alike. Claude Desktop drew the view from a local build (2026-12-19); whether it shows the
+link button and opens the link is not confirmed.

@@ -647,6 +647,21 @@ function draw(): void {
 	}
 }
 
+/** The tallest the host says it makes the frame, or null when it names no limit. */
+let tallest: number | null = null;
+
+/**
+ * A host that sizes the frame to the page takes a moment to do it. Where
+ * scrollbars take room, a page that scrolls for that moment wraps its text
+ * narrower and then wide again: a flicker each time a row opens. So the page
+ * shows a scrollbar only when it is taller than the host makes the frame.
+ */
+function fitScrollbar(): void {
+	const height = Math.ceil(root.getBoundingClientRect().height);
+	document.documentElement.classList.toggle("scrolls", tallest !== null && height > tallest);
+}
+new ResizeObserver(fitScrollbar).observe(root);
+
 /** What the host last sent of the things the page is drawn with. */
 let painted = "";
 
@@ -672,6 +687,11 @@ function applyHostContext(context: McpUiHostContext | undefined): boolean {
 	if (context.safeAreaInsets) {
 		const { top, right, bottom, left } = context.safeAreaInsets;
 		root.style.padding = `${16 + top}px ${16 + right}px ${16 + bottom}px ${16 + left}px`;
+	}
+	if (context.containerDimensions) {
+		const size = context.containerDimensions;
+		tallest = "height" in size ? size.height : (size.maxHeight ?? null);
+		fitScrollbar();
 	}
 	// The theme and styles are CSS and need no redraw; text in the locale does.
 	const now = JSON.stringify(where);

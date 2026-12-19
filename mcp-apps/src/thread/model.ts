@@ -184,7 +184,6 @@ export interface Turn {
 export interface Totals {
 	/** "trace" when the counts are SigNoz's for the whole trace, "shown" when they are added up from the spans shown. */
 	scope: "trace" | "shown";
-	spans: number;
 	more: boolean;
 	llmCalls: number;
 	toolCalls: number;
@@ -708,7 +707,6 @@ function readTotals(summary: Json, cards: Card[], more: boolean): Totals {
 		}
 	}
 	const base = {
-		spans: cards.length,
 		more,
 		duration: start !== null && end !== null && end >= start ? (end - start) * 1e6 : null,
 		traceErrors: asNumber(summary.totalErrorSpansCount),
@@ -831,8 +829,12 @@ export function buildView(input: ToolInput | undefined, result: ToolResult, loca
 	return buildThread(envelope, title, locale);
 }
 
-/** Tokens as a card or the totals show them: in and out, then the cache and reasoning counts SigNoz has. */
-export function tokenWords(tokens: Tokens, locale?: string): string {
+/**
+ * Tokens as a card or the totals show them: in and out, then the reasoning
+ * count SigNoz has. A card adds its cache counts; the totals give them an
+ * entry of their own (cacheWords).
+ */
+export function tokenWords(tokens: Tokens, locale?: string, cache = true): string {
 	const words: string[] = [];
 	if (tokens.input !== null || tokens.cacheRead !== null || tokens.cacheWrite !== null) {
 		words.push(`${formatNumber(totalInputTokens(tokens), locale, "exact")} in`);
@@ -841,16 +843,28 @@ export function tokenWords(tokens: Tokens, locale?: string): string {
 		words.push(`${formatNumber(tokens.output, locale, "exact")} out`);
 	}
 	const extra: string[] = [];
-	if (tokens.cacheRead) {
+	if (cache && tokens.cacheRead) {
 		extra.push(`${formatNumber(tokens.cacheRead, locale, "exact")} cache read`);
 	}
-	if (tokens.cacheWrite) {
+	if (cache && tokens.cacheWrite) {
 		extra.push(`${formatNumber(tokens.cacheWrite, locale, "exact")} cache write`);
 	}
 	if (tokens.reasoning) {
 		extra.push(`${formatNumber(tokens.reasoning, locale, "exact")} reasoning`);
 	}
 	return `${words.join(" / ")}${extra.length > 0 ? ` (${extra.join(", ")})` : ""}`;
+}
+
+/** The cache counts SigNoz has, zeros too: the totals then say that nothing was read from the cache or written to it. */
+export function cacheWords(tokens: Tokens, locale?: string): string {
+	const words: string[] = [];
+	if (tokens.cacheRead !== null) {
+		words.push(`${formatNumber(tokens.cacheRead, locale, "exact")} read`);
+	}
+	if (tokens.cacheWrite !== null) {
+		words.push(`${formatNumber(tokens.cacheWrite, locale, "exact")} write`);
+	}
+	return words.join(" / ");
 }
 
 /** A cost in US dollars, with the digits a fraction of a cent needs. */
@@ -884,15 +898,20 @@ export function cardFacts(card: Card, locale?: string): string[] {
 /** The totals over the conversation, as label and value pairs. */
 export function totalsRows(totals: Totals, locale?: string): [string, string][] {
 	const scope = totals.scope === "trace" ? "" : " (spans shown)";
-	const rows: [string, string][] = [["Spans shown", `${formatNumber(totals.spans, locale, "exact")}${totals.more ? ", more follow" : ""}`]];
-	rows.push([`LLM calls${scope}`, formatNumber(totals.llmCalls, locale, "exact")]);
-	rows.push([`Tool calls${scope}`, formatNumber(totals.toolCalls, locale, "exact")]);
+	const rows: [string, string][] = [
+		[`LLM calls${scope}`, formatNumber(totals.llmCalls, locale, "exact")],
+		[`Tool calls${scope}`, formatNumber(totals.toolCalls, locale, "exact")],
+	];
 	if (totals.models.length > 0) {
 		rows.push([totals.more ? "Models (spans shown)" : "Models", totals.models.join(", ")]);
 	}
-	const tokens = tokenWords(totals.tokens, locale);
+	const tokens = tokenWords(totals.tokens, locale, false);
 	if (tokens !== "") {
 		rows.push([`Tokens${scope}`, tokens]);
+	}
+	const cache = cacheWords(totals.tokens, locale);
+	if (cache !== "") {
+		rows.push([`Cache tokens${scope}`, cache]);
 	}
 	if (totals.cost !== null) {
 		rows.push([`Cost${scope}`, costWords(totals.cost, locale)]);
@@ -1261,7 +1280,7 @@ export function partialBanner(thread: Thread, linkable: boolean, locale?: string
 	if (!thread.more) {
 		return null;
 	}
-	// With spans this view cannot read, it says how many of those sent it shows, as the totals count them.
+	// With spans this view cannot read, it says how many of those sent it shows.
 	const sent = formatNumber(thread.spanCount, locale, "exact");
 	const shown = thread.spanCount === 1 ? "Showing only the first span." : thread.cards.length < thread.spanCount ? `Showing ${formatNumber(thread.cards.length, locale, "exact")} of the first ${sent} spans.` : `Showing the first ${sent} spans.`;
 	return {

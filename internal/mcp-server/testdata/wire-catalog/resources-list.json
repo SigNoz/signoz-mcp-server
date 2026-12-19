@@ -214,7 +214,7 @@
           "description": "HTML view that an MCP Apps host draws for a signoz_render_thread result. A host loads it by itself; an agent has no reason to read it.",
           "mimeType": "text/html;profile=mcp-app",
           "name": "SigNoz Thread View",
-          "size": 718141,
+          "size": 718614,
           "uri": "ui://signoz/thread-v1.html"
         },
         {

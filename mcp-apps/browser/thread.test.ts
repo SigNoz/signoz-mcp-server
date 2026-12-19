@@ -114,7 +114,7 @@ test("the totals sit on top in one strip, and a long reply shows its start until
 		const shown = await draw(threadIn(frame), call);
 		await shown.frame.waitForSelector(".totals");
 		const totals = await shown.frame.$$eval(".total", (rows) => rows.map((row) => `${row.querySelector("dt")?.textContent}: ${row.querySelector("dd")?.textContent}`));
-		assert.deepEqual(totals, ["Spans shown: 7", "LLM calls: 4", "Tool calls: 2", "Models: gpt-4o", "Tokens: 4,310 in / 380 out (1,024 cache read)", "Cost: $0.01853", "Duration: 9.38 s", "Errors: 1 span in the trace, 1 shown here"], label);
+		assert.deepEqual(totals, ["LLM calls: 4", "Tool calls: 2", "Models: gpt-4o", "Tokens: 4,310 in / 380 out", "Cache tokens: 1,024 read / 0 write", "Cost: $0.01853", "Duration: 9.38 s", "Errors: 1 span in the trace, 1 shown here"], label);
 
 		const answer = ".turn:nth-child(2) > .reply .bubble";
 		assert.deepEqual(await texts(shown.frame, `${answer} .text`), [`${LONG_ANSWER.slice(0, MAX_TEXT_LENGTH)}…`], label);
@@ -123,6 +123,33 @@ test("the totals sit on top in one strip, and a long reply shows its start until
 		await shown.frame.waitForSelector(`${answer} .more[aria-expanded=true]`);
 		assert.deepEqual(await texts(shown.frame, `${answer} .text`), [LONG_ANSWER], label);
 		assert.deepEqual(await texts(shown.frame, `${answer} .more`), ["Show less"], label);
+		await settle(shown, label);
+	});
+});
+
+test("the page shows no scrollbar while the host sizes the frame to it, and its own once it is taller than the host makes the frame", async () => {
+	await inEachFrame(async (frame, label) => {
+		const shown = await draw(threadIn(frame), call);
+		await shown.frame.waitForSelector(".turn");
+		const bar = (): Promise<string> => shown.frame.evaluate(() => getComputedStyle(document.documentElement).scrollbarWidth);
+		const becomes = (width: string): Promise<unknown> => shown.frame.waitForFunction((want) => getComputedStyle(document.documentElement).scrollbarWidth === want, width);
+		// The test host lets the frame grow to 6000px, which the conversation fits: a scrollbar here would only flash while the frame catches up.
+		assert.equal(await bar(), "none", label);
+
+		// A limit just over the page: opening the system message makes the page taller than the frame gets, and closing it fits again.
+		const height = await shown.frame.$eval("#app", (app) => Math.ceil(app.getBoundingClientRect().height));
+		await shown.change({ containerDimensions: { width: frame.width, maxHeight: height + 20 } });
+		assert.equal(await bar(), "none", label);
+		await shown.frame.click("details.pill > summary");
+		await becomes("auto");
+		await shown.frame.click("details.pill > summary");
+		await becomes("none");
+
+		// A fixed height under the page scrolls; a host that names no height does not.
+		await shown.change({ containerDimensions: { width: frame.width, height: height - 20 } });
+		await becomes("auto");
+		await shown.change({ containerDimensions: { width: frame.width } });
+		await becomes("none");
 		await settle(shown, label);
 	});
 });
@@ -222,7 +249,6 @@ test("a partial conversation opens with a banner between the totals and the firs
 		assert.deepEqual(await texts(partial.frame, ".end-note"), [endNote(modelOf(more))], label);
 		assert.equal(await partial.frame.$eval("#app", (app) => app.lastElementChild?.className), "end-note", label);
 		assert.deepEqual(await texts(partial.frame, ".panel-note"), [], label);
-		assert.ok((await texts(partial.frame, ".total"))[0].includes("more follow"), label);
 		await settle(partial, `${label} partial`);
 
 		const whole = await draw(threadIn(frame), call);

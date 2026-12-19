@@ -24,6 +24,11 @@
 	--thread-mono: var(--font-mono), ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
+/* No scrollbar while the host sizes the frame to the page; main.ts sets .scrolls when the page is taller than the frame gets. */
+html:not(.scrolls) {
+	scrollbar-width: none;
+}
+
 /* Header: the agent's avatar and name, the trace as a quiet second line. */
 .chat-header {
 	align-items: center;
