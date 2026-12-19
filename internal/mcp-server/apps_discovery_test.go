@@ -21,14 +21,14 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// The tools that link an MCP Apps view, the two that only draw, and the
+// The tools that link an MCP Apps view, the three that only draw, and the
 // routing line for a client that declared it draws views. The saved panel
 // tool stays listed for every client: no other tool runs a saved panel.
 const savedPanelToolName = "signoz_query_dashboard_panel"
 
 var (
-	viewToolNames     = []string{"signoz_render_chart", savedPanelToolName, "signoz_render_trace"}
-	drawOnlyToolNames = []string{"signoz_render_chart", "signoz_render_trace"}
+	viewToolNames     = []string{"signoz_render_chart", savedPanelToolName, "signoz_render_trace", "signoz_render_thread"}
+	drawOnlyToolNames = []string{"signoz_render_chart", "signoz_render_trace", "signoz_render_thread"}
 )
 
 const viewRoutingHint = "- Draw a chart: signoz_render_chart."

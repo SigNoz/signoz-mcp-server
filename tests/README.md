@@ -67,7 +67,10 @@ uv run pytest --basetemp=./tmp/ e2e/tests/test_logs.py::test_seeded_logs_are_sea
 - Tests talk to the server through the official Python MCP SDK
   (`fixtures/mcpclient.py` wraps it in a sync facade over a background event
   loop) and to SigNoz directly (`SigNoz.api`) for setup and verification.
-  Telemetry is seeded over OTLP/HTTP (`fixtures/telemetry.py`).
+  Telemetry is seeded over OTLP/HTTP (`fixtures/telemetry.py`). `seed_ai_trace` seeds AI
+  traces with model, tool, and token attributes and no messages; `seed_ai_conversation` seeds
+  one whose spans carry their `gen_ai` messages and a tool call, for the fields the thread
+  view reads (`test_render_thread.py`).
 - Every resource a test creates uses a unique `mcp-e2e-<slug>` name and is
   deleted before the test returns.
 
