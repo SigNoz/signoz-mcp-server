@@ -451,8 +451,12 @@ changed.
   was folded away and drawn as a broken extra row, with three marks for two calls. A tool span
   now never counts as a replay (`readCards`).
 - A tool run again under the same call id, such as a retry, was drawn onto the first run's
-  call: the retry's time with the failed try's result. One span now goes to a call, and a later
-  run keeps its own row, time, and result (`linkCalls`).
+  call: the retry's time with the failed try's result. One span now goes to a call (`spanned`
+  in `linkCalls`), and a later run keeps its own row, time, and result. The later run takes the
+  call's place in what was recorded, so a model call that sends the conversation again pairs
+  with the last try's result and calls after it keep their order. The first form of this fix
+  lost a third try and paired the conversation sent again with the first try; the reviewer's
+  second round found both.
 - A role or a finish reason named like a member of every object ("toString", "constructor",
   "__proto__") was looked up on a plain object and drew a function's source as its label. Both
   lookups take own keys only.
@@ -466,7 +470,8 @@ changed.
   `--thread-gutter` and a cut note no server-cut value can reach are deleted.
 - Declined: trimming the second half of the browser case on work that starts closed, which
   repeats a check two other cases make. It costs one draw and is not from this change.
-- Tests: three model cases and two extended ones; all five fail on the model before the fixes.
+- Tests: two new model cases and two extended ones; all four fail on the model before the
+  fixes. The retry case has three tries and then the conversation sent again.
 
 ## Reference Links
 

@@ -329,16 +329,23 @@ test("a tool run again with the same arguments, or again under the same call id,
 	]);
 	assert.deepEqual(workSummary(polled, polled.turns[0], workSteps(polled, polled.turns[0], "en-US")).tools.map((each) => each.state), ["done", "failed"]);
 
-	// One call, run twice under its id: the failed try keeps its time and error, the retry its own time and result.
+	// One call, tried three times under its id, then the conversation sent again: each try keeps its own time, error, and result.
+	const sent = [ask, message("assistant", poll()), message("tool", answer("0", "shipped"))];
 	const retried = draw([
 		span({ id: "a", name: "chat", at: 0, took: 10, attributes: llm(1, 1), input: [ask], output: [output("tool_call", poll())] }),
-		span({ id: "t1", name: "execute_tool lookup_order", at: 20, took: 3000, attributes: tool, error: "timeout", input: [message("assistant", poll())], output: [message("tool", answer("0", "no answer"))] }),
-		span({ id: "t2", name: "execute_tool lookup_order", at: 3100, took: 50, attributes: tool, input: [message("assistant", poll())], output: [message("tool", answer("0", "shipped"))] }),
+		span({ id: "t1", name: "execute_tool lookup_order", at: 20, took: 3000, attributes: tool, error: "timeout", input: [message("assistant", poll())] }),
+		span({ id: "t2", name: "execute_tool lookup_order", at: 3100, took: 3000, attributes: tool, error: "timeout", input: [message("assistant", poll())], output: [message("tool", answer("0", "no answer"))] }),
+		span({ id: "t3", name: "execute_tool lookup_order", at: 6200, took: 50, attributes: tool, input: [message("assistant", poll())], output: [message("tool", answer("0", "shipped"))] }),
+		span({ id: "b", name: "chat", at: 6300, took: 10, attributes: llm(1, 1), input: sent, output: [output("stop", text("It shipped."))] }),
 	]);
 	assert.deepEqual(run(retried), [
+		[["3 s"], true, undefined, 0],
 		[["3 s"], true, "no answer", 0],
 		[["50 ms"], false, "shipped", 0],
 	]);
+	// The answer's input sends the call again with the result of the last try, and reads as that try.
+	const again = [...partsOf(byId(retried, "b").repeated), ...partsOf(byId(retried, "b").input)];
+	assert.deepEqual(again.flatMap<unknown>((part) => (part.kind === "call" ? [part.result?.content.text] : part.kind === "result" ? [part.shownWithCall] : [])), ["shipped", true]);
 });
 
 test("a model that sends empty text beside a tool call has no empty bubble on its step", () => {

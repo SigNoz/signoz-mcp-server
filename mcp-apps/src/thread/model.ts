@@ -558,6 +558,8 @@ function linkCalls(cards: Card[]): void {
 	const replays: [CallPart, CallPart][] = [];
 	// Calls a model call made. Each is a row of the turn's work, which has a place for its span's notes.
 	const byModel = new Set<CallPart>();
+	// Calls a tool span has run, drawn on the call or as a row of its own. A call takes one span: a later run under its id, such as a retry, is a run of its own.
+	const spanned = new Set<CallPart>();
 	for (const card of cards) {
 		const asked = partsOf(card.input);
 		const answered = partsOf(card.output);
@@ -573,9 +575,9 @@ function linkCalls(cards: Card[]): void {
 		const ran = only ? recorded.get(callKey(only.id, only.server))?.at(-1) : undefined;
 		// A span with notes of its own is drawn on its call only where the call's row can show them: a call recorded in an agent span or an input has no row.
 		const placed = ran !== undefined && (byModel.has(ran) || (card.warnings.length === 0 && card.unread === 0));
-		// One span to a call: a second run under the same id, such as a retry, keeps its own row, time, and result.
-		if (card.kind === "tool" && placed && only && ran && ran.ran === null && ran.name === only.name && card.repeated.length === 0 && answered.every((part) => part.kind === "result" && part.id === only.id && part.server === only.server)) {
+		if (card.kind === "tool" && placed && only && ran && !spanned.has(ran) && ran.name === only.name && card.repeated.length === 0 && answered.every((part) => part.kind === "result" && part.id === only.id && part.server === only.server)) {
 			card.merged = true;
+			spanned.add(ran);
 			ran.ran = { card: card.index, name: card.name, duration: card.duration, error: card.error, statusMessage: card.statusMessage };
 			// The span may be the only place the arguments were recorded.
 			ran.args ??= only.args;
@@ -610,13 +612,26 @@ function linkCalls(cards: Card[]): void {
 				const key = callKey(part.id, part.server);
 				const nth = met.get(key) ?? 0;
 				met.set(key, nth + 1);
-				const known = card.kind === "tool" ? recorded.get(key)?.at(-1) : recorded.get(key)?.[nth];
-				// A tool span that runs a call another span already ran is its own run, with its own result.
-				if (known && known.name === part.name && !(card.kind === "tool" && known.ran !== null)) {
+				const calls = recorded.get(key);
+				const known = card.kind === "tool" ? calls?.at(-1) : calls?.[nth];
+				const same = known !== undefined && known.name === part.name;
+				if (card.kind === "tool" && calls && same && spanned.has(known)) {
+					// A later run of a call a span already ran. It takes the call's place, so the conversation
+					// sent again after it pairs with this run's result, and the calls after it keep their order.
+					calls[calls.length - 1] = part;
+					current.set(key, part);
+					spanned.add(part);
+				} else if (same) {
 					replays.push([part, known]);
 					current.set(key, known);
+					if (card.kind === "tool") {
+						spanned.add(known);
+					}
 				} else {
 					record(key, part);
+					if (card.kind === "tool") {
+						spanned.add(part);
+					}
 				}
 			} else if (part.kind === "result" && part.id !== "") {
 				answer(part);
