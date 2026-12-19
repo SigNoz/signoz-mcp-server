@@ -128,6 +128,8 @@ test("a tool span with no call drawn before it is a card of its own, its call an
 	// The span is the run: its step counts as done though no call names it.
 	const steps = workSteps(view, view.turns[0], "en-US");
 	assert.deepEqual(workSummary(view, view.turns[0], steps).tools.map((tool) => [tool.name, tool.state]), [["search", "done"]]);
+	// The row is named for the tool, and its facts do not name it again.
+	assert.deepEqual(steps.map((step) => [step.name, step.facts]), [["search", ["5 ms"]]]);
 	// With no result recorded either: the span still ran.
 	const bare = draw([span({ id: "t", name: "execute_tool search", at: 0, took: 5, attributes: { "gen_ai.tool.name": "search" }, input: [message("assistant", call("c1", "search", { q: "x" }))] })]);
 	assert.deepEqual(workSummary(bare, bare.turns[0], workSteps(bare, bare.turns[0], "en-US")).tools.map((tool) => tool.state), ["done"]);
@@ -306,6 +308,46 @@ test("an id used again for the same tool is a new call too, and folded history k
 	assert.deepEqual(folded.map((part) => part.result?.content.text), ["hits", "none"]);
 	const results = [...partsOf(byId(view, "c").repeated), ...partsOf(byId(view, "c").input)].filter((part): part is ResultPart => part.kind === "result");
 	assert.deepEqual(results.map((part) => [part.callName, part.shownWithCall]), [["search", true], ["search", true]]);
+});
+
+test("a tool run again with the same arguments, or again under the same call id, is a run of its own each time", () => {
+	const ask = message("user", text("Check the order until it ships."));
+	const poll = (): Record<string, unknown> => call("0", "lookup_order", { order_id: "o1" });
+	const tool = { "gen_ai.tool.name": "lookup_order" };
+	const run = (view: Thread): unknown[] => workSteps(view, view.turns[0], "en-US").filter((step) => step.kind === "tool").map((step) => [step.facts, step.failed, step.call?.result?.content.text, step.messages.length]);
+
+	// Two model calls ask for the same lookup under the id the runner uses again: the second span is not a copy of the first.
+	const polled = draw([
+		span({ id: "a", name: "chat", at: 0, took: 10, attributes: llm(1, 1), input: [ask], output: [output("tool_call", poll())] }),
+		span({ id: "t1", name: "execute_tool lookup_order", at: 20, took: 30, attributes: tool, input: [message("assistant", poll())], output: [message("tool", answer("0", "pending"))] }),
+		span({ id: "b", name: "chat", at: 60, took: 10, attributes: llm(1, 1), input: [ask, message("assistant", poll()), message("tool", answer("0", "pending"))], output: [output("tool_call", poll())] }),
+		span({ id: "t2", name: "execute_tool lookup_order", at: 80, took: 3000, attributes: tool, error: "timeout", input: [message("assistant", poll())], output: [message("tool", answer("0", "no answer"))] }),
+	]);
+	assert.deepEqual(run(polled), [
+		[["30 ms"], false, "pending", 0],
+		[["3 s"], true, "no answer", 0],
+	]);
+	assert.deepEqual(workSummary(polled, polled.turns[0], workSteps(polled, polled.turns[0], "en-US")).tools.map((each) => each.state), ["done", "failed"]);
+
+	// One call, run twice under its id: the failed try keeps its time and error, the retry its own time and result.
+	const retried = draw([
+		span({ id: "a", name: "chat", at: 0, took: 10, attributes: llm(1, 1), input: [ask], output: [output("tool_call", poll())] }),
+		span({ id: "t1", name: "execute_tool lookup_order", at: 20, took: 3000, attributes: tool, error: "timeout", input: [message("assistant", poll())], output: [message("tool", answer("0", "no answer"))] }),
+		span({ id: "t2", name: "execute_tool lookup_order", at: 3100, took: 50, attributes: tool, input: [message("assistant", poll())], output: [message("tool", answer("0", "shipped"))] }),
+	]);
+	assert.deepEqual(run(retried), [
+		[["3 s"], true, "no answer", 0],
+		[["50 ms"], false, "shipped", 0],
+	]);
+});
+
+test("a model that sends empty text beside a tool call has no empty bubble on its step", () => {
+	const ask = message("user", text("Look it up."));
+	const view = draw([span({ id: "a", name: "chat", at: 0, took: 10, attributes: llm(1, 1), input: [ask], output: [output("tool_call", text(""), call("c1", "search", { q: "x" }))] })]);
+	assert.deepEqual(workSteps(view, view.turns[0], "en-US").map((step) => [step.kind, step.parts.map((part) => part.kind)]), [["model", []], ["tool", []]]);
+	// With nothing else in the output, the step still says the model sent no content.
+	const blank = draw([span({ id: "a", name: "chat", at: 0, took: 10, attributes: llm(1, 1), input: [ask], output: [output("stop", text(""))] })]);
+	assert.deepEqual(workSteps(blank, blank.turns[0], "en-US").map((step) => step.parts.map((part) => part.kind)), [["empty"]]);
 });
 
 test("a user message sent again with a changed system message does not start a turn of its own", () => {
@@ -522,6 +564,10 @@ test("who speaks and where: the user on the right, the agent on the left, a syst
 	const named = draw([span({ id: "a", name: "chat", at: 0, took: 1, attributes: llm(1, 1), input: [{ role: "user", name: "dana", parts: [text("hi")] }], output: [output("stop", text("hello"))] })]);
 	assert.deepEqual(speaker(named.turns[0].prompt[0]), { side: "user", who: "User", name: "dana" });
 	assert.deepEqual(speaker(named.turns[0].answer!.output[0]), { side: "agent", who: "Assistant", name: "" });
+	// A role or a finish reason is the trace's text: one named like a member of every object is shown as sent.
+	const odd = draw([span({ id: "a", name: "chat", at: 0, took: 1, attributes: llm(1, 1), input: [message("toString", text("a")), message("__proto__", text("b"))], output: [output("constructor", text("c"))] })]);
+	const sent = [...odd.cards[0].input, ...odd.cards[0].output];
+	assert.deepEqual(sent.map((each) => [each.label, each.tone]), [["toString", "info"], ["__proto__", "info"], ["Assistant", "info"]]);
 });
 
 test("the work is a timeline: model calls and the tools they called, at their offsets, with the failure in words", () => {

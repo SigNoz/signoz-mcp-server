@@ -131,10 +131,6 @@ function drawCallBody(part: CallPart): HTMLElement[] {
 		const line = el("p", "io-line");
 		line.append(label("Result"), el("span", "inline-result", part.result.content.text || "(empty)"));
 		box.append(line);
-		const cut = cutWords(part.result.content, where.locale);
-		if (cut) {
-			box.append(el("p", "cut-note", cut));
-		}
 	} else if (part.result) {
 		box.append(label("Result"), longText(part.result.content, "result-body"));
 	} else if (part.id !== "") {

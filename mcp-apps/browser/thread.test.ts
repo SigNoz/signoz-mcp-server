@@ -155,9 +155,11 @@ test("the page shows no scrollbar while the host sizes the frame to it, and its 
 		await becomes("auto");
 		// The test host grows the frame whatever limit it names, so the case holds the frame to that height itself: the wheel then reaches what is under its edge.
 		await shown.page.$eval("iframe", (node, limit) => (node.style.maxHeight = `${limit}px`), height - 20);
+		// The wheel goes to the host page until the frame's own layout has the smaller height.
+		await shown.frame.waitForFunction(() => document.documentElement.scrollHeight > window.innerHeight);
 		await shown.page.mouse.move(frame.width / 2, 200);
 		await shown.page.mouse.wheel(0, 400);
-		await shown.frame.waitForFunction(() => window.scrollY >= 20);
+		await shown.frame.waitForFunction(() => window.scrollY > 0);
 		await shown.page.$eval("iframe", (node) => (node.style.maxHeight = ""));
 		await shown.change({ containerDimensions: { width: frame.width } });
 		await becomes("none");

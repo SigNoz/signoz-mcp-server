@@ -22,7 +22,6 @@
 	--thread-done: light-dark(#007a5e, #3cc9a5);
 	/* Where the conversation is cut: the rule under the partial banner and over the line that ends the transcript. */
 	--thread-cut: color-mix(in srgb, var(--color-text-warning) 55%, var(--color-background-primary));
-	--thread-gutter: 28px;
 	--thread-mono: var(--font-mono), ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 

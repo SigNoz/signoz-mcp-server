@@ -380,10 +380,11 @@ function readMessage(raw: unknown, locale?: string): { message: Message; unreadP
 	return {
 		message: {
 			role: raw.role,
-			label: ROLE_LABELS[raw.role] ?? raw.role,
+			// Own keys only: a role or a finish reason is text from the trace, and "constructor" is not a label.
+			label: Object.hasOwn(ROLE_LABELS, raw.role) ? ROLE_LABELS[raw.role] : raw.role,
 			name: asString(raw.name),
 			finishReason,
-			tone: (finishReason && FINISH_TONES[finishReason.toLowerCase()]) || "info",
+			tone: Object.hasOwn(FINISH_TONES, finishReason.toLowerCase()) ? FINISH_TONES[finishReason.toLowerCase()] : "info",
 			closed: raw.role === "system" || raw.role === "developer",
 			parts: read.length === 0 ? [{ kind: "empty" }] : read,
 		},
@@ -484,7 +485,9 @@ function readCards(spans: unknown[], startMillis: number | null, omitted: Json |
 		const rawInput = asArray(raw.formattedInput);
 		const rawOutput = asArray(raw.formattedOutput);
 		const prints = rawInput.map(fingerprint);
-		const repeatedCount = repeatedPrefix(prints, seen);
+		const kind = kindOf(attributes);
+		// A tool span holds its own call, never the conversation again: the same tool run twice with the same arguments is two runs.
+		const repeatedCount = kind === "tool" ? 0 : repeatedPrefix(prints, seen);
 		seen.push([...prints, ...rawOutput.map(fingerprint)]);
 		let unread = 0;
 		const read = (list: unknown[]): Message[] =>
@@ -508,7 +511,7 @@ function readCards(spans: unknown[], startMillis: number | null, omitted: Json |
 			id: raw.span_id,
 			name: asString(raw.name) || "(no name)",
 			service: asString(raw["service.name"]),
-			kind: kindOf(attributes),
+			kind,
 			model: asString(attributes["gen_ai.request.model"]),
 			toolName: asString(attributes["gen_ai.tool.name"]),
 			agentName: asString(attributes["gen_ai.agent.name"]),
@@ -570,7 +573,8 @@ function linkCalls(cards: Card[]): void {
 		const ran = only ? recorded.get(callKey(only.id, only.server))?.at(-1) : undefined;
 		// A span with notes of its own is drawn on its call only where the call's row can show them: a call recorded in an agent span or an input has no row.
 		const placed = ran !== undefined && (byModel.has(ran) || (card.warnings.length === 0 && card.unread === 0));
-		if (card.kind === "tool" && placed && only && ran && ran.name === only.name && card.repeated.length === 0 && answered.every((part) => part.kind === "result" && part.id === only.id && part.server === only.server)) {
+		// One span to a call: a second run under the same id, such as a retry, keeps its own row, time, and result.
+		if (card.kind === "tool" && placed && only && ran && ran.ran === null && ran.name === only.name && card.repeated.length === 0 && answered.every((part) => part.kind === "result" && part.id === only.id && part.server === only.server)) {
 			card.merged = true;
 			ran.ran = { card: card.index, name: card.name, duration: card.duration, error: card.error, statusMessage: card.statusMessage };
 			// The span may be the only place the arguments were recorded.
@@ -607,7 +611,8 @@ function linkCalls(cards: Card[]): void {
 				const nth = met.get(key) ?? 0;
 				met.set(key, nth + 1);
 				const known = card.kind === "tool" ? recorded.get(key)?.at(-1) : recorded.get(key)?.[nth];
-				if (known && known.name === part.name) {
+				// A tool span that runs a call another span already ran is its own run, with its own result.
+				if (known && known.name === part.name && !(card.kind === "tool" && known.ran !== null)) {
 					replays.push([part, known]);
 					current.set(key, known);
 				} else {
@@ -1131,8 +1136,11 @@ export function workSteps(thread: Thread, turn: Turn, locale?: string): Step[] {
 			const outputParts = card.output.flatMap((message) => message.parts);
 			// A step cut short or filtered says so on its row, as a reply does under its bubble.
 			const stopped = card.output.flatMap((message) => finishWarning(message) ?? []);
-			steps.push({ ...base, kind: "model", facts: [...cardFacts(card, locale), ...finishFacts(card)], parts: outputParts.filter((part) => part.kind !== "call"), context: contextOf(card, locale), notes: [...base.notes, ...stopped] });
-			steps.push(...outputParts.filter((part): part is CallPart => part.kind === "call").map((part) => stepOfCall(thread, part, from, locale)));
+			const calls = outputParts.filter((part): part is CallPart => part.kind === "call");
+			// A model that calls a tool often sends an empty text beside the call: that is not "no content".
+			const said = outputParts.filter((part) => part.kind !== "call" && !(part.kind === "empty" && calls.length > 0));
+			steps.push({ ...base, kind: "model", facts: [...cardFacts(card, locale), ...finishFacts(card)], parts: said, context: contextOf(card, locale), notes: [...base.notes, ...stopped] });
+			steps.push(...calls.map((part) => stepOfCall(thread, part, from, locale)));
 			continue;
 		}
 		if (card.kind === "tool") {
@@ -1140,7 +1148,9 @@ export function workSteps(thread: Thread, turn: Turn, locale?: string): Step[] {
 			const call = calls.length === 1 ? calls[0] : null;
 			const messages = [...card.repeated, ...card.input, ...card.output].filter((message) => !(call && message.parts.every((part) => part === call || (part.kind === "result" && part.shownWithCall))));
 			const name = card.toolName || call?.name || card.name;
-			steps.push({ ...base, kind: "tool", name, facts: [...(call?.server ? ["server tool"] : []), ...spanFacts(card.name, name), ...cardFacts(card, locale)], call, messages });
+			// The row is named for the tool, so its facts do not open with the tool's name again.
+			const facts = cardFacts(card, locale);
+			steps.push({ ...base, kind: "tool", name, facts: [...(call?.server ? ["server tool"] : []), ...spanFacts(card.name, name), ...(facts[0] === name ? facts.slice(1) : facts)], call, messages });
 			continue;
 		}
 		steps.push({ ...base, kind: card.kind === "agent" ? "agent" : "span", facts: cardFacts(card, locale), messages: [...card.repeated, ...card.input, ...card.output] });

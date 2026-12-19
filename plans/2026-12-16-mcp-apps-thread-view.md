@@ -441,6 +441,33 @@ tinted rounded box, a thick left stripe, a coloured bold title.
   at two fifths of the width, so a long label cannot squeeze the lines to nothing, and the dot
   has an edge in forced-colours mode, where its fill is painted as the page.
 
+### 2026-12-19 — a second reviewer, Gemini Neon
+
+The owner asked for a review from a second lab. Gemini Neon read the whole PR diff and found
+eight things the earlier rounds had not; each was reproduced against the model before it was
+changed.
+
+- A tool run again with the same arguments was read as the conversation sent again, so its span
+  was folded away and drawn as a broken extra row, with three marks for two calls. A tool span
+  now never counts as a replay (`readCards`).
+- A tool run again under the same call id, such as a retry, was drawn onto the first run's
+  call: the retry's time with the failed try's result. One span now goes to a call, and a later
+  run keeps its own row, time, and result (`linkCalls`).
+- A role or a finish reason named like a member of every object ("toString", "constructor",
+  "__proto__") was looked up on a plain object and drew a function's source as its label. Both
+  lookups take own keys only.
+- A tool row not drawn on a call said the tool's name twice ("lookup_order lookup_order · 80
+  ms"), which the PR's own no-messages screenshot showed.
+- A model that sends an empty text beside a tool call drew a "No content" bubble over the call.
+  An empty part beside a call is dropped; alone, it still says the model sent nothing.
+- The scrollbar browser case could send its wheel before the frame had the smaller height, so
+  the host page scrolled and the case timed out. It now waits for the frame to be scrollable.
+- The captured fixture's text copy of the result had the old `webUrl`; the unused
+  `--thread-gutter` and a cut note no server-cut value can reach are deleted.
+- Declined: trimming the second half of the browser case on work that starts closed, which
+  repeats a check two other cases make. It costs one draw and is not from this change.
+- Tests: three model cases and two extended ones; all five fail on the model before the fixes.
+
 ## Reference Links
 
 - SigNoz/signoz at `9a3653e19e7acd6c6ed9a2281560e078f86a2ea7` (v0.154.0, `SIGNOZ_SPEC_REF`):
