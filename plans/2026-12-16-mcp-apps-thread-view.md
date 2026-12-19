@@ -410,9 +410,10 @@ and asked for two changes to the strip on top and about a flicker on every toggl
   frames: the recording was a one-off.
 - Review, GPT 6.3 Astra on xhigh: the observer watched the content box, so safe-area padding
   alone could push the page past the host's limit with no scrollbar (fixed, with the padding
-  step in the browser case); a browser without `ResizeObserver` stopped at that line before the
-  handshake (now skipped there, untested: such a browser cannot report its size to the host
-  either); and the case now checks that the page's overflow stays scrollable. Left as it is:
+  step in the browser case, and the rule is also applied on each host context, for a browser
+  whose observer ignores the border box); and the case now holds its frame to the limit and
+  checks that the wheel scrolls the page under it. A browser without `ResizeObserver` draws
+  nothing, as before this change: the library's own size reporting needs it. Left as it is:
   just under the limit a scrollbar can stay after a row closes, because the narrower page is
   taller; it held on the commit before too and does not flip back and forth.
 

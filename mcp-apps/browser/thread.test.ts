@@ -142,8 +142,6 @@ test("the page shows no scrollbar while the host sizes the frame to it, and its 
 		assert.equal(await bar(), "none", label);
 		await shown.frame.click("details.pill > summary");
 		await becomes("auto");
-		// The page still scrolls: the rule hides a scrollbar, never what is under the frame's edge.
-		assert.equal(await shown.frame.evaluate(() => getComputedStyle(document.documentElement).overflowY), "visible", label);
 		await shown.frame.click("details.pill > summary");
 		await becomes("none");
 		// Safe-area insets pad the page past the limit without changing what it holds.
@@ -155,6 +153,12 @@ test("the page shows no scrollbar while the host sizes the frame to it, and its 
 		// A fixed height under the page scrolls; a host that names no height does not.
 		await shown.change({ containerDimensions: { width: frame.width, height: height - 20 } });
 		await becomes("auto");
+		// The test host grows the frame whatever limit it names, so the case holds the frame to that height itself: the wheel then reaches what is under its edge.
+		await shown.page.$eval("iframe", (node, limit) => (node.style.maxHeight = `${limit}px`), height - 20);
+		await shown.page.mouse.move(frame.width / 2, 200);
+		await shown.page.mouse.wheel(0, 400);
+		await shown.frame.waitForFunction(() => window.scrollY >= 20);
+		await shown.page.$eval("iframe", (node) => (node.style.maxHeight = ""));
 		await shown.change({ containerDimensions: { width: frame.width } });
 		await becomes("none");
 		await settle(shown, label);

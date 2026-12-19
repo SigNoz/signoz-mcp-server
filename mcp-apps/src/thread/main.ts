@@ -660,10 +660,8 @@ function fitScrollbar(): void {
 	const height = Math.ceil(root.getBoundingClientRect().height);
 	document.documentElement.classList.toggle("scrolls", tallest !== null && height > tallest);
 }
-// The border box: the host's safe-area insets change the padding alone. A browser without the observer keeps what the host's limit last decided.
-if (typeof ResizeObserver !== "undefined") {
-	new ResizeObserver(fitScrollbar).observe(root, { box: "border-box" });
-}
+// The border box: the host's safe-area insets change the padding alone.
+new ResizeObserver(fitScrollbar).observe(root, { box: "border-box" });
 
 /** What the host last sent of the things the page is drawn with. */
 let painted = "";
@@ -694,8 +692,9 @@ function applyHostContext(context: McpUiHostContext | undefined): boolean {
 	if (context.containerDimensions) {
 		const size = context.containerDimensions;
 		tallest = "height" in size ? size.height : (size.maxHeight ?? null);
-		fitScrollbar();
 	}
+	// Here too, not only from the observer: the padding or the limit may have just changed.
+	fitScrollbar();
 	// The theme and styles are CSS and need no redraw; text in the locale does.
 	const now = JSON.stringify(where);
 	const changed = now !== painted;
