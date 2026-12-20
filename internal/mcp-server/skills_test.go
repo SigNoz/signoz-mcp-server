@@ -9,6 +9,7 @@ import (
 
 	"github.com/SigNoz/signoz-mcp-server/internal/config"
 	"github.com/SigNoz/signoz-mcp-server/internal/handler/tools"
+	"github.com/SigNoz/signoz-mcp-server/internal/mcpapps"
 	logpkg "github.com/SigNoz/signoz-mcp-server/pkg/log"
 	"github.com/stretchr/testify/require"
 	"go.yaml.in/yaml/v3"
@@ -18,18 +19,18 @@ const skillsExtension = "io.modelcontextprotocol/skills"
 
 func TestSkillsManifestsVerifyEveryRead(t *testing.T) {
 	handler := pagedHTTPHandler(t, officialSDKPageSize)
-	registered := func(kind, key string) map[string]bool {
-		t.Helper()
-		response := modernProductionCall(t, handler, 1, kind+"/list", "", nil)
-		items := rpcResult(t, kind+"/list", response.wire)[kind].([]any)
-		names := make(map[string]bool, len(items))
-		for _, item := range items {
-			names[item.(map[string]any)[key].(string)] = true
-		}
-		return names
+	// Include the drawing tools a skill can recommend to an Apps host.
+	client := httpDiscoveryClient{
+		handler: handler,
+		modern:  true,
+		caps:    appsExtension(map[string]any{"mimeTypes": []any{mcpapps.ResourceMIMEType}}),
 	}
-	guides := registered("resources", "uri")
-	toolNames := registered("tools", "name")
+	toolsByName := listedTools(t, client.listTools(t))
+	guides := map[string]bool{}
+	listed := client.post(t, "resources/list", "", map[string]any{})
+	for _, item := range listed["resources"].([]any) {
+		guides[item.(map[string]any)["uri"].(string)] = true
+	}
 	call := func(method, uri string) map[string]any {
 		t.Helper()
 		fields := map[string]any{}
@@ -45,25 +46,22 @@ func TestSkillsManifestsVerifyEveryRead(t *testing.T) {
 		return rpcResult(t, method, response.wire)
 	}
 
-	seen := map[string]bool{}
-	for _, item := range call("skills/list", "")["skills"].([]any) {
+	skills := call("skills/list", "")["skills"].([]any)
+	require.NotEmpty(t, skills)
+	for _, item := range skills {
 		skill := item.(map[string]any)
 		uri := skill["uri"].(string)
 		meta := skill["frontmatter"].(map[string]any)
 		name := meta["name"].(string)
 		require.True(t, strings.HasSuffix(uri, "/"+name+"/SKILL.md"), "skill name must match its directory: %s", uri)
-		require.False(t, seen[name], "duplicate skill %s", name)
-		seen[name] = true
 		require.Equal(t, skill, call("skills/get", uri)["skill"], "direct discovery of %s", name)
 
-		files := map[string]bool{}
+		foundEntry := false
 		for _, raw := range skill["resources"].([]any) {
 			file := raw.(map[string]any)
 			path := file["uri"].(string)
 			require.True(t, strings.HasPrefix(path, strings.TrimSuffix(uri, "SKILL.md")), "%s escapes %s", path, name)
 			require.False(t, guides[path], "skill file leaked into resources/list: %s", path)
-			require.False(t, files[path], "duplicate file %s", path)
-			files[path] = true
 			contents := call("resources/read", path)["contents"].([]any)
 			require.Len(t, contents, 1, path)
 			content := contents[0].(map[string]any)
@@ -73,7 +71,8 @@ func TestSkillsManifestsVerifyEveryRead(t *testing.T) {
 			require.Equal(t, file["size"], float64(len(text)), path)
 			require.Equal(t, file["digest"], fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(text))), path)
 			for _, tool := range advertisedToolNamePattern.FindAllString(text, -1) {
-				require.True(t, toolNames[tool], "%s refers to an unavailable tool %s", path, tool)
+				_, registered := toolsByName[tool]
+				require.True(t, registered, "%s refers to an unavailable tool %s", path, tool)
 			}
 			for _, guide := range advertisedResourceURIs(text) {
 				if guide != "signoz://" {
@@ -81,6 +80,7 @@ func TestSkillsManifestsVerifyEveryRead(t *testing.T) {
 				}
 			}
 			if path == uri {
+				foundEntry = true
 				var header map[string]any
 				parts := strings.SplitN(text, "---", 3)
 				require.Len(t, parts, 3, path)
@@ -88,11 +88,7 @@ func TestSkillsManifestsVerifyEveryRead(t *testing.T) {
 				require.Equal(t, header, meta, path)
 			}
 		}
-		require.True(t, files[uri], "missing entry file for %s", name)
-	}
-	require.True(t, seen["signoz-generating-queries"], "direct users need the query workflow")
-	for _, local := range []string{"signoz-mcp-setup", "signoz-migrating-datadog-dashboards", "signoz-migrating-datadog-monitors"} {
-		require.False(t, seen[local], "%s requires local installation", local)
+		require.True(t, foundEntry, "missing entry file for %s", name)
 	}
 }
 

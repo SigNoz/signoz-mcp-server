@@ -31,6 +31,11 @@ offline. Per-skill revisions let unchanged skills retain their identity. Polling
 for skill updates would add a second rollout mechanism. The server cannot
 reliably infer a plugin installation from client metadata.
 
+Skill file URIs are stable within one revision. This exception to RES-3
+prevents replicas in a rolling deployment from returning different bytes for
+the same URI. A host may ask for approval again or reset per-skill preferences
+when a file changes. The ordinary resource URIs stay stable.
+
 ### 2026-12-20 — Keep the Desktop bundle installable
 
 The MCPB packager rejects the repository manifest's top-level `resources` inventory.
@@ -52,7 +57,9 @@ boolean setting that passes the same preference as the environment variable.
   `actionlint` and built and inspected the Desktop bundle twice.
 - Tested discovery, lookups and reads on stdio and HTTP with MCP 2025-11-25
   and 2026-07-28. Checked the tool and guide references against the actual
-  server listings. An independent JSON Schema and YAML check covered 73
+  server listings. A temporary workflow mentioning an Apps-only tool verified
+  the full listing, and an unknown tool still failed validation.
+  An independent JSON Schema and YAML check covered 73
   requests and verified all 34 skill files against the MCP Skills beta schema.
 - Compared the December 9 and December 14 snapshots. Ten workflows retained
   their URIs. Both builds rejected stale reads for all three changed workflows.
@@ -76,7 +83,9 @@ The server embeds 13 workflows and their references from
 Release preparation refreshes the pin or accepts a full commit for rollback.
 HTTP clients can disable skills per request. Operators and Desktop users can
 turn them off for the process. The plugin and its connection settings stay
-unchanged. No companion change in SigNoz/agent-skills is required.
+unchanged. Setup and full Datadog migration hand-offs in the portable skills
+still require the plugin. The README describes when to install it. This
+additive change requires no companion tool contract update in SigNoz/agent-skills.
 
 Implementation and local verification are complete. The plan stays open until
 there is a pull request to link before review.

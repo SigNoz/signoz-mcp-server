@@ -10,7 +10,7 @@ A Model Context Protocol (MCP) server that provides seamless access to SigNoz ob
 
 **[📊 Observability MCP Open Benchmark](https://signoz.io/observability-mcp-benchmark)**: an open benchmark that compares observability MCP servers, including this one, on questions about incidents in the OpenTelemetry Demo. The questions, grading, and per-run evidence are in [SigNoz/observability-mcp-bench](https://github.com/SigNoz/observability-mcp-bench).
 
-**[🧩 SigNoz plugin](https://signoz.io/docs/ai/agent-skills/#install-the-plugin)**: the MCP server works best with it. One install registers this server and adds the SigNoz Agent Skills to your coding agent.
+Compatible clients can load [skills over MCP](#skills-over-mcp) as soon as you connect. The [🧩 SigNoz plugin](https://signoz.io/docs/ai/agent-skills/#install-the-plugin) registers the server and installs the full set of skills locally, including connection setup and Datadog migrations.
 
 ## What Can You Do With It?
 
@@ -450,8 +450,9 @@ Some clients and organization settings restrict remote skills.
 
 The server includes the query, dashboard, alert, saved view, documentation,
 telemetry cost, observability setup and Datadog query translation workflows.
-MCP connection setup and the two Datadog migrations that run local scripts
-remain in the plugin.
+If a workflow refers you to `signoz-mcp-setup` or to a full Datadog
+dashboard or monitor migration, [install the plugin](https://signoz.io/docs/ai/agent-skills/#install-the-plugin)
+for those skills. Setup runs before connection, and both migrations use local scripts.
 
 If you have the plugin too, your client may show both copies or choose the
 installed one. To turn off the server's copy, use one of these settings.

@@ -326,7 +326,9 @@ revision derived from the skill's sorted relative paths and content digests.
 Changing a reference changes the whole skill's revision and leaves other
 skills' URIs alone. During a rolling update a replica with another revision
 returns invalid params (`-32602`). A client can refresh the listing to obtain
-the current files and approve changed content.
+the current files. This exception to RES-3 keeps each advertised revision
+immutable. A host that keys approvals or preferences by URI may ask for
+approval again or reset a preference when the skill changes.
 
 `MCP_SKILLS_ENABLED=false` skips registration. For authenticated HTTP POSTs,
 `X-SigNoz-MCP-Skills: off` or `?skills=false` suppresses the capability and

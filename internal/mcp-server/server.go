@@ -534,7 +534,7 @@ func (m *MCPServer) newSDKServerWithPageSize(pageSize int) *mcp.Server {
 		},
 	})
 	var catalog *skills.Catalog
-	if m.config == nil || !m.config.SkillsDisabled {
+	if !m.config.SkillsDisabled {
 		var err error
 		catalog, err = skills.Embedded()
 		if err != nil {
