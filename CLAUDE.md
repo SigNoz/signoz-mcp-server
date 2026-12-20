@@ -20,6 +20,9 @@ contracts.
 - `make docs-index`: rebuild the embedded docs corpus in `internal/docs/assets/`. Pages whose
   ETag in `https://signoz.io/docs/manifest.json` matches the committed copy are reused, not
   downloaded. Diff the manifest and commit both files.
+- `make skills-update`: refresh the portable workflows from SigNoz/agent-skills. Review and
+  commit `.versions/agent-skills` and `internal/skills/assets/` together. Edit skill content
+  upstream. [RELEASE.md](RELEASE.md#skills) covers reproducing a pin and rolling it back.
 - `make gen`: regenerate everything derived from the pinned SigNoz spec (`SIGNOZ_SPEC_REF`): the
   API client in `internal/apiclient/` from `skaff.yml`, the dashboard input schemas in
   `internal/handler/tools/schemas/`, and the `pkg/*/examples.generated.md` files behind the

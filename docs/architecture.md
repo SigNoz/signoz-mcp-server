@@ -301,6 +301,40 @@ produce a WARN log and the same fallback. Upstream 401/403 responses propagate
 as coded errors before the resource request, so link discovery cannot fail after
 a dashboard mutation has already committed.
 
+## MCP Skills
+
+The server implements the [MCP Skills extension](https://github.com/modelcontextprotocol/ext-skills/blob/main/specification/beta/skills.mdx)
+over stdio and stateless HTTP. The release process [pins and packages the skills](../RELEASE.md#skills).
+The binary embeds the Markdown tree. At startup `internal/skills` parses each
+`SKILL.md` frontmatter block, checks file types and extension limits, and builds
+one read-only catalog. The release checks reject a broken snapshot. If a local
+build has invalid assets, startup logs an error and keeps the other MCP features
+available without advertising skills. No skill request contacts GitHub or SigNoz.
+
+Both `initialize` and `server/discover` advertise
+`capabilities.extensions["io.modelcontextprotocol/skills"] = {}` even when
+the client has yet to declare support. The SDK handles authentication context,
+wire framing and protocol validation. Its custom methods `skills/list` and
+`skills/get` return the same entries, including complete frontmatter, byte
+lengths and SHA-256 digests. The catalog fits in one response. The server
+does not advertise optional directory reads.
+
+An SDK receiving middleware resolves `resources/read` against the exact file
+URIs in those manifests. Skill files stay out of `resources/list`.
+`skill://signoz/<revision>/<name>/SKILL.md` and its supporting files share a
+revision derived from the skill's sorted relative paths and content digests.
+Changing a reference changes the whole skill's revision and leaves other
+skills' URIs alone. During a rolling update a replica with another revision
+returns invalid params (`-32602`). A client can refresh the listing to obtain
+the current files and approve changed content.
+
+`MCP_SKILLS_ENABLED=false` skips registration. For authenticated HTTP POSTs,
+`X-SigNoz-MCP-Skills: off` or `?skills=false` suppresses the capability and
+prevents listing, lookup and file reads on that request. A disable wins over
+an enable. The preference never enters the tenant cache. Discovery, manifests
+and skill reads use private, zero-TTL responses. The server does not try to
+identify plugin installations from the caller's name.
+
 ## MCP Apps views
 
 The server implements the [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview)

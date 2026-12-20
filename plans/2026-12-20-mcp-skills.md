@@ -1,0 +1,82 @@
+# Plan: Ship SigNoz skills over MCP
+
+Status: In Progress
+Issue:
+PR:
+
+## Context
+
+People connecting directly to SigNoz Cloud should get the same workflows maintained in SigNoz/agent-skills without installing or updating a plugin. The client does not report installed plugins. In a local Claude Code study with both catalogs available, all 54 natural skill activations used the plugin. Shipping newer instructions on the server cannot determine which copy a client chooses.
+
+## Approach
+
+Prepare a reviewable snapshot during release preparation, following the SigNoz assistant's commit pin. Embed the portable workflows and supporting files in the Go binary. Provide native MCP Skills discovery, exact manifest lookup and lazy reads behind normal transport authentication. Keep unrelated catalogs and tools unchanged. Provide explicit per-request HTTP and process opt-outs. Leave the plugin alone.
+
+## Files to Modify
+
+- `internal/skills/`, `.versions/agent-skills`, the update script, Makefile and pre-release workflow for the snapshot
+- `internal/mcp-server/`, `internal/config/` and `pkg/otel/` for registration, preferences, telemetry and wire tests
+- README, manifest, release instructions and architecture docs for users and maintainers
+
+## Key Decisions
+
+### 2026-12-20 — Pin skills at release time
+
+Record the exact source commit and ship the portable subset with its references.
+Keep connection setup and the two migrations with local scripts in the plugin.
+Review new workflows before adding them.
+
+Hosted clients receive updates on deployment. Builds use the reviewed snapshot
+offline. Per-skill revisions let unchanged skills retain their identity. Polling
+for skill updates would add a second rollout mechanism. The server cannot
+reliably infer a plugin installation from client metadata.
+
+### 2026-12-20 — Keep the Desktop bundle installable
+
+The MCPB packager rejects the repository manifest's top-level `resources` inventory.
+Keep it for the contract checks and omit it from the packaged manifest. Desktop
+can discover the resources over MCP. Pin the packager and include a default-on
+boolean setting that passes the same preference as the environment variable.
+
+## Reference Links
+
+- [MCP Skills extension](https://github.com/modelcontextprotocol/ext-skills/blob/1556add740cef9fb4322ee084f6ecaa4574fdece/specification/beta/skills.mdx)
+- [SigNoz agent skills](https://github.com/SigNoz/agent-skills)
+- [MCP authoring and compatibility](../docs/mcp-best-practices.md)
+
+## Verification
+
+- `make skills-update` reproduced the pinned snapshot byte for byte after a
+  rollback. Fixtures with a changed packager, a script, a symlink or a missing
+  reference failed before replacing the snapshot. Verified the workflow with
+  `actionlint` and built and inspected the Desktop bundle twice.
+- Tested discovery, lookups and reads on stdio and HTTP with MCP 2025-11-25
+  and 2026-07-28. Checked the tool and guide references against the actual
+  server listings. An independent JSON Schema and YAML check covered 73
+  requests and verified all 34 skill files against the MCP Skills beta schema.
+- Compared the December 9 and December 14 snapshots. Ten workflows retained
+  their URIs. Both builds rejected stale reads for all three changed workflows.
+  With skills disabled, the five discovery results matched the base build.
+- Sent 400 mixed requests to local HTTP binaries with concurrent clients.
+  Opt-outs stayed local to each request, and an explicit opt-in could not
+  override a process-wide disable.
+- `make ci` passed on a clean copy of the staged tree with Go 1.26.11,
+  including race tests, guardrails, Inspector, 12 conformance scenarios and 21
+  browser tests. This excluded an unrelated untracked local command.
+- The available Claude Code Team session limited the EVL-1 comparison.
+  It received the extension declaration but did not request `skills/list`
+  with either Sonnet 5.5 or Opus 5.5 at medium effort. The earlier activation
+  study used a separate 16-skill fixture. Existing tool descriptions and
+  server instructions did not change.
+
+## Outcome
+
+The server embeds 13 workflows and their references from
+[`80fe071e`](https://github.com/SigNoz/agent-skills/commit/80fe071e608924889f033451aa8c0bf3ef5ccdda).
+Release preparation refreshes the pin or accepts a full commit for rollback.
+HTTP clients can disable skills per request. Operators and Desktop users can
+turn them off for the process. The plugin and its connection settings stay
+unchanged. No companion change in SigNoz/agent-skills is required.
+
+Implementation and local verification are complete. The plan stays open until
+there is a pull request to link before review.

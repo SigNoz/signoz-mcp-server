@@ -47,6 +47,7 @@ type Config struct {
 
 	DocsRefreshInterval time.Duration
 	DocsRefreshDisabled bool
+	SkillsDisabled      bool
 
 	// MaxRequestBytes caps the size of an inbound MCP HTTP request body.
 	MaxRequestBytes int
@@ -81,6 +82,7 @@ const (
 	DocsFullRefreshIntervalEnv = "SIGNOZ_DOCS_FULL_REFRESH_INTERVAL"
 
 	MaxRequestBytesEnv = "MCP_MAX_REQUEST_BYTES"
+	SkillsEnabledEnv   = "MCP_SKILLS_ENABLED"
 
 	OpenAIAppsChallengeTokenEnv = "OPENAI_APPS_CHALLENGE_TOKEN"
 
@@ -105,6 +107,10 @@ func LoadConfig() (*Config, error) {
 	accessTTLMinutes := getEnvInt(OAuthAccessTTLMinutes, defaultAccessTTLMinutes)
 	refreshTTLMinutes := getEnvInt(OAuthRefreshTTLMinutes, defaultRefreshTTLMinutes)
 	authCodeTTLSeconds := getEnvInt(OAuthAuthCodeTTLSeconds, defaultAuthCodeTTLSeconds)
+	skillsEnabled, err := strconv.ParseBool(getEnv(SkillsEnabledEnv, "true"))
+	if err != nil {
+		return nil, fmt.Errorf("%s must be true or false", SkillsEnabledEnv)
+	}
 	docsRefreshInterval, docsRefreshDisabled := getEnvRefreshInterval(DocsRefreshIntervalEnv, defaultDocsRefreshInterval)
 	if strings.TrimSpace(os.Getenv(DocsFullRefreshIntervalEnv)) != "" {
 		log.Printf("WARN: %s is deprecated and only applies when %s is off", DocsFullRefreshIntervalEnv, DocsRefreshIntervalEnv)
@@ -156,6 +162,7 @@ func LoadConfig() (*Config, error) {
 		Feedback:             analytics.FeedbackConfigFromEnv(getEnv(SegmentKeyEnv, "")),
 		DocsRefreshInterval:  docsRefreshInterval,
 		DocsRefreshDisabled:  docsRefreshDisabled,
+		SkillsDisabled:       !skillsEnabled,
 		MaxRequestBytes:      getEnvInt(MaxRequestBytesEnv, defaultMaxRequestBytes),
 
 		OpenAIAppsChallengeToken: getEnv(OpenAIAppsChallengeTokenEnv, ""),

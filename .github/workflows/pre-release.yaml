@@ -12,6 +12,10 @@ on:
         description: "Version to prepare (semver without leading 'v'), e.g. 0.1.3 or 0.1.3-rc.0"
         required: true
         type: string
+      agent_skills_ref:
+        description: "SigNoz/agent-skills full commit SHA for a specific snapshot or rollback. Defaults to main."
+        required: false
+        type: string
 
 permissions:
   contents: write
@@ -203,12 +207,19 @@ jobs:
             echo "$LINK" >> CHANGELOG.md
           fi
 
-      - name: set up Go for the docs corpus
+      - name: set up Go for embedded assets
         uses: actions/setup-go@v6
-        continue-on-error: true
         with:
           go-version-file: go.mod
           cache-dependency-path: go.sum
+
+      - name: refresh and verify the embedded skills
+        id: skills
+        env:
+          AGENT_SKILLS_REF: ${{ inputs.agent_skills_ref || 'main' }}
+        run: |
+          make skills-update
+          echo "sha=$(cat .versions/agent-skills)" >> "$GITHUB_OUTPUT"
 
       - name: refresh the embedded docs corpus
         run: bash .github/scripts/refresh-release-docs.sh
@@ -238,6 +249,7 @@ jobs:
             - `server.json` version → `${{ steps.version.outputs.version }}`
             - `CHANGELOG.md` — adds `[${{ steps.version.outputs.version }}]` entry generated from commit history
             - Embedded docs corpus and manifest when the refreshed snapshot passes verification
+            - Portable MCP skills from [SigNoz/agent-skills](https://github.com/SigNoz/agent-skills/commit/${{ steps.skills.outputs.sha }}) pinned in `.versions/agent-skills`
 
             Merge this PR **before** creating the GitHub release so the tag lands on the bumped commit and artifacts carry the correct version.
           labels: automated

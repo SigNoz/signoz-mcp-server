@@ -20,7 +20,8 @@
       "env": {
         "SIGNOZ_URL": "${user_config.signoz_url}",
         "SIGNOZ_API_KEY": "${user_config.signoz_api_key}",
-        "LOG_LEVEL": "${user_config.log_level}"
+        "LOG_LEVEL": "${user_config.log_level}",
+        "MCP_SKILLS_ENABLED": "${user_config.skills_enabled}"
       }
     }
   },
@@ -415,6 +416,13 @@
       "description": "API key for accessing SigNoz API",
       "required": true,
       "sensitive": true
+    },
+    "skills_enabled": {
+      "type": "boolean",
+      "title": "Offer SigNoz skills",
+      "description": "Include SigNoz workflows over MCP. Turn this off to use only locally installed skills.",
+      "default": true,
+      "required": false
     },
     "log_level": {
       "type": "string",
