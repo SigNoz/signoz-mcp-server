@@ -1,8 +1,8 @@
 # Plan: Ship SigNoz skills over MCP
 
-Status: In Progress
+Status: Done
 Issue:
-PR:
+PR: https://github.com/SigNoz/signoz-mcp-server/pull/532
 
 ## Context
 
@@ -54,7 +54,8 @@ boolean setting that passes the same preference as the environment variable.
 - `make skills-update` reproduced the pinned snapshot byte for byte after a
   rollback. Fixtures with a changed packager, a script, a symlink or a missing
   reference failed before replacing the snapshot. Verified the workflow with
-  `actionlint` and built and inspected the Desktop bundle twice.
+  `actionlint`. Anthropic's MCPB configuration library and the extracted macOS
+  binary verified the default on upgrade, explicit enable and explicit disable.
 - Tested discovery, lookups and reads on stdio and HTTP with MCP 2025-11-25
   and 2026-07-28. Checked the tool and guide references against the actual
   server listings. A temporary workflow mentioning an Apps-only tool verified
@@ -69,7 +70,8 @@ boolean setting that passes the same preference as the environment variable.
   override a process-wide disable.
 - `make ci` passed on a clean copy of the staged tree with Go 1.26.11,
   including race tests, guardrails, Inspector, 12 conformance scenarios and 21
-  browser tests. This excluded an unrelated untracked local command.
+  browser tests. An intermittent chart timeout reproduced on the base branch.
+  The final run passed with Node 24 and Chrome for Testing.
 - The available Claude Code Team session limited the EVL-1 comparison.
   It received the extension declaration but did not request `skills/list`
   with either Sonnet 5.5 or Opus 5.5 at medium effort. The earlier activation
@@ -87,5 +89,5 @@ unchanged. Setup and full Datadog migration hand-offs in the portable skills
 still require the plugin. The README describes when to install it. This
 additive change requires no companion tool contract update in SigNoz/agent-skills.
 
-Implementation and local verification are complete. The plan stays open until
-there is a pull request to link before review.
+Two rounds of independent review approved the final implementation. The
+release check now sees the full tool list, including Apps-only tools.
