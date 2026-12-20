@@ -92,19 +92,18 @@ Read both MCP resources by URI using your client's resource-read mechanism:
    and `signoz://view/examples` using your client's resource-read mechanism
    before composing any payload. Do not skip this step even if you think
    you know the schema.
-3. **Build the query using `signoz-generating-queries`, mandatory.** Use
-   the `Skill` tool to invoke `signoz-generating-queries`. The sub-skill
-   handles field discovery, type checking, and live-data validation in one
-   pass; adapting an example payload from `signoz://view/examples` or
-   running a bare `signoz_search_traces` call skips the field-type
-   checks and service-name resolution that catch a bad filter before it
-   is saved. Skipping it means a malformed filter becomes a saved view that
-   needs a second update to repair.
-   For a `meter` view, tell `signoz-generating-queries` it's a **Cost Meter**
-   query (`source=meter`) so discovery hits the meter store, not the default one.
-   Retain the exact `queries` array from its successful
-   `signoz_execute_builder_query` validation call and copy
-   `query.compositeQuery.queries` unchanged into `spec.queries`. Leave the
+3. **Build and validate the query.** Load `signoz-generating-queries` through
+   your client's skill interface and follow its instructions. If you cannot
+   load it, stop before saving and tell the user which skill is unavailable.
+   Use the workflow to discover fields, check types and validate against
+   live data. For a `meter` view, use `source=meter` during discovery and
+   validation and set `signal:"metrics"` and `source:"meter"` in the builder spec.
+
+   Before saving a builder query, run `signoz_execute_builder_query` with
+   the final query, including its intended limits and ordering, unless that
+   exact query already succeeded in this turn. A simplified search cannot
+   validate the full query. Stop if validation fails. Copy the successful
+   call's `query.compositeQuery.queries` unchanged into `spec.queries`. Leave the
    rest of the execution envelope out of the saved spec (`schemaVersion`,
    `start`, `end`, its `requestType`, `formatOptions`, `variables`), and do
    not nest a `query` or `compositeQuery` object in it.
@@ -163,8 +162,8 @@ Read both MCP resources by URI using your client's resource-read mechanism:
      envelope over a short recent window. The builder probes above do not
      apply to it.
 
-   Required even if Step 3 ran cleanly: the sub-skill validates the
-   query *it* authored, not whatever you persist after edits or lifts.
+   If you edited a builder query after Step 3, validate it again before
+   this sample fetch. Always probe the exact filter you will save.
    Empty → save anyway / revise / abort. Autonomous mode without
    authorization to persist empty views: abort and escalate.
 6. **Preview before writing; this step is not optional.** Before calling
@@ -227,14 +226,13 @@ renaming a view means changing `spec.displayName`. The flow:
    MCP server strips them for you, but omitting them up front makes the
    diff readable.
 3. **If the update changes `spec.queries`** (new filter, different panel
-   type, different aggregation), invoke `signoz-generating-queries` to
-   build and validate the new query before proceeding. Do not hand-edit
+   type, different aggregation), follow Step 3 of Create to load
+   `signoz-generating-queries` and validate the new query. Do not hand-edit
    `spec.queries` from the user's description; the same Step 4 signal
    rule applies (including the `meter` case: `signal:"metrics"` +
    `source:"meter"`), and `panelType` changes often imply a `stepInterval`
-   change too. For a `meter` view, tell `signoz-generating-queries` it is a
-   **Cost Meter** query (`source=meter`) so it discovers and validates against
-   the meter store. Derive the replacement `spec.queries` from the
+   change too. For a `meter` view, use `source=meter` during discovery and
+   validation. Derive the replacement `spec.queries` from the
    successful execution query using the same explicit translation as Create:
    copy only `query.compositeQuery.queries`. Exclude the execution-only
    envelope fields. For pure metadata tweaks (display-label rename), skip
@@ -299,10 +297,8 @@ call.
 - **Mandatory pre-save sample fetch on create and on `spec.queries`
   updates.** Step 5 of each flow runs a 1-row probe against the
   destination signal using the exact filter from the about-to-save
-  payload. Skipping is equivalent to skipping get-before-delete. The
-  Step 3 `signoz-generating-queries` delegation is necessary but not
-  sufficient; it validates the query *it* authored, not the filter
-  you persist after edits.
+  payload. Step 3 validates the initial query. Step 5 checks the filter
+  you will save, including any edits since Step 3.
 
   *Cross-signal-lift footgun:* field keys are signal-scoped. An
   attribute observed on **metrics** (e.g. `oauth.error_code` on a
@@ -342,11 +338,11 @@ call.
 
 | Mistake | Fix |
 |---------|-----|
-| Hand-composing `spec.queries` from examples or memory (even after reading `signoz://view/examples`) | Use the `Skill` tool to invoke `signoz-generating-queries`; reading examples and validating with `signoz_search_traces` is not a substitute |
+| Hand-composing `spec.queries` from examples or memory (even after reading `signoz://view/examples`) | Follow Step 3 of Create to load `signoz-generating-queries` and validate the query before saving |
 | Sending the retired v1 shape: `compositeQuery`, `category`, `tags`, `extraData`, or the `sourcePage` parameter | The v2 API takes `source` + `spec`; read both schema resources first |
 | Copying the full executable query envelope into the saved `spec` | Copy only `query.compositeQuery.queries`, then construct the spec `{displayName, panelType, requestType, queries}`; exclude the execution-only `schemaVersion`, `start`, `end`, `requestType`, `formatOptions`, and `variables` |
 | Lifting an attribute name from a metric, alert rule, or sibling view and using it in a `source=traces` / `=logs` view filter without re-verifying on the destination signal | Field keys are signal-scoped; an attribute on metrics may not exist on traces or logs. Always re-check via `signoz_get_field_keys signal=<destination signal>` (for a `meter` view, `signal=metrics source=meter`, never `signal=meter`) **and** run the mandatory pre-save sample fetch; the key check is necessary but not sufficient |
-| Skipping the pre-save sample fetch because `signoz-generating-queries` already validated the query | The sub-skill validates the query *it* authored; the filter you persist may have been edited or lifted since then. The Step 5 sample fetch is mandatory regardless |
+| Skipping the pre-save sample fetch because `signoz-generating-queries` already validated the query | Run the Step 5 sample fetch with the exact filter you will save, even if Step 3 passed |
 | Skipping `signoz_get_view` before delete (relying on list UUID alone) | Always call `signoz_get_view` to confirm name+source before `signoz_delete_view` |
 | Trying to rename the machine `name` on update | `name` is immutable server-side; change `spec.displayName` for the visible label |
 | `signal` ≠ `source` in builder query | For traces/logs/metrics, every `builder_query.signal` must equal the view's `source`. For a `meter` view, use `signal:"metrics"` + `source:"meter"` (not `signal:"meter"`). SigNoz saves the mismatch; the Explorer never renders it |
@@ -371,19 +367,12 @@ After any write (create / update / delete), include in your reply:
 
 ## Follow-up suggestions
 
-After a view operation, you may surface up to 3 follow-up intents that
-match what just happened. The host application renders them; follow
-the host's UI rendering rules for the exact mechanism. Use your
-judgment about what's natural for the user's context; do not pad to 3.
+After a view operation, suggest up to 3 useful next steps. Use the host's
+follow-up format when supported. Otherwise use plain text. Do not pad to 3.
 
-Two anti-rules that override your judgment:
-
-- **Read-only stays read-only at the chip surface.** After list / get /
-  find, do not offer chips that propose a write (e.g. "Update this
-  view", "Delete this view"). That contradicts the read-only stop rule
-  in *Reporting back* below. Chips that re-run the view's underlying
-  query are fine; those stay on the read path. If the user's next
-  message names an update or delete, route from there.
+- **Keep read-only operations read-only.** After list, get or find, do
+  not suggest a write such as updating or deleting a view. You can offer
+  to run the view's query. Wait for the user to request any changes.
 - **Do not duplicate host-injected actions.** If the host offers a
   restore action after a delete (the SigNoz Assistant does), do not
   also surface restore as a follow-up; it would render twice.
@@ -392,8 +381,7 @@ When the user is purely exploring ("just listing my views", "what's
 in here?") and signals no further intent, skip follow-ups entirely.
 Offering no follow-ups is better than offering wrong ones.
 
-Describe follow-ups by *user intent*, not by tool or skill name. The
-label the user clicks should read like the user's next prompt.
+Write each follow-up as the user's next prompt. Omit tool and skill names.
 
 Read-only operations (list, get) should report concisely (name, id,
 source, filter expression, panel type) and stop. Don't narrate

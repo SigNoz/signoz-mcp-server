@@ -62,15 +62,20 @@ Accept: text/markdown
 5. **Answer from the fetched docs** and cite canonical `https://signoz.io/docs/...` URLs.
 6. **Handle ambiguity deliberately**: if multiple pages are plausible, prefer the one that completes the task most directly; mention alternates only when they materially change the answer.
 
-## Message Actions
+## Final answer
 
-On the terminal answer, emit FE-handoff actions per the SigNoz Skills & MCP spec:
+Cite the canonical URL of the primary page as a link. Use message actions
+only when the host defines them and allows them for this answer. Follow
+the host's format for each supported action.
 
-- **`open_docs`**: include with the canonical URL of the primary cited page. Docs lookups are precisely the case where deep-linking to the source page helps the user read in context and verify the answer.
-- **`follow_up`**: 1-2 next-step prompts that build on a docs answer. After a setup guide: *"walk me through the first command"* or *"what's a common gotcha here?"*. After a concept page: *"show me a worked example."*
-- **Do NOT emit `apply_filter`.** Docs answers do not produce a query for an explorer page; emitting `apply_filter` would overwrite the user's working query.
+- When the host supports `open_docs`, include it on the final message with
+  the same URL.
+- When the host supports `follow_up`, include one or two useful next steps
+  as prompts. Otherwise suggest a next step in plain text. For example,
+  offer to walk the user through the first command in a setup guide.
 
-Verbatim guardrail: *When answering a SigNoz docs question, include an `open_docs` action on the final message with the canonical URL of the primary cited page.*
+Omit unsupported actions and their markup. Never emit `apply_filter` for a
+docs answer. It would replace the user's current Explorer query.
 
 ## Domain Heuristics
 

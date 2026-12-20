@@ -304,9 +304,9 @@ handles so the user can act immediately:
 - "Open an incident" or "page the owning team" if the cause is
   cross-service.
 
-**Mirroring as navigation chips.** Mirror up to 3 of these "Suggested
-next steps" as host follow-up intents: the most actionable, alert-scoped
-ones. Keep the rest in the report prose.
+Keep all suggested next steps in the report. If the host supports follow-up
+actions, use its format to offer up to 3 of the most actionable steps for
+this alert. Otherwise use plain text alone.
 
 ## Out of scope (v1)
 

@@ -423,23 +423,21 @@ change; report it as `references/audit-queries.md` describes.
   with time bounds from SigNoz's variables and a `LIMIT`.
 - **Scope boundary**: This skill queries data. If the user wants to wrap the
   query into a recurring alert, redirect to `signoz-creating-alerts`.
-- **Emit `apply_filter` on the final message.** When the user asks you to
-  write, build, generate, or show a query, include an `apply_filter` action
-  on your final assistant message with the exact full v5 `query` object you
-  passed to a successful `signoz_execute_builder_query` call in this turn. The
-  chip carries the entire query-range envelope (`schemaVersion: "v1"`, `start`,
-  `end`, `requestType`, `compositeQuery`), not just the inner
-  `compositeQuery`, and you must copy it verbatim rather than reconstructing
-  it. If you answered via simplified tools (`signoz_search_logs`,
-  `signoz_search_traces`, `signoz_aggregate_*`, `signoz_query_metrics`), run
-  one validating `signoz_execute_builder_query` with a small `limit` and copy
-  that exact query object, or skip the chip. Use the appropriate `signal`
-  field (`metrics`, `logs`, or `traces`). This signals to the SigNoz UI that
-  the user wants to apply the query to an explorer page. Only emit
-  `apply_filter` when the user's primary intent is to obtain a runnable query,
-  not when the user is asking a one-shot data question that the analysis text
-  already answers. For a Cost Meter query keep `signal: metrics` and ensure the
-  copied query spec carries `source: meter`. Never emit it for an audit query.
+- **When the user asks for a runnable query**, return only a query, filter
+  or tool arguments from a successful call in this turn. If validation fails,
+  explain what failed. For Cost Meter, retain `source: "meter"` and use
+  `signal: "metrics"` in the builder spec. If the host lacks `apply_filter`,
+  use a code block and omit action markup.
+- **When the host supports `apply_filter` and the user's primary goal is a
+  runnable Explorer query**, include the action on the final message in the
+  host's format. Omit it for audit queries and one-shot data questions.
+  Copy the full v5 `query` verbatim from a successful
+  `signoz_execute_builder_query` call in this turn. It must contain a
+  `builder_query`. Keep `schemaVersion: "v1"`, `start`, `end`, `requestType`
+  and `compositeQuery`. Never reconstruct the envelope. Match the signal
+  to the query (`metrics`, `logs` or `traces`). If you used a simplified tool,
+  run one validation with `signoz_execute_builder_query` and a small `limit`
+  or omit the action. Skip calls made solely for an unsupported action.
 
 ## Examples
 

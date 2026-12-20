@@ -10,7 +10,7 @@ People connecting directly to SigNoz Cloud should get the same workflows maintai
 
 ## Approach
 
-Prepare a reviewable snapshot during release preparation, following the SigNoz assistant's commit pin. Embed the portable workflows and supporting files in the Go binary. Provide native MCP Skills discovery, exact manifest lookup and lazy reads behind normal transport authentication. Keep unrelated catalogs and tools unchanged. Provide explicit per-request HTTP and process opt-outs. Leave the plugin alone.
+Prepare a reviewable snapshot during release preparation, following the SigNoz assistant's commit pin. Embed the portable workflows and supporting files in the Go binary. Provide native MCP Skills discovery, exact manifest lookup and lazy reads behind normal transport authentication. Keep unrelated catalogs and tools unchanged. Provide explicit per-request HTTP and process opt-outs. Keep the plugin's connection settings unchanged.
 
 ## Files to Modify
 
@@ -65,6 +65,15 @@ boolean setting that passes the same preference as the environment variable.
 - Compared the December 9 and December 14 snapshots. Ten workflows retained
   their URIs. Both builds rejected stale reads for all three changed workflows.
   With skills disabled, the five discovery results matched the base build.
+- Compared the original pin and the portability update over stdio. All 34
+  files matched their packages. The four edited workflows changed URIs.
+  Both builds rejected stale lookups and reads for all four. Running
+  `make skills-update` twice with the published commit reproduced the same
+  files that passed the clean checkout's checks.
+- Replayed 12 scenarios with skill excerpts supplied directly to Sonnet 5.5
+  and Opus 5.5 at medium effort. Both passed all 12 on the new pin. On the
+  old pin, Sonnet omitted the explicit builder call in one saved-view plan.
+  This exercise tested the instructions after loading.
 - Sent 400 mixed requests to local HTTP binaries with concurrent clients.
   Opt-outs stayed local to each request, and an explicit opt-in could not
   override a process-wide disable.
@@ -81,13 +90,21 @@ boolean setting that passes the same preference as the environment variable.
 ## Outcome
 
 The server embeds 13 workflows and their references from
-[`80fe071e`](https://github.com/SigNoz/agent-skills/commit/80fe071e608924889f033451aa8c0bf3ef5ccdda).
+[`5f636a43`](https://github.com/SigNoz/agent-skills/commit/5f636a43b0a28eff4e8851e2f3a9292477ff8e51).
 Release preparation refreshes the pin or accepts a full commit for rollback.
 HTTP clients can disable skills per request. Operators and Desktop users can
-turn them off for the process. The plugin and its connection settings stay
-unchanged. Setup and full Datadog migration hand-offs in the portable skills
-still require the plugin. The README describes when to install it. This
-additive change requires no companion tool contract update in SigNoz/agent-skills.
+turn them off for the process. Setup and full Datadog migrations still need
+the plugin. Its connection settings and the server's tool contracts are unchanged.
 
-Two rounds of independent review approved the final implementation. The
+[SigNoz/agent-skills#138](https://github.com/SigNoz/agent-skills/pull/138)
+lets clients use their own skill interface for saved views. Saving a builder
+query requires a successful run with its final limits and ordering. Docs,
+queries, views and alert investigations use ordinary text, links or code
+blocks when the host lacks the corresponding actions.
+
+Merge the upstream change first. If that creates a new commit, refresh the
+pin from that commit and verify the packaged files before merging the server
+change. This keeps the next default pre-release refresh from undoing the fix.
+
+Four rounds of independent review covered the server and snapshot. The
 release check now sees the full tool list, including Apps-only tools.
