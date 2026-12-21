@@ -25,9 +25,9 @@ func TestIngestionLimitsSeparateThresholdsAndReportedUsage(t *testing.T) {
 		}
 		_, _ = fmt.Fprint(w, `{"status":"success","data":[{"id":"`+limitID+`","key_id":"`+limitKeyID+`","signal":"metrics","config":{"day":{"count":10000000000000000},"second":{"count":200}},"metric":{"day":{"count":9007199254740993}},"value":"never-return-key-material"}]}`)
 	})
-	s := newMCPTestServer()
-	h.RegisterIngestionLimitHandlers(s)
-	result := callRegisteredTool(t, s, "signoz_list_ingestion_limits", `{"keyId":"`+limitKeyID+`"}`)
+	// Check both encodings before the SDK client decodes JSON numbers into float64.
+	result, err := h.handleListIngestionLimits(testCtx(), makeToolRequest("signoz_list_ingestion_limits", map[string]any{"keyId": limitKeyID}))
+	require.NoError(t, err)
 	require.NotContains(t, textContent(t, result), "never-return-key-material")
 	body, err := json.Marshal(result.StructuredContent)
 	require.NoError(t, err)
