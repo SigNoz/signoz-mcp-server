@@ -6305,7 +6305,7 @@
                 "additionalProperties": {
                   "type": "string"
                 },
-                "description": "Group labels as string pairs, for example {\"service.name\":\"checkout\",\"region\":\"eu\"}. Copy the alert's labels from signoz_list_alerts or signoz_get_alert_history. Include threshold.name to select one threshold. Omit it to check each threshold. No-data routing is checked separately.",
+                "description": "Group labels as string pairs, for example {\"service.name\":\"checkout\",\"region\":\"eu\"}. Use group labels from signoz_get_alert_history or the user. Include threshold.name to select one threshold. Omit it to check each threshold. No-data uses rule labels. Include lastSeen if known and nodata=true for observed no-data template values.",
                 "properties": {},
                 "type": "object"
               },

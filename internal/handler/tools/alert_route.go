@@ -46,7 +46,7 @@ func (h *Handler) registerAlertRoute(s *mcp.Server) {
 		mcp.WithDescription("Check which channels a rule would notify for a group, including catch-all policies and no-data routing. Get the rule ID from signoz_list_alert_rules. This read sends no test and changes nothing. All matching policies apply. If status is unknown, channels are partial. Supply missingLabels from the group or inspect unresolved policies. For delivery evidence, use signoz_search_logs only if the workspace collects provider receipts. Match the rule, group, channel and time, and quote the receipt timestamp. Report provider acceptance separately from confirmed delivery. Routing and alert history alone leave delivery unknown."),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
 		mcp.WithString("id", mcp.Required(), mcp.Description("Alert rule UUID from signoz_list_alert_rules.")),
-		mcp.WithObject("labels", mcp.Description(`Group labels as string pairs, for example {"service.name":"checkout","region":"eu"}. Copy the alert's labels from signoz_list_alerts or signoz_get_alert_history. Include threshold.name to select one threshold. Omit it to check each threshold. No-data routing is checked separately.`), func(schema map[string]any) { schema["additionalProperties"] = map[string]any{"type": "string"} }),
+		mcp.WithObject("labels", mcp.Description(`Group labels as string pairs, for example {"service.name":"checkout","region":"eu"}. Use group labels from signoz_get_alert_history or the user. Include threshold.name to select one threshold. Omit it to check each threshold. No-data uses rule labels. Include lastSeen if known and nodata=true for observed no-data template values.`), func(schema map[string]any) { schema["additionalProperties"] = map[string]any{"type": "string"} }),
 		mcp.WithOutputSchema[alertRouteOutput](),
 	), h.handleGetAlertRoute)
 }
@@ -57,6 +57,7 @@ func (h *Handler) handleGetAlertRoute(ctx context.Context, req mcp.CallToolReque
 	if len(id) != 36 || types.ValidateUUID(id) != nil {
 		return validationError("id", "provide the alert rule UUID from signoz_list_alert_rules"), nil
 	}
+	id = strings.ToLower(id)
 	group := map[string]string{}
 	if raw, ok := args["labels"]; ok {
 		values, valid := raw.(map[string]any)
@@ -71,7 +72,7 @@ func (h *Handler) handleGetAlertRoute(ctx context.Context, req mcp.CallToolReque
 			group[key] = v
 		}
 	}
-	if ruleID, ok := group["ruleId"]; ok && ruleID != id {
+	if ruleID, ok := group["ruleId"]; ok && !strings.EqualFold(ruleID, id) {
 		return validationError("labels", "ruleId belongs to another rule. Copy the labels for the requested rule"), nil
 	}
 	upstream, err := h.GetClient(ctx)
@@ -159,7 +160,7 @@ func routeLabels(rule apitypes.RuletypesRule, group map[string]string, tier stri
 	labels := map[string]any{"ruleId": rule.Id, "alertname": rule.Alert}
 	reserved := []string{"__name__", "__temporality__", "ruleId", "alertname", "threshold.name", "severity", "nodata", "lastSeen", "ruleSource", "is_recovering"}
 	for name, value := range group {
-		if name == "ruleSource" || (tier == "" && name == "lastSeen" && group["nodata"] == "true") || (tier != "" && !slices.Contains(reserved, name)) {
+		if name == "ruleSource" || (tier == "" && name == "lastSeen") || (tier != "" && !slices.Contains(reserved, name)) {
 			labels[name] = value
 		}
 	}
@@ -169,7 +170,9 @@ func routeLabels(rule apitypes.RuletypesRule, group map[string]string, tier stri
 				continue
 			}
 			if strings.Contains(value, "{{") {
-				if _, observed := labels[name]; !observed {
+				if observed, ok := group[name]; ok && (tier != "" || group["nodata"] == "true") {
+					labels[name] = observed
+				} else {
 					labels[name] = nil
 				}
 				continue
@@ -186,8 +189,15 @@ func routeLabels(rule apitypes.RuletypesRule, group map[string]string, tier stri
 	}
 	// In SigNoz a nested label shadows a plain label with the same prefix.
 	for name := range labels {
-		for i := strings.LastIndexByte(name, '.'); i > 0; i = strings.LastIndexByte(name[:i], '.') {
-			labels[name[:i]] = nil
+		for i := strings.LastIndexByte(name, '.'); i > 0; i = strings.LastIndexByte(name, '.') {
+			prefix := name[:i]
+			members, ok := labels[prefix].(map[string]any)
+			if !ok {
+				members = make(map[string]any)
+				labels[prefix] = members
+			}
+			members[name[i+1:]] = labels[name]
+			name = prefix
 		}
 	}
 	return labels

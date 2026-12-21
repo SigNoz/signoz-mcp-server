@@ -174,9 +174,10 @@ never called, so SigNoz stays the only validator.
 
 The read-only route handler gets the current rule and, only for policy routing, the workspace's
 policy list. It follows the SigNoz dispatcher's all-match behavior and evaluates no-data as a
-separate, rule-wide alert. It uses the SigNoz fork of Expr for the backend's matcher syntax.
-Only bounded comparisons and boolean combinations run. Missing values and unsupported
-expressions leave the result explicitly incomplete.
+separate, rule-wide alert. The Expr lexer identifies SigNoz operator aliases without
+rewriting quoted strings or field names. Only bounded comparisons and boolean combinations
+run. An unknown label makes a policy unresolved only if it can change the outcome.
+Unsupported expressions leave the result explicitly incomplete.
 
 The rule and policy APIs have no delivery receipts. A client can use the existing log search
 to correlate provider events when available. Rule transitions, receiver names and alert state

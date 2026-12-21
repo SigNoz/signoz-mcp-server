@@ -43,11 +43,14 @@ func TestAlertRouteSeparatesDirectThresholdsFromRuleWideNoData(t *testing.T) {
 func TestAlertRouteMatchesAllPoliciesWithoutInventingDelivery(t *testing.T) {
 	policies := []map[string]any{}
 	for i, p := range []struct{ name, expression string }{
-		{"primary", `service.name == "api" && severity IN ["critical","error"]`},
+		{"primary", `service.name = "api" AND severity IN ["critical","error"]`},
 		{"platform", `team == "platform"`},
 		{"fallback", `true`},
 		{"empty", `nodata == "true" && service.name == nil`},
-		{"unrelated", `service.name == "worker"`},
+		{"unrelated", `service.name == "worker" && db.system == "sql"`},
+		{"alias", `service.name REGEXP "^api$" OR cluster == "west"`},
+		{"shadowed", `service == "api"`},
+		{"last", `nodata == "true" && lastSeen != nil`},
 		{"runtime", `pod == "one"`},
 		{"source", `ruleSource endsWith "/other"`},
 		{"unsupported", `len(team) > 4`},
@@ -68,17 +71,17 @@ func TestAlertRouteMatchesAllPoliciesWithoutInventingDelivery(t *testing.T) {
 	})
 	s := newMCPTestServer()
 	h.RegisterAlertsHandlers(s)
-	result := callRegisteredTool(t, s, "signoz_get_alert_route", `{"id":"`+routeRuleID+`","labels":{"service.name":"api","ruleSource":"https://workspace.invalid/chart"}}`)
+	result := callRegisteredTool(t, s, "signoz_get_alert_route", `{"id":"`+routeRuleID+`","labels":{"service.name":"api","lastSeen":"2026-12-01T00:00:00Z","ruleSource":"https://workspace.invalid/chart"}}`)
 	data := resultStructuredMap(t, result)
 	require.Equal(t, "policy", data["mode"])
 	firing := data["thresholds"].([]any)[0].(map[string]any)
-	require.Equal(t, []any{"primary", "platform", "fallback"}, firing["channels"])
+	require.Equal(t, []any{"primary", "platform", "fallback", "alias"}, firing["channels"])
 	require.Equal(t, "unknown", firing["status"])
 	require.Equal(t, []any{"pod"}, firing["missingLabels"])
 	require.Len(t, firing["unresolvedPolicies"], 2)
 	require.Equal(t, []any{"fallback"}, firing["catchAllChannels"])
 	noData := data["noData"].(map[string]any)
-	require.Equal(t, []any{"platform", "fallback", "empty"}, noData["channels"])
+	require.Equal(t, []any{"platform", "fallback", "empty", "last"}, noData["channels"])
 	require.Equal(t, "unknown", data["delivery"].(map[string]any)["status"])
 	for _, req := range requests() {
 		require.Equal(t, "GET", req.Method)

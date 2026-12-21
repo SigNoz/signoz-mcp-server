@@ -868,9 +868,9 @@ Gets the service dependency graph that SigNoz's Service Map draws for a time win
 
 #### `signoz_get_alert_route`
 
-Read the configured channels for one alert group without changing a rule or sending a test. Use `id` from `signoz_list_alert_rules` and copy the group's string `labels` from `signoz_list_alerts` or `signoz_get_alert_history`. Include `threshold.name` to select one threshold. Omit it for all thresholds. `groupBy` describes how notifications are grouped. A disabled rule still has a configuration.
+Read the configured channels for one alert group without changing a rule or sending a test. Use `id` from `signoz_list_alert_rules` and take the group's string `labels` from `signoz_get_alert_history` or the user. Include `threshold.name` to select one threshold. Omit it for all thresholds. `groupBy` describes how notifications are grouped. A disabled rule still has a configuration.
 
-Direct routing uses the threshold's channels. An enabled no-data alert uses the channels across all thresholds. Policy routing applies every matching expression. A catch-all such as `true` applies even when another policy matches. There is no implicit fallback. The no-data alert has the rule's labels and `nodata=true`, without the series or threshold labels.
+Direct routing uses the threshold's channels. An enabled no-data alert uses the channels across all thresholds. Policy routing applies every matching expression. A catch-all such as `true` applies even when another policy matches. There is no implicit fallback. The no-data alert has the rule's labels and `nodata=true`, without the series or threshold labels. Supply `lastSeen` from the no-data entry if available. Mark observed no-data labels with `"nodata":"true"` to use their expanded template values.
 
 A route can be `routed`, `unrouted`, `disabled` for no-data, or `unknown`. Unknown means `channels` may be incomplete. Supply `missingLabels` from the group and inspect `unresolvedPolicies` in SigNoz if a matcher cannot be evaluated. The check supports string comparisons, membership, literal regexes and boolean combinations.
 
