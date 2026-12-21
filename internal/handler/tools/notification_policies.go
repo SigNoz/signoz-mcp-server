@@ -55,7 +55,7 @@ func (h *Handler) handleListNotificationPolicies(ctx context.Context, _ mcp.Call
 	if err != nil {
 		return upstreamError(err), nil
 	}
-	return structuredToolResult(map[string]any{"policies": policies})
+	return structuredResult(encodeJSON(map[string]any{"policies": policies})), nil
 }
 
 func (h *Handler) handleGetNotificationPolicy(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -67,7 +67,7 @@ func (h *Handler) handleGetNotificationPolicy(ctx context.Context, req mcp.CallT
 	if failure != nil {
 		return failure, nil
 	}
-	return structuredToolResult(policy)
+	return structuredResult(encodeJSON(policy)), nil
 }
 
 func (h *Handler) currentPolicy(ctx context.Context, id string) (client.Client, client.NotificationPolicy, *mcp.CallToolResult) {
@@ -164,7 +164,7 @@ func readBackPolicy(ctx context.Context, upstream client.Client, id string) (*mc
 	if err != nil {
 		return policyReadbackError(id, err), nil
 	}
-	return structuredToolResult(policy)
+	return structuredResult(encodeJSON(policy)), nil
 }
 
 func (h *Handler) handleDeleteNotificationPolicy(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -188,7 +188,7 @@ func (h *Handler) handleDeleteNotificationPolicy(ctx context.Context, req mcp.Ca
 			return policyReadbackError(args.ID, errors.New("the policy is still listed")), nil
 		}
 	}
-	return structuredToolResult(map[string]any{"id": args.ID, "deleted": true})
+	return structuredResult(encodeJSON(map[string]any{"id": args.ID, "deleted": true})), nil
 }
 
 func policyReadbackError(id string, err error) *mcp.CallToolResult {
@@ -199,6 +199,5 @@ func policyReadbackError(id string, err error) *mcp.CallToolResult {
 		fields["id"] = id
 	}
 	appendNotes(context.Background(), nil, result, "SigNoz accepted the policy change but verification failed. Do not repeat the write. Check signoz_list_notification_policies first.")
-	mirrorErrorMessage(result)
 	return result
 }

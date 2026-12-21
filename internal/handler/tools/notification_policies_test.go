@@ -33,6 +33,7 @@ func TestNotificationPolicyUpdatePreservesRoutingAndReadsBack(t *testing.T) {
 	h.RegisterNotificationPolicyHandlers(s)
 	result := callRegisteredTool(t, s, "signoz_update_notification_policy", `{"id":"`+id+`",`+fields+`,"searchContext":"keep existing tags"}`)
 	require.Equal(t, "after", resultStructuredMap(t, result)["updatedBy"])
+	require.Contains(t, textContent(t, result), "&&")
 	for _, req := range requests() {
 		if req.Method == "PUT" {
 			require.JSONEq(t, `{`+fields+`,"tags":["z","a"],"description":"keep"}`, req.Body)
@@ -77,4 +78,5 @@ func TestNotificationPolicyReadbackDenialPreservesTheCreatedID(t *testing.T) {
 	require.Equal(t, true, fields["mutationCommitted"])
 	require.Equal(t, id, fields["id"])
 	require.Contains(t, fields["message"], "Do not repeat")
+	require.NotContains(t, fields["message"], "retry only this operation")
 }

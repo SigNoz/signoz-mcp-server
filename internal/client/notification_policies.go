@@ -25,8 +25,12 @@ func (s *SigNoz) GetNotificationPolicy(ctx context.Context, id string) (Notifica
 	if err == nil {
 		err = json.Unmarshal(data, &policy)
 	}
+	if err != nil || policy.Id != id {
+		s.logger.WarnContext(ctx, "Invalid notification policy record from SigNoz")
+		return NotificationPolicy{}, errors.New("SigNoz returned an unreadable or mismatched notification policy")
+	}
 	// The single-record endpoint can return routes owned by alert rules.
-	if err != nil || policy.Id != id || !isNotificationPolicy(policy) {
+	if !isNotificationPolicy(policy) {
 		s.logger.WarnContext(ctx, "SigNoz did not return the requested notification policy")
 		return NotificationPolicy{}, errors.New("expected a notification policy from signoz_list_notification_policies. Manage direct routes with signoz_update_alert")
 	}
@@ -34,7 +38,7 @@ func (s *SigNoz) GetNotificationPolicy(ctx context.Context, id string) (Notifica
 }
 
 func (s *SigNoz) CreateNotificationPolicy(ctx context.Context, input NotificationPolicyInput) (string, error) {
-	body, err := s.callAPI(withReplaySafe(ctx, false), DefaultQueryTimeout, func(ctx context.Context, api *apiclient.Client) (*http.Response, error) {
+	body, err := s.callAPI(withReplaySafe(ctx, false), ChannelWriteTimeout, func(ctx context.Context, api *apiclient.Client) (*http.Response, error) {
 		return api.CreateRoutePolicy(ctx, input)
 	})
 	if err != nil {
@@ -53,14 +57,14 @@ func (s *SigNoz) CreateNotificationPolicy(ctx context.Context, input Notificatio
 }
 
 func (s *SigNoz) UpdateNotificationPolicy(ctx context.Context, id string, input NotificationPolicyInput) error {
-	_, err := s.callAPI(withReplaySafe(ctx, false), DefaultQueryTimeout, func(ctx context.Context, api *apiclient.Client) (*http.Response, error) {
+	_, err := s.callAPI(withReplaySafe(ctx, false), ChannelWriteTimeout, func(ctx context.Context, api *apiclient.Client) (*http.Response, error) {
 		return api.UpdateRoutePolicy(ctx, id, input)
 	})
 	return err
 }
 
 func (s *SigNoz) DeleteNotificationPolicy(ctx context.Context, id string) error {
-	_, err := s.callAPI(withReplaySafe(ctx, false), DefaultQueryTimeout, func(ctx context.Context, api *apiclient.Client) (*http.Response, error) {
+	_, err := s.callAPI(withReplaySafe(ctx, false), ChannelWriteTimeout, func(ctx context.Context, api *apiclient.Client) (*http.Response, error) {
 		return api.DeleteRoutePolicyByID(ctx, id)
 	})
 	return err
