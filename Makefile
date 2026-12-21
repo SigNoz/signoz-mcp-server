@@ -17,7 +17,7 @@ BASE ?= origin/main
 GO_FILES = $(wildcard $(shell git ls-files -co --exclude-standard '*.go'))
 
 .PHONY: fmt goimports install-goimports require-goimports build test ci check-fmt lint check-deps check-build test-race \
-	check-guardrails mcp-ci-install check-protocol check-conformance check-e2e-style check-repo-docs plan
+	check-guardrails mcp-ci-install check-protocol check-conformance check-e2e-style check-repo-docs plan skills-update
 
 fmt:
 	@echo "🧹 Running gofmt -s..."
@@ -135,6 +135,11 @@ plan:
 	@test -n "$$SLUG" || { echo "Usage: make plan SLUG=<lowercase-slug>"; exit 1; }
 	@go run ./cmd/check-repo-docs -new "$$SLUG"
 
+# Refresh from main or reproduce a reviewed snapshot with AGENT_SKILLS_REF=<full commit>.
+skills-update:
+	@python3 .github/scripts/update-skills.py
+	@go test -count=1 ./internal/mcp-server -run '^TestSkills'
+
 ##@ E2E
 
 E2E_FLAGS ?=
@@ -233,14 +238,14 @@ gen-check: gen
 	untracked=$$(git ls-files -o --exclude-standard -- $(GENERATED_PATHS)) && \
 	if [ -n "$$untracked" ]; then printf '%s\n' "$$untracked"; echo "Generated files are not committed."; exit 1; fi
 
+.PHONY: bundle
 bundle:
 	@echo "🚀 Building SigNoz Claude MCP extension..."
 	@mkdir -p bundle/server
 	@GOOS=darwin GOARCH=arm64 go build -o bundle/server/signoz-mcp-server ./cmd/server/
 	@GOOS=windows GOARCH=amd64 go build -o bundle/server/signoz-mcp-server.exe ./cmd/server/
-	@cp ./manifest.json bundle/
+	@# MCPB rejects our resource inventory. Desktop discovers it via resources/list.
+	@node -e 'const {resources, ...manifest} = require("./manifest.json"); console.log(JSON.stringify(manifest, null, 2))' > bundle/manifest.json
 	@cp ./assets/signoz_icon.png bundle/
-	@echo "📦 Installing MCPB CLI..."
-	@npm install -g @anthropic-ai/mcpb > /dev/null 2>&1
 	@echo "🧩 Packing MCP bundle..."
-	cd bundle && mcpb pack
+	cd bundle && npx --yes @anthropic-ai/mcpb@2.1.2 pack

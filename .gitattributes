@@ -1,0 +1,2 @@
+# Preserve the portable package's line endings in embedded files on every OS.
+internal/skills/assets/** text eol=lf linguist-generated=true
