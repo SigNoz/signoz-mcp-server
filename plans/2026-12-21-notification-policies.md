@@ -51,9 +51,13 @@ No test notifications were sent.
 
 An uppercase UUID initially failed in a temporary handler probe. Canonicalizing it before
 the first GET and using the verified ID for subsequent operations fixed it. Uppercase
-lookup, update and deletion passed on disposable SigNoz. Temporary HTTP probes
-interrupted a create after status 201 and before any response. Each now warns against
-repeating the write. Only the acknowledged creation reports mutationCommitted.
+lookup, update and deletion passed on disposable SigNoz.
+
+HTTP fixtures interrupted a create after status 201 and before any response. Only the
+acknowledged creation reports mutationCommitted. The registered tool retains the HTML
+login-page diagnostic and permission denial. A handler regression test verifies that
+timeouts and cancellations keep their codes and the instruction to reconcile first.
+An interrupted update response still requires verification by GET.
 
 ### EVL-1
 

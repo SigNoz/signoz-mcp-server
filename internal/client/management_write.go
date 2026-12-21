@@ -29,8 +29,8 @@ func (s *SigNoz) callManagementWrite(ctx context.Context, create bool, call apiC
 		}
 		return nil, nil
 	}
-	if _, rejected := errors.AsType[*HTTPStatusError](err); create && !rejected {
-		return nil, ErrCreateUnconfirmed
+	if _, rejected := errors.AsType[*HTTPStatusError](err); create && !rejected && !errors.Is(err, ErrNonJSONResponse) {
+		return nil, errors.Join(ErrCreateUnconfirmed, err)
 	}
 	return nil, err
 }
