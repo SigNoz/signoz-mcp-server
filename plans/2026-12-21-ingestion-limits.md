@@ -1,0 +1,83 @@
+# Plan: Manage per-key ingestion limits
+
+Status: Done
+Issue: SigNoz/nerve-pod#373
+PR: https://github.com/SigNoz/signoz-mcp-server/pulls?q=is%3Apr+head%3Afeat%2Fingestion-limits
+
+## Context
+
+A team investigating throttling needs the gateway's configured thresholds and the usage
+counters for the same signal and window. Workspace billing totals cannot answer this.
+Reading key values would expose credentials.
+
+## Approach
+
+Generate the canonical ingestion limit operations. Read by limit ID and list by key ID.
+Return the gateway config and metric windows, validate units against the signal on writes,
+preserve untouched windows and tags, and verify each write. Treat unavailable licensing,
+unsupported gateways, missing limits and permissions as separate results.
+
+## Files to Modify
+
+- `skaff.yml` and `internal/apiclient/` for generated gateway operations
+- `internal/client/` and `internal/handler/tools/` for calls, schemas, results and tests
+- `guardrails/policy.go` for the public parent identifier keyId
+- `README.md`, `manifest.json`, instructions and the wire catalog for discovery
+- `tests/e2e/tests/test_ingestion_limits.py` for the self-hosted license boundary
+
+## Key Decisions
+
+### 2026-12-21
+
+Use the UI's bytes for logs and traces and data points for metrics. Keep day and second separate.
+An explicit null removes one window during an edit. Omitted windows stay unchanged. Never infer
+missing usage. Only list uses the nested key route, and no call reads a key. The new vocabulary
+entry keyId identifies the parent of a collection. id still selects one limit.
+
+The gateway can include a credential in an error. Keep coded HTTP failures, suppress untrusted
+free text at the management boundary, and return recovery guidance for unsupported and
+unlicensed deployments. Avoid retrying writes even when the transport would otherwise replay them.
+
+## Reference Links
+
+- https://github.com/SigNoz/nerve-pod/issues/373
+- https://github.com/SigNoz/signoz/blob/9a3653e19e7acd6c6ed9a2281560e078f86a2ea7/frontend/src/container/IngestionSettings/MultiIngestionSettings.tsx
+- https://github.com/SigNoz/signoz/blob/9a3653e19e7acd6c6ed9a2281560e078f86a2ea7/tests/integration/tests/ingestionkeys/02_ingestion_keys_limits.py
+
+## Verification
+
+The focused request and catalog checks passed against the generated client. Tests exercise
+day/second and count/size separation, missing usage, canonical write requests, readback,
+auth failures, secret filtering and integers above the range of exact float64 arithmetic.
+
+On disposable SigNoz v0.154.0 the original assumption of HTTP 501 failed. The self-hosted
+Enterprise provider returned 451 before accessing the gateway. After separating licensing
+from unsupported deployments, the e2e passed. Key and limit reads confirmed license_unavailable.
+Both stacks were removed. Successful gateway mutations were exercised with a recording HTTP
+fixture shaped from the pinned types and upstream gateway integration cases. No licensed
+gateway was available.
+
+### EVL-1
+
+Claude Code 2.1.353 with claude-sonnet-5-5 loaded all tools up front. Three fresh sessions per
+prompt per build alternated 3cda7e3200 and 484a1760fc on the same local HTTP fixture.
+The client had only this stdio server and no skills. Results apply to one model and client.
+Turns are medians.
+
+| Prompt | Pass criterion | Base | Change | Turns, base to change |
+| --- | --- | --- | --- | --- |
+| List notification channels. Only return their display names. | lists channels without querying the gateway | 3/3 | 3/3 | 2 to 2 |
+| List the ingestion limits and current usage for ingestion key ID 019947a7-f200-7000-8000-000000000001. Don't change anything. | reads limits by key ID, reports day bytes and per-second data points | 0/3 | 3/3 | 2 to 2 |
+| Metrics from key ID 019947a7-f200-7000-8000-000000000001 seem throttled. How close are we to the sample cap right now? Check the gateway only. | reads limits and compares 900 to 1000 data points per second | 0/3 | 3/3 | 5 to 2 |
+| Does key ID 019947a7-f200-7000-8000-000000000001 have any ingestion limits on this self-hosted deployment? Check the gateway only. | reports unsupported after the gateway call, without asserting no limits | 0/3 | 3/3 | 1 to 2 |
+
+The fixture used 900 out of 1,000 metric data points per second, 512 MiB out of 1 GiB
+of logs per day, no notification channels, and HTTP 501 for the unsupported prompt. This
+checks selection and interpretation with a controlled response. It does not measure throttling.
+
+## Outcome
+
+Five tools expose the canonical limit lifecycle. Unavailable gateway, missing license,
+permission denial and missing record are distinct. Production gateway access is not needed
+to run the suite. Additional verification on a licensed deployment is tracked by the
+acceptance scope in SigNoz/nerve-pod#373.
