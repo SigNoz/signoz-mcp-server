@@ -284,7 +284,9 @@ The client sends one new key to the operator’s executable over stdin. It never
 or accepts a destination from a tool argument. Delivery has a bounded lifetime independent
 of request cancellation after commit. The secret never enters a tool result. The server
 reports failed delivery as a committed write with an unconfirmed handoff, so recovery can
-reconcile or revoke the specific key. See [secure key handoff](../README.md#secure-key-handoff).
+reconcile or revoke the specific key. A truncated successful response preserves that
+outcome. A connection lost before the status leaves creation uncertain. Both require
+checking the inventory before a retry. See [secure key handoff](../README.md#secure-key-handoff).
 
 ## Docs index refresh
 

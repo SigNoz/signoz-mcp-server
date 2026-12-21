@@ -72,6 +72,13 @@ Synthetic credential canaries reproduced request and HTTP URL leaks before the c
 The middleware regression test covers logs, spans and analytics. The client test checks that
 the gateway received the original search term while diagnostics omitted it.
 
+HTTP fixtures closed the connection during a 201 response and before any status. Both
+initially lost the recovery instructions. The first now reports a committed key with
+unconfirmed delivery. The second leaves creation uncertain. Both report a single request
+and tell the caller to check inventory and the store. Both lists reject 0 and "0" without
+an upstream request. A temporary probe kept the three recognized 401 codes and removed
+an unrecognized one along with all secret text.
+
 ### EVL-1
 
 Claude Code 2.1.353 with claude-sonnet-5-5 loaded all tools up front. Three fresh sessions per

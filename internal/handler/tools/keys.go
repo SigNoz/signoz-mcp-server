@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"regexp"
 	"strings"
@@ -104,8 +105,14 @@ func keyCreationError(id string, err error, ingestion bool) *mcp.CallToolResult 
 	switch {
 	case errors.Is(err, client.ErrHandoffUnavailable):
 		return errorWithCode(CodeUnsupported, "No key was created. Ask the operator to configure SIGNOZ_KEY_HANDOFF_COMMAND for this SigNoz instance or create the key in SigNoz Settings and save it in an approved secret store. Never paste the key into chat.")
+	case errors.Is(err, client.ErrCreateUnconfirmed):
+		return errorWithStructuredContent(CodeUpstreamError, "Key creation could not be confirmed. Do not create another key. Check the key list and the secret store first.", map[string]any{"handoff": "unconfirmed"})
 	case errors.Is(err, client.ErrHandoffFailed), errors.Is(err, client.ErrWriteResponse):
-		return errorWithStructuredContent(CodeUpstreamError, "SigNoz created a key but the secret handoff was not confirmed. Do not create another key. Check the secret store and key list, then revoke the unused key with the user's approval.", map[string]any{"mutationCommitted": true, "handoff": "unconfirmed", "id": id})
+		fields := map[string]any{"mutationCommitted": true, "handoff": "unconfirmed"}
+		if id != "" {
+			fields["id"] = id
+		}
+		return errorWithStructuredContent(CodeUpstreamError, "SigNoz created a key but the secret handoff was not confirmed. Do not create another key. Check the secret store and key list, then revoke the unused key with the user's approval.", fields)
 	case ingestion:
 		return gatewayError(err)
 	default:
@@ -115,6 +122,18 @@ func keyCreationError(id string, err error, ingestion bool) *mcp.CallToolResult 
 
 func createdKeyResult(id string) *mcp.CallToolResult {
 	return managementResult(map[string]any{"id": id, "handoff": "confirmed"})
+}
+
+func keyPageSize(args map[string]any, fallback, maximum int) (int, *mcp.CallToolResult) {
+	raw, supplied := args["limit"]
+	if !supplied {
+		return fallback, nil
+	}
+	n, present, valid := looseInt(raw)
+	if !valid || !present || n < 1 || n > int64(maximum) {
+		return 0, validationError("limit", fmt.Sprintf("use an integer from 1 to %d", maximum))
+	}
+	return int(n), nil
 }
 
 func (h *Handler) keyListPage(ctx context.Context, field string, records any, count, offset, limit, total int) *mcp.CallToolResult {

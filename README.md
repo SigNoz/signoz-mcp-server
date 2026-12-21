@@ -1537,7 +1537,8 @@ The server discards helper output and allows 15 seconds for delivery.
 
 On success, use the returned `id` to find the secret in the approved store. If creation
 succeeds but delivery cannot be confirmed, the result reports `mutationCommitted` and
-`handoff` set to `unconfirmed`. Check the store and key inventory before any retry.
+`handoff` set to `unconfirmed`. A lost response before any status leaves creation uncertain,
+so the result omits `mutationCommitted`. Check the store and key inventory before any retry.
 Confirm revocation of an unused key with the user.
 
 ### Agent feedback

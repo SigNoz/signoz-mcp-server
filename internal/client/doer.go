@@ -45,6 +45,15 @@ func replaySafeFor(req *http.Request) bool {
 	return isReplaySafeMethod(req.Method)
 }
 
+// A successful status can precede a truncated body. Preserve it so
+// callers can distinguish an accepted write from an unknown outcome.
+type responseBodyError struct {
+	error
+	status int
+}
+
+func (e *responseBodyError) Unwrap() error { return e.error }
+
 // doer is the transport shared by the hand-written calls and the generated API
 // client. It stamps SigNoz headers, retries replay-safe requests, and buffers
 // each response under maxResponseBytes. It returns the final response whatever
@@ -134,10 +143,11 @@ func (d doer) Do(req *http.Request) (*http.Response, error) {
 			return resp, nil
 		}
 		if readErr != nil {
-			return nil, fmt.Errorf("failed to read response body: %w", readErr)
+			return nil, &responseBodyError{fmt.Errorf("failed to read response body: %w", readErr), resp.StatusCode}
 		}
 		if int64(len(respBody)) > maxResponseBytes {
-			return nil, fmt.Errorf("response body (status %d) exceeds maximum allowed size of %d bytes; if this was a data query, narrow it (reduce limit, time range, or cardinality)", resp.StatusCode, maxResponseBytes)
+			err := fmt.Errorf("response body (status %d) exceeds maximum allowed size of %d bytes; if this was a data query, narrow it (reduce limit, time range, or cardinality)", resp.StatusCode, maxResponseBytes)
+			return nil, &responseBodyError{err, resp.StatusCode}
 		}
 		resp.Body = io.NopCloser(bytes.NewReader(respBody))
 		resp.ContentLength = int64(len(respBody))

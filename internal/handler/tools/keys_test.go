@@ -74,19 +74,34 @@ func TestKeyCreationRequiresConsentAndAnOperatorDestination(t *testing.T) {
 	require.Empty(t, requests())
 }
 
+func TestKeyListsRejectExplicitZeroPageSizes(t *testing.T) {
+	h, requests := newAIToolsHandler(t, http.NotFound)
+	s := newMCPTestServer()
+	h.RegisterKeyHandlers(s)
+	for _, tool := range []string{"signoz_list_ingestion_keys", "signoz_list_service_accounts"} {
+		for _, input := range []string{`{"limit":0}`, `{"limit":"0"}`} {
+			result := callRegisteredTool(t, s, tool, input)
+			require.Equal(t, CodeValidationFailed, resultCode(t, result))
+			require.Contains(t, textContent(t, result), "limit")
+		}
+	}
+	require.Empty(t, requests())
+}
+
 func TestKeyHandoffOnlyExposesThePublicID(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the test store is a POSIX executable")
 	}
 	for _, tc := range []struct {
-		kind, tool, path, body, secretField string
-		fail                                bool
+		kind, tool, path, body, secretField, failure string
 	}{
-		{"ingestion", "signoz_create_ingestion_key", ingestionKeysPath, `{"name":"checkout","expires_at":"2032-01-01T00:00:00Z"}`, "value", false},
-		{"serviceAccount", "signoz_create_service_account_key", testAccountKeysPath, `{"name":"checkout","expiresAt":1956528000}`, "key", false},
-		{"serviceAccount", "signoz_create_service_account_key", testAccountKeysPath, `{"name":"checkout","expiresAt":1956528000}`, "key", true},
+		{"ingestion", "signoz_create_ingestion_key", ingestionKeysPath, `{"name":"checkout","expires_at":"2032-01-01T00:00:00Z"}`, "value", ""},
+		{"serviceAccount", "signoz_create_service_account_key", testAccountKeysPath, `{"name":"checkout","expiresAt":1956528000}`, "key", ""},
+		{"serviceAccount", "signoz_create_service_account_key", testAccountKeysPath, `{"name":"checkout","expiresAt":1956528000}`, "key", "receiver"},
+		{"ingestion", "signoz_create_ingestion_key", ingestionKeysPath, `{"name":"checkout","expires_at":"2032-01-01T00:00:00Z"}`, "value", "truncated"},
+		{"serviceAccount", "signoz_create_service_account_key", testAccountKeysPath, `{"name":"checkout","expiresAt":1956528000}`, "key", "no-status"},
 	} {
-		t.Run(fmt.Sprintf("%s/failure=%t", tc.kind, tc.fail), func(t *testing.T) {
+		t.Run(tc.kind+"/"+tc.failure, func(t *testing.T) {
 			const secret = "synthetic-secret-canary"
 			var logs bytes.Buffer
 			logger := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
@@ -103,6 +118,12 @@ func TestKeyHandoffOnlyExposesThePublicID(t *testing.T) {
 						t.Error(err)
 					}
 					assert.JSONEq(t, tc.body, string(payload))
+					switch tc.failure {
+					case "truncated":
+						w.Header().Set("Content-Length", "512")
+					case "no-status":
+						panic(http.ErrAbortHandler)
+					}
 					w.WriteHeader(http.StatusCreated)
 					_, _ = fmt.Fprintf(w, `{"status":"success","data":{"id":"%s","%s":"%s"}}`, testKeyID, tc.secretField, secret)
 				default:
@@ -121,7 +142,7 @@ echo "$input"
 				script += fmt.Sprintf(`case "$input" in *'%s'*) ;; *) exit 1;; esac
 `, part)
 			}
-			if tc.fail {
+			if tc.failure == "receiver" {
 				script += "exit 1\n"
 			}
 			require.NoError(t, os.WriteFile(helper, []byte(script), 0700))
@@ -145,13 +166,20 @@ echo "$input"
 			require.NotContains(t, string(wire), secret)
 			require.NotContains(t, logs.String(), secret)
 			fields := resultStructuredMap(t, result)
-			require.Equal(t, testKeyID, fields["id"])
-			if tc.fail {
-				require.Equal(t, CodeUpstreamError, resultCode(t, result))
-				require.Equal(t, true, fields["mutationCommitted"])
-				require.Equal(t, "unconfirmed", fields["handoff"])
-			} else {
+			if tc.failure == "" || tc.failure == "receiver" {
+				require.Equal(t, testKeyID, fields["id"])
+			}
+			if tc.failure == "" {
 				require.Equal(t, "confirmed", fields["handoff"])
+				return
+			}
+			require.Equal(t, CodeUpstreamError, resultCode(t, result))
+			require.Equal(t, "unconfirmed", fields["handoff"])
+			require.Contains(t, textContent(t, result), "Do not create another key")
+			if tc.failure == "no-status" {
+				require.NotContains(t, fields, "mutationCommitted")
+			} else {
+				require.Equal(t, true, fields["mutationCommitted"])
 			}
 		})
 	}

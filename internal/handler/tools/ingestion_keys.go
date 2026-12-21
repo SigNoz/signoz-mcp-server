@@ -21,9 +21,9 @@ func (h *Handler) handleListIngestionKeys(ctx context.Context, req mcp.CallToolR
 	if failure != nil {
 		return failure, nil
 	}
-	limit, err := intArg(args, "limit", 10)
-	if err != nil || limit > 100 {
-		return validationError("limit", "use an integer from 1 to 100"), nil
+	limit, failure := keyPageSize(args, 10, 100)
+	if failure != nil {
+		return failure, nil
 	}
 	page := 1
 	cursor, failure := optionalStringArg(args, "cursor")

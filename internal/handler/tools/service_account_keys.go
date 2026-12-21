@@ -15,9 +15,9 @@ func (h *Handler) handleListServiceAccounts(ctx context.Context, req mcp.CallToo
 	if failure != nil {
 		return failure, nil
 	}
-	limit, err := intArg(args, "limit", 20)
-	if err != nil || limit > 200 {
-		return validationError("limit", "use an integer from 1 to 200"), nil
+	limit, failure := keyPageSize(args, 20, 200)
+	if failure != nil {
+		return failure, nil
 	}
 	offset, err := intArg(args, "offset", 0)
 	if err != nil || offset > 1<<31-1 {
