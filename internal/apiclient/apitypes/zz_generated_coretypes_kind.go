@@ -8,6 +8,7 @@ const (
 	CoretypesKindAnonymous               CoretypesKind = "anonymous"
 	CoretypesKindApdexSetting            CoretypesKind = "apdex-setting"
 	CoretypesKindAuditLogs               CoretypesKind = "audit-logs"
+	CoretypesKindAuthClient              CoretypesKind = "auth-client"
 	CoretypesKindAuthDomain              CoretypesKind = "auth-domain"
 	CoretypesKindCloudIntegration        CoretypesKind = "cloud-integration"
 	CoretypesKindCloudIntegrationService CoretypesKind = "cloud-integration-service"
@@ -55,6 +56,8 @@ func (e CoretypesKind) Valid() bool {
 	case CoretypesKindApdexSetting:
 		return true
 	case CoretypesKindAuditLogs:
+		return true
+	case CoretypesKindAuthClient:
 		return true
 	case CoretypesKindAuthDomain:
 		return true

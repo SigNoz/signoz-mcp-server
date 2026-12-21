@@ -137,8 +137,9 @@ replay-safe requests on transport errors and 429/502/503/504, and buffers each r
 size cap (`maxResponseBytes`). Requests reach the `doer` in one of two ways:
 
 - **Generated client** (`internal/apiclient`): built by `make gen` with
-  [skaff](https://github.com/SigNoz/skaff) from the operations in `skaff.yml` and the OpenAPI spec of
-  the pinned SigNoz release. It builds paths, query strings, and request bodies. Calls go through
+  [skaff](https://github.com/SigNoz/skaff) from the operations in `skaff.yml` and the SigNoz OpenAPI
+  spec at `SIGNOZ_SPEC_REF`. The end-to-end suite pins its SigNoz release separately in
+  `tests/casting.yaml`. The client builds paths, query strings, and request bodies. Calls go through
   `callAPI`, which also rejects a 2xx HTML page (a SigNoz version without the route, or an auth
   proxy's login page) with `ErrNonJSONResponse`. Generated files are never hand-edited; regenerate
   after bumping `SIGNOZ_SPEC_REF`, `SKAFF_VERSION`, or `skaff.yml`. The generated types carry the

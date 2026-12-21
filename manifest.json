@@ -71,7 +71,7 @@
     },
     {
       "name": "signoz_get_alert_history",
-      "description": "Get one configured alert rule's firing or state-transition history; defaults to six hours and paginates with data.nextCursor"
+      "description": "Get rule and group transitions for one alert rule over the last six hours by default. Page with data.nextCursor"
     },
     {
       "name": "signoz_create_alert",
@@ -87,7 +87,7 @@
     },
     {
       "name": "signoz_list_dashboards",
-      "description": "List paginated dashboard summaries with metadata filters"
+      "description": "List paginated dashboard summaries with metadata filters, including legacy summaries when v2 decoding fails"
     },
     {
       "name": "signoz_get_dashboard",

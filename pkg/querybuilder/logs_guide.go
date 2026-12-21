@@ -228,13 +228,18 @@ Filter examples:
 
 == RESULT BOUNDS AND ORDERING ==
 
-Every builder_query must include a positive limit and explicit order.
+Set a positive limit and explicit order on standalone builder_query entries and on each
+builder_formula result. For a formula, default to limit 100 and order by __result desc.
+Omit limit and order on its builder_query inputs unless the user wants to rank groups
+before the calculation. An input limit can drop groups before the formula runs.
+
+For standalone builder_query entries:
 
   raw:        limit 100; order by timestamp desc, then id desc for stable offset pagination
   scalar:     limit 100 groups; order by the primary aggregation desc unless the task needs another order
   time_series: limit 100 groups; order by the primary aggregation desc unless the task needs another order
 
-In scalar and time_series queries, order[].key.name must be one of the query's aggregation expressions
+In scalar and time_series builder_query entries, order[].key.name must be an aggregation expression
 written exactly as in aggregations (count(), count_distinct(trace_id)), an aggregation index (0 for the
 first), or a groupBy key. The query name (A), __result, and timestamp are not order keys there.
 

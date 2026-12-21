@@ -7,8 +7,11 @@ package apitypes
 type SpantypesTraceServiceStats struct {
 	ErrorSpanCount int `json:"errorSpanCount"`
 
-	// OwnTimeNano Sum of the own time of the service's spans.
-	OwnTimeNano int    `json:"ownTimeNano" jsonschema:"Sum of the own time of the service's spans."`
+	// OwnTimeExcludingOutboundNano Sum of own time across this service's spans excluding Client and Producer spans. This estimates local work and can include other waits.
+	OwnTimeExcludingOutboundNano int `json:"ownTimeExcludingOutboundNano" jsonschema:"Sum of own time across this service's spans excluding Client and Producer spans. This estimates local work and can include other waits."`
+
+	// OwnTimeNano Sum of own time across all spans of this service, including Client and Producer spans.
+	OwnTimeNano int    `json:"ownTimeNano" jsonschema:"Sum of own time across all spans of this service, including Client and Producer spans."`
 	ServiceName string `json:"serviceName"`
 	SpanCount   int    `json:"spanCount"`
 }

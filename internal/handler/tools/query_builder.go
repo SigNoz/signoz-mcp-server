@@ -149,15 +149,15 @@ func (h *Handler) handleExecuteBuilderQuery(ctx context.Context, req mcp.CallToo
 
 	h.logger.DebugContext(ctx, "Successfully executed query builder v5")
 
-	// Non-fatal backend warnings stay in the payload's data.warning; they are
-	// only WARN-logged here, as in the other QueryBuilderV5 callers.
 	var notes []string
 	if len(applied) > 0 {
 		requestType, _ := queryObj["requestType"].(string)
 		notes = append(notes, queryBoundsDecisionsNote(applied, requestType))
 	}
-	notes = append(notes, h.recordMeasurementNotes(ctx, "signoz_execute_builder_query", builderQueryMeasurementNotes(queryObj, responseStepIntervals(ctx, h.logger, "signoz_execute_builder_query", data)))...)
+	steps := responseStepIntervals(ctx, h.logger, "signoz_execute_builder_query", data)
 	warnings := extractBackendWarningMessages(data)
+	measurements := builderQueryMeasurementNotes(queryObj, steps, warnings)
+	notes = append(notes, h.recordMeasurementNotes(ctx, "signoz_execute_builder_query", measurements)...)
 	warnBackendWarnings(ctx, h.logger, "signoz_execute_builder_query", warnings)
 	warnUnparsedWarningEnvelope(ctx, h.logger, "signoz_execute_builder_query", data, len(warnings))
 	return resultWithNotes(data, notes...), nil

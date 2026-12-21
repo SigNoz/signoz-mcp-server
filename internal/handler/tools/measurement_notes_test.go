@@ -542,6 +542,9 @@ func TestExecuteBuilderQuery_SaysWhatEachQueryMeasured(t *testing.T) {
 		want        []string
 		absent      string
 	}{
+		{name: "raised scalar metric step", requestType: "scalar", queries: []any{metricsQuery("A", map[string]any{"stepInterval": 15})}, wantRule: "raised_step", want: []string{`query "A", SigNoz raised stepInterval from 15s to 60s`}},
+		{name: "absent step metadata", requestType: "time_series", queries: []any{metricsQuery("A", nil), metricsQuery("B", map[string]any{"stepInterval": 15})}},
+		{name: "raw rows have no step", requestType: "raw", queries: []any{traces(map[string]any{"stepInterval": 1})}},
 		{name: "limited formula input", requestType: "scalar", queries: []any{metricsQuery("A", map[string]any{"limit": 1}), metricsQuery("B", nil), formula}, wantRule: "formula_input_limit", want: []string{`query "A" is a formula input with limit 1`}},
 		{name: "unlimited formula inputs", requestType: "scalar", queries: []any{metricsQuery("A", nil), metricsQuery("B", nil), formula}},
 		{name: "limited formula input SigNoz skipped", requestType: "scalar", queries: []any{metricsQuery("A", nil), metricsQuery("B", map[string]any{"limit": 1}), formula}},
