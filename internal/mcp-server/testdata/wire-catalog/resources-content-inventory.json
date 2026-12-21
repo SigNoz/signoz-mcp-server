@@ -348,6 +348,29 @@
     ]
   },
   {
+    "identity": "ui://signoz/thread-v1.html",
+    "contents": [
+      {
+        "index": 0,
+        "kind": "text",
+        "uri": "ui://signoz/thread-v1.html",
+        "mimeType": "text/html;profile=mcp-app",
+        "_meta": {
+          "openai/widgetDomain": "https://signoz.io",
+          "ui": {
+            "csp": {
+              "connectDomains": [],
+              "resourceDomains": []
+            },
+            "prefersBorder": true
+          }
+        },
+        "serializedLength": 785111,
+        "sha256": "33d3b4332efea8affe44c89dbf3a6c4560b0c756d2e5029cbd37d08840467e90"
+      }
+    ]
+  },
+  {
     "identity": "ui://signoz/trace-v1.html",
     "contents": [
       {

@@ -17,6 +17,7 @@ const outDir = resolve(here, "../internal/mcpapps/assets");
 const views = [
 	{ name: "chart", title: "SigNoz chart", entry: "src/chart/main.ts", styles: ["node_modules/uplot/dist/uPlot.min.css", "src/shared/theme.css", "src/chart/styles.css"] },
 	{ name: "trace", title: "SigNoz trace", entry: "src/trace/main.ts", styles: ["src/shared/theme.css", "src/trace/styles.css"] },
+	{ name: "thread", title: "SigNoz thread", entry: "src/thread/main.ts", styles: ["src/shared/theme.css", "src/thread/styles.css"] },
 ];
 
 // The packages whose code esbuild put in the bundle, read from its own record of

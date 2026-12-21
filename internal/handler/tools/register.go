@@ -32,4 +32,5 @@ func (h *Handler) RegisterAllToolHandlers(s *mcp.Server) {
 	h.RegisterChartHandlers(s)
 	h.RegisterPanelHandlers(s)
 	h.RegisterTraceViewHandlers(s)
+	h.RegisterThreadViewHandlers(s)
 }
