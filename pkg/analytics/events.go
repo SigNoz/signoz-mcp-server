@@ -26,6 +26,7 @@ const (
 	AttrProtocolVersion      = "protocolVersion"
 	AttrToolName             = "toolName"
 	AttrToolIsError          = "toolIsError"
+	AttrAIQueryUsed          = "aiQueryUsed"
 	AttrDurationMs           = "durationMs"
 	AttrPromptName           = "promptName"
 	AttrResourceURI          = "resourceUri"
