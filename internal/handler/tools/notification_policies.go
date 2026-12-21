@@ -6,9 +6,10 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/google/uuid"
+
 	"github.com/SigNoz/signoz-mcp-server/internal/client"
 	mcp "github.com/SigNoz/signoz-mcp-server/internal/mcpcontract"
-	"github.com/SigNoz/signoz-mcp-server/pkg/types"
 )
 
 func (h *Handler) RegisterNotificationPolicyHandlers(server *mcp.Server) {
@@ -71,14 +72,15 @@ func (h *Handler) handleGetNotificationPolicy(ctx context.Context, req mcp.CallT
 }
 
 func (h *Handler) currentPolicy(ctx context.Context, id string) (client.Client, client.NotificationPolicy, *mcp.CallToolResult) {
-	if types.ValidateUUID(id) != nil {
+	policyID, err := uuid.Parse(id)
+	if err != nil {
 		return nil, client.NotificationPolicy{}, validationError("id", "use a policy UUID from signoz_list_notification_policies")
 	}
 	upstream, err := h.GetClient(ctx)
 	if err != nil {
 		return nil, client.NotificationPolicy{}, clientError(err)
 	}
-	policy, err := upstream.GetNotificationPolicy(ctx, id)
+	policy, err := upstream.GetNotificationPolicy(ctx, policyID.String())
 	if err != nil {
 		return nil, client.NotificationPolicy{}, upstreamError(err)
 	}
@@ -153,10 +155,10 @@ func (h *Handler) handleUpdateNotificationPolicy(ctx context.Context, req mcp.Ca
 	if args.Tags == nil {
 		args.Tags = current.Tags
 	}
-	if err := upstream.UpdateNotificationPolicy(ctx, args.ID, args.NotificationPolicyInput); err != nil {
+	if err := upstream.UpdateNotificationPolicy(ctx, current.Id, args.NotificationPolicyInput); err != nil {
 		return upstreamError(err), nil
 	}
-	return readBackPolicy(ctx, upstream, args.ID)
+	return readBackPolicy(ctx, upstream, current.Id)
 }
 
 func readBackPolicy(ctx context.Context, upstream client.Client, id string) (*mcp.CallToolResult, error) {
@@ -172,23 +174,23 @@ func (h *Handler) handleDeleteNotificationPolicy(ctx context.Context, req mcp.Ca
 	if err := decodeNotificationArgs(req.Params.Arguments, &args); err != nil {
 		return notificationValidationError(err), nil
 	}
-	upstream, _, failure := h.currentPolicy(ctx, args.ID)
+	upstream, current, failure := h.currentPolicy(ctx, args.ID)
 	if failure != nil {
 		return failure, nil
 	}
-	if err := upstream.DeleteNotificationPolicy(ctx, args.ID); err != nil {
+	if err := upstream.DeleteNotificationPolicy(ctx, current.Id); err != nil {
 		return upstreamError(err), nil
 	}
 	policies, err := upstream.ListNotificationPolicies(ctx)
 	if err != nil {
-		return policyReadbackError(args.ID, err), nil
+		return policyReadbackError(current.Id, err), nil
 	}
 	for _, p := range policies {
-		if p.Id == args.ID {
-			return policyReadbackError(args.ID, errors.New("the policy is still listed")), nil
+		if p.Id == current.Id {
+			return policyReadbackError(current.Id, errors.New("the policy is still listed")), nil
 		}
 	}
-	return structuredResult(encodeJSON(map[string]any{"id": args.ID, "deleted": true})), nil
+	return structuredResult(encodeJSON(map[string]any{"id": current.Id, "deleted": true})), nil
 }
 
 func policyReadbackError(id string, err error) *mcp.CallToolResult {
