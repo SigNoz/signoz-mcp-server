@@ -23,6 +23,7 @@ import (
 	"github.com/SigNoz/signoz-mcp-server/internal/mcpapps"
 	mcpcontract "github.com/SigNoz/signoz-mcp-server/internal/mcpcontract"
 	"github.com/SigNoz/signoz-mcp-server/internal/oauth"
+	"github.com/SigNoz/signoz-mcp-server/internal/skills"
 	"github.com/SigNoz/signoz-mcp-server/pkg/analytics"
 	"github.com/SigNoz/signoz-mcp-server/pkg/instructions"
 	logpkg "github.com/SigNoz/signoz-mcp-server/pkg/log"
@@ -532,10 +533,27 @@ func (m *MCPServer) newSDKServerWithPageSize(pageSize int) *mcp.Server {
 			}
 		},
 	})
+	var catalog *skills.Catalog
+	if !m.config.SkillsDisabled {
+		var err error
+		catalog, err = skills.Embedded()
+		if err != nil {
+			m.logger.Error("Cannot load embedded skills", logpkg.ErrAttr(err))
+		} else if err := registerSkills(s, catalog); err != nil {
+			panic(err) // The SDK now owns a method we register as custom.
+		}
+	}
 	// The telemetry middleware runs first, so it observes the shaped result.
 	s.AddReceivingMiddleware(m.receivingMiddleware(
 		func(name string) bool { return m.handler != nil && m.handler.HasRegisteredTool(s, name) },
-		func(uri string) bool { return m.handler != nil && m.handler.HasRegisteredResource(s, uri) },
+		func(uri string) bool {
+			if catalog != nil {
+				if _, ok := catalog.Read(uri); ok {
+					return true
+				}
+			}
+			return m.handler != nil && m.handler.HasRegisteredResource(s, uri)
+		},
 	), appsDiscoveryMiddleware)
 	return s
 }
@@ -1551,7 +1569,7 @@ func (m *MCPServer) buildHTTP(s *mcp.Server) *http.Server {
 	}
 
 	mcpHandler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s }, m.streamableHTTPOptions())
-	endpoint := m.withCloudSetup(m.authMiddleware(mcpHandler))
+	endpoint := m.withCloudSetup(m.authMiddleware(withSkillPreference(mcpHandler)))
 	mux.Handle("/mcp", http.NewCrossOriginProtection().Handler(m.maxBytesMiddleware(endpoint)))
 
 	m.logger.Info("Listening for MCP clients",

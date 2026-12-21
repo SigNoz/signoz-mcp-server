@@ -23,6 +23,7 @@
     "result": {
       "capabilities": {
         "extensions": {
+          "io.modelcontextprotocol/skills": {},
           "io.modelcontextprotocol/ui": {}
         },
         "prompts": {},

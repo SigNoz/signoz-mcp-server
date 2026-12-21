@@ -8,6 +8,8 @@ var knownMCPMethods = map[string]struct{}{
 	"resources/list":                       {},
 	"resources/templates/list":             {},
 	"resources/read":                       {},
+	"skills/list":                          {},
+	"skills/get":                           {},
 	"resources/subscribe":                  {},
 	"resources/unsubscribe":                {},
 	"prompts/list":                         {},

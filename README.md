@@ -10,7 +10,7 @@ A Model Context Protocol (MCP) server that provides seamless access to SigNoz ob
 
 **[📊 Observability MCP Open Benchmark](https://signoz.io/observability-mcp-benchmark)**: an open benchmark that compares observability MCP servers, including this one, on questions about incidents in the OpenTelemetry Demo. The questions, grading, and per-run evidence are in [SigNoz/observability-mcp-bench](https://github.com/SigNoz/observability-mcp-bench).
 
-**[🧩 SigNoz plugin](https://signoz.io/docs/ai/agent-skills/#install-the-plugin)**: the MCP server works best with it. One install registers this server and adds the SigNoz Agent Skills to your coding agent.
+Compatible clients can load [skills over MCP](#skills-over-mcp) as soon as you connect. The [🧩 SigNoz plugin](https://signoz.io/docs/ai/agent-skills/#install-the-plugin) registers the server and installs the full set of skills locally, including connection setup and Datadog migrations.
 
 ## What Can You Do With It?
 
@@ -32,6 +32,7 @@ A Model Context Protocol (MCP) server that provides seamless access to SigNoz ob
 - [Self-Hosted Installation](#self-hosted-installation)
 - [Connect to Self-Hosted SigNoz](#connect-to-self-hosted-signoz)
 - [MCP Protocol Compatibility](#mcp-protocol-compatibility)
+  - [Skills over MCP](#skills-over-mcp)
 - [Available Tools](#available-tools)
 - [Environment Variables](#environment-variables)
 - [Claude Desktop Extension](#claude-desktop-extension)
@@ -438,6 +439,37 @@ The server intentionally does not advertise the deprecated logging capability.
 Discovery ordering is not a compatibility guarantee. Unknown tools, resources,
 and prompts use the official SDK's standard invalid-params behavior rather than
 legacy implementation-specific wording or error codes.
+
+### Skills over MCP
+
+The server offers [SigNoz skills](https://github.com/SigNoz/agent-skills) by
+default over HTTP and stdio. A compatible client can load a workflow when you
+ask a question such as “Which services logged the most errors in the last
+hour?” You can use the tools without installing a plugin or approving a skill.
+Some clients and organization settings restrict remote skills.
+
+The server includes the query, dashboard, alert, saved view, documentation,
+telemetry cost, observability setup and Datadog query translation workflows.
+If a workflow refers you to `signoz-mcp-setup` or to a full Datadog
+dashboard or monitor migration, [install the plugin](https://signoz.io/docs/ai/agent-skills/#install-the-plugin)
+for those skills. Setup runs before connection, and both migrations use local scripts.
+
+If you have the plugin too, your client may show both copies or choose the
+installed one. To turn off the server's copy, use one of these settings.
+
+- For **HTTP**, send `X-SigNoz-MCP-Skills: off` on every request. If the client
+  only accepts a URL, append `?skills=false` to the existing endpoint, for
+  example `https://mcp.us.signoz.cloud/mcp?skills=false`. Edit the existing
+  connection and reconnect.
+- For **stdio or self-hosted HTTP**, set `MCP_SKILLS_ENABLED=false` in the
+  server environment and restart it. This applies to all connections.
+- For the **Claude Desktop bundle**, turn off **Offer SigNoz skills** in the
+  extension settings.
+
+These options leave tools, regular resources, prompts and installed plugin
+skills available. The hosted catalog updates when SigNoz deploys a new
+snapshot. Self-hosted users get the snapshot included in their binary or image.
+See [how skills are packaged](RELEASE.md#skills).
 
 ### Public server card
 
@@ -1346,6 +1378,7 @@ Runs a SigNoz Query Builder v5 request that the dedicated tools cannot express, 
 | `TRANSPORT_MODE`  | MCP transport mode: `stdio`(default) or `http`                                 | No                                  |
 | `MCP_SERVER_HOST` | Host/interface for HTTP transport mode (default: empty, which listens on all interfaces). Set to `127.0.0.1` for loopback-only access. | No |
 | `MCP_SERVER_PORT` | Port for HTTP transport mode (default: `8000`)                                 | No |
+| `MCP_SKILLS_ENABLED` | Offer [skills over MCP](#skills-over-mcp) (default `true`). Set to `false` to disable discovery and skill file reads on every connection. | No |
 | `MCP_MAX_REQUEST_BYTES` | Max inbound MCP HTTP request body size in bytes (default: `4194304` / 4 MiB). Bounds memory from a single oversized request. | No |
 | `OPENAI_APPS_CHALLENGE_TOKEN` | OpenAI domain verification token. In HTTP mode, serves the exact value as plain text at `GET /.well-known/openai-apps-challenge`. | No |
 | `CLIENT_CACHE_SIZE` | Maximum cached tenant clients in multi-tenant HTTP mode (default: `256`) | No |
@@ -1440,7 +1473,7 @@ make bundle
 
 1. Open **Claude Desktop → Settings → Developer → Edit Config → Add bundle.mcpb**
 2. Select `./bundle/bundle.mcpb`
-3. Enter your `SIGNOZ_URL`, `SIGNOZ_API_KEY`, and optionally `LOG_LEVEL`
+3. Enter your `SIGNOZ_URL`, `SIGNOZ_API_KEY`, and optionally `LOG_LEVEL`. Leave **Offer SigNoz skills** on unless you want to disable the server's skills.
 4. Restart Claude Desktop
 
 For browser links, configure [SigNoz's global external URL](#browser-links-for-self-hosted-signoz).
