@@ -51,7 +51,8 @@ func TestAlertRouteMatchesAllPoliciesWithoutInventingDelivery(t *testing.T) {
 		{"alias", `service.name REGEXP "^api$" OR cluster == "west"`},
 		{"shadowed", `service == "api"`},
 		{"last", `nodata == "true" && lastSeen != nil`},
-		{"runtime", `pod == "one"`},
+		{"runtime", `type == "application"`},
+		{"expanded", `owner == "platform-api"`},
 		{"source", `ruleSource endsWith "/other"`},
 		{"unsupported", `len(team) > 4`},
 	} {
@@ -60,7 +61,7 @@ func TestAlertRouteMatchesAllPoliciesWithoutInventingDelivery(t *testing.T) {
 	h, requests := newAIToolsHandler(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method + " " + r.URL.Path {
 		case "GET /api/v2/rules/" + routeRuleID:
-			_, _ = fmt.Fprintf(w, `{"status":"success","data":{"id":"%s","alert":"latency","labels":{"team":"platform","severity":"info"},
+			_, _ = fmt.Fprintf(w, `{"status":"success","data":{"id":"%s","alert":"latency","labels":{"team":"platform","severity":"info","owner":"platform-$service.name"},
 				"notificationSettings":{"usePolicy":true},"condition":{"alertOnAbsent":true,"thresholds":{"kind":"basic",
 				"spec":[{"name":"Critical","channels":["stale"]}]}}}}`, routeRuleID)
 		case "GET /api/v1/route_policies":
@@ -71,17 +72,18 @@ func TestAlertRouteMatchesAllPoliciesWithoutInventingDelivery(t *testing.T) {
 	})
 	s := newMCPTestServer()
 	h.RegisterAlertsHandlers(s)
-	result := callRegisteredTool(t, s, "signoz_get_alert_route", `{"id":"`+routeRuleID+`","labels":{"service.name":"api","lastSeen":"2026-12-01T00:00:00Z","ruleSource":"https://workspace.invalid/chart"}}`)
+	result := callRegisteredTool(t, s, "signoz_get_alert_route", `{"id":"`+routeRuleID+`","labels":{"service.name":"api","owner":"platform-api","lastSeen":"2026-12-01T00:00:00Z","ruleSource":"https://workspace.invalid/chart"}}`)
 	data := resultStructuredMap(t, result)
 	require.Equal(t, "policy", data["mode"])
 	firing := data["thresholds"].([]any)[0].(map[string]any)
-	require.Equal(t, []any{"primary", "platform", "fallback", "alias"}, firing["channels"])
+	require.Equal(t, []any{"primary", "platform", "fallback", "alias", "expanded"}, firing["channels"])
 	require.Equal(t, "unknown", firing["status"])
-	require.Equal(t, []any{"pod"}, firing["missingLabels"])
+	require.Equal(t, []any{"type"}, firing["missingLabels"])
 	require.Len(t, firing["unresolvedPolicies"], 2)
 	require.Equal(t, []any{"fallback"}, firing["catchAllChannels"])
 	noData := data["noData"].(map[string]any)
 	require.Equal(t, []any{"platform", "fallback", "empty", "last"}, noData["channels"])
+	require.Equal(t, []any{"owner"}, noData["missingLabels"])
 	require.Equal(t, "unknown", data["delivery"].(map[string]any)["status"])
 	for _, req := range requests() {
 		require.Equal(t, "GET", req.Method)

@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -156,6 +157,9 @@ func resolveRoute(rule apitypes.RuletypesRule, group map[string]string, tier str
 	return r
 }
 
+// SigNoz expands both Go templates and $label shorthand before dispatch.
+var routeLabelTemplate = regexp.MustCompile(`\{\{|\$\w`)
+
 func routeLabels(rule apitypes.RuletypesRule, group map[string]string, tier string) map[string]any {
 	labels := map[string]any{"ruleId": rule.Id, "alertname": rule.Alert}
 	reserved := []string{"__name__", "__temporality__", "ruleId", "alertname", "threshold.name", "severity", "nodata", "lastSeen", "ruleSource", "is_recovering"}
@@ -169,7 +173,7 @@ func routeLabels(rule apitypes.RuletypesRule, group map[string]string, tier stri
 			if slices.Contains(reserved, name) {
 				continue
 			}
-			if strings.Contains(value, "{{") {
+			if routeLabelTemplate.MatchString(value) {
 				if observed, ok := group[name]; ok && (tier != "" || group["nodata"] == "true") {
 					labels[name] = observed
 				} else {

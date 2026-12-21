@@ -204,6 +204,13 @@ func (r *notificationRoute) applyPolicies(policies []routeMatcher, labels map[st
 	})
 	types := conf.New(known)
 	types.Strict = false
+	// A partial group may still supply a label named "type" or "count".
+	// For no-data, only rule labels can shadow an Expr builtin.
+	for name := range types.Builtins {
+		if _, declared := labels[name]; !noData || declared {
+			delete(types.Builtins, name)
+		}
+	}
 	for _, matcher := range policies {
 		p := matcher.policy
 		var d routeDecision

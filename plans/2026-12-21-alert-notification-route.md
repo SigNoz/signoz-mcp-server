@@ -17,7 +17,7 @@ Read the rule and the data required for its routing mode with the caller's crede
 - `skaff.yml`, `internal/apiclient/`, `internal/client/` for policy reads
 - `internal/handler/tools/` for the route check and tests
 - `tests/e2e/tests/` for the published contract
-- `go.mod` and `go.sum` for the SigNoz fork of Expr
+- `go.mod` and `go.sum` for the upstream Expr parser and runtime
 - `guardrails/policy.go` for labels, a map of observed group labels
 - `README.md`, `docs/architecture.md`, `manifest.json`, instructions and wire catalog for discovery
 
@@ -27,7 +27,8 @@ Read the rule and the data required for its routing mode with the caller's crede
 
 Use the policy API only when the alert delegates routing. The pinned dispatcher selects all matching policies. Rule history cannot establish whether a provider accepted or delivered a notification.
 
-Use the backend's Expr syntax, including uppercase aliases. Run only bounded comparisons,
+Use the upstream Expr module. A module replacement breaks versioned Go installs.
+Translate SigNoz aliases at token boundaries without changing strings or member names. Run only bounded comparisons,
 literal patterns, membership and boolean expressions. Unknown runtime labels, unsupported
 expressions and template values that require evaluation leave the result incomplete. Include
 the names and IDs of unresolved policies and preserve known matches. No-data alerts start
@@ -57,10 +58,22 @@ grouping, disabled rules, case-preserving tier names, lowercase severity, explic
 and rule-wide no-data matched. The local webhook sink received zero requests. All five rules,
 four policies and three channels were verified absent after cleanup. The stack was removed.
 
+A local module proxy reproduced the failure of a versioned Go install with a replace
+directive. The same command installed the revised server. Tests reproduced incomplete
+results for a known OR match, a missing label called type, and an observed label expanded
+from $service.name. Missing fields now affect only undecided clauses. The handler
+distinguishes absent no-data labels from omitted firing labels and unresolved templates.
+
+A second disposable run compared the selected IDs for 14 policies over 8 firing and
+no-data combinations with the pinned evaluator. All 112 decisions agreed, including
+uppercase operators, overlapping labels, quoted text, a shadowed prefix and lastSeen.
+The two local webhook sinks recorded no requests. Uppercase UUIDs round-tripped.
+Verified that the disposable rules, policies and channels were absent after cleanup.
+
 ### EVL-1
 
 Claude Code 2.1.353 with claude-sonnet-5-5 loaded all tools up front. Three fresh sessions per
-prompt per build alternated 3cda7e3200 and a65017341e on the same local HTTP fixture.
+prompt per build alternated 3cda7e3200 and f4a47c33db on the same local HTTP fixture.
 The client had only this stdio server and no skills. Results apply to one model and client.
 Turns are medians.
 
