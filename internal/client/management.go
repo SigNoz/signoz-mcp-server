@@ -23,7 +23,7 @@ const managementWriteTimeout = 30 * time.Second
 func safeManagementError(err error) error {
 	var status *HTTPStatusError
 	if errors.As(err, &status) {
-		return &HTTPStatusError{StatusCode: status.StatusCode}
+		return &HTTPStatusError{StatusCode: status.StatusCode, authCode: status.AssistantAuthCode()}
 	}
 	return err
 }

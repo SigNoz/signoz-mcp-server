@@ -191,9 +191,14 @@ func redactSensitiveValues(value any) any {
 }
 
 // IsSecretBearingTool reports whether a tool's free-form input and error text
-// may contain provider credentials that must not enter telemetry.
+// may contain credentials that must not enter telemetry.
 func IsSecretBearingTool(name string) bool {
 	switch name {
+	case "signoz_list_ingestion_keys", "signoz_get_ingestion_key", "signoz_create_ingestion_key",
+		"signoz_update_ingestion_key", "signoz_delete_ingestion_key", "signoz_list_service_accounts",
+		"signoz_list_service_account_keys", "signoz_get_service_account_key", "signoz_create_service_account_key",
+		"signoz_update_service_account_key", "signoz_revoke_service_account_key":
+		return true
 	case "signoz_create_notification_channel", "signoz_update_notification_channel":
 		return true
 	default:

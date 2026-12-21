@@ -27,6 +27,9 @@ type ServiceAccountKey struct {
 }
 
 func (s *SigNoz) ListServiceAccounts(ctx context.Context, filter string, offset, limit int) ([]ServiceAccount, int, error) {
+	if filter != "" {
+		ctx = context.WithValue(ctx, privateQueryKey{}, true)
+	}
 	var data apitypes.ServiceaccounttypesListableServiceAccount
 	err := s.managementCall(ctx, func(ctx context.Context, api *apiclient.Client) (*http.Response, error) {
 		return api.ListServiceAccounts(ctx, &apiclient.ListServiceAccountsParams{Query: optString(filter), Limit: &limit, Offset: ptr(bunListOffset(offset))})

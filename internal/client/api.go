@@ -56,7 +56,7 @@ func (s *SigNoz) callAPI(ctx context.Context, timeout time.Duration, call apiCal
 	}
 	if strings.Contains(strings.ToLower(contentType), "html") || isHTMLBody(body) {
 		s.logger.WarnContext(ctx, "SigNoz returned a web page instead of JSON",
-			slog.String("url", resp.Request.URL.String()),
+			slog.String("url", diagnosticURL(resp.Request)),
 			slog.Int("status", resp.StatusCode),
 			slog.String("content_type", contentType),
 			slog.Int("response.body.size_bytes", len(body)))

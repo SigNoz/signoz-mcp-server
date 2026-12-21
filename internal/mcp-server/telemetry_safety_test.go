@@ -494,7 +494,7 @@ func TestTelemetryMetricsExcludeHighCardinalityCorrelation(t *testing.T) {
 
 func TestSecretBearingToolTelemetryScrubsSearchContextAndErrorText(t *testing.T) {
 	const secret = "https://hooks.example.test/credential-url-canary"
-	for _, toolName := range []string{"signoz_create_notification_channel", "signoz_update_notification_channel"} {
+	for _, toolName := range []string{"signoz_create_notification_channel", "signoz_update_notification_channel", "signoz_get_ingestion_key"} {
 		t.Run(toolName, func(t *testing.T) {
 			identity := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				_, _ = w.Write([]byte(`{"status":"success","data":{"id":"sa-1","orgId":"org-1"}}`))
@@ -515,7 +515,7 @@ func TestSecretBearingToolTelemetryScrubsSearchContextAndErrorText(t *testing.T)
 				Content:           []mcp.Content{&mcp.TextContent{Text: "upstream rejected " + secret}},
 				StructuredContent: map[string]any{"code": tools.CodeValidationFailed, "status": http.StatusBadRequest},
 			}
-			request := toolRequest(toolName, `{"searchContext":"`+secret+`","config":{"kind":"webhook","spec":{"url":"`+secret+`"}}}`)
+			request := toolRequest(toolName, `{"searchContext":"`+secret+`","id":"`+secret+`","config":{"kind":"webhook","spec":{"url":"`+secret+`"}}}`)
 			got, err := server.receivingMiddleware(func(name string) bool { return name == toolName }, nil)(func(context.Context, string, mcp.Request) (mcp.Result, error) {
 				return result, nil
 			})(ctx, "tools/call", request)

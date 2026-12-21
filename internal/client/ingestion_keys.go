@@ -36,6 +36,9 @@ func (s *SigNoz) ingestionKeyMetadata(ctx context.Context, key apitypes.Gatewayt
 }
 
 func (s *SigNoz) ListIngestionKeys(ctx context.Context, search string, page, limit int) ([]IngestionKey, int, error) {
+	if search != "" {
+		ctx = context.WithValue(ctx, privateQueryKey{}, true)
+	}
 	var data apitypes.GatewaytypesGettableIngestionKeys
 	err := s.managementCall(ctx, func(ctx context.Context, api *apiclient.Client) (*http.Response, error) {
 		if search != "" {

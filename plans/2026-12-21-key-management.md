@@ -42,6 +42,11 @@ stderr, leave out the server environment and bound delivery independently of cal
 Never replay a mutation. An unconfirmed post-commit delivery returns the public ID when known
 and requires reconciliation. Do not auto-revoke a credential that may already be in use.
 
+Treat all key tools and service account lookup as credential-bearing in request logs, traces
+and analytics. For filters and name searches, suppress HTTP spans that include the full URL
+and remove query strings from error logs. Preserve the allowlisted 401 code used by clients
+for authentication recovery without forwarding upstream error bodies.
+
 ## Reference Links
 
 - https://github.com/SigNoz/nerve-pod/issues/223
@@ -62,6 +67,10 @@ never and back, and revoke all round-tripped. Missing approval or a missing rece
 no key. A failed receiver reported an unconfirmed, committed key. All temporary keys were
 revoked, read back as absent and the stack removed. The unlicensed gateway returned HTTP 451
 for list and search. Successful ingestion writes use an HTTP fixture based on the pinned API.
+
+Synthetic credential canaries reproduced request and HTTP URL leaks before the change.
+The middleware regression test covers logs, spans and analytics. The client test checks that
+the gateway received the original search term while diagnostics omitted it.
 
 ### EVL-1
 

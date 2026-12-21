@@ -7,10 +7,27 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"time"
 
 	logpkg "github.com/SigNoz/signoz-mcp-server/pkg/log"
 )
+
+// Key searches can contain a pasted credential. otelhttp records the full
+// URL, and the HTTP client includes it in transport errors.
+type privateQueryKey struct{}
+
+func hasPrivateQuery(req *http.Request) bool {
+	private, _ := req.Context().Value(privateQueryKey{}).(bool)
+	return private
+}
+
+func diagnosticURL(req *http.Request) string {
+	if hasPrivateQuery(req) {
+		return req.URL.EscapedPath()
+	}
+	return req.URL.String()
+}
 
 // replaySafeKey carries the retry decision for one call into the transport. The
 // generated client builds requests without knowing which POSTs are reads, so
@@ -39,7 +56,7 @@ type doer struct {
 func (d doer) Do(req *http.Request) (*http.Response, error) {
 	s := d.s
 	ctx := req.Context()
-	reqURL := req.URL.String()
+	reqURL := diagnosticURL(req)
 
 	s.setRequestHeaders(ctx, req, true)
 
@@ -69,6 +86,9 @@ func (d doer) Do(req *http.Request) (*http.Response, error) {
 
 		resp, err := s.httpClient.Do(attemptReq)
 		if err != nil {
+			if failure, ok := err.(*url.Error); ok && hasPrivateQuery(req) {
+				err = &url.Error{Op: failure.Op, URL: reqURL, Err: failure.Err}
+			}
 			// Don't retry on context cancellation.
 			if ctx.Err() != nil {
 				return nil, fmt.Errorf("request cancelled: %w", err)
