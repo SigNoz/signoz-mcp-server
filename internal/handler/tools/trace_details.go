@@ -599,22 +599,14 @@ func (h *Handler) traceThread(ctx context.Context, client signozclient.Client, c
 	}
 	next, _ := data["nextCursor"].(string)
 	if len(fit) < len(spans) {
-		// SigNoz builds the cursor, so asking again for only the spans that fit
-		// is how the next page starts at the right span.
-		shorter, errResult := fetch(len(fit))
+		shorter, same, errResult := h.shortThreadCursor(ctx, call.traceID, fit, fetch)
 		if errResult != nil {
 			return errResult
 		}
-		// A late span can change the page between requests. Only advance
-		// with a cursor for the same ordered prefix the client will see.
-		refetched, _ := shorter["spans"].([]any)
-		if !slices.EqualFunc(fit, refetched, sameThreadSpan) {
+		if !same {
 			return validationError("cursor", "the thread changed while reading this page. Restart without cursor")
 		}
-		next, _ = shorter["nextCursor"].(string)
-		if next == "" {
-			return h.traceShapeError(ctx, call.traceID, "thread", "shortened page has no nextCursor")
-		}
+		next = shorter
 		notes = append(notes, "The page ended early at the size limit.")
 	}
 	const spanNote = "Open a span with spanId for attributes, resource attributes, links and events."
@@ -632,6 +624,27 @@ func (h *Handler) traceThread(ctx context.Context, client signozclient.Client, c
 	}
 	notes = append(notes, fmt.Sprintf("%d spans of the conversation in time order, with their messages. %s", len(fit), spanNote))
 	return h.traceResult(ctx, map[string]any{"spans": fit, "pagination": pagination}, webURL, notes)
+}
+
+// shortThreadCursor asks SigNoz again for only the spans kept of a thread
+// page. SigNoz builds the cursor, so this is how the next page starts at the
+// first span left out. same is false when the shorter page does not start with
+// the kept spans: a late span changed the thread between the two requests, and
+// no cursor is safe to give.
+func (h *Handler) shortThreadCursor(ctx context.Context, traceID string, kept []any, fetch func(limit int) (map[string]any, *mcp.CallToolResult)) (next string, same bool, errResult *mcp.CallToolResult) {
+	shorter, errResult := fetch(len(kept))
+	if errResult != nil {
+		return "", false, errResult
+	}
+	refetched, _ := shorter["spans"].([]any)
+	if !slices.EqualFunc(kept, refetched, sameThreadSpan) {
+		return "", false, nil
+	}
+	next, _ = shorter["nextCursor"].(string)
+	if next == "" {
+		return "", true, h.traceShapeError(ctx, traceID, "thread", "shortened page has no nextCursor")
+	}
+	return next, true, nil
 }
 
 func sameThreadSpan(a, b any) bool {

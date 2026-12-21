@@ -423,6 +423,135 @@ def seed_ai_trace(service_name: str, *, model: str = "gpt-4o-mini", llm_calls: i
     return trace_id
 
 
+def seed_ai_conversation(service_name: str) -> tuple[str, dict[str, str]]:
+    """Push one AI agent trace whose spans carry their messages, and return its trace id and span ids.
+
+    The agent span holds a model call that asks for a tool, the tool span that
+    runs it, and a model call that answers. The messages are OpenTelemetry
+    GenAI semconv: gen_ai.input.messages and gen_ai.output.messages as JSON
+    text on the model calls, gen_ai.tool.call.id, .arguments, and .result on
+    the tool span. The second model call sends the first call's input and
+    output again, then the tool's result, as an LLM client does.
+    """
+    now = time.time_ns()
+    trace_id = uuid.uuid4().hex
+    ids = {name: uuid.uuid4().hex[:16] for name in ("agent", "ask", "tool", "answer")}
+    start = now - 5_000_000_000
+    system = {
+        "role": "system",
+        "parts": [{"type": "text", "content": "You are a support agent. Use the tools to look up orders."}],
+    }
+    user = {"role": "user", "parts": [{"type": "text", "content": "Where is order ord_7719?"}]}
+    lookup = {"type": "tool_call", "id": "call_e2e_1", "name": "lookup_order", "arguments": {"order_id": "ord_7719"}}
+    order = {"order_id": "ord_7719", "status": "shipped"}
+    reply = "Order ord_7719 has shipped."
+
+    def span(key: str, name: str, offset_ms: int, duration_ms: int, attributes: list[dict], parent: str) -> dict:
+        begin = start + offset_ms * 1_000_000
+        return {
+            "traceId": trace_id,
+            "spanId": ids[key],
+            "parentSpanId": parent,
+            "name": name,
+            "kind": 1,  # SPAN_KIND_INTERNAL
+            "startTimeUnixNano": str(begin),
+            "endTimeUnixNano": str(begin + duration_ms * 1_000_000),
+            "attributes": attributes,
+            "status": {"code": 1},
+        }
+
+    def llm(input_tokens: int, output_tokens: int) -> list[dict]:
+        return [
+            _attr("gen_ai.operation.name", "chat"),
+            _attr("gen_ai.provider.name", "openai"),
+            _attr("gen_ai.request.model", "gpt-4o-mini"),
+            _attr("gen_ai.usage.input_tokens", input_tokens),
+            _attr("gen_ai.usage.output_tokens", output_tokens),
+        ]
+
+    spans = [
+        span(
+            "agent",
+            "invoke_agent e2e-agent",
+            0,
+            900,
+            [_attr("gen_ai.operation.name", "invoke_agent"), _attr("gen_ai.agent.name", "e2e-agent")],
+            "",
+        ),
+        span(
+            "ask",
+            "chat gpt-4o-mini",
+            100,
+            200,
+            [
+                *llm(300, 20),
+                _attr("gen_ai.input.messages", json.dumps([system, user])),
+                _attr(
+                    "gen_ai.output.messages",
+                    json.dumps([{"role": "assistant", "parts": [lookup], "finish_reason": "tool_calls"}]),
+                ),
+            ],
+            ids["agent"],
+        ),
+        span(
+            "tool",
+            "execute_tool lookup_order",
+            320,
+            40,
+            [
+                _attr("gen_ai.operation.name", "execute_tool"),
+                _attr("gen_ai.tool.name", "lookup_order"),
+                _attr("gen_ai.tool.call.id", "call_e2e_1"),
+                _attr("gen_ai.tool.call.arguments", json.dumps(lookup["arguments"])),
+                _attr("gen_ai.tool.call.result", json.dumps(order)),
+            ],
+            ids["agent"],
+        ),
+        span(
+            "answer",
+            "chat gpt-4o-mini",
+            400,
+            300,
+            [
+                *llm(400, 30),
+                _attr(
+                    "gen_ai.input.messages",
+                    json.dumps(
+                        [
+                            system,
+                            user,
+                            {"role": "assistant", "parts": [lookup]},
+                            {
+                                "role": "tool",
+                                "parts": [{"type": "tool_call_response", "id": "call_e2e_1", "response": order}],
+                            },
+                        ]
+                    ),
+                ),
+                _attr(
+                    "gen_ai.output.messages",
+                    json.dumps(
+                        [{"role": "assistant", "parts": [{"type": "text", "content": reply}], "finish_reason": "stop"}]
+                    ),
+                ),
+            ],
+            ids["agent"],
+        ),
+    ]
+    payload = {
+        "resourceSpans": [
+            {
+                "resource": {"attributes": [{"key": "service.name", "value": {"stringValue": service_name}}]},
+                "scopeSpans": [{"scope": {"name": "signoz-mcp-e2e"}, "spans": spans}],
+            }
+        ]
+    }
+    resp = requests.post(f"{OTLP_ENDPOINT}/v1/traces", json=payload, timeout=30)
+    resp.raise_for_status()
+    logger.info("seeded AI conversation %s (%d spans) for service %s", trace_id, len(spans), service_name)
+    return trace_id, ids
+
+
 def seed_metrics(
     service_name: str,
     metric_name: str,

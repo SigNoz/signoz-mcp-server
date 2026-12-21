@@ -527,7 +527,7 @@ func (m *MCPServer) newSDKServerWithPageSize(pageSize int) *mcp.Server {
 			case *mcp.ReadResourceParams:
 				// The embedded pages change URI on each revision. Live data arrives separately in tool results.
 				switch params.URI {
-				case mcpapps.ChartResourceURI, mcpapps.TraceResourceURI:
+				case mcpapps.ChartResourceURI, mcpapps.TraceResourceURI, mcpapps.ThreadResourceURI:
 					cache.TTLMs = int((24 * time.Hour).Milliseconds())
 				}
 			}
@@ -1558,6 +1558,7 @@ func (m *MCPServer) buildHTTP(s *mcp.Server) *http.Server {
 	}
 
 	if m.config.OAuthEnabled {
+		m.registerServerCard(mux)
 		oauthHandler := oauth.NewHandler(m.logger, m.config, m.trackOAuthEvent, m.meters)
 		mux.HandleFunc("GET /.well-known/oauth-protected-resource", oauthHandler.HandleProtectedResourceMetadata)
 		mux.HandleFunc("GET /.well-known/oauth-authorization-server", oauthHandler.HandleAuthorizationServerMetadata)

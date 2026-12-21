@@ -19,6 +19,8 @@ func TestResourceWebURL(t *testing.T) {
 		{"service with space", "https://signoz.example.com", "service", "cart service", "https://signoz.example.com/services/cart%20service", true},
 		{"service with slash", "https://signoz.example.com", "service", "a/b", "https://signoz.example.com/services/a%2Fb", true},
 		{"trace", "https://signoz.example.com", "trace", "e4dfc429fd5655656d46a0e9db386296", "https://signoz.example.com/trace/e4dfc429fd5655656d46a0e9db386296", true},
+		// The trace page opens on its Thread tab when the tab query parameter names it.
+		{"thread", "https://observe.example.com/signoz/", "thread", "e4dfc429fd5655656d46a0e9db386296", "https://observe.example.com/signoz/trace/e4dfc429fd5655656d46a0e9db386296?tab=thread", true},
 		{"empty base omits", "", "dashboard", "x", "", false},
 		{"empty id omits", "https://signoz.example.com", "dashboard", "", "", false},
 		{"unknown type omits", "https://signoz.example.com", "log", "x", "", false},
