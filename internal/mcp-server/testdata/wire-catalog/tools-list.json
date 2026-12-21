@@ -5573,6 +5573,91 @@
             "openWorldHint": true,
             "readOnlyHint": false
           },
+          "description": "Set a new limit for one signal on an ingestion key and read it back. This can cause the gateway to drop telemetry. For a limit already in signoz_list_ingestion_limits, use signoz_update_ingestion_limit.",
+          "inputSchema": {
+            "properties": {
+              "config": {
+                "description": "Set day, second or both. For logs or traces use size in bytes, for example {\"day\":{\"size\":1073741824}}. For metrics use count in data points, for example {\"second\":{\"count\":1000}}. Use non-negative integers.",
+                "properties": {
+                  "day": {
+                    "maxProperties": 1,
+                    "minProperties": 1,
+                    "properties": {
+                      "count": {
+                        "maximum": 9007199254740991,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "size": {
+                        "maximum": 9007199254740991,
+                        "minimum": 0,
+                        "type": "integer"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "second": {
+                    "maxProperties": 1,
+                    "minProperties": 1,
+                    "properties": {
+                      "count": {
+                        "maximum": 9007199254740991,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "size": {
+                        "maximum": 9007199254740991,
+                        "minimum": 0,
+                        "type": "integer"
+                      }
+                    },
+                    "type": "object"
+                  }
+                },
+                "type": "object"
+              },
+              "keyId": {
+                "description": "Ingestion key UUID from Settings \u003e Ingestion. Never supply a key value.",
+                "type": "string"
+              },
+              "searchContext": {
+                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "type": "string"
+              },
+              "signal": {
+                "description": "Signal to limit for this key.",
+                "enum": [
+                  "logs",
+                  "traces",
+                  "metrics"
+                ],
+                "type": "string"
+              },
+              "tags": {
+                "description": "Tags for this limit. Use [] to clear them.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "keyId",
+              "config",
+              "signal"
+            ],
+            "type": "object"
+          },
+          "name": "signoz_create_ingestion_limit",
+          "title": "Create an ingestion limit"
+        },
+        {
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": false,
+            "openWorldHint": true,
+            "readOnlyHint": false
+          },
           "description": "Use this when the user wants a new notification channel; use signoz_update_notification_channel to replace an existing one. The payload is config: {kind, spec} plus name, or generateName=true with displayName. Read signoz://notification-channel/examples for every kind SigNoz accepts, each kind's spec fields, and a worked payload per kind, unless already read in the same prepared operation. SigNoz rejects an unknown kind, an unknown or missing spec field, and a duplicate name, each with the exact requirement. Minimal example: {\"name\":\"ops-hook\",\"config\":{\"kind\":\"webhook\",\"spec\":{\"url\":\"https://example.com/hook\"}}}. name is an immutable DNS-1123 label; alert routing references displayName (SigNoz defaults it from name). test defaults to false: ask whether the user wants one live test notification and set test=true only if they agree; the channel remains created if the test fails.",
           "inputSchema": {
             "additionalProperties": false,
@@ -5845,6 +5930,33 @@
           },
           "name": "signoz_delete_dashboard",
           "title": "Delete a dashboard"
+        },
+        {
+          "annotations": {
+            "destructiveHint": true,
+            "idempotentHint": true,
+            "openWorldHint": true,
+            "readOnlyHint": false
+          },
+          "description": "Permanently remove a confirmed ingestion limit by ID from signoz_list_ingestion_limits and verify removal. The key stays active and ingestion costs may increase.",
+          "inputSchema": {
+            "properties": {
+              "id": {
+                "description": "Limit UUID from signoz_list_ingestion_limits.",
+                "type": "string"
+              },
+              "searchContext": {
+                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "type": "object"
+          },
+          "name": "signoz_delete_ingestion_limit",
+          "title": "Delete an ingestion limit"
         },
         {
           "annotations": {
@@ -6484,6 +6596,33 @@
           },
           "name": "signoz_get_field_values",
           "title": "List field values"
+        },
+        {
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": true,
+            "readOnlyHint": true
+          },
+          "description": "Inspect one ingestion limit by ID from signoz_list_ingestion_limits. Compare config with the usage reported in metric for the same window. size is bytes for logs and traces. count is data points for metrics. day and second are separate windows. Missing usage is unknown.",
+          "inputSchema": {
+            "properties": {
+              "id": {
+                "description": "Limit UUID from signoz_list_ingestion_limits.",
+                "type": "string"
+              },
+              "searchContext": {
+                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "type": "object"
+          },
+          "name": "signoz_get_ingestion_limit",
+          "title": "Get an ingestion limit"
         },
         {
           "annotations": {
@@ -8091,6 +8230,33 @@
           },
           "name": "signoz_list_dashboards",
           "title": "List dashboards"
+        },
+        {
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": true,
+            "readOnlyHint": true
+          },
+          "description": "Check ingestion throttling for one key. List its per-signal limits, configured thresholds in config and reported usage in metric. size is bytes for logs and traces. count is data points for metrics. day and second are separate windows. Missing usage is unknown. Requires a deployment with an ingestion gateway.",
+          "inputSchema": {
+            "properties": {
+              "keyId": {
+                "description": "Ingestion key UUID from Settings \u003e Ingestion. Never supply a key value.",
+                "type": "string"
+              },
+              "searchContext": {
+                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "keyId"
+            ],
+            "type": "object"
+          },
+          "name": "signoz_list_ingestion_limits",
+          "title": "List ingestion limits"
         },
         {
           "annotations": {
@@ -14492,6 +14658,95 @@
           },
           "name": "signoz_update_dashboard",
           "title": "Replace a dashboard"
+        },
+        {
+          "annotations": {
+            "destructiveHint": true,
+            "idempotentHint": true,
+            "openWorldHint": true,
+            "readOnlyHint": false
+          },
+          "description": "Change ingestion thresholds and read them back. Start from signoz_get_ingestion_limit. Preserve omitted windows and tags. A lower limit can drop telemetry. To remove both windows, use signoz_delete_ingestion_limit.",
+          "inputSchema": {
+            "properties": {
+              "config": {
+                "description": "Set day, second or both. For logs or traces use size in bytes, for example {\"day\":{\"size\":1073741824}}. For metrics use count in data points, for example {\"second\":{\"count\":1000}}. Use non-negative integers. Set a window to null to remove it.",
+                "properties": {
+                  "day": {
+                    "anyOf": [
+                      {
+                        "maxProperties": 1,
+                        "minProperties": 1,
+                        "properties": {
+                          "count": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "size": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "second": {
+                    "anyOf": [
+                      {
+                        "maxProperties": 1,
+                        "minProperties": 1,
+                        "properties": {
+                          "count": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "size": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "type": "object"
+              },
+              "id": {
+                "description": "Limit UUID from signoz_list_ingestion_limits.",
+                "type": "string"
+              },
+              "searchContext": {
+                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "type": "string"
+              },
+              "tags": {
+                "description": "Tags for this limit. Use [] to clear them.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "id",
+              "config"
+            ],
+            "type": "object"
+          },
+          "name": "signoz_update_ingestion_limit",
+          "title": "Update an ingestion limit"
         },
         {
           "annotations": {

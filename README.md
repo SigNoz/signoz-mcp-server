@@ -526,6 +526,11 @@ Each tool in tools/list has a human-readable `title` for display. Use the stable
 | Tool | Description |
 |------|-------------|
 | `signoz_get_org_overview` | Get the current status and overall posture of the SigNoz deployment, with typed projections plus `sourceStats` containing every reported stats field |
+| `signoz_list_ingestion_limits` | List a key's ingestion thresholds and reported usage by signal and window |
+| `signoz_get_ingestion_limit` | Inspect one ingestion limit and its available counters |
+| `signoz_create_ingestion_limit` | Set an ingestion limit and return the stored thresholds |
+| `signoz_update_ingestion_limit` | Change thresholds on one limit and read back its configuration |
+| `signoz_delete_ingestion_limit` | Remove a confirmed limit and verify deletion |
 | `signoz_list_metrics` | Discover active metric names and catalog metadata |
 | `signoz_query_metrics` | Query known metrics for values, trends, breakdowns, or formulas |
 | `signoz_get_top_metrics` | Return top 100 metrics ranked by ingested sample volume with pre-computed percentages for cost and volume analysis |
@@ -646,6 +651,46 @@ Get the current status and overall posture of the SigNoz deployment before drill
 - **Cloud-integration completeness**: `cloudIntegrations.sourceAvailability` reports whether both current AWS/Azure provider counts were reported. Each provider has its own `dataAvailable`; an absent provider count is never converted to zero. If neither provider is reported, source availability is `unavailable` without setting overall `metadata.projectionPartial`; this can mean cloud integrations are unsupported/edition-gated **or** both provider queries failed, so do not interpret it as “no cloud integrations configured.” If exactly one is reported, source availability is `partial` and the missing provider receives non-recursive recovery guidance. `connectedAccounts` means a non-removed account with an account ID and at least one agent report, not a recent check-in or proof that an integration service is enabled.
 - **Feature flags**: `featureFlags.flags` lists every flag from `GET /api/v2/features` with its `name`, `kind`, `stage`, `description`, and the `resolvedValue` in effect for this org, sorted by name. Some flags change how data is stored or queried, such as `use_json_body` for JSON log bodies. If SigNoz does not report them, `featureFlags.available` is `false` and `metadata.incompleteGroups` has a `featureFlags` entry; treat every flag as unknown, not off.
 - **Projection metadata**: `reportedStatCount` is the number of authoritative entries in `sourceStats`; `projectedStatCount` counts entries also represented in typed groups; and `unprojectedStatCount` counts entries available only in `sourceStats`, including future fields. `projectionPartial`, `incompleteGroups`, and `invalidProjectionFields` describe only typed-projection gaps; they do not indicate data was removed from `sourceStats` or claim endpoint-wide completeness.
+
+#### `signoz_list_ingestion_limits`
+
+Read a key's gateway limits. Compare each `config` threshold with the same `metric` usage field for the same window. `size` is bytes for logs and traces. `count` is data points for metrics. Missing usage is unknown. A deployment without a gateway reports `UNSUPPORTED`. A missing license returns `LICENSE_UNAVAILABLE`.
+
+- **Parameters**
+  - `keyId` (required) - Ingestion key UUID from Settings > Ingestion. Keep key values private.
+
+#### `signoz_get_ingestion_limit`
+
+Get a single record under `limit`. Keep `day` and `second` separate when comparing usage against thresholds. No key value is returned.
+
+- **Parameters**
+  - `id` (required) - Limit UUID from `signoz_list_ingestion_limits`.
+
+#### `signoz_create_ingestion_limit`
+
+Set a limit for a single signal and read it back. Exceeding it can cause telemetry loss.
+
+- **Parameters**
+  - `keyId` (required) - Ingestion key UUID.
+  - `signal` (required) - `logs`, `traces` or `metrics`.
+  - `config` (required) - One or both of `day` and `second`. Each window takes a non-negative integer `size` in bytes for logs and traces or `count` in data points for metrics. For example, 1 GiB of logs per day is `{"day":{"size":1073741824}}`.
+  - `tags` (optional) - Array of strings.
+
+#### `signoz_update_ingestion_limit`
+
+Check the signal with `signoz_get_ingestion_limit`. The server preserves omitted windows and tags. If SigNoz accepts a change but verification fails, inspect the stored limit before making another change.
+
+- **Parameters**
+  - `id` (required) - Limit UUID.
+  - `config` (required) - As for `signoz_create_ingestion_limit`. Use `null` to clear a window while keeping the other one, for example `{"second":null}`.
+  - `tags` (optional) - Replacement tags. Use `[]` to clear.
+
+#### `signoz_delete_ingestion_limit`
+
+Delete the selected limit and verify its absence. The key remains active. Costs can rise when a limit is removed.
+
+- **Parameters**
+  - `id` (required) - Limit UUID from `signoz_list_ingestion_limits`.
 
 #### `signoz_list_metrics`
 

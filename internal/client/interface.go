@@ -14,6 +14,11 @@ type Client interface {
 	GetExternalURL(ctx context.Context) (string, error)
 	GetAnalyticsIdentity(ctx context.Context) (*AnalyticsIdentity, error)
 	GetOrgOverview(ctx context.Context) (json.RawMessage, error)
+	ListIngestionLimits(ctx context.Context, keyID string) ([]IngestionLimit, error)
+	GetIngestionLimit(ctx context.Context, id string) (IngestionLimit, error)
+	CreateIngestionLimit(ctx context.Context, input CreateIngestionLimitInput) (string, error)
+	UpdateIngestionLimit(ctx context.Context, id string, input UpdateIngestionLimitInput) error
+	DeleteIngestionLimit(ctx context.Context, id string) error
 	GetFeatures(ctx context.Context) (json.RawMessage, error)
 	ListMetrics(ctx context.Context, start, end int64, limit int, searchText, source string) (json.RawMessage, error)
 	GetMetricMetadata(ctx context.Context, metricName string) (json.RawMessage, error)
