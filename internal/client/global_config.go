@@ -57,6 +57,7 @@ func (s *SigNoz) GetIngestionURL(ctx context.Context) (*url.URL, error) {
 			return nil, errors.New("invalid ingestion port")
 		}
 	}
+	u.Host = strings.ToLower(u.Host)
 	u.Path = ""
 	return u, nil
 }

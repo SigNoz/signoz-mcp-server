@@ -410,7 +410,7 @@ func TestOrgOverviewIngestionDestination(t *testing.T) {
 		name, url, endpoint, tls string
 		status                   int
 	}{
-		{"Cloud", "https://ingest.eu2.signoz.cloud:443/", "https://ingest.eu2.signoz.cloud:443", "required", 200},
+		{"Cloud", "https://Ingest.EU2.signoz.cloud:443/", "https://ingest.eu2.signoz.cloud:443", "required", 200},
 		{"custom origin", "http://collector.internal:4318", "http://collector.internal:4318", "plaintext", 200},
 		{"lookalike", "https://ingest.eu2.signoz.cloud.example.org", "https://ingest.eu2.signoz.cloud.example.org", "required", 200},
 		{"unset", "//%3Cunset%3E", "", "unknown", 200},
@@ -458,9 +458,11 @@ func TestOrgOverviewIngestionDestination(t *testing.T) {
 				require.Equal(t, "unknown", ingestion["status"])
 				require.NotContains(t, ingestion, "endpoint")
 			} else {
+				require.Equal(t, "configured", ingestion["status"])
 				require.Equal(t, tc.endpoint, ingestion["endpoint"])
 			}
 			if tc.name == "Cloud" {
+				require.Equal(t, "ingestionKey", ingestion["authentication"])
 				require.ElementsMatch(t, []any{"grpc", "http/protobuf"}, ingestion["protocols"])
 				require.Equal(t, "signoz-ingestion-key", ingestion["header"])
 				require.Equal(t, "${env:SIGNOZ_INGESTION_KEY}", ingestion["collectorSecretRefExample"])
@@ -468,6 +470,7 @@ func TestOrgOverviewIngestionDestination(t *testing.T) {
 				require.Equal(t, "unknown", ingestion["authentication"])
 				require.Empty(t, ingestion["protocols"])
 				require.NotContains(t, ingestion, "header")
+				require.NotContains(t, ingestion, "collectorSecretRefExample")
 			}
 		})
 	}

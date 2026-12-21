@@ -284,10 +284,19 @@ func (h *Handler) handleGetOrgOverview(ctx context.Context, _ mcp.CallToolReques
 		h.logger.WarnContext(ctx, "Feature flags missing from the deployment overview", logpkg.ErrAttr(err))
 	}
 	ingestionURL, err := client.GetIngestionURL(ctx)
-	if err != nil && isGlobalUpstreamFailure(ctx, err) {
-		return upstreamError(err), nil
+	if err != nil {
+		// A diagnostic from the configuration endpoint can contain credentials.
+		var status *signozclient.HTTPStatusError
+		if errors.As(err, &status) {
+			err = &signozclient.HTTPStatusError{StatusCode: status.StatusCode}
+		}
+		if isGlobalUpstreamFailure(ctx, err) {
+			h.logUpstreamFailure(ctx, "Failed to get workspace ingestion configuration", err)
+			return upstreamError(err), nil
+		}
+		h.logger.WarnContext(ctx, "Workspace ingestion configuration unavailable", logpkg.ErrAttr(err))
 	}
-	overview.Data.Ingestion = h.ingestionOverview(ctx, ingestionURL, err)
+	overview.Data.Ingestion = ingestionOverview(ingestionURL)
 	if len(driftFields) > 0 {
 		sort.Strings(driftFields)
 		const maxLoggedFields = 20
@@ -310,14 +319,10 @@ func (h *Handler) handleGetOrgOverview(ctx context.Context, _ mcp.CallToolReques
 
 var cloudIngestionHost = regexp.MustCompile(`^ingest\.[a-z0-9][a-z0-9-]*\.signoz\.cloud(:443)?$`)
 
-func (h *Handler) ingestionOverview(ctx context.Context, u *url.URL, lookupErr error) orgIngestionOverview {
+func ingestionOverview(u *url.URL) orgIngestionOverview {
 	out := orgIngestionOverview{
 		Status: "unknown", TLS: "unknown", Authentication: "unknown",
 		NextAction: "Confirm the OTLP endpoint, transport and authentication with the collector operator. Never infer them from the MCP or web URL.",
-	}
-	if lookupErr != nil {
-		h.logger.WarnContext(ctx, "Workspace ingestion configuration unavailable")
-		return out
 	}
 	if u == nil {
 		return out
