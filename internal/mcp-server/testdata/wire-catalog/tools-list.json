@@ -6294,21 +6294,45 @@
             "openWorldHint": true,
             "readOnlyHint": true
           },
-          "description": "Use this when the user wants the complete definition of one known tenant dashboard, including its layout, variables, panels, and queries. Use signoz_list_dashboards first when the id is unknown. Do not use this to browse: signoz_list_dashboards lists tenant summaries and signoz_list_dashboard_templates lists curated templates. Get-by-id can return source user, system, or integration; keep source as returned. Only source=user dashboards can be updated, patched, or deleted; system and integration writes fail with a coded upstream error.",
+          "description": "Read a dashboard's layout, variables, panels, and queries. Pass id for a tenant dashboard or systemName for a read-only built-in dashboard such as AI Observability Overview. Use signoz_list_dashboards to find tenant dashboard ids and signoz_list_dashboard_templates to browse templates. Only dashboards with source=user can be updated, patched, or deleted. For the values a saved panel shows, call signoz_query_dashboard_panel.",
           "inputSchema": {
+            "else": {
+              "required": [
+                "id"
+              ]
+            },
+            "if": {
+              "required": [
+                "systemName"
+              ]
+            },
             "properties": {
               "id": {
-                "description": "Known dashboard id. Required; use signoz_list_dashboards to discover it. Do not send uuid.",
+                "description": "Dashboard id from signoz_list_dashboards. Omit when using systemName.",
+                "minLength": 1,
                 "type": "string"
               },
               "searchContext": {
                 "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
                 "type": "string"
+              },
+              "systemName": {
+                "description": "Built-in dashboard definition name. Use ai-o11y-overview for AI Observability Overview. Omit the signoz--- prefix and the id argument.",
+                "not": {
+                  "pattern": "^signoz---"
+                },
+                "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
+                "type": "string"
               }
             },
-            "required": [
-              "id"
-            ],
+            "required": [],
+            "then": {
+              "not": {
+                "required": [
+                  "id"
+                ]
+              }
+            },
             "type": "object"
           },
           "name": "signoz_get_dashboard",
@@ -8017,7 +8041,7 @@
             "openWorldHint": true,
             "readOnlyHint": true
           },
-          "description": "Use this when the user wants to discover tenant dashboards, browse their summaries, or find a dashboard id. It returns names, descriptions, tags, timestamps, source and a total count. For full definitions use signoz_get_dashboard. A legacy: true row is a fallback summary because v2 decoding failed, often for v1 data. Migrate or repair it before a v2 read or edit. source is user or integration; only user dashboards can be updated, patched, or deleted. source is not a list-filter column: filter by name, description, tags, creator, timestamps, or locked state, then distinguish user vs integration client-side across pages. When looking for a specific dashboard, page by raising offset by limit until you have covered total before concluding it is absent.",
+          "description": "List tenant dashboards, browse summaries, or find a dashboard id. It returns names, descriptions, tags, timestamps, source and a total count. The list excludes built-in dashboards. To read the AI Observability overview, call signoz_get_dashboard with systemName ai-o11y-overview. A legacy: true row is a fallback summary because v2 decoding failed, often for v1 data. Migrate or repair it before a v2 read or edit. Only user dashboards can be updated, patched, or deleted. Filter by name, description, tags, creator, timestamps, or locked state. Check source (user or integration) on the returned rows, since it cannot be filtered server-side. Raise offset by limit until you cover total before concluding a tenant dashboard is absent.",
           "inputSchema": {
             "properties": {
               "filter": {
@@ -8381,11 +8405,22 @@
             "openWorldHint": true,
             "readOnlyHint": true
           },
-          "description": "Use this only when the user asks about a panel of a saved SigNoz dashboard: to see, show, or render it, or for the values it shows. It runs the panel's saved query over the panel's time range, with the dashboard's variables filled in, and returns the panel, the request that ran, and SigNoz's result. A client that supports MCP Apps also draws the panel for the user as its type asks: lines, areas, or bars over time, a number, a bar per row, a donut, a table, or a list panel's log or span rows. Treat the chart as shown unless a note in the result says the client shows none or the user says none appeared: do not draw the same data again with another chart tool. To list a dashboard's panels or read their definitions, call signoz_get_dashboard. For data that no panel saves, call signoz_query_metrics, signoz_aggregate_logs, or signoz_aggregate_traces.",
+          "description": "Show a saved dashboard panel or read its values. Pass dashboardId for a tenant dashboard or systemName for a built-in dashboard such as AI Observability Overview. This tool runs the panel's saved query over the panel's time range, with the dashboard's variables filled in, and returns the panel, the request that ran, and SigNoz's result. A client that supports MCP Apps also draws the panel for the user as its type asks: lines, areas, or bars over time, a number, a bar per row, a donut, a table, or a list panel's log or span rows. Treat the chart as shown unless a note in the result says the client shows none or the user says none appeared: do not draw the same data again with another chart tool. To list a dashboard's panels or read their definitions, call signoz_get_dashboard. For data that no panel saves, call signoz_query_metrics, signoz_aggregate_logs, or signoz_aggregate_traces.",
           "inputSchema": {
+            "else": {
+              "required": [
+                "dashboardId"
+              ]
+            },
+            "if": {
+              "required": [
+                "systemName"
+              ]
+            },
             "properties": {
               "dashboardId": {
-                "description": "Dashboard id from signoz_list_dashboards.",
+                "description": "Dashboard id from signoz_list_dashboards. Omit when using systemName.",
+                "minLength": 1,
                 "type": "string"
               },
               "end": {
@@ -8410,6 +8445,14 @@
                   "string"
                 ]
               },
+              "systemName": {
+                "description": "Built-in dashboard definition name. Use ai-o11y-overview for AI Observability Overview. Omit the signoz--- prefix and the dashboardId argument.",
+                "not": {
+                  "pattern": "^signoz---"
+                },
+                "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
+                "type": "string"
+              },
               "timeRange": {
                 "description": "Window ending now, as a duration such as \"30m\", \"6h\", \"7d\", or \"2w\" (units s, m, h, d = 24h, w = 7d). Ignored when start is set. Defaults to the panel's own saved range when it has one, then the dashboard's, then 1h.",
                 "type": "string"
@@ -8421,9 +8464,15 @@
               }
             },
             "required": [
-              "dashboardId",
               "panel"
             ],
+            "then": {
+              "not": {
+                "required": [
+                  "dashboardId"
+                ]
+              }
+            },
             "type": "object"
           },
           "name": "signoz_query_dashboard_panel",

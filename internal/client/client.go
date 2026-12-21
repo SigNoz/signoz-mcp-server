@@ -541,6 +541,12 @@ func (s *SigNoz) GetDashboard(ctx context.Context, uuid string) (json.RawMessage
 	})
 }
 
+func (s *SigNoz) GetSystemDashboard(ctx context.Context, name string) (json.RawMessage, error) {
+	return s.callAPI(ctx, DefaultQueryTimeout, func(ctx context.Context, api *apiclient.Client) (*http.Response, error) {
+		return api.GetSystemDashboard(ctx, name)
+	})
+}
+
 // ListServices and GetServiceTopOperations call endpoints the SigNoz spec does
 // not document, so they stay on the hand-written request path.
 func (s *SigNoz) ListServices(ctx context.Context, start, end string) (json.RawMessage, error) {

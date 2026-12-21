@@ -302,6 +302,7 @@ var ParameterVocabulary = map[string]string{
 	"queryArguments": "the arguments of that query tool's call",
 	"title":          "the title shown above a chart",
 	"dashboardId":    "the ID of the dashboard that holds the panel to draw",
+	"systemName":     "the bare definition name of a built-in SigNoz dashboard",
 	"panel":          "the panel within a dashboard to run: its id or exact title",
 	"variables":      "values for a dashboard's variables, by variable name",
 }

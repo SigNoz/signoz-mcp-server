@@ -68,7 +68,12 @@ func TestToolHandlers_RejectInvalidArgumentsBeforeCallingSigNoz(t *testing.T) {
 		{tool: "signoz_get_alert", arguments: `{}`, wantText: `"id" is required`},
 		// A wrong-typed legacy alias counts as absent, so the canonical id error wins.
 		{tool: "signoz_get_alert", arguments: `{"ruleId":12345}`, wantText: `"id" is required`},
-		{tool: "signoz_get_dashboard", arguments: `{}`, wantText: `"id" is required`},
+		{tool: "signoz_get_dashboard", arguments: `{}`, wantText: `"systemName"`},
+		{tool: "signoz_get_dashboard", arguments: `{"id":"abc","systemName":"ai-o11y-overview"}`, wantText: "exactly one"},
+		{tool: "signoz_get_dashboard", arguments: `{"systemName":"signoz---ai-o11y-overview"}`, wantText: "ai-o11y-overview"},
+		{tool: "signoz_get_dashboard", arguments: `{"systemName":"../dashboards"}`, wantText: "bare definition name"},
+		{tool: "signoz_query_dashboard_panel", arguments: `{"dashboardId":"abc","systemName":"ai-o11y-overview","panel":"Calls"}`, wantText: "exactly one"},
+		{tool: "signoz_query_dashboard_panel", arguments: `{"systemName":"","panel":"Calls"}`, wantText: `"systemName" cannot be empty`},
 		{tool: "signoz_get_dashboard", arguments: `{"uuid":true}`, wantText: `"uuid" is no longer accepted`},
 		{tool: "signoz_get_view", arguments: `{}`, wantText: `"id" is required`},
 		// The retired flat update body names the "view" wrapper that replaced it.

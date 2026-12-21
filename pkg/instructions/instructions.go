@@ -11,7 +11,7 @@ import (
 // The preamble before the first heading routes questions to tools, because
 // clients that defer tool loading show the model only tool names and these
 // instructions; the rest holds rules that span several tools.
-const ServerInstructions = `SigNoz tools query the user's metrics, logs, traces, and LLM or AI-agent telemetry, and manage dashboards, alerts, and saved views; questions about model calls, tokens, cost, or prompts mean the user's app in SigNoz, not this chat. A service's request rate, error rate, or latency: signoz_list_services. Log lines: signoz_search_logs; log counts: signoz_aggregate_logs. Spans: signoz_search_traces; span statistics: signoz_aggregate_traces. Metric values: signoz_query_metrics. SigNoz docs: signoz_search_docs.
+const ServerInstructions = `SigNoz tools query metrics, logs, traces, and LLM or AI-agent telemetry. Model calls, tokens, cost, and prompts mean the user's app in SigNoz. Service request rate, error rate, or latency: signoz_list_services. Log lines: signoz_search_logs. Log counts: signoz_aggregate_logs. Spans: signoz_search_traces. Span statistics: signoz_aggregate_traces. Metrics: signoz_query_metrics. Saved and built-in dashboards: signoz_get_dashboard. Panel values: signoz_query_dashboard_panel. SigNoz docs: signoz_search_docs.
 
 ## Tools
 
@@ -21,7 +21,7 @@ const ServerInstructions = `SigNoz tools query the user's metrics, logs, traces,
 - Metric names and metadata: signoz_list_metrics. Formulas across queries, PromQL, or ClickHouse SQL: signoz_execute_builder_query.
 - Field names: signoz_get_field_keys. Field values: signoz_get_field_values.
 - Firing alerts: signoz_list_alerts. Alert rules: signoz_list_alert_rules. When an alert fired: signoz_get_alert_history.
-- Dashboards: signoz_list_dashboards and signoz_get_dashboard. Templates: signoz_list_dashboard_templates. Saved views: signoz_list_views.
+- Find tenant dashboards with signoz_list_dashboards, templates with signoz_list_dashboard_templates, and saved views with signoz_list_views.
 - Which metrics drive ingestion cost: signoz_get_top_metrics. SigNoz usage and billing metrics: signoz_query_metrics with source="meter".
 - A page of the SigNoz docs: signoz_fetch_doc.
 - If the question names no signal and these routes do not settle it, ask whether to use metrics, traces, or logs.
