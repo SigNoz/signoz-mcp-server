@@ -198,7 +198,7 @@ func policyReadbackError(id string, err error) *mcp.CallToolResult {
 	if id != "" {
 		fields["id"] = id
 	}
-	result.Content = append(result.Content, mcp.NewTextContent("SigNoz accepted the policy change but verification failed. Do not repeat the write. Check signoz_list_notification_policies first."))
+	appendNotes(context.Background(), nil, result, "SigNoz accepted the policy change but verification failed. Do not repeat the write. Check signoz_list_notification_policies first.")
 	mirrorErrorMessage(result)
 	return result
 }
