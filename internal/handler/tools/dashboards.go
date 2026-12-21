@@ -215,11 +215,24 @@ func rawInputSchema(schema []byte) mcp.ToolOption {
 const (
 	templateRepoRef      = "main"
 	templateFetchTimeout = 30 * time.Second
+
+	// maxTemplateBytes caps how much of a template response is read. Templates
+	// are small JSON documents; anything larger is not one, and reading an
+	// unbounded body into memory lets a caller size the server's heap.
+	maxTemplateBytes = 5 << 20
 )
 
 var (
 	templateRepoBaseURLVar = "https://raw.githubusercontent.com/SigNoz/dashboards"
-	templateHTTPClient     = &http.Client{Timeout: templateFetchTimeout}
+	templateHTTPClient     = &http.Client{
+		Timeout: templateFetchTimeout,
+		// Templates come from one fixed public host. Refuse redirects, the way
+		// the SigNoz API client does, so a redirect cannot carry the fetch to
+		// another host.
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
 )
 
 func (h *Handler) RegisterDashboardHandlers(s *mcp.Server) {
@@ -520,11 +533,21 @@ func fetchTemplate(ctx context.Context, path string) ([]byte, error) {
 	if resp.StatusCode == http.StatusNotFound {
 		return nil, fmt.Errorf("template not found at %s (HTTP 404). Verify the path exists on the main branch of the SigNoz/dashboards repo", path)
 	}
+	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
+		return nil, fmt.Errorf("template fetch for %s redirected to %q; refusing to follow redirects", path, resp.Header.Get("Location"))
+	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, fmt.Errorf("HTTP %d fetching %s", resp.StatusCode, path)
 	}
 
-	return io.ReadAll(resp.Body)
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxTemplateBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", path, err)
+	}
+	if len(body) > maxTemplateBytes {
+		return nil, fmt.Errorf("template at %s is larger than the %d MiB limit", path, maxTemplateBytes>>20)
+	}
+	return body, nil
 }
 
 func (h *Handler) handleListDashboardTemplates(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
