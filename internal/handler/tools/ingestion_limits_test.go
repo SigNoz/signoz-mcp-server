@@ -104,6 +104,46 @@ func TestIngestionLimitPatchPreservesOtherWindowsAndReportsFailedVerification(t 
 	}
 }
 
+func TestIngestionLimitClearVerifiesOnlyTheRemainingWindow(t *testing.T) {
+	const day = `{"day":{"size":5000}}`
+	const both = `{"day":{"size":5000},"second":{"size":10}}`
+	for _, savedConfig := range []string{day, both} {
+		var saved atomic.Bool
+		h, requests := newAIToolsHandler(t, func(w http.ResponseWriter, r *http.Request) {
+			switch r.Method + " " + r.URL.Path {
+			case "GET " + limitPath:
+				config := both
+				if saved.Load() {
+					config = savedConfig
+				}
+				_, _ = fmt.Fprint(w, `{"status":"success","data":{"id":"`+limitID+`","key_id":"`+limitKeyID+`","signal":"logs","config":`+config+`}}`)
+			case "PATCH " + limitPath:
+				saved.Store(true)
+				w.WriteHeader(http.StatusNoContent)
+			default:
+				http.NotFound(w, r)
+			}
+		})
+		s := newMCPTestServer()
+		h.RegisterIngestionLimitHandlers(s)
+		result := callRegisteredTool(t, s, "signoz_update_ingestion_limit", `{"id":"`+limitID+`","config":{"second":null}}`)
+		require.True(t, saved.Load())
+		for _, req := range requests() {
+			if req.Method == "PATCH" {
+				require.JSONEq(t, `{"config":`+day+`}`, req.Body)
+			}
+		}
+		fields := resultStructuredMap(t, result)
+		if savedConfig == both {
+			require.True(t, result.IsError)
+			require.Equal(t, true, fields["mutationCommitted"])
+			continue
+		}
+		config := fields["limit"].(map[string]any)["config"]
+		require.Equal(t, map[string]any{"day": map[string]any{"size": float64(5000)}}, config)
+	}
+}
+
 func TestDeleteIngestionLimitRequiresVerifiedAbsence(t *testing.T) {
 	for _, exists := range []bool{true, false} {
 		t.Run(fmt.Sprintf("still_present=%t", exists), func(t *testing.T) {

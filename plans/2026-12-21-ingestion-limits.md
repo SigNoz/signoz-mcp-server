@@ -68,6 +68,13 @@ of the authentication code, credential redaction and the absence of contradictor
 guidance after a verification failure. The test cast may have a license without a gateway,
 so the e2e checks an upstream HTTP 500 as a coded upstream failure as well.
 
+Limit creation can discard incoming telemetry. Its safety hints now mark it destructive
+and non-idempotent. A PATCH with second set to null had the correct request shape but
+reported success even when a gateway kept the old threshold. The handler now verifies
+the entire saved configuration. The test covers both results. Temporary HTTP probes
+verified that an interrupted creation response requires reconciliation with the limit
+list, distinguishing a known 201 from a missing status.
+
 ### EVL-1
 
 Claude Code 2.1.353 with claude-sonnet-5-5 loaded all tools up front. Three fresh sessions per

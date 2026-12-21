@@ -668,7 +668,7 @@ Get a single record under `limit`. Keep `day` and `second` separate when compari
 
 #### `signoz_create_ingestion_limit`
 
-Set a limit for a single signal and read it back. Exceeding it can cause telemetry loss.
+Set a limit for a single signal and verify the saved thresholds. Exceeding a limit can cause telemetry loss. If creation is uncertain, check `signoz_list_ingestion_limits` before another write.
 
 - **Parameters**
   - `keyId` (required) - Ingestion key UUID.

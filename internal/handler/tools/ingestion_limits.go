@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"reflect"
 
 	"github.com/SigNoz/signoz-mcp-server/internal/apiclient/apitypes"
 	"github.com/SigNoz/signoz-mcp-server/internal/client"
@@ -27,7 +28,7 @@ func (h *Handler) RegisterIngestionLimitHandlers(s *mcp.Server) {
 		mcp.WithDescription("Inspect one ingestion limit by ID from signoz_list_ingestion_limits. Compare config with the usage reported in metric for the same window. "+limitUnits),
 	), h.handleGetIngestionLimit)
 	h.addTool(s, mcp.NewTool("signoz_create_ingestion_limit", "Create an ingestion limit",
-		withCreateToolAnnotations(), search, key, tags, ingestionLimitConfigField(false),
+		withDestructiveNonIdempotentToolAnnotations(), search, key, tags, ingestionLimitConfigField(false),
 		mcp.WithString("signal", mcp.Required(), mcp.Enum("logs", "traces", "metrics"), mcp.Description("Signal to limit for this key.")),
 		mcp.WithDescription("Set a new limit for one signal on an ingestion key and read it back. This can cause the gateway to drop telemetry. For a limit already in signoz_list_ingestion_limits, use signoz_update_ingestion_limit."),
 	), h.handleCreateIngestionLimit)
@@ -175,13 +176,16 @@ func (h *Handler) handleCreateIngestionLimit(ctx context.Context, req mcp.CallTo
 		return clientError(err), nil
 	}
 	id, err := upstream.CreateIngestionLimit(ctx, client.CreateIngestionLimitInput{KeyId: key, Signal: &signal, Config: &config, Tags: tags})
+	if errors.Is(err, client.ErrCreateUnconfirmed) {
+		return errorWithCode(CodeUpstreamError, "Limit creation could not be confirmed. Do not repeat the write. "+limitRecovery), nil
+	}
 	if errors.Is(err, client.ErrWriteResponse) {
-		return managementReadbackError(gatewayError(err), "", limitRecovery), nil
+		return errorWithStructuredContent(CodeUpstreamError, "SigNoz accepted the new limit but its ID is unavailable. Do not repeat the write. "+limitRecovery, map[string]any{"mutationCommitted": true}), nil
 	}
 	if err != nil {
 		return gatewayError(err), nil
 	}
-	return h.readBackLimit(ctx, upstream, id, key, signal), nil
+	return h.readBackLimit(ctx, upstream, id, key, signal, config), nil
 }
 
 func (h *Handler) handleUpdateIngestionLimit(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -215,17 +219,17 @@ func (h *Handler) handleUpdateIngestionLimit(ctx context.Context, req mcp.CallTo
 	if err := upstream.UpdateIngestionLimit(ctx, id, client.UpdateIngestionLimitInput{Config: config, Tags: tags}); err != nil {
 		return gatewayError(err), nil
 	}
-	return h.readBackLimit(ctx, upstream, id, *current.KeyId, *current.Signal), nil
+	return h.readBackLimit(ctx, upstream, id, *current.KeyId, *current.Signal, config), nil
 }
 
-func (h *Handler) readBackLimit(ctx context.Context, upstream client.Client, id, key, signal string) *mcp.CallToolResult {
+func (h *Handler) readBackLimit(ctx context.Context, upstream client.Client, id, key, signal string, config apitypes.GatewaytypesLimitConfig) *mcp.CallToolResult {
 	limit, err := upstream.GetIngestionLimit(ctx, id)
 	if err != nil {
 		return managementReadbackError(gatewayError(err), id, limitRecovery)
 	}
-	if *limit.KeyId != key || *limit.Signal != signal {
-		h.logger.WarnContext(ctx, "Ingestion limit readback has a different key or signal")
-		return managementReadbackError(upstreamResponseError("SigNoz returned a different key or signal."), id, limitRecovery)
+	if *limit.KeyId != key || *limit.Signal != signal || !reflect.DeepEqual(*limit.Config, config) {
+		h.logger.WarnContext(ctx, "Ingestion limit readback has a different key, signal or configuration")
+		return managementReadbackError(upstreamResponseError("SigNoz returned a different key, signal or configuration."), id, limitRecovery)
 	}
 	return ingestionLimitResult(limit)
 }
