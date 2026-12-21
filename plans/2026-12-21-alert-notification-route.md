@@ -61,8 +61,15 @@ four policies and three channels were verified absent after cleanup. The stack w
 A local module proxy reproduced the failure of a versioned Go install with a replace
 directive. The same command installed the revised server. Tests reproduced incomplete
 results for a known OR match, a missing label called type, and an observed label expanded
-from $service.name. Missing fields now affect only undecided clauses. The handler
-distinguishes absent no-data labels from omitted firing labels and unresolved templates.
+from $service.name. The handler distinguishes absent no-data labels from omitted firing
+labels and unresolved templates.
+
+SigNoz type-checks a policy before it short-circuits boolean expressions. With the
+pinned Expr fork, a true OR branch still failed compilation if the other branch
+compared a missing builtin name such as count with a string. That branch compiled
+when a label shadowed the builtin. A registered-tool regression reproduced a false
+channel match. The result now reports the missing firing label and skips the invalid
+no-data expression. All 36 local predicate cases passed.
 
 A second disposable run compared the selected IDs for 14 policies over 8 firing and
 no-data combinations with the pinned evaluator. All 112 decisions agreed, including

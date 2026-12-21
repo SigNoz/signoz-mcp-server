@@ -52,6 +52,7 @@ func TestAlertRouteMatchesAllPoliciesWithoutInventingDelivery(t *testing.T) {
 		{"shadowed", `service == "api"`},
 		{"last", `nodata == "true" && lastSeen != nil`},
 		{"runtime", `type == "application"`},
+		{"conditional", `team == "platform" OR count == "1"`},
 		{"expanded", `owner == "platform-api"`},
 		{"source", `ruleSource endsWith "/other"`},
 		{"unsupported", `len(team) > 4`},
@@ -78,8 +79,8 @@ func TestAlertRouteMatchesAllPoliciesWithoutInventingDelivery(t *testing.T) {
 	firing := data["thresholds"].([]any)[0].(map[string]any)
 	require.Equal(t, []any{"primary", "platform", "fallback", "alias", "expanded"}, firing["channels"])
 	require.Equal(t, "unknown", firing["status"])
-	require.Equal(t, []any{"type"}, firing["missingLabels"])
-	require.Len(t, firing["unresolvedPolicies"], 2)
+	require.Equal(t, []any{"count", "type"}, firing["missingLabels"])
+	require.Len(t, firing["unresolvedPolicies"], 3)
 	require.Equal(t, []any{"fallback"}, firing["catchAllChannels"])
 	noData := data["noData"].(map[string]any)
 	require.Equal(t, []any{"platform", "fallback", "empty", "last"}, noData["channels"])

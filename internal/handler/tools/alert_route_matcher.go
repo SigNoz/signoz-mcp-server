@@ -19,10 +19,10 @@ import (
 )
 
 type routeMatcher struct {
-	policy      client.NotificationPolicy
-	tree        *parser.Tree
-	test        routeTest
-	conditional bool
+	policy client.NotificationPolicy
+	tree   *parser.Tree
+	test   routeTest
+	fields []string
 }
 
 // Only evaluate bounded label comparisons. Never run calls, ranges, arithmetic
@@ -174,7 +174,9 @@ func (m *routeMatcher) predicate(node ast.Node) routeTest {
 	if err != nil {
 		return nil
 	}
-	m.conditional = m.conditional || len(check.fields) != 0
+	for field := range check.fields {
+		m.fields = append(m.fields, field.Value)
+	}
 	return func(labels map[string]any, noData bool) routeDecision {
 		var missing []string
 		for field := range check.fields {
@@ -194,32 +196,50 @@ func (m *routeMatcher) predicate(node ast.Node) routeTest {
 	}
 }
 
+func (m routeMatcher) decide(labels map[string]any, noData bool, types *conf.Config) routeDecision {
+	if m.test == nil {
+		return routeDecision{}
+	}
+	if _, err := checker.Check(m.tree, types); err == nil {
+		return m.test(labels, noData)
+	}
+	// SigNoz type-checks even branches it won't evaluate. A missing firing
+	// label like "type" can shadow a builtin and turn a compile error into a match.
+	if !noData {
+		partial := *types
+		partial.Builtins = nil
+		if _, err := checker.Check(m.tree, &partial); err == nil {
+			d := m.test(labels, false)
+			if d.known && !d.matched {
+				return d
+			}
+			for _, name := range m.fields {
+				if fn := types.Builtins[name]; fn != nil && fn.Type() != nil {
+					d.missing = append(d.missing, name)
+				}
+			}
+			d.known = false
+			return d
+		}
+	}
+	// The dispatcher skips invalid expressions.
+	return routeDecision{known: true}
+}
+
 func (r *notificationRoute) applyPolicies(policies []routeMatcher, labels map[string]any, noData bool) {
 	missing := make(map[string]bool)
-	// The dispatcher skips type errors, e.g. comparing a nested label map
-	// to a string. Missing values and unsupported expressions stay unknown.
 	known := maps.Clone(labels)
 	maps.DeleteFunc(known, func(key string, value any) bool {
 		return value == nil || strings.Contains(key, ".")
 	})
 	types := conf.New(known)
 	types.Strict = false
-	// A partial group may still supply a label named "type" or "count".
-	// For no-data, only rule labels can shadow an Expr builtin.
-	for name := range types.Builtins {
-		if _, declared := labels[name]; !noData || declared {
-			delete(types.Builtins, name)
-		}
+	for name := range labels {
+		delete(types.Builtins, name)
 	}
 	for _, matcher := range policies {
 		p := matcher.policy
-		var d routeDecision
-		if matcher.test != nil {
-			if _, err := checker.Check(matcher.tree, types); err != nil {
-				continue
-			}
-			d = matcher.test(labels, noData)
-		}
+		d := matcher.decide(labels, noData, types)
 		ref := routePolicyRef{ID: p.Id, Name: p.Name}
 		switch {
 		case !d.known:
@@ -230,7 +250,7 @@ func (r *notificationRoute) applyPolicies(policies []routeMatcher, labels map[st
 		case d.matched:
 			r.MatchedPolicies = append(r.MatchedPolicies, ref)
 			r.Channels = appendUniqueRouteValues(r.Channels, *p.Channels)
-			if !matcher.conditional {
+			if len(matcher.fields) == 0 {
 				r.CatchAllChannels = appendUniqueRouteValues(r.CatchAllChannels, *p.Channels)
 			}
 		}
