@@ -9,13 +9,13 @@ import (
 
 // AuthtypesUserWithRoles defines model for AuthtypesUserWithRoles.
 type AuthtypesUserWithRoles struct {
-	CreatedAt   *time.Time           `json:"createdAt,omitempty"`
-	DisplayName *string              `json:"displayName,omitempty"`
-	Email       *string              `json:"email,omitempty"`
+	CreatedAt   time.Time            `json:"createdAt"`
+	DisplayName string               `json:"displayName"`
+	Email       string               `json:"email"`
 	Id          string               `json:"id"`
-	IsRoot      *bool                `json:"isRoot,omitempty"`
-	OrgId       *string              `json:"orgId,omitempty"`
-	Status      *string              `json:"status,omitempty"`
-	UpdatedAt   *time.Time           `json:"updatedAt,omitempty"`
+	IsRoot      bool                 `json:"isRoot"`
+	OrgId       string               `json:"orgId"`
+	Status      string               `json:"status"`
+	UpdatedAt   time.Time            `json:"updatedAt"`
 	UserRoles   *[]AuthtypesUserRole `json:"userRoles,omitempty"`
 }

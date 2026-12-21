@@ -42,8 +42,12 @@ intent, so the guides show how to check them.
 
 ## Verification
 
-- Generated the client, schemas and examples from SigNoz commit `4f318a3cf3ebd77cd0f1cd3dbe16b25e8e8d02b2`.
-  I compared the published spec byte for byte and ran `make gen-check`.
+- On 2026-12-21, refreshed `SIGNOZ_SPEC_REF` to the merge of SigNoz/signoz#14045
+  (`a4f5c3bbdd00f60ee5f6b7f4d586956b593fd23b`). The published spec matched the Git blob.
+  `make gen` and `make gen-check` reproduced the dashboard schemas and examples
+  byte for byte. Only two generated Go types changed from the pre-merge pin.
+  The user response now has seven more required fields and the resource kind
+  enum includes `auth-client`. The tested SigNoz release stayed the same.
   Both dashboard schemas accept `cutoffmin`, `runningdiff` and `timeshift` in a
   complete payload and reject their camel-case equivalents. The rule template
   engine rendered `checkout` for the grouped service. The old example was blank.

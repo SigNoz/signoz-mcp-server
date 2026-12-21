@@ -176,10 +176,10 @@ apps: apps-install
 ##@ Generated SigNoz API client
 
 # Bump SIGNOZ_SPEC_REF with each SigNoz release, then run `make gen` and commit the result.
-# This OpenAPI pin includes query and alert example fixes after v0.154.0.
+# Pin the merge of SigNoz/signoz#14045 for its query and alert examples.
 # The runtime compatibility target stays on the release in tests/casting.yaml.
 SKAFF_VERSION ?= v0.0.9
-SIGNOZ_SPEC_REF ?= 4f318a3cf3ebd77cd0f1cd3dbe16b25e8e8d02b2
+SIGNOZ_SPEC_REF ?= a4f5c3bbdd00f60ee5f6b7f4d586956b593fd23b
 SIGNOZ_SPEC_URL := https://raw.githubusercontent.com/SigNoz/signoz/$(SIGNOZ_SPEC_REF)/docs/api/openapi.yml
 SKAFF := bin/skaff-$(SKAFF_VERSION)
 APICLIENT_DIR := internal/apiclient
