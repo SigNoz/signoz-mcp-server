@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"time"
 
 	"github.com/SigNoz/signoz-mcp-server/pkg/types"
 )
@@ -15,19 +16,27 @@ func ValidManagementID(id string) bool {
 
 var ErrWriteResponse = errors.New("SigNoz accepted the change but did not return the expected record")
 
+const managementWriteTimeout = 30 * time.Second
+
 // An error envelope from a key API can echo credentials. Preserve HTTP status
 // for the common auth and recovery path without relaying its free-form fields.
+func safeManagementError(err error) error {
+	var status *HTTPStatusError
+	if errors.As(err, &status) {
+		return &HTTPStatusError{StatusCode: status.StatusCode}
+	}
+	return err
+}
+
 func (s *SigNoz) managementCall(ctx context.Context, call apiCall, data any, write bool) error {
+	timeout := DefaultQueryTimeout
 	if write {
+		timeout = managementWriteTimeout
 		ctx = withReplaySafe(ctx, false)
 	}
-	body, err := s.callAPI(ctx, DefaultQueryTimeout, call)
+	body, err := s.callAPI(ctx, timeout, call)
 	if err != nil {
-		var status *HTTPStatusError
-		if errors.As(err, &status) {
-			return &HTTPStatusError{StatusCode: status.StatusCode}
-		}
-		return err
+		return safeManagementError(err)
 	}
 	if data == nil {
 		return nil

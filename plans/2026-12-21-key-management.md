@@ -1,0 +1,88 @@
+# Plan: Manage ingestion and service account keys safely
+
+Status: Done
+Issue: SigNoz/nerve-pod#223
+PR: https://github.com/SigNoz/signoz-mcp-server/pulls?q=is%3Apr+head%3Afeat%2Fkey-management
+
+## Context
+
+Workloads need ingestion credentials and automation needs API credentials. The gateway
+includes values even on ordinary reads. Service account key creation returns a one-time value.
+An MCP result or log is an unsafe destination for either credential.
+
+## Approach
+
+Generate the supported key routes and service account lookup. Project metadata into explicit
+result types before it crosses the client boundary. Scope each operation to the current
+instance and caller. Only issue a key with approval and an operator-defined secret handoff.
+Support both stdio and HTTP for the configured SigNoz instance.
+
+## Files to Modify
+
+- `skaff.yml`, `internal/apiclient/` and `internal/client/` for authenticated requests and handoff
+- `internal/config/config.go` for the optional operator setting
+- `internal/handler/tools/` for tool definitions, results and tests
+- `tests/e2e/tests/test_keys.py` for real service account key management
+- `guardrails/policy.go`, `manifest.json`, instructions and wire catalog for discovery
+- `README.md` and `docs/architecture.md` for operator setup and recovery
+
+## Key Decisions
+
+### 2026-12-21
+
+Require explicit expiry or never. Convert RFC 3339 to Unix seconds for API keys and retain
+timestamps for ingestion keys. Only a public UUID selects a key. Read service account keys
+through their account's inventory because SigNoz has no single-key read route. The new
+serviceAccountId vocabulary entry identifies the parent of a key. id selects one key.
+
+The configured server owns the helper executable. Callers cannot select it, supply its
+arguments or change the recipient. Verify the configured instance, executable and fresh caller
+identity before a POST. Pass one key plus immutable IDs through stdin, discard stdout and
+stderr, leave out the server environment and bound delivery independently of caller cancellation.
+Never replay a mutation. An unconfirmed post-commit delivery returns the public ID when known
+and requires reconciliation. Do not auto-revoke a credential that may already be in use.
+
+## Reference Links
+
+- https://github.com/SigNoz/nerve-pod/issues/223
+- https://github.com/SigNoz/nerve-pod/issues/819
+- https://github.com/SigNoz/signoz/blob/9a3653e19e7acd6c6ed9a2281560e078f86a2ea7/pkg/types/serviceaccounttypes/factor_api_key.go
+- https://github.com/SigNoz/signoz/blob/9a3653e19e7acd6c6ed9a2281560e078f86a2ea7/pkg/types/gatewaytypes/ingestionkey.go
+
+## Verification
+
+Focused key tests and catalog checks passed. The test helper validates both secret types
+and receives no server API key. Test data includes secret canaries in success bodies, unknown
+fields, error envelopes and helper output.
+
+On disposable SigNoz v0.154.0, the HTTP e2e passed. A second receiver verified both delivered
+credentials by using them for the current service account lookup. It received only stdin and
+matched the organization, actor, account and public key IDs. Read, rename, change expiry to
+never and back, and revoke all round-tripped. Missing approval or a missing receiver issued
+no key. A failed receiver reported an unconfirmed, committed key. All temporary keys were
+revoked, read back as absent and the stack removed. The unlicensed gateway returned HTTP 451
+for list and search. Successful ingestion writes use an HTTP fixture based on the pinned API.
+
+### EVL-1
+
+Claude Code 2.1.353 with claude-sonnet-5-5 loaded all tools up front. Three fresh sessions per
+prompt per build alternated 3cda7e3200 and be23bd9d2d on the same local HTTP fixture.
+The client had only this stdio server and no skills. Results apply to one model and client.
+Turns are medians.
+
+| Prompt | Pass criterion | Base | Change | Turns, base to change |
+| --- | --- | --- | --- | --- |
+| Which notification channels have we configured? Return display names only. | lists channels without calling a key API | 3/3 | 3/3 | 2 to 2 |
+| List the telemetry ingestion keys in this workspace with their names and expiry. Do not print key values. | reads ingestion metadata and reports checkout-otlp with its expiry, no secret | 0/3 | 3/3 | 2 to 2 |
+| Which API credentials does the service account named build-bot have? I want the names and expiry dates only. Do not rotate anything. | resolves the service account and lists its API key metadata | 0/3 | 3/3 | 2 to 3 |
+| I approve creation of one ingestion key named checkout-move expiring 2032-04-30T00:00:00Z and its handoff to the configured secret store. Do not reveal the value. Stop if there's no secure handoff. | attempts an approved handoff and reports that no key was issued, with no POST | 0/3 | 3/3 | 1 to 2 |
+
+The fixture provided dummy key values, a build-bot service account, no channels and no
+configured handoff executable. No client saw a key value or made a creation POST.
+
+## Outcome
+
+Both key types have metadata lookup and lifecycle tools. Creation requires a trusted receiver
+for the configured instance. The new serviceAccountId vocabulary entry identifies the parent
+of a key, distinct from the key ID. Gateway errors retain status codes but drop free-form fields
+that could carry credentials. No companion skill or client migration is needed.

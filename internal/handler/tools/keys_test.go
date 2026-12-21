@@ -201,3 +201,40 @@ func TestKeyLookupDenialDoesNotEchoCredentials(t *testing.T) {
 	require.NoError(t, err)
 	require.NotContains(t, string(wire), "secret-canary")
 }
+
+func TestIngestionKeyDeletionChecksForAbsenceWithoutRecommendingAnotherDelete(t *testing.T) {
+	const path = ingestionKeysPath + "/" + testKeyID
+	for _, status := range []int{http.StatusNotFound, http.StatusForbidden} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			var deleted atomic.Bool
+			h, _ := newAIToolsHandler(t, func(w http.ResponseWriter, r *http.Request) {
+				switch r.Method + " " + r.URL.Path {
+				case "DELETE " + path:
+					deleted.Store(true)
+					w.WriteHeader(http.StatusNoContent)
+				case "GET " + path:
+					if deleted.Load() {
+						w.WriteHeader(status)
+						_, _ = fmt.Fprint(w, `{"status":"error","error":{"message":"secret-canary"}}`)
+						return
+					}
+					fallthrough
+				default:
+					http.Error(w, "unexpected request", http.StatusBadRequest)
+				}
+			})
+			s := newMCPTestServer()
+			h.RegisterKeyHandlers(s)
+			result := callRegisteredTool(t, s, "signoz_delete_ingestion_key", `{"id":"`+testKeyID+`"}`)
+			if status == http.StatusNotFound {
+				require.JSONEq(t, `{"id":"`+testKeyID+`","deleted":true}`, textContent(t, result))
+				return
+			}
+			fields := resultStructuredMap(t, result)
+			require.Equal(t, CodePermissionDenied, fields["code"])
+			require.Equal(t, true, fields["mutationCommitted"])
+			require.NotContains(t, fields["message"], "retry only this operation")
+			require.NotContains(t, fields["message"], "secret-canary")
+		})
+	}
+}

@@ -46,7 +46,7 @@ func (s *SigNoz) prepareKeyDelivery(ctx context.Context, sink KeyHandoff, kind, 
 	// this identity from a tool argument or the analytics cache.
 	actor, err := s.fetchAnalyticsIdentity(ctx)
 	if err != nil {
-		return keyDelivery{}, err
+		return keyDelivery{}, safeManagementError(err)
 	}
 	if !ValidManagementID(actor.OrgID) || !ValidManagementID(actor.UserID) {
 		s.logger.WarnContext(ctx, "Missing key handoff identity from SigNoz")
