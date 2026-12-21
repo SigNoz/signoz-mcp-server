@@ -244,7 +244,9 @@ def test_text_panel_create_get_update_patch_defaults_layout_and_cleanup(mcp_clie
         assert gone.get("isError", False), f"dashboard {dashboard_id} remained after cleanup"
 
 
-def test_system_dashboard_is_hidden_but_gettable_and_source_is_not_a_list_filter(signoz: SigNoz) -> None:
+def test_system_dashboard_is_hidden_but_gettable_and_source_is_not_a_list_filter(
+    signoz: SigNoz, mcp_client: MCPClient
+) -> None:
     """Read-only system-dashboard checks; platform rows are never mutated here."""
     list_response = signoz.api("GET", "/api/v2/dashboards", params={"limit": 200})
     assert list_response.status_code == 200, list_response.text[:500]
@@ -256,12 +258,17 @@ def test_system_dashboard_is_hidden_but_gettable_and_source_is_not_a_list_filter
     keyword_names = {_reserved_keyword_name(item) for item in reserved}
     assert "source" not in keyword_names
 
-    system_response = signoz.api("GET", "/api/v2/dashboards/system/ai-o11y-overview")
-    assert system_response.status_code == 200, system_response.text[:500]
-    system_data = system_response.json().get("data", {})
-    assert system_data.get("source") == "system"
-    assert system_data.get("schemaVersion") == "v6"
-    assert "id" not in system_data
+    result = mcp_client.call_tool(
+        "signoz_get_dashboard",
+        {"systemName": "ai-o11y-overview", "searchContext": "How is AI Observability Overview configured?"},
+    )
+    dashboard = _data(first_json(assert_tool_ok(result)))
+    assert dashboard["source"] == "system" and dashboard["readOnly"] is True
+    assert dashboard["systemName"] == "ai-o11y-overview"
+    assert dashboard["schemaVersion"] == "v6"
+    assert "id" not in dashboard
+    assert any(panel["spec"]["queries"] for panel in dashboard["spec"]["panels"].values())
+    assert urlsplit(dashboard["webUrl"]).path.endswith("/ai-observability/overview")
 
 
 @pytest.mark.parametrize(

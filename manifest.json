@@ -88,11 +88,11 @@
     },
     {
       "name": "signoz_list_dashboards",
-      "description": "List paginated dashboard summaries with metadata filters, including legacy summaries when v2 decoding fails"
+      "description": "List paginated tenant dashboard summaries with metadata filters, including legacy summaries when v2 decoding fails"
     },
     {
       "name": "signoz_get_dashboard",
-      "description": "Get a dashboard by id with layout, panels, queries, and source"
+      "description": "Read a dashboard by id or a built-in dashboard by systemName, including layout, variables, panels, and queries"
     },
     {
       "name": "signoz_create_dashboard",
@@ -200,7 +200,7 @@
     },
     {
       "name": "signoz_query_dashboard_panel",
-      "description": "Run one panel of a saved dashboard with its variables filled in and return the panel, the request, and the result; clients that support MCP Apps also draw it as the panel's type asks"
+      "description": "Run one saved panel by dashboardId or systemName with its variables filled in. Return the panel, the request, and the result. Clients that support MCP Apps draw the panel."
     },
     {
       "name": "signoz_render_trace",

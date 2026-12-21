@@ -9,7 +9,7 @@ import (
 // ResourceWebURL builds an absolute SigNoz web-UI deep link for a single-id
 // resource type from a normalized browser base (scheme://host[:port][/path]).
 //
-// Supported resourceType values: "dashboard", "alert", "service", "trace", and
+// Supported resourceType values: "dashboard", "system_dashboard", "alert", "service", "trace", and
 // "thread" (the trace page opened on its Thread tab). Any other type, an empty
 // base, or an empty id returns ("", false) so callers omit the field rather
 // than emitting a broken link. Path/query segments are URL-encoded.
@@ -22,6 +22,12 @@ func ResourceWebURL(base, resourceType, id string) (string, bool) {
 	switch resourceType {
 	case "dashboard":
 		return base + "/dashboard/" + url.PathEscape(id), true
+	case "system_dashboard":
+		// Built-in dashboards have individual product pages, not a common dashboard route.
+		if id == "ai-o11y-overview" {
+			return base + "/ai-observability/overview", true
+		}
+		return "", false
 	case "alert":
 		q := url.Values{}
 		q.Set("ruleId", id)

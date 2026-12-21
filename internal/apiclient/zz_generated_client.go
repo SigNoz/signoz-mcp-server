@@ -625,6 +625,13 @@ type ClientInterface interface {
 	// Corresponds with POST /api/v2/dashboards (the `CreateDashboardV2` operationId).
 	CreateDashboardV2(ctx context.Context, body CreateDashboardV2JSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetSystemDashboard Get system dashboard
+	//
+	// Returns a dashboard SigNoz ships and owns, addressed by its stable definition name (e.g. `ai-o11y-overview`) rather than its id. System dashboards are read-only and upgraded through releases. The dashboard's own `name` field carries a reserved prefix that the path segment must not include.
+	//
+	// Corresponds with GET /api/v2/dashboards/system/{name} (the `GetSystemDashboard` operationId).
+	GetSystemDashboard(ctx context.Context, name string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// DeleteDashboardV2 Delete dashboard (v2)
 	//
 	// This endpoint deletes a v2-shape dashboard along with its tag relations. Locked dashboards are rejected.
@@ -1363,6 +1370,23 @@ func (c *Client) CreateDashboardV2WithBody(ctx context.Context, contentType stri
 // Corresponds with POST /api/v2/dashboards (the `CreateDashboardV2` operationId).
 func (c *Client) CreateDashboardV2(ctx context.Context, body CreateDashboardV2JSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewCreateDashboardV2Request(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetSystemDashboard Get system dashboard
+//
+// Returns a dashboard SigNoz ships and owns, addressed by its stable definition name (e.g. `ai-o11y-overview`) rather than its id. System dashboards are read-only and upgraded through releases. The dashboard's own `name` field carries a reserved prefix that the path segment must not include.
+//
+// Corresponds with GET /api/v2/dashboards/system/{name} (the `GetSystemDashboard` operationId).
+func (c *Client) GetSystemDashboard(ctx context.Context, name string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetSystemDashboardRequest(c.Server, name)
 	if err != nil {
 		return nil, err
 	}
@@ -3773,6 +3797,40 @@ func NewCreateDashboardV2RequestWithBody(server string, contentType string, body
 	return req, nil
 }
 
+// NewGetSystemDashboardRequest constructs an http.Request for the GetSystemDashboard method
+func NewGetSystemDashboardRequest(server string, name string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "name", name, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v2/dashboards/system/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewDeleteDashboardV2Request constructs an http.Request for the DeleteDashboardV2 method
 func NewDeleteDashboardV2Request(server string, id string) (*http.Request, error) {
 	var err error
@@ -5578,6 +5636,15 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with POST /api/v2/dashboards (the `CreateDashboardV2` operationId).
 	CreateDashboardV2WithResponse(ctx context.Context, body CreateDashboardV2JSONRequestBody, reqEditors ...RequestEditorFn) (*CreateDashboardV2Response, error)
+
+	// GetSystemDashboardWithResponse Get system dashboard
+	//
+	// Returns a dashboard SigNoz ships and owns, addressed by its stable definition name (e.g. `ai-o11y-overview`) rather than its id. System dashboards are read-only and upgraded through releases. The dashboard's own `name` field carries a reserved prefix that the path segment must not include.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/v2/dashboards/system/{name} (the `GetSystemDashboard` operationId).
+	GetSystemDashboardWithResponse(ctx context.Context, name string, reqEditors ...RequestEditorFn) (*GetSystemDashboardResponse, error)
 
 	// DeleteDashboardV2WithResponse Delete dashboard (v2)
 	//
@@ -7579,6 +7646,88 @@ func (r CreateDashboardV2Response) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r CreateDashboardV2Response) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetSystemDashboardResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *struct {
+		Data   apitypes.DashboardtypesGettableSystemDashboard `json:"data"`
+		Status string                                         `json:"status"`
+	}
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *apitypes.RenderErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *apitypes.RenderErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *apitypes.RenderErrorResponse
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *apitypes.RenderErrorResponse
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *apitypes.RenderErrorResponse
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetSystemDashboardResponse) GetJSON200() *struct {
+	Data   apitypes.DashboardtypesGettableSystemDashboard `json:"data"`
+	Status string                                         `json:"status"`
+} {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r GetSystemDashboardResponse) GetJSON400() *apitypes.RenderErrorResponse {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r GetSystemDashboardResponse) GetJSON401() *apitypes.RenderErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r GetSystemDashboardResponse) GetJSON403() *apitypes.RenderErrorResponse {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r GetSystemDashboardResponse) GetJSON404() *apitypes.RenderErrorResponse {
+	return r.JSON404
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r GetSystemDashboardResponse) GetJSON500() *apitypes.RenderErrorResponse {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r GetSystemDashboardResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetSystemDashboardResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetSystemDashboardResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetSystemDashboardResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -10218,6 +10367,21 @@ func (c *ClientWithResponses) CreateDashboardV2WithResponse(ctx context.Context,
 	return ParseCreateDashboardV2Response(rsp)
 }
 
+// GetSystemDashboardWithResponse Get system dashboard
+//
+// Returns a dashboard SigNoz ships and owns, addressed by its stable definition name (e.g. `ai-o11y-overview`) rather than its id. System dashboards are read-only and upgraded through releases. The dashboard's own `name` field carries a reserved prefix that the path segment must not include.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/v2/dashboards/system/{name} (the `GetSystemDashboard` operationId).
+func (c *ClientWithResponses) GetSystemDashboardWithResponse(ctx context.Context, name string, reqEditors ...RequestEditorFn) (*GetSystemDashboardResponse, error) {
+	rsp, err := c.GetSystemDashboard(ctx, name, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetSystemDashboardResponse(rsp)
+}
+
 // DeleteDashboardV2WithResponse Delete dashboard (v2)
 //
 // This endpoint deletes a v2-shape dashboard along with its tag relations. Locked dashboards are rejected.
@@ -12060,6 +12224,70 @@ func ParseCreateDashboardV2Response(rsp *http.Response) (*CreateDashboardV2Respo
 			return nil, err
 		}
 		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest apitypes.RenderErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetSystemDashboardResponse parses an HTTP response from a GetSystemDashboardWithResponse call
+func ParseGetSystemDashboardResponse(rsp *http.Response) (*GetSystemDashboardResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetSystemDashboardResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			Data   apitypes.DashboardtypesGettableSystemDashboard `json:"data"`
+			Status string                                         `json:"status"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest apitypes.RenderErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest apitypes.RenderErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest apitypes.RenderErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest apitypes.RenderErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest apitypes.RenderErrorResponse
