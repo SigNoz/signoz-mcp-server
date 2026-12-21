@@ -93,6 +93,7 @@ func TestIngestionLimitPatchPreservesOtherWindowsAndReportsFailedVerification(t 
 	fields := resultStructuredMap(t, result)
 	require.Equal(t, CodePermissionDenied, fields["code"])
 	require.Equal(t, true, fields["mutationCommitted"])
+	require.NotContains(t, fields["message"], "retry only this operation")
 	require.Equal(t, limitID, fields["id"])
 	require.NotContains(t, fmt.Sprint(fields, result.Content), "secret-in-upstream-body")
 	for _, req := range requests() {

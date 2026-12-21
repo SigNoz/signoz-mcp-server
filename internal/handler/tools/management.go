@@ -48,7 +48,6 @@ func managementReadbackError(result *mcp.CallToolResult, id, guidance string) *m
 		fields["id"] = id
 	}
 	appendNotes(context.Background(), nil, result, "SigNoz accepted the change but verification failed. Do not repeat the write. "+guidance)
-	mirrorErrorMessage(result)
 	return result
 }
 
