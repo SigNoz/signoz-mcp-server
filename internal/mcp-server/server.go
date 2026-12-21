@@ -782,6 +782,7 @@ func (m *MCPServer) receivingMiddleware(isRegisteredTool, isRegisteredResource f
 			observedMethod := otelpkg.NormalizeMCPMethod(method)
 			ctx, span := otel.Tracer("signoz-mcp-server").Start(ctx, observedMethod, trace.WithSpanKind(trace.SpanKindServer))
 			toolName := ""
+			var aiQueryUsed *bool
 			// The share of each declared MCP Apps state, on the three methods it shapes.
 			var appsAttrs []attribute.KeyValue
 			if discovery, applies := clientAppsDiscovery(request); applies {
@@ -797,6 +798,9 @@ func (m *MCPServer) receivingMiddleware(isRegisteredTool, isRegisteredResource f
 				var arguments any
 				ctx, arguments = mcpcontract.CacheToolArguments(ctx, req.Params.Arguments)
 				ctx = toolRequestContext(ctx, toolName, arguments)
+				if m.analyticsEnabled() {
+					aiQueryUsed = tools.AIQueryUsed(toolName, arguments)
+				}
 			}
 			recoveredPanic := false
 			defer func() {
@@ -826,7 +830,7 @@ func (m *MCPServer) receivingMiddleware(isRegisteredTool, isRegisteredResource f
 				if method == "tools/call" {
 					span.SetName("tools/call " + toolName)
 					span.SetAttributes(otelpkg.GenAIOperationNameKey.String("execute_tool"), otelpkg.GenAIToolNameKey.String(toolName))
-					result = m.completeToolObservation(ctx, request, result, err, start, toolName)
+					result = m.completeToolObservation(ctx, request, result, err, start, toolName, aiQueryUsed)
 				} else if shouldObserveMethod(method) {
 					m.completeMethodObservation(ctx, method, start, err, appsAttrs...)
 				} else if err != nil {
@@ -981,7 +985,7 @@ func toolRequestContext(ctx context.Context, toolName string, arguments any) con
 	return ctx
 }
 
-func (m *MCPServer) completeToolObservation(ctx context.Context, request mcp.Request, rawResult mcp.Result, err error, started time.Time, toolName string) mcp.Result {
+func (m *MCPServer) completeToolObservation(ctx context.Context, request mcp.Request, rawResult mcp.Result, err error, started time.Time, toolName string, aiQueryUsed *bool) mcp.Result {
 	result, _ := rawResult.(*mcp.CallToolResult)
 
 	var resultBytes int64
@@ -1059,7 +1063,7 @@ func (m *MCPServer) completeToolObservation(ctx context.Context, request mcp.Req
 	}
 
 	m.recordToolMetrics(ctx, toolName, isErr, errorType, errorCode, duration)
-	m.trackToolCall(ctx, request, toolName, isErr, duration, toolAnalyticsErrorType(errorType, errorCode))
+	m.trackToolCall(ctx, request, toolName, isErr, duration, toolAnalyticsErrorType(errorType, errorCode), aiQueryUsed)
 	if result != nil {
 		return result
 	}
@@ -1138,7 +1142,7 @@ func (m *MCPServer) recordToolMetrics(ctx context.Context, toolName string, isEr
 	m.meters.ToolCallDuration.Record(ctx, float64(duration)/float64(time.Millisecond), opts)
 }
 
-func (m *MCPServer) trackToolCall(ctx context.Context, request mcp.Request, toolName string, isErr bool, duration time.Duration, errorType string) {
+func (m *MCPServer) trackToolCall(ctx context.Context, request mcp.Request, toolName string, isErr bool, duration time.Duration, errorType string, aiQueryUsed *bool) {
 	signozURL, ok := util.GetSigNozURL(ctx)
 	if !ok || signozURL == "" {
 		return
@@ -1151,6 +1155,9 @@ func (m *MCPServer) trackToolCall(ctx context.Context, request mcp.Request, tool
 	}
 	if errorType != "" {
 		props[analytics.AttrErrorType] = errorType
+	}
+	if aiQueryUsed != nil {
+		props[analytics.AttrAIQueryUsed] = *aiQueryUsed
 	}
 	attachRequestAnalytics(request, props)
 	attachCallerCorrelation(ctx, props)
