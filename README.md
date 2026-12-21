@@ -548,6 +548,17 @@ Each tool in tools/list has a human-readable `title` for display. Use the stable
 | `signoz_delete_dashboard` | Permanently delete a confirmed dashboard by `id` |
 | `signoz_import_dashboard` | Create a dashboard from a known curated template path |
 | `signoz_list_dashboard_templates` | Search curated templates and discover an import path |
+| `signoz_list_ingestion_keys` | Find ingestion keys by name, with IDs, tags and expiry |
+| `signoz_get_ingestion_key` | Inspect one ingestion key without retrieving its value into chat |
+| `signoz_create_ingestion_key` | Create a telemetry key and deliver it to the configured secret store |
+| `signoz_update_ingestion_key` | Change an ingestion key’s name, tags or expiry |
+| `signoz_delete_ingestion_key` | Permanently delete a confirmed ingestion key |
+| `signoz_list_service_accounts` | Find account IDs and status before managing API keys |
+| `signoz_list_service_account_keys` | List API key names, IDs, expiry and last use for a service account |
+| `signoz_get_service_account_key` | Read one API key’s metadata for a service account |
+| `signoz_create_service_account_key` | Create an API key and deliver it to the configured secret store |
+| `signoz_update_service_account_key` | Rename a service account key or change its expiry |
+| `signoz_revoke_service_account_key` | Permanently revoke one confirmed service account API key |
 | `signoz_list_services` | A service's request rate, error rate, and latency; APM services with trace activity in a time range |
 | `signoz_get_service_top_operations` | Get ranked operations for one traced service |
 | `signoz_get_service_map` | Get the service dependency graph: callers, callees, and each call edge's rate, errors, and latency |
@@ -826,6 +837,101 @@ Applies an RFC 6902 JSON Patch to a dashboard: a partial update without re-sendi
 - **Parameters:**
   - `id` (required) – Dashboard id (the legacy `uuid` key is also accepted)
   - `patch` (required) – Array of `{op, path, value}` operations; paths are JSON Pointers into the dashboard's postable shape, e.g. `/spec/display/name`, `/spec/panels/<panelId>`, `/spec/layouts/0/spec/items/-`, `/tags/-`
+
+#### `signoz_list_ingestion_keys`
+
+List gateway key metadata. For another page, keep the search and page size unchanged. Use an approved secret reference to configure an exporter.
+
+- **Parameters**
+  - `searchText` (optional) - Match key names.
+  - `limit` (optional) - Keys per page, 1 to 100. Defaults to 10.
+  - `cursor` (optional) - The last page’s `pagination.nextCursor`.
+
+#### `signoz_get_ingestion_key`
+
+Read the name, public ID, tags and expiry. A missing gateway returns `UNSUPPORTED` and an unlicensed gateway returns `LICENSE_UNAVAILABLE`.
+
+- **Parameters**
+  - `id` (required) - Key UUID from `signoz_list_ingestion_keys`. Keep key values private.
+
+#### `signoz_create_ingestion_key`
+
+Check existing keys before creating one. Requires [secure key handoff](#secure-key-handoff). Returns the new ID and handoff status.
+
+- **Parameters**
+  - `name` (required) - Name of the ingestion key.
+  - `expiresAt` (required) - Future RFC 3339 timestamp with a time zone, or `never` for no expiry.
+  - `tags` (optional) - Array of strings.
+  - `approveHandoff` (required) - Set to true only with the user’s permission to create a key and deliver it to the configured secret store.
+
+#### `signoz_update_ingestion_key`
+
+Fetch with `signoz_get_ingestion_key`, preserve unchanged values and check the returned metadata. The credential stays the same.
+
+- **Parameters**
+  - `id` (required) - Key UUID from `signoz_list_ingestion_keys`. Keep key values private.
+  - `name` (required) - Name of the ingestion key.
+  - `expiresAt` (required) - Future RFC 3339 timestamp with a time zone, or `never` for no expiry.
+  - `tags` (optional) - Array of strings. Omit to preserve existing tags or send `[]` to clear them.
+
+#### `signoz_delete_ingestion_key`
+
+Confirm the exact key and migrate exporters first. Deletion interrupts every workload still using this credential. The tool checks for its absence.
+
+- **Parameters**
+  - `id` (required) - Key UUID from `signoz_list_ingestion_keys`. Keep key values private.
+
+#### `signoz_list_service_accounts`
+
+Use the returned ID to manage keys for one service account.
+
+- **Parameters**
+  - `filter` (optional) - Filter by name, email, status, created_at or updated_at, for example `name CONTAINS 'checkout'`.
+  - `limit` (optional) - Accounts per page, 1 to 200. Defaults to 20.
+  - `offset` (optional) - Accounts to skip. Defaults to 0. Continue with `pagination.nextOffset`.
+
+#### `signoz_list_service_account_keys`
+
+Return key metadata for this account. An absent last observation means no recorded use.
+
+- **Parameters**
+  - `serviceAccountId` (required) - Account UUID from `signoz_list_service_accounts`.
+
+#### `signoz_get_service_account_key`
+
+Look up one key in the account’s inventory and report `NOT_FOUND` if it is absent.
+
+- **Parameters**
+  - `serviceAccountId` (required) - Account UUID from `signoz_list_service_accounts`.
+  - `id` (required) - API key UUID from `signoz_list_service_account_keys`.
+
+#### `signoz_create_service_account_key`
+
+The new key inherits the service account’s permissions. Requires [secure key handoff](#secure-key-handoff). Returns the public ID and handoff status.
+
+- **Parameters**
+  - `serviceAccountId` (required) - Account UUID from `signoz_list_service_accounts`.
+  - `name` (required) - Up to 80 lowercase letters, digits or hyphens, starting with a lowercase letter.
+  - `expiresAt` (required) - Future RFC 3339 timestamp with a time zone, or `never` for no expiry. Use whole seconds.
+  - `approveHandoff` (required) - Set to true only with the user’s permission to create a key and deliver it to the configured secret store.
+
+#### `signoz_update_service_account_key`
+
+Read the key first and preserve the current name or expiry if unchanged. Returns the saved record.
+
+- **Parameters**
+  - `serviceAccountId` (required) - Account UUID from `signoz_list_service_accounts`.
+  - `id` (required) - API key UUID from `signoz_list_service_account_keys`.
+  - `name` (required) - Up to 80 lowercase letters, digits or hyphens, starting with a lowercase letter.
+  - `expiresAt` (required) - Future RFC 3339 timestamp with a time zone, or `never` for no expiry. Use whole seconds.
+
+#### `signoz_revoke_service_account_key`
+
+Confirm the exact key with the user. Revocation immediately interrupts clients using it. Other keys stay active.
+
+- **Parameters**
+  - `serviceAccountId` (required) - Account UUID from `signoz_list_service_accounts`.
+  - `id` (required) - API key UUID from `signoz_list_service_account_keys`.
 
 #### `signoz_list_services`
 
@@ -1395,6 +1501,7 @@ Runs a SigNoz Query Builder v5 request that the dedicated tools cannot express, 
 | `OAUTH_ACCESS_TOKEN_TTL_MINUTES` | Access token lifetime in minutes (default: 60)                  | No                                  |
 | `OAUTH_REFRESH_TOKEN_TTL_MINUTES` | Refresh token lifetime in minutes (default: 43200 / 30d)      | No                                  |
 | `OAUTH_AUTH_CODE_TTL_SECONDS` | Authorization code lifetime in seconds (default: 600 / 10min)      | No                                  |
+| `SIGNOZ_KEY_HANDOFF_COMMAND` | Absolute path to the operator’s [secure key handoff](#secure-key-handoff) executable. Required for creating keys on the configured instance. | No |
 | `SIGNOZ_CUSTOM_HEADERS` | Extra HTTP headers added to every API request, useful when SigNoz is behind a reverse proxy requiring auth (e.g. `CF-Access-Client-Id:id.access,CF-Access-Client-Secret:secret`). Format: `Key1:Value1,Key2:Value2` | No |
 | `SIGNOZ_INSTANCE_URL_ALLOWLIST` | Multi-tenant (http) only: comma-separated allowlist of SigNoz backend hosts the server will proxy to. Entries are exact hosts (`signoz.example.com`) or wildcards (`*.us.signoz.cloud`, which matches any subdomain ending in `.us.signoz.cloud`); a scheme/port/path accidentally included in an entry is tolerated and reduced to the bare host. When set, SigNoz instance URLs that do not match are refused at every ingress: the OAuth setup form and `X-SigNoz-URL` header return HTTP 403, the OAuth token endpoint (incl. existing refresh tokens) returns `invalid_grant`, and `/mcp` requests via an OAuth token return 403. All increment a `disallowed_signoz_url`-tagged failure metric for alerting (not logged per-request, to avoid noise from misconfigured/looping clients), and the rejection message points SigNoz Cloud users to their region's MCP URL (`mcp.<region>.signoz.cloud`) with a docs link. Empty/unset allows no host other than `SIGNOZ_URL`, so a server without `SIGNOZ_URL` must set it. The operator's own `SIGNOZ_URL` is always allowed. | No |
 | `ANALYTICS_ENABLED` | Enable product analytics (`true`/`false`; default: `false`) | No |
@@ -1407,6 +1514,31 @@ Runs a SigNoz Query Builder v5 request that the dedicated tools cannot express, 
 | `OTEL_METRICS_EXPORTER` | Set to `none` to disable internal metrics export and runtime metrics even when an OTLP endpoint is configured. | No |
 
 The MCP server does not run an OTLP log exporter; logs are emitted as JSON to stderr. `OTEL_LOGS_EXPORTER` is therefore not used.
+
+### Secure key handoff
+
+Ingestion and service account keys never appear in tool results. Creating a key requires the
+user’s approval and a trusted secret-store helper on the MCP server. With no helper, use
+SigNoz Settings and put the credential directly into your secret manager. Pass a reference
+such as `${env:SIGNOZ_INGESTION_KEY}` to the Collector.
+
+To enable creation, set `SIGNOZ_URL` and `SIGNOZ_KEY_HANDOFF_COMMAND` on the server. Use
+an absolute path to an executable under operator control, outside any workspace that clients
+can edit. The server restricts this handoff to the configured instance, including in HTTP mode.
+The executable gets no command arguments or inherited environment. Use absolute paths and
+a workload identity or protected configuration for access to the secret store.
+
+The helper reads one JSON object from standard input. `orgId` and `actorId` identify the
+authenticated caller’s organization and principal. `kind` is `ingestion` or `serviceAccount`.
+`serviceAccountId` identifies the target account for an API key. `id` is the public key ID
+and `value` is the credential. Scope access by organization and caller and index the stored
+secret by its public ID. Never log the input. Exit 0 only after secure storage succeeds.
+The server discards helper output and allows 15 seconds for delivery.
+
+On success, use the returned `id` to find the secret in the approved store. If creation
+succeeds but delivery cannot be confirmed, the result reports `mutationCommitted` and
+`handoff` set to `unconfirmed`. Check the store and key inventory before any retry.
+Confirm revocation of an unused key with the user.
 
 ### Agent feedback
 

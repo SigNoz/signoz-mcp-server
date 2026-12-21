@@ -18,6 +18,7 @@ func (h *Handler) RegisterAllToolHandlers(s *mcp.Server) {
 	h.RegisterAlertsHandlers(s)
 	h.RegisterDashboardHandlers(s)
 	h.RegisterServiceHandlers(s)
+	h.RegisterKeyHandlers(s)
 	h.RegisterQueryBuilderV5Handlers(s)
 	h.RegisterLogsHandlers(s)
 	h.RegisterViewHandlers(s)

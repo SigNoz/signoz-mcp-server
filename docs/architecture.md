@@ -272,6 +272,20 @@ When OAuth is enabled, the middleware first tries to decrypt an `Authorization` 
 
 > **Removed (breaking):** earlier versions used a shape heuristic (`isJWTToken`) to reroute non-JWT `Authorization` tokens to `SIGNOZ-API-KEY`. That heuristic misrouted opaque user/session tokens (which SigNoz only accepts on `Authorization`) and has been removed. Clients sending a service-account API key must use the `SIGNOZ-API-KEY` header, not `Authorization`.
 
+### Key creation and secret handoff
+
+The generated gateway client can receive credentials even on list and get. The client
+projects only approved metadata into the tool layer and drops upstream diagnostic text for
+key APIs. A create requires explicit handoff consent, a configured executable and a match
+to the server’s configured SigNoz instance. Allowlisted proxy hosts cannot use that store.
+A fresh authenticated identity lookup supplies the tenant and actor before the mutation.
+
+The client sends one new key to the operator’s executable over stdin. It never runs a shell
+or accepts a destination from a tool argument. Delivery has a bounded lifetime independent
+of request cancellation after commit. The secret never enters a tool result. The server
+reports failed delivery as a committed write with an unconfirmed handoff, so recovery can
+reconcile or revoke the specific key. See [secure key handoff](../README.md#secure-key-handoff).
+
 ## Docs index refresh
 
 The embedded docs corpus seeds each instance. One jittered timer revalidates the website's

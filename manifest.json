@@ -119,6 +119,50 @@
       "description": "Search the bundled curated template catalog by technology and discover a path for signoz_import_dashboard; this is not the tenant-dashboard list"
     },
     {
+      "name": "signoz_list_ingestion_keys",
+      "description": "Find ingestion keys by name, with IDs, tags and expiry"
+    },
+    {
+      "name": "signoz_get_ingestion_key",
+      "description": "Inspect one ingestion key without retrieving its value into chat"
+    },
+    {
+      "name": "signoz_create_ingestion_key",
+      "description": "Create a telemetry key and deliver it to the configured secret store"
+    },
+    {
+      "name": "signoz_update_ingestion_key",
+      "description": "Change an ingestion key’s name, tags or expiry"
+    },
+    {
+      "name": "signoz_delete_ingestion_key",
+      "description": "Permanently delete a confirmed ingestion key"
+    },
+    {
+      "name": "signoz_list_service_accounts",
+      "description": "Find account IDs and status before managing API keys"
+    },
+    {
+      "name": "signoz_list_service_account_keys",
+      "description": "List API key names, IDs, expiry and last use for a service account"
+    },
+    {
+      "name": "signoz_get_service_account_key",
+      "description": "Read one API key’s metadata for a service account"
+    },
+    {
+      "name": "signoz_create_service_account_key",
+      "description": "Create an API key and deliver it to the configured secret store"
+    },
+    {
+      "name": "signoz_update_service_account_key",
+      "description": "Rename a service account key or change its expiry"
+    },
+    {
+      "name": "signoz_revoke_service_account_key",
+      "description": "Permanently revoke one confirmed service account API key"
+    },
+    {
       "name": "signoz_list_services",
       "description": "Get a service's request rate, error rate, or latency, counted at its entry spans, or list paginated APM services with trace activity in a time window"
     },

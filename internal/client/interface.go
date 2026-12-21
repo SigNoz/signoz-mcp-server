@@ -12,6 +12,16 @@ import (
 // Handler code depends on this interface, enabling mock-based unit testing.
 type Client interface {
 	GetExternalURL(ctx context.Context) (string, error)
+	ListIngestionKeys(ctx context.Context, search string, page, limit int) ([]IngestionKey, int, error)
+	GetIngestionKey(ctx context.Context, id string) (IngestionKey, error)
+	CreateIngestionKey(ctx context.Context, input IngestionKeyInput, handoff KeyHandoff) (string, error)
+	UpdateIngestionKey(ctx context.Context, id string, input IngestionKeyInput) error
+	DeleteIngestionKey(ctx context.Context, id string) error
+	ListServiceAccounts(ctx context.Context, filter string, offset, limit int) ([]ServiceAccount, int, error)
+	ListServiceAccountKeys(ctx context.Context, accountID string) ([]ServiceAccountKey, error)
+	CreateServiceAccountKey(ctx context.Context, accountID, name string, expires int, handoff KeyHandoff) (string, error)
+	UpdateServiceAccountKey(ctx context.Context, accountID, id, name string, expires int) error
+	RevokeServiceAccountKey(ctx context.Context, accountID, id string) error
 	GetAnalyticsIdentity(ctx context.Context) (*AnalyticsIdentity, error)
 	GetOrgOverview(ctx context.Context) (json.RawMessage, error)
 	GetFeatures(ctx context.Context) (json.RawMessage, error)

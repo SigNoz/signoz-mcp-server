@@ -7,6 +7,11 @@ provider:
   name: signoz
 
 resources:
+  ingestion_key:
+    create: {path: /api/v2/gateway/ingestion_keys, method: POST}
+    read: {path: "/api/v2/gateway/ingestion_keys/{keyId}", method: GET}
+    update: {path: "/api/v2/gateway/ingestion_keys/{keyId}", method: PATCH}
+    delete: {path: "/api/v2/gateway/ingestion_keys/{keyId}", method: DELETE}
   rule:
     create: {path: /api/v2/rules, method: POST}
     read: {path: "/api/v2/rules/{id}", method: GET}
@@ -30,6 +35,13 @@ resources:
 
 data_sources:
   global_config: {read: {path: /api/v1/global/config, method: GET}}
+  ingestion_keys: {read: {path: /api/v2/gateway/ingestion_keys, method: GET}}
+  ingestion_key_search: {read: {path: /api/v2/gateway/ingestion_keys/search, method: GET}}
+  service_accounts: {read: {path: /api/v1/service_accounts, method: GET}}
+  service_account_keys: {read: {path: "/api/v1/service_accounts/{id}/keys", method: GET}}
+  service_account_key_create: {read: {path: "/api/v1/service_accounts/{id}/keys", method: POST}}
+  service_account_key_update: {read: {path: "/api/v1/service_accounts/{id}/keys/{fid}", method: PUT}}
+  service_account_key_revoke: {read: {path: "/api/v1/service_accounts/{id}/keys/{fid}", method: DELETE}}
   service_account_me: {read: {path: /api/v1/service_accounts/me, method: GET}}
   user_me: {read: {path: /api/v2/users/me, method: GET}}
   stats: {read: {path: /api/v1/stats, method: GET}}

@@ -13,12 +13,13 @@ import (
 )
 
 type Config struct {
-	URL           string
-	APIKey        string
-	LogLevel      string
-	TransportMode string
-	Host          string
-	Port          string
+	URL               string
+	APIKey            string
+	KeyHandoffCommand string
+	LogLevel          string
+	TransportMode     string
+	Host              string
+	Port              string
 
 	OAuthEnabled     bool
 	OAuthTokenSecret string
@@ -56,12 +57,13 @@ type Config struct {
 }
 
 const (
-	SignozURL     = "SIGNOZ_URL"
-	SignozApiKey  = "SIGNOZ_API_KEY"
-	LogLevel      = "LOG_LEVEL"
-	TransportMode = "TRANSPORT_MODE"
-	MCPHost       = "MCP_SERVER_HOST"
-	MCPPort       = "MCP_SERVER_PORT"
+	SignozURL            = "SIGNOZ_URL"
+	SignozApiKey         = "SIGNOZ_API_KEY"
+	LogLevel             = "LOG_LEVEL"
+	TransportMode        = "TRANSPORT_MODE"
+	KeyHandoffCommandEnv = "SIGNOZ_KEY_HANDOFF_COMMAND"
+	MCPHost              = "MCP_SERVER_HOST"
+	MCPPort              = "MCP_SERVER_PORT"
 
 	SignozCustomHeaders     = "SIGNOZ_CUSTOM_HEADERS"
 	InstanceURLAllowlistEnv = "SIGNOZ_INSTANCE_URL_ALLOWLIST"
@@ -143,6 +145,7 @@ func LoadConfig() (*Config, error) {
 	return &Config{
 		URL:                  url,
 		APIKey:               getEnv(SignozApiKey, ""),
+		KeyHandoffCommand:    getEnv(KeyHandoffCommandEnv, ""),
 		LogLevel:             getEnv(LogLevel, "info"),
 		TransportMode:        getEnv(TransportMode, "stdio"),
 		Host:                 getEnv(MCPHost, ""),

@@ -11,7 +11,7 @@ import (
 // The preamble before the first heading routes questions to tools, because
 // clients that defer tool loading show the model only tool names and these
 // instructions; the rest holds rules that span several tools.
-const ServerInstructions = `SigNoz tools query metrics, logs, traces, and LLM or AI-agent telemetry. Model calls, tokens, cost, and prompts mean the user's app in SigNoz. Service request rate, error rate, or latency: signoz_list_services. Log lines: signoz_search_logs. Log counts: signoz_aggregate_logs. Spans: signoz_search_traces. Span statistics: signoz_aggregate_traces. Metrics: signoz_query_metrics. Saved and built-in dashboards: signoz_get_dashboard. Panel values: signoz_query_dashboard_panel. SigNoz docs: signoz_search_docs.
+const ServerInstructions = `Model calls, tokens, cost and prompts concern your app. Ingestion keys: signoz_list_ingestion_keys. API keys: signoz_list_service_account_keys. Service request rate, error rate, or latency: signoz_list_services. Log lines: signoz_search_logs. Log counts: signoz_aggregate_logs. Spans: signoz_search_traces. Span statistics: signoz_aggregate_traces. Metrics: signoz_query_metrics. Saved and built-in dashboards: signoz_get_dashboard. Panel values: signoz_query_dashboard_panel. SigNoz docs: signoz_search_docs.
 
 ## Tools
 

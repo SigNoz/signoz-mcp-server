@@ -235,13 +235,14 @@ var ParameterVocabulary = map[string]string{
 	"name":        "the exact name of the field whose values signoz_get_field_values returns. Grandfathered on signoz_list_views as a partial match, which is searchText elsewhere",
 
 	// The record or page a tool reads.
-	"id":           "the ID of the one record the tool reads",
-	"traceId":      "the ID of the trace to open",
-	"metricName":   "the name of one metric",
-	"metricNames":  "the names of several metrics",
-	"url":          "a SigNoz docs page URL or path",
-	"heading":      "a heading within a docs page",
-	"section_slug": "a top-level docs section to search within. Grandfathered casing: parameter names are camelCase",
+	"id":               "the ID of the one record the tool reads",
+	"traceId":          "the ID of the trace to open",
+	"metricName":       "the name of one metric",
+	"metricNames":      "the names of several metrics",
+	"url":              "a SigNoz docs page URL or path",
+	"heading":          "a heading within a docs page",
+	"section_slug":     "a top-level docs section to search within. Grandfathered casing: parameter names are camelCase",
+	"serviceAccountId": "the service account that owns an API key or collection of keys",
 
 	// A value matched against one well-known field.
 	"service":     "a service name to match",
