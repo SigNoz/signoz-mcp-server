@@ -24,6 +24,7 @@ type Client interface {
 	GetAlertHistory(ctx context.Context, ruleID string, params *apiclient.GetRuleHistoryTimelineParams) (json.RawMessage, error)
 	ListDashboards(ctx context.Context, limit, offset int, filter, sort, order string) (json.RawMessage, error)
 	GetDashboard(ctx context.Context, id string) (json.RawMessage, error)
+	GetSystemDashboard(ctx context.Context, name string) (json.RawMessage, error)
 	CreateDashboardRaw(ctx context.Context, dashboardJSON []byte) (json.RawMessage, error)
 	UpdateDashboardRaw(ctx context.Context, id string, dashboardJSON []byte) (json.RawMessage, error)
 	PatchDashboardRaw(ctx context.Context, id string, patchJSON []byte) (json.RawMessage, error)

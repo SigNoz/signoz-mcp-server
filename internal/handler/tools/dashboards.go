@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"bytes"
 	"context"
 	_ "embed"
 	"encoding/json"
@@ -60,8 +61,7 @@ var fetchedDashboardFields = func() map[string]struct{} {
 const textPanelKind = "signoz/TextPanel"
 
 // rejectDashboardUUIDAlias is the shared coded denial for the removed legacy
-// "uuid" input alias. Dashboard tools are canonical-id-only: schema-aware
-// clients must be steered to "id" instead of silently accepting both.
+// "uuid" input alias. The id-based tools use "id" for a tenant dashboard.
 func rejectDashboardUUIDAlias() *mcp.CallToolResult {
 	return errorWithCode(CodeValidationFailed, `Parameter validation failed: "uuid" is no longer accepted. Pass the dashboard id as "id".`)
 }
@@ -118,23 +118,41 @@ func normalizeTextPanelSpecQueries(value any) {
 	panelSpec["queries"] = []any{}
 }
 
-// normalizeDashboardResponse preserves the upstream response shape and source,
-// while making queryless TextPanels safe to feed back into update. It fails open
-// for malformed or unexpected bodies.
-func normalizeDashboardResponse(data []byte) []byte {
-	decoder := json.NewDecoder(strings.NewReader(string(data)))
+// Keep the upstream envelope and number precision while adding reusable dashboard
+// handles and making queryless TextPanels safe to feed back into an update.
+func (h *Handler) normalizeDashboardResponse(ctx context.Context, data []byte, base string, ref dashboardRef) []byte {
+	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.UseNumber()
 	var response map[string]any
-	if err := decoder.Decode(&response); err != nil {
+	if err := decoder.Decode(&response); err != nil || response == nil {
+		h.logger.WarnContext(ctx, "Could not read dashboard response", slog.Any("error", err))
 		return data
 	}
 	dashboardBody := response
 	if wrapped, ok := response["data"].(map[string]any); ok {
 		dashboardBody = wrapped
 	}
+	if ref.SystemName != "" {
+		if _, ok := dashboardBody["spec"].(map[string]any); !ok || dashboardBody["source"] != string(apitypes.DashboardtypesSourceSystem) {
+			h.logger.WarnContext(ctx, "Unexpected system dashboard response", slog.String("systemName", ref.SystemName))
+			return data
+		}
+		dashboardBody["systemName"] = ref.SystemName
+		dashboardBody["readOnly"] = true
+	} else if ref.ID == "" {
+		// For creates and imports, only the response knows the new id.
+		ref.ID, _ = dashboardBody["id"].(string)
+		if ref.ID == "" {
+			ref.ID, _ = response["id"].(string)
+		}
+	}
+	if webURL, ok := ref.webURL(base); ok {
+		dashboardBody["webUrl"] = webURL
+	}
 	normalizeTextPanelQueries(dashboardBody)
 	normalized, err := json.Marshal(response)
 	if err != nil {
+		h.logger.WarnContext(ctx, "Could not encode dashboard response", slog.Any("error", err))
 		return data
 	}
 	return normalized
@@ -210,7 +228,7 @@ func (h *Handler) RegisterDashboardHandlers(s *mcp.Server) {
 	tool := mcp.NewTool("signoz_list_dashboards", "List dashboards",
 		withReadOnlyToolAnnotations(),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
-		mcp.WithDescription("Use this when the user wants to discover tenant dashboards, browse their summaries, or find a dashboard id. It returns names, descriptions, tags, timestamps, source and a total count. For full definitions use signoz_get_dashboard. A legacy: true row is a fallback summary because v2 decoding failed, often for v1 data. Migrate or repair it before a v2 read or edit. source is user or integration; only user dashboards can be updated, patched, or deleted. source is not a list-filter column: filter by name, description, tags, creator, timestamps, or locked state, then distinguish user vs integration client-side across pages. When looking for a specific dashboard, page by raising offset by limit until you have covered total before concluding it is absent."),
+		mcp.WithDescription("List tenant dashboards, browse summaries, or find a dashboard id. It returns names, descriptions, tags, timestamps, source and a total count. The list excludes built-in dashboards. To read the AI Observability overview, call signoz_get_dashboard with systemName ai-o11y-overview. A legacy: true row is a fallback summary because v2 decoding failed, often for v1 data. Migrate or repair it before a v2 read or edit. Only user dashboards can be updated, patched, or deleted. Filter by name, description, tags, creator, timestamps, or locked state. Check source (user or integration) on the returned rows, since it cannot be filtered server-side. Raise offset by limit until you cover total before concluding a tenant dashboard is absent."),
 		mcp.WithString("limit", mcp.DefaultString("50"), intOrStringType(), mcp.Description("Maximum dashboard summaries per page. Default 50; values above 200 are clamped (the v2 API's server-side cap).")),
 		mcp.WithString("offset", mcp.DefaultString("0"), intOrStringType(), mcp.Description("Number of dashboard summaries to skip. Default 0; raise by limit to page until you reach total.")),
 		mcp.WithString("filter", mcp.Description("Optional server-side filter over dashboard metadata (name, description, tags, creator, timestamps, locked state); omit to list all. "+
@@ -225,8 +243,8 @@ func (h *Handler) RegisterDashboardHandlers(s *mcp.Server) {
 	getDashboardTool := mcp.NewTool("signoz_get_dashboard", "Get a dashboard",
 		withReadOnlyToolAnnotations(),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
-		mcp.WithDescription("Use this when the user wants the complete definition of one known tenant dashboard, including its layout, variables, panels, and queries. Use signoz_list_dashboards first when the id is unknown. Do not use this to browse: signoz_list_dashboards lists tenant summaries and signoz_list_dashboard_templates lists curated templates. Get-by-id can return source user, system, or integration; keep source as returned. Only source=user dashboards can be updated, patched, or deleted; system and integration writes fail with a coded upstream error."),
-		mcp.WithString("id", mcp.Required(), mcp.Description("Known dashboard id. Required; use signoz_list_dashboards to discover it. Do not send uuid.")),
+		mcp.WithDescription("Read a dashboard's layout, variables, panels, and queries. Pass id for a tenant dashboard or systemName for a read-only built-in dashboard such as AI Observability Overview. Use signoz_list_dashboards to find tenant dashboard ids and signoz_list_dashboard_templates to browse templates. Only dashboards with source=user can be updated, patched, or deleted. For the values a saved panel shows, call signoz_query_dashboard_panel."),
+		withDashboardSelector("id"),
 	)
 
 	h.addTool(s, getDashboardTool, h.handleGetDashboard)
@@ -365,61 +383,18 @@ func (h *Handler) handleGetDashboard(ctx context.Context, req mcp.CallToolReques
 	if errResult != nil {
 		return errResult, nil
 	}
-	id, legacyAlias := dashboardIDFromArgs(args)
-	if legacyAlias {
+	if _, legacyAlias := args["uuid"]; legacyAlias {
 		return rejectDashboardUUIDAlias(), nil
 	}
-	if id == "" {
-		h.logger.WarnContext(ctx, "Empty id parameter")
-		return errorWithCode(CodeValidationFailed, `Parameter validation failed: "id" is required. Provide a dashboard id from signoz_list_dashboards. Example: {"id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890"}`), nil
+	ref, failure := dashboardRefFromArgs(args, "id")
+	if failure != nil {
+		return failure, nil
 	}
-
-	h.logger.DebugContext(ctx, "Tool called: signoz_get_dashboard", slog.String("id", id))
-	client, base, clientErr := h.getResourceClient(ctx)
-	if clientErr != nil {
-		return clientErr, nil
+	data, base, failure := h.readDashboard(ctx, ref)
+	if failure != nil {
+		return failure, nil
 	}
-	data, err := client.GetDashboard(ctx, id)
-	if err != nil {
-		h.logUpstreamFailure(ctx, "Failed to get dashboard", err, slog.String("id", id))
-		return upstreamError(err), nil
-	}
-	data = normalizeDashboardResponse(data)
-	data = h.enrichDashboardWebURL(ctx, base, data, id)
-	return structuredResult(data), nil
-}
-
-// enrichDashboardWebURL injects a webUrl deep link into a single-dashboard
-// passthrough body. Delegates to util.InjectWebURL, which preserves large
-// int64 fields and fails open on unparseable input.
-func (h *Handler) enrichDashboardWebURL(ctx context.Context, base string, data []byte, id string) []byte {
-	return util.InjectWebURL(data, base, "dashboard", id)
-}
-
-// enrichCreatedDashboardWebURL injects webUrl into a create response whose id is
-// only known from the body (the server generates it). It reads just the id
-// (under a "data" envelope or at top level) with a
-// targeted probe that does not touch the body, then delegates the actual
-// injection to util.InjectWebURL (precision-preserving, fails open).
-func (h *Handler) enrichCreatedDashboardWebURL(ctx context.Context, base string, data []byte) []byte {
-	if base == "" {
-		return data
-	}
-	var probe struct {
-		ID   string `json:"id"`
-		Data struct {
-			ID string `json:"id"`
-		} `json:"data"`
-	}
-	_ = json.Unmarshal(data, &probe)
-	id := probe.Data.ID
-	if id == "" {
-		id = probe.ID
-	}
-	if id == "" {
-		return data
-	}
-	return util.InjectWebURL(data, base, "dashboard", id)
+	return structuredResult(h.normalizeDashboardResponse(ctx, data, base, ref)), nil
 }
 
 func (h *Handler) handleCreateDashboard(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -460,9 +435,7 @@ func (h *Handler) handleCreateDashboard(ctx context.Context, req mcp.CallToolReq
 		return upstreamError(err), nil
 	}
 
-	data = normalizeDashboardResponse(data)
-	data = h.enrichCreatedDashboardWebURL(ctx, base, data)
-	return structuredResult(data), nil
+	return structuredResult(h.normalizeDashboardResponse(ctx, data, base, dashboardRef{})), nil
 }
 
 func (h *Handler) handleImportDashboard(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -520,9 +493,7 @@ func (h *Handler) handleImportDashboard(ctx context.Context, req mcp.CallToolReq
 		return upstreamError(err), nil
 	}
 
-	data = normalizeDashboardResponse(data)
-	data = h.enrichCreatedDashboardWebURL(ctx, base, data)
-	return structuredResult(data), nil
+	return structuredResult(h.normalizeDashboardResponse(ctx, data, base, dashboardRef{})), nil
 }
 
 // fetchTemplate downloads a dashboard template JSON from the SigNoz/dashboards
@@ -623,9 +594,7 @@ func (h *Handler) handleUpdateDashboard(ctx context.Context, req mcp.CallToolReq
 		return upstreamError(err), nil
 	}
 
-	data = normalizeDashboardResponse(data)
-	data = h.enrichDashboardWebURL(ctx, base, data, id)
-	return structuredResult(data), nil
+	return structuredResult(h.normalizeDashboardResponse(ctx, data, base, dashboardRef{ID: id})), nil
 }
 
 // updatableDashboardBody keeps the fields the v2 PUT accepts, so a fetched
@@ -692,9 +661,7 @@ func (h *Handler) handlePatchDashboard(ctx context.Context, req mcp.CallToolRequ
 		return upstreamError(err), nil
 	}
 
-	data = normalizeDashboardResponse(data)
-	data = h.enrichDashboardWebURL(ctx, base, data, id)
-	return structuredResult(data), nil
+	return structuredResult(h.normalizeDashboardResponse(ctx, data, base, dashboardRef{ID: id})), nil
 }
 
 func (h *Handler) handleDeleteDashboard(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {

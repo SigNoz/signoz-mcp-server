@@ -12,7 +12,7 @@ import copy
 
 from fixtures.mcpclient import MCPClient, assert_tool_ok
 from fixtures.results import first_block_json, first_text_block, note_blocks, result_code
-from fixtures.telemetry import seed_logs, seed_traces, wait_for
+from fixtures.telemetry import seed_ai_trace, seed_logs, seed_traces, wait_for
 
 GROUP_BY_SERVICE = [{"name": "service.name", "fieldContext": "resource", "fieldDataType": "string", "signal": "traces"}]
 
@@ -281,6 +281,29 @@ def _series_services(result: dict) -> set[str]:
             for series in aggregation.get("series") or []:
                 services.update(label["value"] for label in series.get("labels") or [])
     return services
+
+
+def test_system_dashboard_panel_counts_only_the_selected_service(
+    mcp_client: MCPClient, test_id: str, telemetry: None
+) -> None:
+    service = f"mcp-e2e-{test_id}-ai-panel"
+    seed_ai_trace(service, llm_calls=2, tool_calls=0)
+    seed_ai_trace(f"{service}-other", llm_calls=1, tool_calls=0)
+
+    def selected_calls() -> bool:
+        result = mcp_client.call_tool(
+            "signoz_query_dashboard_panel",
+            {
+                "searchContext": "How many LLM calls does this service show on the AI Observability overview?",
+                "systemName": "ai-o11y-overview",
+                "panel": "LLM calls",
+                "variables": {"service_name": service},
+                "timeRange": "15m",
+            },
+        )
+        return _scalar_rows(assert_tool_ok(result)) == [[2]]
+
+    wait_for(selected_calls, "the AI overview's LLM calls panel to count only the selected service")
 
 
 def test_saved_panels_run_with_the_dashboards_variables(mcp_client: MCPClient, test_id: str, telemetry: None) -> None:

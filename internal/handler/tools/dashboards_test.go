@@ -57,6 +57,36 @@ func TestHandleListDashboards_UnconfiguredBrowserURLUsesLocalhostBackend(t *test
 	}
 }
 
+func TestSystemDashboard_PermissionDeniedStopsBothReads(t *testing.T) {
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/v1/global/config":
+			_, _ = w.Write([]byte(`{"data":{}}`))
+		case "/api/v2/dashboards/system/ai-o11y-overview":
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"status":"error","error":{"message":"access denied"}}`))
+		default:
+			t.Errorf("unexpected request after system read: %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(backend.Close)
+	h := NewHandler(logpkg.New("error"), &config.Config{URL: backend.URL, ClientCacheSize: 8})
+	server := newMCPTestServer()
+	h.RegisterAllToolHandlers(server)
+	ctx := util.SetAPIKey(util.SetSigNozURL(testCtx(), backend.URL), "test-key")
+	for tool, args := range map[string]string{
+		"signoz_get_dashboard": `{"systemName":"ai-o11y-overview"}`,
+		queryPanelToolName:     `{"systemName":"ai-o11y-overview","panel":"LLM calls"}`,
+	} {
+		result := callTool(ctx, t, server, tool, args)
+		if code := resultCode(t, result); code != CodePermissionDenied {
+			t.Errorf("%s returned %q, want %q", tool, code, CodePermissionDenied)
+		}
+	}
+}
+
 func TestHandleListDashboards_DiscoversEachTenantsWebURL(t *testing.T) {
 	makeBackend := func(webURL, key string) *httptest.Server {
 		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -38,6 +38,7 @@ data_sources:
   rules: {read: {path: /api/v3/rules, method: GET}}
   rule_history_timeline: {read: {path: "/api/v2/rules/{id}/history/timeline", method: GET}}
   dashboards: {read: {path: /api/v2/dashboards, method: GET}}
+  system_dashboard: {read: {path: "/api/v2/dashboards/system/{name}", method: GET}}
   dashboard_patch: {read: {path: "/api/v2/dashboards/{id}", method: PATCH}}
   saved_views: {read: {path: /api/v2/saved_views, method: GET}}
   notification_channels: {read: {path: /api/v2/notification_channels, method: GET}}

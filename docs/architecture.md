@@ -467,8 +467,14 @@ agent's work on a timeline rail; it draws message text as text only and loads no
 spans follow, a banner above the first turn says the conversation is partial and how to read the
 rest.
 
-`signoz_query_dashboard_panel` (`internal/handler/tools/panels.go`) runs one panel of a saved
-dashboard for any client, and links the chart view so a host with MCP Apps draws it.
+`signoz_get_dashboard` and `signoz_query_dashboard_panel` share the reader in
+`internal/handler/tools/dashboard_read.go`. A tenant id selects the ordinary v2 read. A bare
+`systemName` selects the generated system dashboard read. System dashboards are read-only,
+do not appear in the list, and omit their id. Both tools return the name for reuse. The AI
+Observability overview links to its product page. Other system names have no inferred link.
+
+`signoz_query_dashboard_panel` (`internal/handler/tools/panels.go`) runs one panel of either
+kind of dashboard for any client, and links the chart view so a host with MCP Apps draws it.
 It reads the dashboard, builds the `query_range` request the SigNoz UI sends for that panel, and
 runs it through the handler of `signoz_execute_builder_query`, so the same result bounds, notes,
 and error texts apply. The request follows the panel's kind (request type, table merging, gap

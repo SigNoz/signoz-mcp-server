@@ -18,7 +18,6 @@ import (
 	"github.com/SigNoz/signoz-mcp-server/internal/mcpapps"
 	mcp "github.com/SigNoz/signoz-mcp-server/internal/mcpcontract"
 	"github.com/SigNoz/signoz-mcp-server/pkg/timeutil"
-	"github.com/SigNoz/signoz-mcp-server/pkg/util"
 )
 
 const (
@@ -27,8 +26,6 @@ const (
 	// panelDefaultRange is the window when neither the call, the panel, nor the
 	// dashboard gives one. It is the default of the query tools.
 	panelDefaultRange = "1h"
-
-	queryPanelDashboardIDParamDescription = "Dashboard id from signoz_list_dashboards."
 
 	queryPanelPanelParamDescription = "The panel to run: its id (its key under spec.panels in signoz_get_dashboard) or its exact title. Time series, area chart, bar chart, number, table, top list, pie chart, and list panels of logs or traces run. When nothing matches, the error lists the dashboard's panels."
 
@@ -113,7 +110,6 @@ var panelQueryEnvelopes = map[string]string{
 // generated dashboard types by decodeSavedDashboard. The saved query and panel
 // options are kept as stored.
 type savedDashboard struct {
-	ID   string
 	Spec struct {
 		Display   struct{ Name string }
 		Duration  string
@@ -172,7 +168,7 @@ type panelOptions struct {
 }
 
 type panelResultDashboard struct {
-	ID     string `json:"id"`
+	dashboardRef
 	Title  string `json:"title"`
 	WebURL string `json:"webUrl,omitempty"`
 }
@@ -220,8 +216,8 @@ func (h *Handler) RegisterPanelHandlers(s *mcp.Server) {
 		mcp.WithMeta(mcpapps.ToolMeta(mcpapps.ChartResourceURI)),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
 		mcp.WithDescription(
-			"Use this only when the user asks about a panel of a saved SigNoz dashboard: to see, show, or render it, or for the values it shows. It runs the panel's saved query over the panel's time range, with the dashboard's variables filled in, and returns the panel, the request that ran, and SigNoz's result. A client that supports MCP Apps also draws the panel for the user as its type asks: lines, areas, or bars over time, a number, a bar per row, a donut, a table, or a list panel's log or span rows. "+chartShownRule+" To list a dashboard's panels or read their definitions, call signoz_get_dashboard. For data that no panel saves, call signoz_query_metrics, signoz_aggregate_logs, or signoz_aggregate_traces."),
-		mcp.WithString("dashboardId", mcp.Required(), mcp.Description(queryPanelDashboardIDParamDescription)),
+			"Show a saved dashboard panel or read its values. Pass dashboardId for a tenant dashboard or systemName for a built-in dashboard such as AI Observability Overview. This tool runs the panel's saved query over the panel's time range, with the dashboard's variables filled in, and returns the panel, the request that ran, and SigNoz's result. A client that supports MCP Apps also draws the panel for the user as its type asks: lines, areas, or bars over time, a number, a bar per row, a donut, a table, or a list panel's log or span rows. "+chartShownRule+" To list a dashboard's panels or read their definitions, call signoz_get_dashboard. For data that no panel saves, call signoz_query_metrics, signoz_aggregate_logs, or signoz_aggregate_traces."),
+		withDashboardSelector("dashboardId"),
 		mcp.WithString("panel", mcp.Required(), mcp.Description(queryPanelPanelParamDescription)),
 		mcp.WithObject("variables", openObject(), mcp.Description(queryPanelVariablesParamDescription)),
 		mcp.WithString("timeRange", mcp.Description(timeRangeParamDescription(queryPanelTimeRangeDefault))),
@@ -240,7 +236,7 @@ func (h *Handler) handleQueryPanel(ctx context.Context, req mcp.CallToolRequest)
 	if errResult != nil {
 		return errResult, nil
 	}
-	dashboardID, errResult := requireStringArg(args, "dashboardId")
+	ref, errResult := dashboardRefFromArgs(args, "dashboardId")
 	if errResult != nil {
 		return errResult, nil
 	}
@@ -253,19 +249,13 @@ func (h *Handler) handleQueryPanel(ctx context.Context, req mcp.CallToolRequest)
 		return errResult, nil
 	}
 
-	h.logger.DebugContext(ctx, "Tool called: signoz_query_dashboard_panel", slog.String("dashboardId", dashboardID))
-	client, base, clientErr := h.getResourceClient(ctx)
-	if clientErr != nil {
-		return clientErr, nil
-	}
-	data, err := client.GetDashboard(ctx, dashboardID)
-	if err != nil {
-		h.logUpstreamFailure(ctx, "Failed to get dashboard", err, slog.String("id", dashboardID))
-		return upstreamError(err), nil
+	data, base, errResult := h.readDashboard(ctx, ref)
+	if errResult != nil {
+		return errResult, nil
 	}
 	dashboard, err := decodeSavedDashboard(data)
 	if err != nil {
-		h.logger.ErrorContext(ctx, "Failed to read the dashboard SigNoz returned", slog.String("id", dashboardID), slog.Any("error", err))
+		h.logger.ErrorContext(ctx, "Failed to read the dashboard SigNoz returned", slog.Any("dashboard", ref), slog.Any("error", err))
 		return InternalErrorResult("failed to read the dashboard SigNoz returned: " + err.Error()), nil
 	}
 
@@ -285,7 +275,7 @@ func (h *Handler) handleQueryPanel(ctx context.Context, req mcp.CallToolRequest)
 	if len(panel.Spec.Plugin.Spec) > 0 {
 		if err := json.Unmarshal(panel.Spec.Plugin.Spec, &options); err != nil {
 			h.logger.WarnContext(ctx, "Could not read all saved panel options, using defaults for unreadable fields",
-				slog.String("dashboardId", dashboardID), slog.String("panel", panelID), slog.Any("error", err))
+				slog.Any("dashboard", ref), slog.String("panel", panelID), slog.Any("error", err))
 		}
 	}
 
@@ -357,7 +347,7 @@ func (h *Handler) handleQueryPanel(ctx context.Context, req mcp.CallToolRequest)
 	notes := append([]string{windowNote(startMs, endMs)}, timeNotes...)
 	notes = append(notes, rowPage.notes...)
 	result := panelResult{
-		Dashboard: panelResultDashboard{ID: dashboardID, Title: dashboard.Spec.Display.Name},
+		Dashboard: panelResultDashboard{dashboardRef: ref, Title: dashboard.Spec.Display.Name},
 		Panel: panelResultPanel{
 			ID:          panelID,
 			Title:       panel.Spec.Display.Name,
@@ -368,7 +358,7 @@ func (h *Handler) handleQueryPanel(ctx context.Context, req mcp.CallToolRequest)
 		Query:  ranQuery,
 		Result: json.RawMessage(envelope),
 	}
-	if webURL, ok := util.ResourceWebURL(base, "dashboard", dashboardID); ok {
+	if webURL, ok := ref.webURL(base); ok {
 		result.Dashboard.WebURL = webURL
 	}
 	trailing := h.undeclaredReferenceNotes(ctx, refs.filters, variables)
@@ -402,7 +392,7 @@ func (h *Handler) handleQueryPanel(ctx context.Context, req mcp.CallToolRequest)
 		}
 		if traceResultTextSize(res) <= traceResultLimit || shown <= 1 {
 			if !readable {
-				h.logger.WarnContext(ctx, panelRowsDriftMarker, slog.String("dashboardId", dashboardID), slog.String("panel", panelID))
+				h.logger.WarnContext(ctx, panelRowsDriftMarker, slog.Any("dashboard", ref), slog.String("panel", panelID))
 			}
 			break
 		}
@@ -422,13 +412,14 @@ func decodeSavedDashboard(data []byte) (savedDashboard, error) {
 	if err := json.Unmarshal(data, &wrapped); err == nil && len(wrapped.Data) > 0 && wrapped.Data[0] == '{' {
 		body = wrapped.Data
 	}
-	var wire apitypes.DashboardtypesGettableDashboardV2
+	var wire struct {
+		Spec apitypes.DashboardtypesDashboardSpec `json:"spec"`
+	}
 	if err := json.Unmarshal(body, &wire); err != nil {
 		return savedDashboard{}, err
 	}
 
 	var dashboard savedDashboard
-	dashboard.ID = wire.Id
 	dashboard.Spec.Display.Name = wire.Spec.Display.Name
 	dashboard.Spec.Duration = deref(wire.Spec.Duration)
 	dashboard.Spec.Panels = make(map[string]savedPanel, len(wire.Spec.Panels))
@@ -543,7 +534,7 @@ func readSavedVariable(source apitypes.DashboardtypesVariable) (savedVariable, e
 func findPanel(dashboard savedDashboard, name string) (string, savedPanel, *mcp.CallToolResult) {
 	panels := dashboard.Spec.Panels
 	if len(panels) == 0 {
-		return "", savedPanel{}, validationError("dashboardId", "names a dashboard with no panels")
+		return "", savedPanel{}, validationError("panel", "cannot be selected because this dashboard has no panels")
 	}
 	if panel, ok := panels[name]; ok {
 		return name, panel, nil

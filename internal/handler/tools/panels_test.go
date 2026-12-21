@@ -51,11 +51,16 @@ const panelRawResponse = `{"status":"success","data":{"type":"raw","meta":{},"da
 // panelCatalogAnswering is panelCatalogWithDashboard with raw requests answered by rows.
 func panelCatalogAnswering(t *testing.T, dashboard []byte, rows string) (*Handler, *mcp.Server, *[]map[string]any) {
 	t.Helper()
+	return panelCatalogAt(t, "/api/v2/dashboards/"+panelDashboardID, dashboard, rows)
+}
+
+func panelCatalogAt(t *testing.T, dashboardPath string, dashboard []byte, rows string) (*Handler, *mcp.Server, *[]map[string]any) {
+	t.Helper()
 	var bodies []map[string]any
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
-		case r.Method == http.MethodGet && r.URL.Path == "/api/v2/dashboards/"+panelDashboardID:
+		case r.Method == http.MethodGet && r.URL.Path == dashboardPath:
 			_, _ = w.Write(dashboard)
 		case r.Method == http.MethodPost && r.URL.Path == "/api/v5/query_range":
 			raw, err := io.ReadAll(r.Body)
@@ -83,6 +88,51 @@ func panelCatalogAnswering(t *testing.T, dashboard []byte, rows string) (*Handle
 	server := newMCPTestServer()
 	h.RegisterAllToolHandlers(server)
 	return h, server, &bodies
+}
+
+func TestSystemDashboard_ReadAndQueryUseTheSameDefinitionName(t *testing.T) {
+	raw, err := os.ReadFile("testdata/query_panel_dashboard.json")
+	require.NoError(t, err)
+	var fixture struct {
+		Data map[string]any `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &fixture))
+	delete(fixture.Data, "id")
+	fixture.Data["source"] = "system"
+	fixture.Data["name"] = "signoz---checkout-overview"
+	system, err := json.Marshal(fixture)
+	require.NoError(t, err)
+	_, server, bodies := panelCatalogAt(t, "/api/v2/dashboards/system/checkout-overview", system, panelRawResponse)
+	ctx := util.SetSigNozURL(testCtx(), "https://signoz.example.com")
+
+	read := callTool(ctx, t, server, "signoz_get_dashboard", `{"systemName":"checkout-overview"}`)
+	require.False(t, read.IsError, allTextBlocks(read))
+	var response struct {
+		Data map[string]any
+	}
+	require.NoError(t, json.Unmarshal([]byte(textContent(t, read)), &response))
+	require.Equal(t, "signoz---checkout-overview", response.Data["name"])
+	require.Equal(t, "checkout-overview", response.Data["systemName"])
+	require.Equal(t, true, response.Data["readOnly"])
+	require.NotContains(t, response.Data, "id")
+	require.NotContains(t, response.Data, "webUrl", "an unknown product page has no dashboard link")
+
+	args, err := json.Marshal(map[string]any{"systemName": response.Data["systemName"], "panel": "Errors"})
+	require.NoError(t, err)
+	result := callTool(ctx, t, server, queryPanelToolName, string(args))
+	require.False(t, result.IsError, allTextBlocks(result))
+	var panel struct {
+		Dashboard map[string]any
+		Panel     struct{ ID string }
+		Result    json.RawMessage
+	}
+	require.NoError(t, json.Unmarshal([]byte(textContent(t, result)), &panel))
+	require.Equal(t, "checkout-overview", panel.Dashboard["systemName"])
+	require.NotContains(t, panel.Dashboard, "id")
+	require.NotContains(t, panel.Dashboard, "webUrl")
+	require.Equal(t, "error-count", panel.Panel.ID)
+	require.JSONEq(t, panelScalarResponse, string(panel.Result))
+	require.Equal(t, "scalar", (*bodies)[0]["requestType"])
 }
 
 // savedPanelFilter is the filter of a panel's first query in the test dashboard.
