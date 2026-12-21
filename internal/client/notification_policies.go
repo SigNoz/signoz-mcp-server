@@ -37,7 +37,7 @@ func (s *SigNoz) GetNotificationPolicy(ctx context.Context, id string) (Notifica
 }
 
 func (s *SigNoz) CreateNotificationPolicy(ctx context.Context, input NotificationPolicyInput) (string, error) {
-	body, err := s.callAPI(withReplaySafe(ctx, false), ChannelWriteTimeout, func(ctx context.Context, api *apiclient.Client) (*http.Response, error) {
+	body, err := s.callManagementWrite(ctx, true, func(ctx context.Context, api *apiclient.Client) (*http.Response, error) {
 		return api.CreateRoutePolicy(ctx, input)
 	})
 	if err != nil {
@@ -49,21 +49,20 @@ func (s *SigNoz) CreateNotificationPolicy(ctx context.Context, input Notificatio
 	data, err := successResponseData(body, "created notification policy")
 	if err != nil || json.Unmarshal(data, &created) != nil || types.ValidateUUID(created.ID) != nil {
 		s.logger.WarnContext(ctx, "SigNoz accepted a notification policy without returning a usable ID")
-		// A successful POST with an unreadable ID must never invite another POST.
-		return "", nil
+		return "", ErrWriteResponse
 	}
 	return created.ID, nil
 }
 
 func (s *SigNoz) UpdateNotificationPolicy(ctx context.Context, id string, input NotificationPolicyInput) error {
-	_, err := s.callAPI(withReplaySafe(ctx, false), ChannelWriteTimeout, func(ctx context.Context, api *apiclient.Client) (*http.Response, error) {
+	_, err := s.callManagementWrite(ctx, false, func(ctx context.Context, api *apiclient.Client) (*http.Response, error) {
 		return api.UpdateRoutePolicy(ctx, id, input)
 	})
 	return err
 }
 
 func (s *SigNoz) DeleteNotificationPolicy(ctx context.Context, id string) error {
-	_, err := s.callAPI(withReplaySafe(ctx, false), ChannelWriteTimeout, func(ctx context.Context, api *apiclient.Client) (*http.Response, error) {
+	_, err := s.callManagementWrite(ctx, false, func(ctx context.Context, api *apiclient.Client) (*http.Response, error) {
 		return api.DeleteRoutePolicyByID(ctx, id)
 	})
 	return err

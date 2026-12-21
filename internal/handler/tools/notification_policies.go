@@ -131,11 +131,14 @@ func (h *Handler) handleCreateNotificationPolicy(ctx context.Context, req mcp.Ca
 		return clientError(err), nil
 	}
 	id, err := upstream.CreateNotificationPolicy(ctx, args.NotificationPolicyInput)
+	if errors.Is(err, client.ErrWriteResponse) {
+		return errorWithStructuredContent(CodeUpstreamError, "SigNoz accepted the new policy but its ID is unavailable. Do not repeat the write. Check signoz_list_notification_policies first.", map[string]any{"mutationCommitted": true}), nil
+	}
+	if errors.Is(err, client.ErrCreateUnconfirmed) {
+		return errorWithCode(CodeUpstreamError, "Policy creation could not be confirmed. Do not repeat the write. Check signoz_list_notification_policies first."), nil
+	}
 	if err != nil {
 		return upstreamError(err), nil
-	}
-	if id == "" {
-		return policyReadbackError(id, errors.New("missing notification policy ID")), nil
 	}
 	return readBackPolicy(ctx, upstream, id)
 }

@@ -3,6 +3,7 @@ package tools
 import (
 	"fmt"
 	"net/http"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -31,7 +32,7 @@ func TestNotificationPolicyUpdatePreservesRoutingAndReadsBack(t *testing.T) {
 	})
 	s := newMCPTestServer()
 	h.RegisterNotificationPolicyHandlers(s)
-	result := callRegisteredTool(t, s, "signoz_update_notification_policy", `{"id":"`+id+`",`+fields+`,"searchContext":"keep existing tags"}`)
+	result := callRegisteredTool(t, s, "signoz_update_notification_policy", `{"id":"`+strings.ToUpper(id)+`",`+fields+`,"searchContext":"keep existing tags"}`)
 	require.Equal(t, "after", resultStructuredMap(t, result)["updatedBy"])
 	require.Contains(t, textContent(t, result), "&&")
 	for _, req := range requests() {

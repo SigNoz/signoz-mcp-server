@@ -49,6 +49,12 @@ The admin verified the saved record was unchanged after both denials. Cleanup ve
 404, an empty policy list, channel deletion, viewer key revocation and account deletion.
 No test notifications were sent.
 
+An uppercase UUID initially failed in a temporary handler probe. Canonicalizing it before
+the first GET and using the verified ID for subsequent operations fixed it. Uppercase
+lookup, update and deletion passed on disposable SigNoz. Temporary HTTP probes
+interrupted a create after status 201 and before any response. Each now warns against
+repeating the write. Only the acknowledged creation reports mutationCommitted.
+
 ### EVL-1
 
 Claude Code 2.1.353 with claude-sonnet-5-5 loaded all tools up front. Three fresh sessions per
