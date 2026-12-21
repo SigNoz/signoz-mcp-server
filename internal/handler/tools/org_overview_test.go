@@ -3,12 +3,14 @@ package tools
 import (
 	"bytes"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
 	signozclient "github.com/SigNoz/signoz-mcp-server/internal/client"
 	logpkg "github.com/SigNoz/signoz-mcp-server/pkg/log"
+	"github.com/stretchr/testify/require"
 )
 
 func TestBuildOrgOverview_MissingCountsStayUnknown(t *testing.T) {
@@ -357,6 +359,8 @@ func TestGetOrgOverview_FeatureFlagsFailure(t *testing.T) {
 				switch r.URL.Path {
 				case "/api/v1/stats":
 					_, _ = w.Write(completeOrgOverviewPayload(nil))
+				case "/api/v1/global/config":
+					_, _ = w.Write([]byte(`{"status":"success","data":{"ingestion_url":"//<unset>"}}`))
 				case "/api/v2/features":
 					w.WriteHeader(tt.status)
 					_, _ = w.Write([]byte(tt.body))
@@ -396,6 +400,74 @@ func TestGetOrgOverview_FeatureFlagsFailure(t *testing.T) {
 			}
 			if group.NextAction != "Treat every flag as unknown, not off, and check the feature in SigNoz settings before relying on it." {
 				t.Fatalf("nextAction = %q", group.NextAction)
+			}
+		})
+	}
+}
+
+func TestOrgOverviewIngestionDestination(t *testing.T) {
+	for _, tc := range []struct {
+		name, url, endpoint, tls string
+		status                   int
+	}{
+		{"Cloud", "https://ingest.eu2.signoz.cloud:443/", "https://ingest.eu2.signoz.cloud:443", "required", 200},
+		{"custom origin", "http://collector.internal:4318", "http://collector.internal:4318", "plaintext", 200},
+		{"lookalike", "https://ingest.eu2.signoz.cloud.example.org", "https://ingest.eu2.signoz.cloud.example.org", "required", 200},
+		{"unset", "//%3Cunset%3E", "", "unknown", 200},
+		{"credentials", "https://user:canary@collector.example.org", "", "unknown", 200},
+		{"query", "https://collector.example.org?key=canary", "", "unknown", 200},
+		{"path", "https://collector.example.org/canary", "", "unknown", 200},
+		{"unavailable", "", "", "unknown", 404},
+		{"forbidden", "", "", "", 403},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, _ := newAIToolsHandler(t, func(w http.ResponseWriter, r *http.Request) {
+				switch r.Method + " " + r.URL.Path {
+				case "GET /api/v1/stats":
+					_, _ = w.Write(completeOrgOverviewPayload(nil))
+				case "GET /api/v2/features":
+					_, _ = w.Write([]byte(`{"status":"success","data":[]}`))
+				case "GET /api/v1/global/config":
+					w.WriteHeader(tc.status)
+					_ = json.NewEncoder(w).Encode(map[string]any{"status": "success", "data": map[string]string{
+						"ingestion_url": tc.url, "mcp_url": "https://mcp.us.signoz.cloud/mcp", "external_url": "https://app.example.org", "ingestion_key": "canary",
+					}})
+				default:
+					t.Errorf("discovery requested %s %s", r.Method, r.URL.Path)
+				}
+			})
+			var logs bytes.Buffer
+			h.logger = slog.New(slog.NewTextHandler(&logs, nil))
+			s := newMCPTestServer()
+			h.RegisterOrgOverviewHandlers(s)
+			result := callRegisteredTool(t, s, "signoz_get_org_overview", `{}`)
+			wire, err := json.Marshal(result)
+			require.NoError(t, err)
+			require.NotContains(t, string(wire), "canary")
+			require.NotContains(t, logs.String(), "canary")
+			if tc.status == 403 {
+				require.Equal(t, CodePermissionDenied, resultCode(t, result))
+				return
+			}
+			require.False(t, result.IsError)
+			data := resultStructuredMap(t, result)["data"].(map[string]any)
+			ingestion, ok := data["ingestion"].(map[string]any)
+			require.True(t, ok, "overview must describe the workspace's ingestion destination")
+			require.Equal(t, tc.tls, ingestion["tls"])
+			if tc.endpoint == "" {
+				require.Equal(t, "unknown", ingestion["status"])
+				require.NotContains(t, ingestion, "endpoint")
+			} else {
+				require.Equal(t, tc.endpoint, ingestion["endpoint"])
+			}
+			if tc.name == "Cloud" {
+				require.ElementsMatch(t, []any{"grpc", "http/protobuf"}, ingestion["protocols"])
+				require.Equal(t, "signoz-ingestion-key", ingestion["header"])
+				require.Equal(t, "${env:SIGNOZ_INGESTION_KEY}", ingestion["collectorSecretRefExample"])
+			} else {
+				require.Equal(t, "unknown", ingestion["authentication"])
+				require.Empty(t, ingestion["protocols"])
+				require.NotContains(t, ingestion, "header")
 			}
 		})
 	}
