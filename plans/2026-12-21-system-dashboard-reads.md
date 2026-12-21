@@ -2,7 +2,7 @@
 
 Status: Done
 Issue: SigNoz/nerve-pod#696
-PR: [feat/system-dashboard-reads into main](https://github.com/SigNoz/signoz-mcp-server/compare/main...feat/system-dashboard-reads)
+PR: https://github.com/SigNoz/signoz-mcp-server/pull/536
 
 ## Context
 
