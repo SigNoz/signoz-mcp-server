@@ -429,6 +429,10 @@ func TestOrgOverviewIngestionDestination(t *testing.T) {
 					_, _ = w.Write([]byte(`{"status":"success","data":[]}`))
 				case "GET /api/v1/global/config":
 					w.WriteHeader(tc.status)
+					if tc.status >= 400 {
+						_, _ = w.Write([]byte(`{"status":"error","error":{"type":"forbidden","code":"forbidden","message":"canary"}}`))
+						return
+					}
 					_ = json.NewEncoder(w).Encode(map[string]any{"status": "success", "data": map[string]string{
 						"ingestion_url": tc.url, "mcp_url": "https://mcp.us.signoz.cloud/mcp", "external_url": "https://app.example.org", "ingestion_key": "canary",
 					}})
