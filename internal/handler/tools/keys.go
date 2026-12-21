@@ -106,7 +106,9 @@ func keyCreationError(id string, err error, ingestion bool) *mcp.CallToolResult 
 	case errors.Is(err, client.ErrHandoffUnavailable):
 		return errorWithCode(CodeUnsupported, "No key was created. Ask the operator to configure SIGNOZ_KEY_HANDOFF_COMMAND for this SigNoz instance or create the key in SigNoz Settings and save it in an approved secret store. Never paste the key into chat.")
 	case errors.Is(err, client.ErrCreateUnconfirmed):
-		return errorWithStructuredContent(CodeUpstreamError, "Key creation could not be confirmed. Do not create another key. Check the key list and the secret store first.", map[string]any{"handoff": "unconfirmed"})
+		result := errorWithCause(err, CodeUpstreamError, "Key creation could not be confirmed. Do not create another key. Check the key list and the secret store first.")
+		result.StructuredContent.(map[string]any)["handoff"] = "unconfirmed"
+		return result
 	case errors.Is(err, client.ErrHandoffFailed), errors.Is(err, client.ErrWriteResponse):
 		fields := map[string]any{"mutationCommitted": true, "handoff": "unconfirmed"}
 		if id != "" {

@@ -99,6 +99,7 @@ func TestKeyHandoffOnlyExposesThePublicID(t *testing.T) {
 		{"serviceAccount", "signoz_create_service_account_key", testAccountKeysPath, `{"name":"checkout","expiresAt":1956528000}`, "key", ""},
 		{"serviceAccount", "signoz_create_service_account_key", testAccountKeysPath, `{"name":"checkout","expiresAt":1956528000}`, "key", "receiver"},
 		{"ingestion", "signoz_create_ingestion_key", ingestionKeysPath, `{"name":"checkout","expires_at":"2032-01-01T00:00:00Z"}`, "value", "truncated"},
+		{"ingestion", "signoz_create_ingestion_key", ingestionKeysPath, `{"name":"checkout","expires_at":"2032-01-01T00:00:00Z"}`, "value", "web-page"},
 		{"serviceAccount", "signoz_create_service_account_key", testAccountKeysPath, `{"name":"checkout","expiresAt":1956528000}`, "key", "no-status"},
 	} {
 		t.Run(tc.kind+"/"+tc.failure, func(t *testing.T) {
@@ -119,6 +120,10 @@ func TestKeyHandoffOnlyExposesThePublicID(t *testing.T) {
 					}
 					assert.JSONEq(t, tc.body, string(payload))
 					switch tc.failure {
+					case "web-page":
+						w.Header().Set("Content-Type", "text/html")
+						_, _ = fmt.Fprint(w, "<html>"+secret+"</html>")
+						return
 					case "truncated":
 						w.Header().Set("Content-Length", "512")
 					case "no-status":
@@ -166,6 +171,12 @@ echo "$input"
 			require.NotContains(t, string(wire), secret)
 			require.NotContains(t, logs.String(), secret)
 			fields := resultStructuredMap(t, result)
+			if tc.failure == "web-page" {
+				require.Equal(t, CodeUnsupported, resultCode(t, result))
+				require.NotContains(t, fields, "handoff")
+				require.NotContains(t, fields, "mutationCommitted")
+				return
+			}
 			if tc.failure == "" || tc.failure == "receiver" {
 				require.Equal(t, testKeyID, fields["id"])
 			}

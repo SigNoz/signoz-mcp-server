@@ -79,6 +79,11 @@ and tell the caller to check inventory and the store. Both lists reject 0 and "0
 an upstream request. A temporary probe kept the three recognized 401 codes and removed
 an unrecognized one along with all secret text.
 
+A complete HTML login or fallback page is distinct from a lost response. The
+registered create tool returned UPSTREAM_ERROR before this fix and now reports
+UNSUPPORTED without claiming a handoff. An interrupted write retains its timeout
+or cancellation code together with the handoff guidance.
+
 ### EVL-1
 
 Claude Code 2.1.353 with claude-sonnet-5-5 loaded all tools up front. Three fresh sessions per
