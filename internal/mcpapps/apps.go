@@ -34,6 +34,10 @@ const (
 	// same way as the chart view.
 	TraceResourceURI = "ui://signoz/trace-v1.html"
 
+	// ThreadResourceURI names the conversation view of an AI agent trace. It
+	// is versioned the same way as the chart view.
+	ThreadResourceURI = "ui://signoz/thread-v1.html"
+
 	// legacyResourceURIKey is the flat tool _meta key from before the stable
 	// specification. The reference SDK's registerAppTool still writes both keys
 	// and tells hosts to read both, so ToolMeta does the same.
@@ -51,6 +55,11 @@ var ChartHTML string
 //
 //go:embed assets/trace.html
 var TraceHTML string
+
+// ThreadHTML is the conversation view, built the same way as ChartHTML.
+//
+//go:embed assets/thread.html
+var ThreadHTML string
 
 // ToolMeta is the _meta of a tool whose result the view at resourceURI draws.
 func ToolMeta(resourceURI string) map[string]any {

@@ -9,10 +9,10 @@ import (
 // ResourceWebURL builds an absolute SigNoz web-UI deep link for a single-id
 // resource type from a normalized browser base (scheme://host[:port][/path]).
 //
-// Supported resourceType values: "dashboard", "alert", "service", "trace". Any
-// other type, an empty base, or an empty id returns ("", false) so callers omit
-// the field rather than emitting a broken link. Path/query segments are
-// URL-encoded.
+// Supported resourceType values: "dashboard", "alert", "service", "trace", and
+// "thread" (the trace page opened on its Thread tab). Any other type, an empty
+// base, or an empty id returns ("", false) so callers omit the field rather
+// than emitting a broken link. Path/query segments are URL-encoded.
 func ResourceWebURL(base, resourceType, id string) (string, bool) {
 	base = strings.TrimRight(strings.TrimSpace(base), "/")
 	if base == "" || strings.TrimSpace(id) == "" {
@@ -30,6 +30,9 @@ func ResourceWebURL(base, resourceType, id string) (string, bool) {
 		return base + "/services/" + url.PathEscape(id), true
 	case "trace":
 		return base + "/trace/" + url.PathEscape(id), true
+	case "thread":
+		// SigNoz's trace page opens the tab its tab query parameter names.
+		return base + "/trace/" + url.PathEscape(id) + "?tab=thread", true
 	default:
 		return "", false
 	}

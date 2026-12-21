@@ -17,6 +17,7 @@ import type { Browser, BrowserContext, Frame as PageFrame, Page } from "playwrig
 
 import { FAULT_TEXT } from "../src/shared/fallbacks.ts";
 import { chromeExecutable } from "./chrome.ts";
+import type { Answer, HostOptions } from "./host.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -54,7 +55,7 @@ function hostHtml(): Promise<string> {
 	return hostPage;
 }
 
-export type View = "chart" | "trace";
+export type View = "chart" | "trace" | "thread";
 export type Theme = "light" | "dark";
 
 export interface Frame {
@@ -81,6 +82,8 @@ export interface Show {
 	breakFrame?: string;
 	/** Installs a fake clock in every frame, which the test moves with page.clock. */
 	clock?: boolean;
+	/** The capabilities the host declares and how it answers a request to open a link (host.ts). */
+	host?: HostOptions;
 }
 
 export interface Shown {
@@ -94,6 +97,10 @@ export interface Shown {
 	change(context: Record<string, unknown>): Promise<void>;
 	/** Uncaught errors, console errors, requests, WebSockets, and asks of the host the view made. A test expects none unless it caused them. */
 	problems(): Promise<string[]>;
+	/** The URLs the view asked the host to open, in a case whose host lets it. */
+	opened(): Promise<string[]>;
+	/** Ends the ask a holding host received at this place in opened(), and resolves once the view has handled the answer. */
+	answer(at: number, answer: Answer): Promise<void>;
 	close(): Promise<void>;
 }
 
@@ -160,6 +167,7 @@ export async function show(spec: Show): Promise<Shown> {
 				html,
 				width: spec.width,
 				context: { theme: spec.theme, displayMode: "inline" as const, availableDisplayModes: ["inline" as const], locale: "en-US", timeZone: "UTC", containerDimensions: { width: spec.width, maxHeight: 6000 } },
+				host: spec.host,
 			}),
 			`the ${spec.view} view's MCP Apps handshake`,
 		);
@@ -186,6 +194,8 @@ function shownOf(context: BrowserContext, page: Page, frame: PageFrame, problems
 			const asked = await page.evaluate(() => window.host.asked());
 			return [...problems, ...asked.map((method) => `asked the host: ${method}`)];
 		},
+		opened: () => page.evaluate(() => window.host.opened()),
+		answer: (at, answer) => page.evaluate(([place, how]) => window.host.answer(place, how), [at, answer] as const),
 		close: () => context.close(),
 	};
 }
