@@ -25,14 +25,13 @@ func (s *SigNoz) GetNotificationPolicy(ctx context.Context, id string) (Notifica
 	if err == nil {
 		err = json.Unmarshal(data, &policy)
 	}
-	if err != nil || policy.Id != id {
+	// The single-record endpoint can return routes owned by alert rules.
+	if err == nil && policy.Id == id && policy.Kind != nil && *policy.Kind == apitypes.AlertmanagertypesExpressionKindRule {
+		return NotificationPolicy{}, errors.New("expected a notification policy from signoz_list_notification_policies. Manage direct routes with signoz_update_alert")
+	}
+	if err != nil || policy.Id != id || !isNotificationPolicy(policy) {
 		s.logger.WarnContext(ctx, "Invalid notification policy record from SigNoz")
 		return NotificationPolicy{}, errors.New("SigNoz returned an unreadable or mismatched notification policy")
-	}
-	// The single-record endpoint can return routes owned by alert rules.
-	if !isNotificationPolicy(policy) {
-		s.logger.WarnContext(ctx, "SigNoz did not return the requested notification policy")
-		return NotificationPolicy{}, errors.New("expected a notification policy from signoz_list_notification_policies. Manage direct routes with signoz_update_alert")
 	}
 	return policy, nil
 }
