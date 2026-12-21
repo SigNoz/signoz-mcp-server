@@ -32,7 +32,7 @@ var advertisedResourcePattern = regexp.MustCompile("signoz://[^\\s\"'<>`]+")
 
 // advertisedToolNamePattern matches tool names by their verbs, so metric names
 // such as signoz_calls_total are not read as tools.
-var advertisedToolNamePattern = regexp.MustCompile(`\bsignoz_(?:aggregate|check|create|delete|execute|fetch|get|import|list|patch|query|search|submit|test|update)_[a-z_]+\b`)
+var advertisedToolNamePattern = regexp.MustCompile(`\bsignoz_(?:aggregate|check|create|delete|execute|fetch|get|import|list|patch|query|render|search|submit|test|update)_[a-z_]+\b`)
 
 // These are the server aliases published in first-party setup examples or
 // sent in initialize. Cursor combines alias + separator + tool name and caps
@@ -43,28 +43,35 @@ var grandfatheredWideSchemaProperties = guardrails.GrandfatheredWideSchemaProper
 
 func TestGuardrail_WireContractBudgets(t *testing.T) {
 	initializeResult, listedTools := initializedWireCatalog(t)
+	// A client gets one of two texts, chosen by what it declared about MCP
+	// Apps; each must fit what clients keep.
+	instructionVariants := map[string]string{
+		"a client that draws views": initializeResult.Instructions,
+		"any other client":          initializeInstructions(t, &mcp.ClientCapabilities{}),
+	}
 
 	t.Run("server instructions and preamble", func(t *testing.T) {
-		instructions := initializeResult.Instructions
-		if got := len(instructions); got > maxServerInstructionsBytes {
-			t.Errorf("initialize instructions = %d bytes, limit %d", got, maxServerInstructionsBytes)
-		}
+		for variant, instructions := range instructionVariants {
+			if got := len(instructions); got > maxServerInstructionsBytes {
+				t.Errorf("initialize instructions for %s = %d bytes, limit %d", variant, got, maxServerInstructionsBytes)
+			}
 
-		headingOffset := firstMarkdownHeadingOffset(instructions)
-		if headingOffset < 0 {
-			t.Fatal("initialize instructions contain no Markdown heading after the preamble")
-		}
-		preamble := strings.TrimSpace(instructions[:headingOffset])
-		if preamble == "" {
-			t.Fatal("initialize instructions must start with a self-contained preamble before the first heading")
-		}
-		if got := len(preamble); got > maxServerPreambleBytes {
-			t.Errorf("initialize preamble = %d bytes, limit %d", got, maxServerPreambleBytes)
-		}
-		t.Logf("initialize instructions=%d bytes preamble=%d bytes", len(instructions), len(preamble))
-		for _, required := range []string{"same still-current prepared operation"} {
-			if !strings.Contains(instructions, required) {
-				t.Errorf("initialize instructions missing safe preflight-reuse guidance %q", required)
+			headingOffset := firstMarkdownHeadingOffset(instructions)
+			if headingOffset < 0 {
+				t.Fatalf("initialize instructions for %s contain no Markdown heading after the preamble", variant)
+			}
+			preamble := strings.TrimSpace(instructions[:headingOffset])
+			if preamble == "" {
+				t.Fatalf("initialize instructions for %s must start with a self-contained preamble before the first heading", variant)
+			}
+			if got := len(preamble); got > maxServerPreambleBytes {
+				t.Errorf("initialize preamble for %s = %d bytes, limit %d", variant, got, maxServerPreambleBytes)
+			}
+			t.Logf("initialize instructions for %s=%d bytes preamble=%d bytes", variant, len(instructions), len(preamble))
+			for _, required := range []string{"same still-current prepared operation"} {
+				if !strings.Contains(instructions, required) {
+					t.Errorf("initialize instructions for %s missing safe preflight-reuse guidance %q", variant, required)
+				}
 			}
 		}
 	})
@@ -137,12 +144,14 @@ func TestGuardrail_WireContractBudgets(t *testing.T) {
 		for _, tool := range listedTools {
 			registered[tool.Name] = true
 		}
-		instructions := initializeResult.Instructions
-		preamble := instructions[:max(firstMarkdownHeadingOffset(instructions), 0)]
-		if len(advertisedToolNamePattern.FindAllString(preamble, -1)) == 0 {
-			t.Error("the instructions preamble names no tool; it must route questions to tools")
+		texts := map[string]string{}
+		for variant, instructions := range instructionVariants {
+			preamble := instructions[:max(firstMarkdownHeadingOffset(instructions), 0)]
+			if len(advertisedToolNamePattern.FindAllString(preamble, -1)) == 0 {
+				t.Errorf("the instructions preamble for %s names no tool; it must route questions to tools", variant)
+			}
+			texts["initialize instructions for "+variant] = instructions
 		}
-		texts := map[string]string{"initialize instructions": instructions}
 		for _, tool := range listedTools {
 			texts[tool.Name+" description"] = tool.Description
 			walkSchemaDescriptions(inputSchema(t, tool), "inputSchema", func(path, description string) {
@@ -340,6 +349,25 @@ func initializedWireCatalog(t *testing.T) (*mcp.InitializeResult, []*mcp.Tool) {
 		t.Fatalf("list initialized tools: %v", err)
 	}
 	return initializeResult, toolsResult.Tools
+}
+
+// initializeInstructions returns the instructions the server sends a client
+// that declares capabilities in initialize.
+func initializeInstructions(t *testing.T, capabilities *mcp.ClientCapabilities) string {
+	t.Helper()
+	serverTransport, clientTransport := mcp.NewInMemoryTransports()
+	serverSession, err := buildTestServer(t).Connect(context.Background(), serverTransport, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = serverSession.Close() })
+	client := mcp.NewClient(&mcp.Implementation{Name: "contract-budget-test", Version: version.Version}, &mcp.ClientOptions{Capabilities: capabilities})
+	session, err := client.Connect(context.Background(), clientTransport, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = session.Close() })
+	return session.InitializeResult().Instructions
 }
 
 func firstMarkdownHeadingOffset(text string) int {

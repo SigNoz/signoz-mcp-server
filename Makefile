@@ -7,14 +7,17 @@ GOIMPORTS ?= $(shell command -v goimports 2>/dev/null || echo $(GO_BIN_DIR)/goim
 GOIMPORTS_VERSION ?= v0.48.0
 # Keep in sync with GO_LINT in signoz/primus src/make/cmd/go.mk, which the ci / lint job uses.
 GOLANGCI_LINT_VERSION ?= v2.12.2
-GOLANGCI_LINT ?= go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
+# golangci-lint cannot read a newer Go release's export data, so lint runs on the go.mod
+# version, as CI does, whatever Go is installed locally.
+LINT_GOTOOLCHAIN ?= go$(shell sed -n 's/^go //p' go.mod)
+GOLANGCI_LINT ?= GOTOOLCHAIN=$(LINT_GOTOOLCHAIN) go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
 BASE ?= origin/main
 
 # Tracked and untracked Go files, skipping ignored paths such as .claude/worktrees.
 GO_FILES = $(wildcard $(shell git ls-files -co --exclude-standard '*.go'))
 
 .PHONY: fmt goimports install-goimports require-goimports build test ci check-fmt lint check-deps check-build test-race \
-	check-guardrails mcp-ci-install check-protocol check-conformance check-e2e-style check-repo-docs
+	check-guardrails mcp-ci-install check-protocol check-conformance check-e2e-style check-repo-docs plan
 
 fmt:
 	@echo "🧹 Running gofmt -s..."
@@ -44,8 +47,8 @@ test:
 
 ##@ CI
 
-# Everything the PR gate runs except the live e2e suite. Needs Node, uv, and goimports.
-ci: check-fmt lint check-deps check-build test-race check-guardrails check-protocol check-conformance check-e2e-style check-repo-docs
+# Everything the PR gate runs except the live e2e suite. Needs Node, uv, goimports, and Chrome.
+ci: check-fmt lint check-deps check-build test-race check-guardrails check-protocol check-conformance check-apps check-apps-browser check-e2e-style check-repo-docs
 	@echo "✅ All PR-gate checks passed."
 
 # Read-only: lists files that fmt or goimports would rewrite.
@@ -96,6 +99,28 @@ check-conformance: mcp-ci-install
 	@bash -n scripts/test-mcp-conformance.sh
 	@scripts/test-mcp-conformance.sh
 
+apps-install:
+	@npm ci --ignore-scripts --no-audit --no-fund --prefix $(APPS_DIR) >/dev/null
+
+# Type-checks and tests the MCP Apps views, then fails when the committed build differs from a fresh one.
+check-apps: apps-install
+	@echo "🖼️  Checking MCP Apps views..."
+	@npm --prefix $(APPS_DIR) run --silent typecheck
+	@npm --prefix $(APPS_DIR) run --silent test >/dev/null || npm --prefix $(APPS_DIR) run --silent test
+	@npm --prefix $(APPS_DIR) run --silent build >/dev/null
+	@untracked=$$(git ls-files -o --exclude-standard -- $(APPS_ASSETS)); \
+	if ! git diff --exit-code --stat -- $(APPS_ASSETS) || [ -n "$$untracked" ]; then \
+		printf '%s' "$$untracked"; \
+		echo "$${GITHUB_ACTIONS:+::error::}$(APPS_ASSETS) differs from a fresh build. Run 'make apps' and commit the result."; \
+		exit 1; \
+	fi
+
+# Draws the committed views in headless Chrome, as an MCP Apps host shows them, and checks what they draw.
+# Uses the Chrome installed on the machine, or the one CHROME_PATH names; it downloads none.
+check-apps-browser: apps-install
+	@echo "🖥️  Drawing MCP Apps views in Chrome..."
+	@npm --prefix $(APPS_DIR) run --silent test:browser
+
 check-e2e-style:
 	@echo "🐍 Checking e2e Python style..."
 	@cd tests && uv run ruff format --check . && uv run ruff check .
@@ -103,6 +128,12 @@ check-e2e-style:
 # READY=1 applies the ready-for-review plan rules to plans changed since BASE.
 check-repo-docs:
 	@go run ./cmd/check-repo-docs $(if $(READY),-ready -base $(BASE))
+
+# Writes plans/YYYY-MM-DD-$(SLUG).md from the template check-repo-docs enforces.
+plan: export SLUG := $(SLUG)
+plan:
+	@test -n "$$SLUG" || { echo "Usage: make plan SLUG=<lowercase-slug>"; exit 1; }
+	@go run ./cmd/check-repo-docs -new "$$SLUG"
 
 ##@ E2E
 
@@ -129,12 +160,25 @@ docs-index:
 	@go run ./cmd/build-docs-index
 	@echo "✅ corpus.gob.gz + corpus.manifest.json regenerated. Diff the manifest and commit both files."
 
+##@ MCP Apps views
+
+# The HTML views in $(APPS_ASSETS) are built from $(APPS_DIR) and embedded in the server binary.
+APPS_DIR := mcp-apps
+APPS_ASSETS := internal/mcpapps/assets
+
+.PHONY: apps apps-install check-apps check-apps-browser
+
+# Rebuilds the views. Run after changing anything under $(APPS_DIR), and commit the result with it.
+apps: apps-install
+	@npm --prefix $(APPS_DIR) run --silent build
+	@echo "✅ Views rebuilt in $(APPS_ASSETS). Commit them with the source change."
+
 ##@ Generated SigNoz API client
 
 # Bump SIGNOZ_SPEC_REF with each SigNoz release, then run `make gen` and commit the result.
-# Pinned to the v0.151.0 release commit.
+# Pinned to the v0.154.0 release commit.
 SKAFF_VERSION ?= v0.0.9
-SIGNOZ_SPEC_REF ?= 9d5c5871cb56d139a0c4006a30e0d026f706ab07
+SIGNOZ_SPEC_REF ?= 9a3653e19e7acd6c6ed9a2281560e078f86a2ea7
 SIGNOZ_SPEC_URL := https://raw.githubusercontent.com/SigNoz/signoz/$(SIGNOZ_SPEC_REF)/docs/api/openapi.yml
 SKAFF := bin/skaff-$(SKAFF_VERSION)
 APICLIENT_DIR := internal/apiclient

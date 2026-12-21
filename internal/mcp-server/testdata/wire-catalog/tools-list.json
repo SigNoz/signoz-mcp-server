@@ -14,7 +14,7 @@
     "id": 0,
     "jsonrpc": "2.0",
     "result": {
-      "cacheScope": "public",
+      "cacheScope": "private",
       "tools": [
         {
           "annotations": {
@@ -172,7 +172,8 @@
             ],
             "type": "object"
           },
-          "name": "signoz_aggregate_logs"
+          "name": "signoz_aggregate_logs",
+          "title": "Aggregate logs"
         },
         {
           "annotations": {
@@ -209,7 +210,7 @@
                 ]
               },
               "filter": {
-                "description": "Filter expression text in SigNoz search syntax, not {\"expression\": ...} (see signoz://traces/query-builder-guide). search() is logs-only; traces use field predicates. Combine conditions with AND, OR, and parentheses for precedence. An unknown key may not fail: SigNoz can match a guessed attribute and return a `key ... not found in metadata` warning with no rows, so read that warning as an absent key. Keys present in multiple contexts default to resource context; disambiguate with attribute.\u003ckey\u003e, resource.\u003ckey\u003e, or span.\u003ckey\u003e. Every condition needs a key and an operator: there is no full-text search, key:value, STARTS WITH, or IS NULL; use LIKE 'prefix%' and EXISTS or NOT EXISTS. Discover valid keys with signoz_get_field_keys, then confirm values with signoz_get_field_values, before filtering. Examples: \"service.name = 'payment-svc' AND has_error = true\", \"http_method = 'POST' AND (has_error = true OR duration_nano \u003e 1000000000)\". Combined with service/operation/error/duration params using AND.",
+                "description": "Filter expression text in SigNoz search syntax, not {\"expression\": ...} (see signoz://traces/query-builder-guide). Use search('text') to find text across span fields. Combine with AND, OR and parentheses. isRoot and isEntryPoint accept only '= true'. Never use '= false' for either. 'isEntryPoint = true' already excludes roots. An unknown key may not fail: SigNoz can match a guessed attribute and return a `key ... not found in metadata` warning with no rows, so read that warning as an absent key. Keys present in multiple contexts default to resource context; disambiguate with attribute.\u003ckey\u003e, resource.\u003ckey\u003e, or span.\u003ckey\u003e. Bare words and key:value are invalid. Use LIKE 'prefix%' and EXISTS or NOT EXISTS. Check keys with signoz_get_field_keys and values with signoz_get_field_values. Examples: \"service.name = 'payment-svc' AND has_error = true\", \"http_method = 'POST' AND (has_error = true OR duration_nano \u003e 1000000000)\". Combined with service/operation/error/duration params using AND.",
                 "type": "string"
               },
               "functions": {
@@ -259,7 +260,7 @@
                 ]
               },
               "groupBy": {
-                "description": "Field names to group results by, as an array or a comma-separated string (e.g. [\"service.name\", \"name\"] or 'service.name, name'). Leave empty for a single aggregate value. For values over time, use requestType time_series; grouping by timestamp fails. Client spans to different services can share a span name: to compare the services a caller calls, group by a destination attribute such as server.address; signoz_get_field_keys lists the attributes spans carry.",
+                "description": "Field names to group results by, as an array or a comma-separated string (e.g. [\"service.name\", \"name\"] or 'service.name, name'). Leave empty for a single aggregate value. For traces, keep isRoot and isEntryPoint out of groupBy. Compare roots and non-root service entries over the same time range in separate queries with filters 'isRoot = true' and 'isEntryPoint = true'. For all non-root spans, use parent_span_id != ''. For values over time, use requestType time_series. Grouping by timestamp fails. Client spans to different services can share a span name: to compare the services a caller calls, group by a destination attribute such as server.address; signoz_get_field_keys lists the attributes spans carry.",
                 "items": {
                   "type": "string"
                 },
@@ -353,7 +354,8 @@
             ],
             "type": "object"
           },
-          "name": "signoz_aggregate_traces"
+          "name": "signoz_aggregate_traces",
+          "title": "Aggregate trace spans"
         },
         {
           "annotations": {
@@ -398,7 +400,8 @@
             ],
             "type": "object"
           },
-          "name": "signoz_check_metric_cardinality"
+          "name": "signoz_check_metric_cardinality",
+          "title": "Check metric cardinality"
         },
         {
           "annotations": {
@@ -506,7 +509,8 @@
             },
             "required": [],
             "type": "object"
-          }
+          },
+          "title": "Find dashboards and alerts that use a metric"
         },
         {
           "annotations": {
@@ -741,7 +745,8 @@
             ],
             "type": "object"
           },
-          "name": "signoz_create_alert"
+          "name": "signoz_create_alert",
+          "title": "Create an alert rule"
         },
         {
           "annotations": {
@@ -951,7 +956,7 @@
                         "$ref": "#/$defs/TelemetrytypesSource"
                       }
                     ],
-                    "description": "The data source within the signal. Set to meter for Cost Meter metrics; leave empty for regular telemetry."
+                    "description": "The data source within the signal. Set to meter for Cost Meter metrics or audit for audit logs; leave empty for regular telemetry."
                   },
                   "stepInterval": {
                     "allOf": [
@@ -1318,7 +1323,7 @@
                     "description": "The dashboard title and description."
                   },
                   "duration": {
-                    "description": "The default time range, as a Prometheus duration such as 1h or 7d. Stored, but not applied by the UI.",
+                    "description": "The default time range, as a Prometheus duration such as 1h or 7d. The UI opens the dashboard on it, rounded up to whole minutes, when neither the URL nor the viewer's last pick sets a time range.",
                     "type": "string"
                   },
                   "layouts": {
@@ -1381,6 +1386,191 @@
                   "name"
                 ],
                 "type": "object"
+              },
+              "DashboardtypesDistributionAxes": {
+                "properties": {
+                  "x": {
+                    "allOf": [
+                      {
+                        "$ref": "#/$defs/DashboardtypesDistributionXAxis"
+                      }
+                    ],
+                    "description": "The bucket axis."
+                  },
+                  "y": {
+                    "allOf": [
+                      {
+                        "$ref": "#/$defs/DashboardtypesDistributionYAxis"
+                      }
+                    ],
+                    "description": "The count axis."
+                  }
+                },
+                "type": "object"
+              },
+              "DashboardtypesDistributionChartAppearance": {
+                "properties": {
+                  "percentiles": {
+                    "allOf": [
+                      {
+                        "$ref": "#/$defs/DashboardtypesDistributionPercentiles"
+                      }
+                    ],
+                    "description": "Percentile markers drawn across the bucket axis."
+                  }
+                },
+                "type": "object"
+              },
+              "DashboardtypesDistributionPanelSpec": {
+                "properties": {
+                  "axes": {
+                    "allOf": [
+                      {
+                        "$ref": "#/$defs/DashboardtypesDistributionAxes"
+                      }
+                    ],
+                    "description": "The X (bucket) axis range and Y (count) axis scale."
+                  },
+                  "chartAppearance": {
+                    "allOf": [
+                      {
+                        "$ref": "#/$defs/DashboardtypesDistributionChartAppearance"
+                      }
+                    ],
+                    "description": "Percentile markers."
+                  },
+                  "formatting": {
+                    "allOf": [
+                      {
+                        "$ref": "#/$defs/DashboardtypesPanelFormatting"
+                      }
+                    ],
+                    "description": "Unit and decimal precision of the bucket bounds; counts take no unit."
+                  },
+                  "legend": {
+                    "allOf": [
+                      {
+                        "$ref": "#/$defs/DashboardtypesLegend"
+                      }
+                    ],
+                    "description": "Legend placement and series colors."
+                  },
+                  "visualization": {
+                    "allOf": [
+                      {
+                        "$ref": "#/$defs/DashboardtypesDistributionVisualization"
+                      }
+                    ],
+                    "description": "The time range the bucket counts are summed over, and how groups stack."
+                  }
+                },
+                "type": "object"
+              },
+              "DashboardtypesDistributionPercentileValues": {
+                "items": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "maxItems": 5,
+                "type": "array",
+                "uniqueItems": true
+              },
+              "DashboardtypesDistributionPercentiles": {
+                "properties": {
+                  "enabled": {
+                    "description": "Whether percentile markers are drawn. Null draws them.",
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  },
+                  "values": {
+                    "allOf": [
+                      {
+                        "$ref": "#/$defs/DashboardtypesDistributionPercentileValues"
+                      }
+                    ],
+                    "description": "The percentiles to mark, each greater than 0 and less than 100, at most 5, no repeats. Null or omitted marks 50, 90 and 99; [] marks none."
+                  }
+                },
+                "required": [
+                  "values"
+                ],
+                "type": "object"
+              },
+              "DashboardtypesDistributionStackMode": {
+                "enum": [
+                  "normal",
+                  "none",
+                  "percent"
+                ],
+                "type": "string"
+              },
+              "DashboardtypesDistributionVisualization": {
+                "properties": {
+                  "stack": {
+                    "allOf": [
+                      {
+                        "$ref": "#/$defs/DashboardtypesDistributionStackMode"
+                      }
+                    ],
+                    "description": "How groups combine in a bucket: normal (default) stacks them, none draws them side by side, percent stacks them as shares of the bucket."
+                  },
+                  "timePreference": {
+                    "allOf": [
+                      {
+                        "$ref": "#/$defs/DashboardtypesTimePreference"
+                      }
+                    ],
+                    "description": "The time range the panel queries: global_time (default) follows the dashboard range; last_5_min, last_15_min, last_30_min, last_1_hr, last_6_hr, last_1_day, last_3_days, last_1_week or last_1_month pin a fixed window."
+                  }
+                },
+                "required": [
+                  "stack"
+                ],
+                "type": "object"
+              },
+              "DashboardtypesDistributionXAxis": {
+                "properties": {
+                  "max": {
+                    "description": "Buckets wholly above this value are hidden. Null shows them all.",
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "min": {
+                    "description": "Buckets wholly below this value are hidden. Null shows them all.",
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  }
+                },
+                "type": "object"
+              },
+              "DashboardtypesDistributionYAxis": {
+                "properties": {
+                  "scale": {
+                    "allOf": [
+                      {
+                        "$ref": "#/$defs/DashboardtypesDistributionYScale"
+                      }
+                    ],
+                    "description": "How counts are spaced: linear (default) or log."
+                  }
+                },
+                "required": [
+                  "scale"
+                ],
+                "type": "object"
+              },
+              "DashboardtypesDistributionYScale": {
+                "enum": [
+                  "linear",
+                  "log"
+                ],
+                "type": "string"
               },
               "DashboardtypesDynamicVariableSignal": {
                 "enum": [
@@ -2276,6 +2466,7 @@
                   "mapping": {
                     "signoz/AreaChartPanel": "#/$defs/DashboardtypesPanelPluginVariantGithubComSigNozSignozPkgTypesDashboardtypesAreaChartPanelSpec",
                     "signoz/BarChartPanel": "#/$defs/DashboardtypesPanelPluginVariantGithubComSigNozSignozPkgTypesDashboardtypesBarChartPanelSpec",
+                    "signoz/DistributionPanel": "#/$defs/DashboardtypesPanelPluginVariantGithubComSigNozSignozPkgTypesDashboardtypesDistributionPanelSpec",
                     "signoz/GeoMapPanel": "#/$defs/DashboardtypesPanelPluginVariantGithubComSigNozSignozPkgTypesDashboardtypesGeoMapPanelSpec",
                     "signoz/HeatmapPanel": "#/$defs/DashboardtypesPanelPluginVariantGithubComSigNozSignozPkgTypesDashboardtypesHeatmapPanelSpec",
                     "signoz/HistogramPanel": "#/$defs/DashboardtypesPanelPluginVariantGithubComSigNozSignozPkgTypesDashboardtypesHistogramPanelSpec",
@@ -2329,6 +2520,9 @@
                   },
                   {
                     "$ref": "#/$defs/DashboardtypesPanelPluginVariantGithubComSigNozSignozPkgTypesDashboardtypesTopListPanelSpec"
+                  },
+                  {
+                    "$ref": "#/$defs/DashboardtypesPanelPluginVariantGithubComSigNozSignozPkgTypesDashboardtypesDistributionPanelSpec"
                   }
                 ],
                 "type": "object"
@@ -2364,6 +2558,27 @@
                     "allOf": [
                       {
                         "$ref": "#/$defs/DashboardtypesBarChartPanelSpec"
+                      }
+                    ],
+                    "description": "The options for this panel kind. {} accepts every default."
+                  }
+                },
+                "required": [
+                  "kind",
+                  "spec"
+                ],
+                "type": "object"
+              },
+              "DashboardtypesPanelPluginVariantGithubComSigNozSignozPkgTypesDashboardtypesDistributionPanelSpec": {
+                "properties": {
+                  "kind": {
+                    "const": "signoz/DistributionPanel",
+                    "type": "string"
+                  },
+                  "spec": {
+                    "allOf": [
+                      {
+                        "$ref": "#/$defs/DashboardtypesDistributionPanelSpec"
                       }
                     ],
                     "description": "The options for this panel kind. {} accepts every default."
@@ -2632,7 +2847,7 @@
                         "$ref": "#/$defs/DashboardtypesPanelPlugin"
                       }
                     ],
-                    "description": "The visualization: kind is one of signoz/TimeSeriesPanel, signoz/BarChartPanel, signoz/AreaChartPanel, signoz/NumberPanel, signoz/PieChartPanel, signoz/TablePanel, signoz/HistogramPanel, signoz/ListPanel, signoz/TextPanel or signoz/HeatmapPanel, and spec holds that kind's options ({} accepts every default)."
+                    "description": "The visualization: kind is one of signoz/TimeSeriesPanel, signoz/BarChartPanel, signoz/AreaChartPanel, signoz/NumberPanel, signoz/PieChartPanel, signoz/TablePanel, signoz/HistogramPanel, signoz/ListPanel, signoz/TextPanel, signoz/HeatmapPanel or signoz/DistributionPanel, and spec holds that kind's options ({} accepts every default)."
                   },
                   "queries": {
                     "description": "The queries the panel runs. Use exactly one entry for a data panel and [] for signoz/TextPanel. To run several named queries or formulas, use one entry whose spec.plugin.kind is signoz/CompositeQuery and put the constituent queries in its plugin spec.",
@@ -2713,7 +2928,7 @@
                         "$ref": "#/$defs/Querybuildertypesv5RequestType"
                       }
                     ],
-                    "description": "The result shape the panel requests: time_series for time series, bar, area and histogram panels, scalar for number, table and pie panels, raw for list panels, heatmap for heatmap panels, trace for trace panels."
+                    "description": "The result shape the panel requests: time_series for time series, bar, area and histogram panels, scalar for number, table and pie panels, raw for list panels, heatmap for heatmap panels, distribution for distribution panels, trace for trace panels."
                   },
                   "spec": {
                     "allOf": [
@@ -2927,7 +3142,7 @@
                         "$ref": "#/$defs/DashboardtypesQueryPlugin"
                       }
                     ],
-                    "description": "The query: kind is one of signoz/BuilderQuery, signoz/AIBuilderQuery (builder query over AI observability traces), signoz/CompositeQuery (several named queries and formulas), signoz/Formula, signoz/PromQLQuery, signoz/ClickHouseSQL or signoz/TraceOperator, and spec holds that kind's query. Pie and table panels reject signoz/PromQLQuery; heatmap panels reject signoz/AIBuilderQuery and signoz/TraceOperator; list panels accept only signoz/BuilderQuery and signoz/AIBuilderQuery."
+                    "description": "The query: kind is one of signoz/BuilderQuery, signoz/AIBuilderQuery (builder query over AI observability traces), signoz/CompositeQuery (several named queries and formulas), signoz/Formula, signoz/PromQLQuery, signoz/ClickHouseSQL or signoz/TraceOperator, and spec holds that kind's query. Pie and table panels reject signoz/PromQLQuery; heatmap and distribution panels reject signoz/AIBuilderQuery and signoz/TraceOperator; list panels accept only signoz/BuilderQuery and signoz/AIBuilderQuery."
                   }
                 },
                 "required": [
@@ -4513,7 +4728,7 @@
                         "$ref": "#/$defs/TelemetrytypesSource"
                       }
                     ],
-                    "description": "The data source within the signal. Set to meter for Cost Meter metrics; leave empty for regular telemetry."
+                    "description": "The data source within the signal. Set to meter for Cost Meter metrics or audit for audit logs; leave empty for regular telemetry."
                   },
                   "stepInterval": {
                     "allOf": [
@@ -4657,7 +4872,7 @@
                         "$ref": "#/$defs/TelemetrytypesSource"
                       }
                     ],
-                    "description": "The data source within the signal. Set to meter for Cost Meter metrics; leave empty for regular telemetry."
+                    "description": "The data source within the signal. Set to meter for Cost Meter metrics or audit for audit logs; leave empty for regular telemetry."
                   },
                   "stepInterval": {
                     "allOf": [
@@ -4801,7 +5016,7 @@
                         "$ref": "#/$defs/TelemetrytypesSource"
                       }
                     ],
-                    "description": "The data source within the signal. Set to meter for Cost Meter metrics; leave empty for regular telemetry."
+                    "description": "The data source within the signal. Set to meter for Cost Meter metrics or audit for audit logs; leave empty for regular telemetry."
                   },
                   "stepInterval": {
                     "allOf": [
@@ -5247,6 +5462,7 @@
               },
               "TelemetrytypesSource": {
                 "enum": [
+                  "audit",
                   "meter",
                   ""
                 ],
@@ -5347,7 +5563,8 @@
             ],
             "type": "object"
           },
-          "name": "signoz_create_dashboard"
+          "name": "signoz_create_dashboard",
+          "title": "Create a dashboard"
         },
         {
           "annotations": {
@@ -5403,7 +5620,8 @@
             ],
             "type": "object"
           },
-          "name": "signoz_create_notification_channel"
+          "name": "signoz_create_notification_channel",
+          "title": "Create a notification channel"
         },
         {
           "annotations": {
@@ -5412,7 +5630,7 @@
             "openWorldHint": true,
             "readOnlyHint": false
           },
-          "description": "Use this when the user wants to save one reusable query spec for Logs, Traces, Metrics, or Cost Meter; use signoz_create_dashboard for a multi-widget dashboard. Set every builder_query signal to the view's source (metrics, with source meter, for a Cost Meter view); SigNoz saves a mismatched view without complaint. signoz://view/instructions and signoz://view/examples have the spec fields and complete payloads. Do not send server-populated IDs or timestamps.",
+          "description": "Use this when the user wants to save one reusable query spec for Logs, Traces, Metrics, Audit, or Cost Meter; use signoz_create_dashboard for a multi-widget dashboard. Match each builder_query signal to the view source. For audit use signal logs and builder source audit. For Cost Meter use signal metrics and builder source meter. SigNoz accepts mismatches. signoz://view/instructions and signoz://view/examples have the spec fields and complete payloads. Do not send server-populated IDs or timestamps.",
           "inputSchema": {
             "properties": {
               "generateName": {
@@ -5438,7 +5656,7 @@
                 "type": "string"
               },
               "source": {
-                "description": "The explorer page the view belongs to: traces, logs, metrics, meter or ai_observability. Builder queries inside spec must use the matching signal; meter views use signal metrics with source meter.",
+                "description": "The explorer page the view belongs to: traces, logs, metrics, meter, ai_observability or audit. Builder queries inside spec must use the matching signal; meter views use signal metrics with source meter, and audit views use signal logs with source audit.",
                 "type": "string"
               },
               "spec": {
@@ -5573,7 +5791,8 @@
             ],
             "type": "object"
           },
-          "name": "signoz_create_view"
+          "name": "signoz_create_view",
+          "title": "Create a saved view"
         },
         {
           "annotations": {
@@ -5597,7 +5816,8 @@
             "required": [],
             "type": "object"
           },
-          "name": "signoz_delete_alert"
+          "name": "signoz_delete_alert",
+          "title": "Delete an alert rule"
         },
         {
           "annotations": {
@@ -5623,7 +5843,8 @@
             ],
             "type": "object"
           },
-          "name": "signoz_delete_dashboard"
+          "name": "signoz_delete_dashboard",
+          "title": "Delete a dashboard"
         },
         {
           "annotations": {
@@ -5651,7 +5872,8 @@
             ],
             "type": "object"
           },
-          "name": "signoz_delete_notification_channel"
+          "name": "signoz_delete_notification_channel",
+          "title": "Delete a notification channel"
         },
         {
           "annotations": {
@@ -5675,7 +5897,8 @@
             "required": [],
             "type": "object"
           },
-          "name": "signoz_delete_view"
+          "name": "signoz_delete_view",
+          "title": "Delete a saved view"
         },
         {
           "annotations": {
@@ -5688,7 +5911,7 @@
           "inputSchema": {
             "properties": {
               "query": {
-                "description": "The complete query_range request; apart from the result bounds below it reaches SigNoz verbatim and SigNoz validates it. start and end are required. requestType has no default: use raw, trace, time_series, or scalar. For predictable bounds, supply a positive spec.limit and non-empty spec.order (not dashboard orderBy) on every builder_formula and on each builder_query no formula references; the server inserts signal-aware defaults when they are omitted. Missing or zero standalone and formula-result limits normalize to 100. A builder_query a formula references gets no inserted limit or order, because SigNoz applies its limit before the formula runs; leave its limit unset.",
+                "description": "The complete query_range request; apart from the result bounds below it reaches SigNoz verbatim and SigNoz validates it. start and end are required. requestType has no default: use raw, trace, time_series, or scalar. For traces, keep isRoot and isEntryPoint out of spec.groupBy. To compare roots with non-root service entries, set spec.filter.expression to isRoot = true in one query and isEntryPoint = true in another. For predictable bounds, supply a positive spec.limit and non-empty spec.order (not dashboard orderBy) on every builder_formula and on each builder_query no formula references; the server inserts signal-aware defaults when they are omitted. Missing or zero standalone and formula-result limits normalize to 100. A builder_query a formula references gets no inserted limit or order, because SigNoz applies its limit before the formula runs; leave its limit unset.",
                 "properties": {
                   "compositeQuery": {
                     "description": "The queries to execute together; at least one is required and formulas may reference the others by name.",
@@ -5809,7 +6032,8 @@
             ],
             "type": "object"
           },
-          "name": "signoz_execute_builder_query"
+          "name": "signoz_execute_builder_query",
+          "title": "Run a Query Builder query"
         },
         {
           "annotations": {
@@ -5912,7 +6136,8 @@
               "last_fetched_at"
             ],
             "type": "object"
-          }
+          },
+          "title": "Read a SigNoz documentation page"
         },
         {
           "annotations": {
@@ -5961,7 +6186,8 @@
             "required": [],
             "type": "object"
           },
-          "name": "signoz_get_ai_pricing"
+          "name": "signoz_get_ai_pricing",
+          "title": "Get AI model pricing"
         },
         {
           "annotations": {
@@ -5985,7 +6211,8 @@
             "required": [],
             "type": "object"
           },
-          "name": "signoz_get_alert"
+          "name": "signoz_get_alert",
+          "title": "Get an alert rule"
         },
         {
           "annotations": {
@@ -6057,7 +6284,8 @@
             "required": [],
             "type": "object"
           },
-          "name": "signoz_get_alert_history"
+          "name": "signoz_get_alert_history",
+          "title": "Get alert history"
         },
         {
           "annotations": {
@@ -6083,7 +6311,8 @@
             ],
             "type": "object"
           },
-          "name": "signoz_get_dashboard"
+          "name": "signoz_get_dashboard",
+          "title": "Get a dashboard"
         },
         {
           "annotations": {
@@ -6160,7 +6389,8 @@
             ],
             "type": "object"
           },
-          "name": "signoz_get_field_keys"
+          "name": "signoz_get_field_keys",
+          "title": "List field names"
         },
         {
           "annotations": {
@@ -6228,7 +6458,8 @@
             ],
             "type": "object"
           },
-          "name": "signoz_get_field_values"
+          "name": "signoz_get_field_values",
+          "title": "List field values"
         },
         {
           "annotations": {
@@ -6256,7 +6487,8 @@
             ],
             "type": "object"
           },
-          "name": "signoz_get_notification_channel"
+          "name": "signoz_get_notification_channel",
+          "title": "Get a notification channel"
         },
         {
           "annotations": {
@@ -7095,7 +7327,8 @@
               "data"
             ],
             "type": "object"
-          }
+          },
+          "title": "Get an organization overview"
         },
         {
           "annotations": {
@@ -7176,7 +7409,8 @@
             "required": [],
             "type": "object"
           },
-          "name": "signoz_get_service_map"
+          "name": "signoz_get_service_map",
+          "title": "Get the service map"
         },
         {
           "annotations": {
@@ -7233,7 +7467,8 @@
             ],
             "type": "object"
           },
-          "name": "signoz_get_service_top_operations"
+          "name": "signoz_get_service_top_operations",
+          "title": "Get top operations for a service"
         },
         {
           "annotations": {
@@ -7272,7 +7507,8 @@
             "required": [],
             "type": "object"
           },
-          "name": "signoz_get_top_metrics"
+          "name": "signoz_get_top_metrics",
+          "title": "Find metrics with the highest ingestion volume"
         },
         {
           "annotations": {
@@ -7281,23 +7517,72 @@
             "openWorldHint": true,
             "readOnlyHint": true
           },
-          "description": "Use this when the user already has a known trace ID and wants that trace's spans, metadata, and hierarchy. If the ID is unknown, discover it with signoz_search_traces first. Each span comes back as its complete record: the span fields plus its attributes and resource maps, events, and links. SigNoz locates the trace by its ID alone, so no time window is needed; an ID SigNoz does not know returns no spans. Do not use this for filtering many spans or aggregate analysis.",
+          "description": "Use this when the user has a trace ID and asks what happened in it, where it failed, where the time went, or about one span. traceId alone returns the overview: totals, services, and the first spans of each view. Add spanId for one span and includeOverview for its context. Use scope all for every span in tree order or filter for a list of matching spans. A view alone narrows the overview. Pick by question. Where it failed: view error_origins. Failed with no error span: view unmarked_failures, then the trace's logs. Where the time went: view time_spent. A word or an ID inside the trace: filter with search('\u003ctext\u003e'). Which call under a span failed: spanId with view error_origins. Who called a span: spanId with scope ancestors. An AI agent's conversation: view thread. For large results, repeat the call with pagination.nextCursor as cursor. If the trace ID is unknown, find it with signoz_search_traces first. Do not use this to filter spans across traces or for aggregates.",
           "inputSchema": {
             "properties": {
-              "includeSpans": {
-                "description": "Has no effect: every call returns the trace's spans as complete records, up to 1,000.",
+              "cursor": {
+                "description": "Pass pagination.nextCursor unchanged with the same inputs for the next page or the next part of a large result. Join window.text parts in order before parsing the JSON.",
+                "type": "string"
+              },
+              "filter": {
+                "description": "Return a list of spans matching a filter expression such as search('worldpay') AND has_error = true. search('text') ignores case and searches the span name, status message, attributes, resource attributes and events. A second argument (span, attribute, resource or event) narrows the search.",
+                "type": "string"
+              },
+              "includeOverview": {
+                "description": "With spanId, include the overview on the first response when it fits, with up to 5 spans per view. Use it when the question is about the span and the request around it. It has no effect on a list.",
                 "type": [
                   "boolean",
                   "string"
                 ]
               },
+              "limit": {
+                "description": "Maximum spans per overview view (default 10, maximum 1000), list page (default 50, maximum 1000) or thread page (default 20, maximum 100). A page can hold fewer spans to fit the result. A single span ignores limit.",
+                "type": [
+                  "integer",
+                  "string"
+                ]
+              },
+              "scope": {
+                "description": "Use all to list every span in tree order. With spanId, use descendants for every span below it, children for its direct children, or ancestors for its parents up to the root. With spanId and a view or filter, the default is descendants.",
+                "enum": [
+                  "all",
+                  "descendants",
+                  "children",
+                  "ancestors"
+                ],
+                "type": "string"
+              },
               "searchContext": {
                 "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
                 "type": "string"
               },
-              "traceId": {
-                "description": "Known trace ID to retrieve. Discover it with signoz_search_traces when the user has not supplied one.",
+              "selectFields": {
+                "description": "Attribute names to keep. With spanId alone, use bare names such as http.route or db.statement. Omit the \"attribute.\" prefix. Resource attributes stay in resource. Discover names with signoz_get_field_keys (signal=\"traces\"). Without selection, list spans show service.name. Empty attributes and events may be unselected. To narrow a large span, send spanId with just the names you need.",
+                "items": {
+                  "type": "string"
+                },
+                "type": [
+                  "array",
+                  "string"
+                ]
+              },
+              "spanId": {
+                "description": "A span ID of the trace, such as the span_id on a log line or a span row. Alone it opens that span, including attributes, events and links. With scope, view, or filter it narrows the list to the spans around that span.",
                 "type": "string"
+              },
+              "traceId": {
+                "description": "Trace ID to open: 32 hex characters, a dashed UUID, or a whole traceparent header.",
+                "type": "string"
+              },
+              "view": {
+                "description": "Spans of one kind. error_origins: where an error started (an error span with no failing child). unmarked_failures: not marked as errors, but a 4xx or 5xx response, a gRPC status other than OK, or an exception event. time_spent: ranks spans by own time and groups same-name siblings into one entry. ai_usage: spans with token or cost usage. links: spans that link to other spans. thread: the AI conversation; send it alone with traceId. With traceId alone, any number of views narrow the overview. A list accepts at most one view. A span's treeStats.ownTimeNano is its duration minus the time its children cover. A service's ownTimeNano sums all its spans' own time, including outbound waits. For estimated local work, compare services' ownTimeExcludingOutboundNano in the overview. Label ownTimeNano minus the estimate 'Client + Producer own time'.",
+                "items": {
+                  "type": "string"
+                },
+                "type": [
+                  "array",
+                  "string"
+                ]
               }
             },
             "required": [
@@ -7305,7 +7590,8 @@
             ],
             "type": "object"
           },
-          "name": "signoz_get_trace_details"
+          "name": "signoz_get_trace_details",
+          "title": "Get trace details"
         },
         {
           "annotations": {
@@ -7329,7 +7615,8 @@
             "required": [],
             "type": "object"
           },
-          "name": "signoz_get_view"
+          "name": "signoz_get_view",
+          "title": "Get a saved view"
         },
         {
           "annotations": {
@@ -7355,7 +7642,8 @@
             ],
             "type": "object"
           },
-          "name": "signoz_import_dashboard"
+          "name": "signoz_import_dashboard",
+          "title": "Import a dashboard from a template"
         },
         {
           "annotations": {
@@ -7375,7 +7663,8 @@
             "required": [],
             "type": "object"
           },
-          "name": "signoz_list_ai_attribute_mappings"
+          "name": "signoz_list_ai_attribute_mappings",
+          "title": "List AI attribute mappings"
         },
         {
           "annotations": {
@@ -7420,7 +7709,7 @@
                 "type": "string"
               },
               "sort": {
-                "description": "Field to sort by: updated_at (default), created_at, name, state, or severity.",
+                "description": "Field to sort by: updated_at (default), created_at, name, state, or thresholds (the first threshold name).",
                 "type": "string"
               },
               "states": {
@@ -7541,7 +7830,8 @@
               "pagination"
             ],
             "type": "object"
-          }
+          },
+          "title": "List alert rules"
         },
         {
           "annotations": {
@@ -7692,7 +7982,8 @@
               "pagination"
             ],
             "type": "object"
-          }
+          },
+          "title": "List current alerts"
         },
         {
           "annotations": {
@@ -7716,7 +8007,8 @@
             "required": [],
             "type": "object"
           },
-          "name": "signoz_list_dashboard_templates"
+          "name": "signoz_list_dashboard_templates",
+          "title": "List dashboard templates"
         },
         {
           "annotations": {
@@ -7773,7 +8065,8 @@
             "required": [],
             "type": "object"
           },
-          "name": "signoz_list_dashboards"
+          "name": "signoz_list_dashboards",
+          "title": "List dashboards"
         },
         {
           "annotations": {
@@ -7828,7 +8121,8 @@
             "required": [],
             "type": "object"
           },
-          "name": "signoz_list_metrics"
+          "name": "signoz_list_metrics",
+          "title": "List metrics"
         },
         {
           "annotations": {
@@ -7891,7 +8185,8 @@
             },
             "type": "object"
           },
-          "name": "signoz_list_notification_channels"
+          "name": "signoz_list_notification_channels",
+          "title": "List notification channels"
         },
         {
           "annotations": {
@@ -7946,7 +8241,8 @@
             "required": [],
             "type": "object"
           },
-          "name": "signoz_list_services"
+          "name": "signoz_list_services",
+          "title": "List services"
         },
         {
           "annotations": {
@@ -7955,7 +8251,7 @@
             "openWorldHint": true,
             "readOnlyHint": true
           },
-          "description": "Use this when the user wants to discover saved views or find a view UUID for the Logs, Traces, Metrics, or Cost Meter explorer pages. A view stores one query spec; it is not a multi-widget dashboard. Apply name filters before pagination, and follow pagination.nextOffset while pagination.hasMore is true before concluding a view is absent. Use signoz_get_view for one full definition.",
+          "description": "Use this when the user wants to discover saved views or find a view UUID for the Logs, Traces, Metrics, Audit, or Cost Meter explorer pages. A view stores one query spec; it is not a multi-widget dashboard. Apply name filters before pagination, and follow pagination.nextOffset while pagination.hasMore is true before concluding a view is absent. Use signoz_get_view for one full definition.",
           "inputSchema": {
             "properties": {
               "limit": {
@@ -7983,14 +8279,15 @@
                 "type": "string"
               },
               "source": {
-                "description": "Explorer whose views to list, for example \"traces\", \"logs\", \"metrics\", or \"meter\" (Cost Meter). SigNoz validates the value. Omit to list views from every Explorer.",
+                "description": "Explorer whose views to list, for example \"traces\", \"logs\", \"metrics\", \"audit\", or \"meter\" (Cost Meter). SigNoz validates the value. Omit to list views from every Explorer.",
                 "type": "string"
               }
             },
             "required": [],
             "type": "object"
           },
-          "name": "signoz_list_views"
+          "name": "signoz_list_views",
+          "title": "List saved views"
         },
         {
           "annotations": {
@@ -8068,7 +8365,69 @@
             ],
             "type": "object"
           },
-          "name": "signoz_patch_dashboard"
+          "name": "signoz_patch_dashboard",
+          "title": "Edit selected dashboard fields"
+        },
+        {
+          "_meta": {
+            "ui": {
+              "resourceUri": "ui://signoz/chart-v1.html"
+            },
+            "ui/resourceUri": "ui://signoz/chart-v1.html"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": true,
+            "readOnlyHint": true
+          },
+          "description": "Use this only when the user asks about a panel of a saved SigNoz dashboard: to see, show, or render it, or for the values it shows. It runs the panel's saved query over the panel's time range, with the dashboard's variables filled in, and returns the panel, the request that ran, and SigNoz's result. A client that supports MCP Apps also draws the panel for the user as its type asks: lines, areas, or bars over time, a number, a bar per row, a donut, a table, or a list panel's log or span rows. Treat the chart as shown unless a note in the result says the client shows none or the user says none appeared: do not draw the same data again with another chart tool. To list a dashboard's panels or read their definitions, call signoz_get_dashboard. For data that no panel saves, call signoz_query_metrics, signoz_aggregate_logs, or signoz_aggregate_traces.",
+          "inputSchema": {
+            "properties": {
+              "dashboardId": {
+                "description": "Dashboard id from signoz_list_dashboards.",
+                "type": "string"
+              },
+              "end": {
+                "description": "End of a fixed window, in the same forms as start. Defaults to now; set it only with start.",
+                "type": [
+                  "integer",
+                  "string"
+                ]
+              },
+              "panel": {
+                "description": "The panel to run: its id (its key under spec.panels in signoz_get_dashboard) or its exact title. Time series, area chart, bar chart, number, table, top list, pie chart, and list panels of logs or traces run. When nothing matches, the error lists the dashboard's panels.",
+                "type": "string"
+              },
+              "searchContext": {
+                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "type": "string"
+              },
+              "start": {
+                "description": "Start of a fixed window: an RFC 3339 date-time with Z or an offset (YYYY-MM-DDThh:mm:ssZ), or Unix epoch milliseconds. When set, timeRange is ignored.",
+                "type": [
+                  "integer",
+                  "string"
+                ]
+              },
+              "timeRange": {
+                "description": "Window ending now, as a duration such as \"30m\", \"6h\", \"7d\", or \"2w\" (units s, m, h, d = 24h, w = 7d). Ignored when start is set. Defaults to the panel's own saved range when it has one, then the dashboard's, then 1h.",
+                "type": "string"
+              },
+              "variables": {
+                "additionalProperties": {},
+                "description": "Values for the dashboard's variables, keyed by the name the dashboard gives each variable (spec.variables[].spec.name, the $name its queries use), which is often not the attribute it filters. Pass a string, number, or boolean, or an array to select several values. In builder filters, multiple values require IN or NOT IN. Omit a variable to use its saved selection. For service.name IN $service, pass {\"service\": \"checkout\"}.",
+                "type": "object"
+              }
+            },
+            "required": [
+              "dashboardId",
+              "panel"
+            ],
+            "type": "object"
+          },
+          "name": "signoz_query_dashboard_panel",
+          "title": "Query a dashboard panel"
         },
         {
           "annotations": {
@@ -8305,7 +8664,127 @@
             ],
             "type": "object"
           },
-          "name": "signoz_query_metrics"
+          "name": "signoz_query_metrics",
+          "title": "Query metrics"
+        },
+        {
+          "_meta": {
+            "ui": {
+              "resourceUri": "ui://signoz/chart-v1.html"
+            },
+            "ui/resourceUri": "ui://signoz/chart-v1.html"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": true,
+            "readOnlyHint": true
+          },
+          "description": "Use this only when the user asks to see, plot, chart, or graph a metric, a log count, or a span statistic: over time, as one total, or as one value per group. It runs one time-series or scalar query through the tool named in queryTool and returns that tool's result unchanged. A client that supports MCP Apps draws that result for the user: lines for a time series, and a number, a bar per group, or a table for a scalar result. Treat the chart as shown unless a note in the result says the client shows none or the user says none appeared: do not draw the same data again with another chart tool. To answer a question or analyze data, call the query tool directly. When the user asks for a chart up front, call this in place of the query tool, because its result carries the same data.",
+          "inputSchema": {
+            "properties": {
+              "queryArguments": {
+                "additionalProperties": {},
+                "description": "Arguments for the tool named in queryTool, written as for a direct call to it. requestType defaults to time_series here, which draws lines over time; set it to scalar for one total, or with groupBy one bar per group. Scalar signoz_query_metrics calls require reduceTo. For a counter total, use timeAggregation increase and reduceTo sum. For signoz_execute_builder_query set query.requestType to time_series or scalar. With groupBy, set limit to 10 or fewer, because each group is one line or bar. For traces, keep isRoot and isEntryPoint out of groupBy. Compare roots and non-root service entries over the same time range in separate queries with filters 'isRoot = true' and 'isEntryPoint = true'. For all non-root spans, use parent_span_id != ''. Example for signoz_aggregate_traces: {\"aggregations\": \"p99(duration_nano)\", \"groupBy\": \"service.name\", \"filter\": \"isEntryPoint = true OR isRoot = true\", \"timeRange\": \"6h\", \"limit\": 5}.",
+                "type": "object"
+              },
+              "queryTool": {
+                "description": "Tool that runs the query: signoz_query_metrics for a metric, signoz_aggregate_traces for span statistics, signoz_aggregate_logs for log counts and statistics, or signoz_execute_builder_query for a formula across queries, PromQL, or ClickHouse SQL.",
+                "enum": [
+                  "signoz_query_metrics",
+                  "signoz_aggregate_traces",
+                  "signoz_aggregate_logs",
+                  "signoz_execute_builder_query"
+                ],
+                "type": "string"
+              },
+              "searchContext": {
+                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "type": "string"
+              },
+              "title": {
+                "description": "Chart heading, such as \"Checkout p99 latency\". Defaults to the metric or aggregation. Leave out the time range; the chart shows it.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "queryTool",
+              "queryArguments"
+            ],
+            "type": "object"
+          },
+          "name": "signoz_render_chart",
+          "title": "Show a chart"
+        },
+        {
+          "_meta": {
+            "ui": {
+              "resourceUri": "ui://signoz/thread-v1.html"
+            },
+            "ui/resourceUri": "ui://signoz/thread-v1.html"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": true,
+            "readOnlyHint": true
+          },
+          "description": "Use this only when the user asks to see or show the conversation or thread of an AI agent trace: its LLM calls, tool calls, and messages. It returns the trace's summary, with its token and cost totals, and its AI spans in time order, each with its input and output messages, as many as fit one result. A client that supports MCP Apps draws them for the user as a conversation: messages by role, each tool call with its result, and per call the model, tokens, cost, duration, and errors. Treat the conversation as shown unless a note in the result says the client shows none or the user says none appeared: do not draw the same trace again with another tool. To read a conversation while investigating, call signoz_get_trace_details with view \"thread\" instead, because a client draws a conversation on every call of this tool. If the trace ID is unknown, find it with signoz_search_traces first.",
+          "inputSchema": {
+            "properties": {
+              "searchContext": {
+                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "type": "string"
+              },
+              "traceId": {
+                "description": "Trace ID to open: 32 hex characters, a dashed UUID, or a whole traceparent header.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "traceId"
+            ],
+            "type": "object"
+          },
+          "name": "signoz_render_thread",
+          "title": "Show an AI agent conversation"
+        },
+        {
+          "_meta": {
+            "ui": {
+              "resourceUri": "ui://signoz/trace-v1.html"
+            },
+            "ui/resourceUri": "ui://signoz/trace-v1.html"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": true,
+            "readOnlyHint": true
+          },
+          "description": "Use this only when the user asks to see, show, or visualize one trace, such as its waterfall or span timeline, or the part of it around one span. It returns the trace's summary and its spans in tree order from the root, as many as fit one result; with spanId, that span's parents, the span with its attributes and events, and the spans below it. A client that supports MCP Apps draws them for the user as a waterfall: one bar per span in the parent-child tree, placed by start time and duration, with errors marked. Treat the waterfall as shown unless a note in the result says the client shows none or the user says none appeared: do not draw the same trace again with another tool. To read a trace's spans while investigating, call signoz_get_trace_details instead, because a client draws a waterfall on every call of this tool. If the trace ID is unknown, find it with signoz_search_traces first.",
+          "inputSchema": {
+            "properties": {
+              "searchContext": {
+                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "type": "string"
+              },
+              "spanId": {
+                "description": "A span ID of the trace to center the waterfall on, such as a failing or slow span from signoz_get_trace_details or a log line. The waterfall opens on that span, with its parents up to the root and the spans below it. Omit it to draw the trace from its root.",
+                "type": "string"
+              },
+              "traceId": {
+                "description": "Trace ID to open: 32 hex characters, a dashed UUID, or a whole traceparent header.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "traceId"
+            ],
+            "type": "object"
+          },
+          "name": "signoz_render_trace",
+          "title": "Show a trace waterfall"
         },
         {
           "annotations": {
@@ -8404,7 +8883,8 @@
               "total_matches"
             ],
             "type": "object"
-          }
+          },
+          "title": "Search SigNoz documentation"
         },
         {
           "annotations": {
@@ -8506,7 +8986,8 @@
             "required": [],
             "type": "object"
           },
-          "name": "signoz_search_logs"
+          "name": "signoz_search_logs",
+          "title": "Search logs"
         },
         {
           "annotations": {
@@ -8515,7 +8996,7 @@
             "openWorldHint": true,
             "readOnlyHint": true
           },
-          "description": "Use this when the user wants individual span rows matching service, operation, error, duration, or field filters, needs to discover trace IDs, or wants one row per trace (requestType=trace), such as the slowest traces or the most expensive AI traces. It returns paginated rows, not aggregate trends/groups or a full trace hierarchy; use signoz_aggregate_traces for statistics and signoz_get_trace_details for one known trace ID. Each span row is the span's complete record: span fields such as name and duration_nano, the attributes and resource maps (service.name is in resource), events, and links. Name fields in selectFields to get only those fields. Discover unfamiliar workspace fields with signoz_get_field_keys; signoz://traces/query-builder-guide has the filter grammar. For the user's LLM, AI agent, token, cost, model, tool-call, or prompt questions (AI observability), set queryType to builder_ai_query; signoz://ai/query-builder-guide has its fields. Defaults to the last 1 hour.",
+          "description": "Use this when the user wants individual span rows matching service, operation, error, duration, or field filters, needs to discover trace IDs, or wants one row per trace (requestType=trace), such as the slowest traces or the most expensive AI traces. It returns paginated rows, not aggregate trends/groups or a full trace hierarchy; use signoz_aggregate_traces for statistics and signoz_get_trace_details for one known trace ID. With no selectFields, each span row is the span's complete record: span fields, the attributes and resource maps (service.name is in resource), events, and links. selectFields takes span fields or attribute keys, not the attributes, resource, or scope map. Discover unfamiliar workspace fields with signoz_get_field_keys; signoz://traces/query-builder-guide has the filter grammar. For the user's LLM, AI agent, token, cost, model, tool-call, or prompt questions (AI observability), set queryType to builder_ai_query; signoz://ai/query-builder-guide has its fields. Defaults to the last 1 hour.",
           "inputSchema": {
             "properties": {
               "end": {
@@ -8533,7 +9014,7 @@
                 ]
               },
               "filter": {
-                "description": "Filter expression text in SigNoz search syntax, not {\"expression\": ...} (see signoz://traces/query-builder-guide). search() is logs-only; traces use field predicates. Combine conditions with AND, OR, and parentheses for precedence. An unknown key may not fail: SigNoz can match a guessed attribute and return a `key ... not found in metadata` warning with no rows, so read that warning as an absent key. Keys present in multiple contexts default to resource context; disambiguate with attribute.\u003ckey\u003e, resource.\u003ckey\u003e, or span.\u003ckey\u003e. Every condition needs a key and an operator: there is no full-text search, key:value, STARTS WITH, or IS NULL; use LIKE 'prefix%' and EXISTS or NOT EXISTS. Discover valid keys with signoz_get_field_keys, then confirm values with signoz_get_field_values, before filtering. Examples: \"service.name = 'payment-svc' AND has_error = true\", \"http_method = 'POST' AND (has_error = true OR duration_nano \u003e 1000000000)\". Combined with shortcut params using AND.",
+                "description": "Filter expression text in SigNoz search syntax, not {\"expression\": ...} (see signoz://traces/query-builder-guide). Use search('text') to find text across span fields. Combine with AND, OR and parentheses. isRoot and isEntryPoint accept only '= true'. Never use '= false' for either. 'isEntryPoint = true' already excludes roots. An unknown key may not fail: SigNoz can match a guessed attribute and return a `key ... not found in metadata` warning with no rows, so read that warning as an absent key. Keys present in multiple contexts default to resource context; disambiguate with attribute.\u003ckey\u003e, resource.\u003ckey\u003e, or span.\u003ckey\u003e. Bare words and key:value are invalid. Use LIKE 'prefix%' and EXISTS or NOT EXISTS. Check keys with signoz_get_field_keys and values with signoz_get_field_values. Examples: \"service.name = 'payment-svc' AND has_error = true\", \"http_method = 'POST' AND (has_error = true OR duration_nano \u003e 1000000000)\". Combined with shortcut params using AND.",
                 "type": "string"
               },
               "limit": {
@@ -8585,7 +9066,7 @@
               },
               "requestType": {
                 "default": "raw",
-                "description": "Row shape. raw (default) returns one row per span. trace returns one row per trace: span-level filters, including operation, error, minDuration, and maxDuration, keep the traces with at least one matching span, and selectFields does not apply. builder_query trace rows carry trace_id, the root span name, service.name, duration_nano, and span_count (the spans matching the filter). builder_ai_query trace rows carry the trace-level fields without the trace. prefix (such as llm_call_count), plus root_span_name, span_count, trace_duration_nano, error_count, and the input and output message JSON.",
+                "description": "Row shape. raw (default) returns one row per span. trace returns one row per trace: span-level filters, including operation, error, minDuration, and maxDuration, keep the traces with at least one matching span, and selectFields does not apply. builder_query trace rows carry trace_id, the root span name, service.name, duration_nano, and span_count (the spans matching the filter). builder_ai_query trace rows carry the trace-level fields without the trace. prefix (such as llm_call_count), plus root_span_name, span_count, trace_duration_nano, error_count, and the input and output message JSON. trace_duration_nano is display only. To check whole-trace duration, compare it on the returned rows.",
                 "enum": [
                   "raw",
                   "trace"
@@ -8597,7 +9078,7 @@
                 "type": "string"
               },
               "selectFields": {
-                "description": "Fields to return on each span row instead of the complete record; SigNoz always adds timestamp, trace_id, and span_id. Pass an array of names or a comma-separated string, at most 50. Names can be span columns (name, duration_nano), resource attributes (service.name, k8s.pod.name), or span attributes (http.route); a resource., attribute., or span. prefix picks the context. Each field comes back as its own row key. Discover names with signoz_get_field_keys (signal=\"traces\"). Example: [\"name\", \"duration_nano\", \"http.route\"].",
+                "description": "Fields to return on each span row instead of the complete record; SigNoz always adds timestamp, trace_id, and span_id. Pass an array of names or a comma-separated string, at most 50. Names can be span columns (name, duration_nano), resource attributes (service.name, k8s.pod.name), or span attributes (http.route); a resource., attribute., or span. prefix picks the context. Each selected name becomes one row key. The attributes, resource, and scope maps cannot be selected whole; a call that names one fails. To check whether a key exists, call signoz_get_field_keys (signal=\"traces\") with searchText; to see everything a span carries, omit selectFields and set a small limit. To read both resource.service.name and attribute.service.name, omit selectFields and read the resource and attributes maps. Example: [\"name\", \"duration_nano\", \"http.route\"].",
                 "items": {
                   "type": "string"
                 },
@@ -8626,7 +9107,8 @@
             "required": [],
             "type": "object"
           },
-          "name": "signoz_search_traces"
+          "name": "signoz_search_traces",
+          "title": "Search trace spans"
         },
         {
           "annotations": {
@@ -8681,7 +9163,8 @@
             ],
             "type": "object"
           },
-          "name": "signoz_submit_feedback"
+          "name": "signoz_submit_feedback",
+          "title": "Send feedback to SigNoz"
         },
         {
           "annotations": {
@@ -8895,7 +9378,8 @@
             ],
             "type": "object"
           },
-          "name": "signoz_test_ai_attribute_mapping"
+          "name": "signoz_test_ai_attribute_mapping",
+          "title": "Test an AI attribute mapping"
         },
         {
           "annotations": {
@@ -9138,7 +9622,8 @@
             ],
             "type": "object"
           },
-          "name": "signoz_update_alert"
+          "name": "signoz_update_alert",
+          "title": "Replace an alert rule"
         },
         {
           "annotations": {
@@ -9348,7 +9833,7 @@
                         "$ref": "#/$defs/TelemetrytypesSource"
                       }
                     ],
-                    "description": "The data source within the signal. Set to meter for Cost Meter metrics; leave empty for regular telemetry."
+                    "description": "The data source within the signal. Set to meter for Cost Meter metrics or audit for audit logs; leave empty for regular telemetry."
                   },
                   "stepInterval": {
                     "allOf": [
@@ -9715,7 +10200,7 @@
                     "description": "The dashboard title and description."
                   },
                   "duration": {
-                    "description": "The default time range, as a Prometheus duration such as 1h or 7d. Stored, but not applied by the UI.",
+                    "description": "The default time range, as a Prometheus duration such as 1h or 7d. The UI opens the dashboard on it, rounded up to whole minutes, when neither the URL nor the viewer's last pick sets a time range.",
                     "type": "string"
                   },
                   "layouts": {
@@ -9778,6 +10263,191 @@
                   "name"
                 ],
                 "type": "object"
+              },
+              "DashboardtypesDistributionAxes": {
+                "properties": {
+                  "x": {
+                    "allOf": [
+                      {
+                        "$ref": "#/$defs/DashboardtypesDistributionXAxis"
+                      }
+                    ],
+                    "description": "The bucket axis."
+                  },
+                  "y": {
+                    "allOf": [
+                      {
+                        "$ref": "#/$defs/DashboardtypesDistributionYAxis"
+                      }
+                    ],
+                    "description": "The count axis."
+                  }
+                },
+                "type": "object"
+              },
+              "DashboardtypesDistributionChartAppearance": {
+                "properties": {
+                  "percentiles": {
+                    "allOf": [
+                      {
+                        "$ref": "#/$defs/DashboardtypesDistributionPercentiles"
+                      }
+                    ],
+                    "description": "Percentile markers drawn across the bucket axis."
+                  }
+                },
+                "type": "object"
+              },
+              "DashboardtypesDistributionPanelSpec": {
+                "properties": {
+                  "axes": {
+                    "allOf": [
+                      {
+                        "$ref": "#/$defs/DashboardtypesDistributionAxes"
+                      }
+                    ],
+                    "description": "The X (bucket) axis range and Y (count) axis scale."
+                  },
+                  "chartAppearance": {
+                    "allOf": [
+                      {
+                        "$ref": "#/$defs/DashboardtypesDistributionChartAppearance"
+                      }
+                    ],
+                    "description": "Percentile markers."
+                  },
+                  "formatting": {
+                    "allOf": [
+                      {
+                        "$ref": "#/$defs/DashboardtypesPanelFormatting"
+                      }
+                    ],
+                    "description": "Unit and decimal precision of the bucket bounds; counts take no unit."
+                  },
+                  "legend": {
+                    "allOf": [
+                      {
+                        "$ref": "#/$defs/DashboardtypesLegend"
+                      }
+                    ],
+                    "description": "Legend placement and series colors."
+                  },
+                  "visualization": {
+                    "allOf": [
+                      {
+                        "$ref": "#/$defs/DashboardtypesDistributionVisualization"
+                      }
+                    ],
+                    "description": "The time range the bucket counts are summed over, and how groups stack."
+                  }
+                },
+                "type": "object"
+              },
+              "DashboardtypesDistributionPercentileValues": {
+                "items": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "maxItems": 5,
+                "type": "array",
+                "uniqueItems": true
+              },
+              "DashboardtypesDistributionPercentiles": {
+                "properties": {
+                  "enabled": {
+                    "description": "Whether percentile markers are drawn. Null draws them.",
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  },
+                  "values": {
+                    "allOf": [
+                      {
+                        "$ref": "#/$defs/DashboardtypesDistributionPercentileValues"
+                      }
+                    ],
+                    "description": "The percentiles to mark, each greater than 0 and less than 100, at most 5, no repeats. Null or omitted marks 50, 90 and 99; [] marks none."
+                  }
+                },
+                "required": [
+                  "values"
+                ],
+                "type": "object"
+              },
+              "DashboardtypesDistributionStackMode": {
+                "enum": [
+                  "normal",
+                  "none",
+                  "percent"
+                ],
+                "type": "string"
+              },
+              "DashboardtypesDistributionVisualization": {
+                "properties": {
+                  "stack": {
+                    "allOf": [
+                      {
+                        "$ref": "#/$defs/DashboardtypesDistributionStackMode"
+                      }
+                    ],
+                    "description": "How groups combine in a bucket: normal (default) stacks them, none draws them side by side, percent stacks them as shares of the bucket."
+                  },
+                  "timePreference": {
+                    "allOf": [
+                      {
+                        "$ref": "#/$defs/DashboardtypesTimePreference"
+                      }
+                    ],
+                    "description": "The time range the panel queries: global_time (default) follows the dashboard range; last_5_min, last_15_min, last_30_min, last_1_hr, last_6_hr, last_1_day, last_3_days, last_1_week or last_1_month pin a fixed window."
+                  }
+                },
+                "required": [
+                  "stack"
+                ],
+                "type": "object"
+              },
+              "DashboardtypesDistributionXAxis": {
+                "properties": {
+                  "max": {
+                    "description": "Buckets wholly above this value are hidden. Null shows them all.",
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "min": {
+                    "description": "Buckets wholly below this value are hidden. Null shows them all.",
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  }
+                },
+                "type": "object"
+              },
+              "DashboardtypesDistributionYAxis": {
+                "properties": {
+                  "scale": {
+                    "allOf": [
+                      {
+                        "$ref": "#/$defs/DashboardtypesDistributionYScale"
+                      }
+                    ],
+                    "description": "How counts are spaced: linear (default) or log."
+                  }
+                },
+                "required": [
+                  "scale"
+                ],
+                "type": "object"
+              },
+              "DashboardtypesDistributionYScale": {
+                "enum": [
+                  "linear",
+                  "log"
+                ],
+                "type": "string"
               },
               "DashboardtypesDynamicVariableSignal": {
                 "enum": [
@@ -10673,6 +11343,7 @@
                   "mapping": {
                     "signoz/AreaChartPanel": "#/$defs/DashboardtypesPanelPluginVariantGithubComSigNozSignozPkgTypesDashboardtypesAreaChartPanelSpec",
                     "signoz/BarChartPanel": "#/$defs/DashboardtypesPanelPluginVariantGithubComSigNozSignozPkgTypesDashboardtypesBarChartPanelSpec",
+                    "signoz/DistributionPanel": "#/$defs/DashboardtypesPanelPluginVariantGithubComSigNozSignozPkgTypesDashboardtypesDistributionPanelSpec",
                     "signoz/GeoMapPanel": "#/$defs/DashboardtypesPanelPluginVariantGithubComSigNozSignozPkgTypesDashboardtypesGeoMapPanelSpec",
                     "signoz/HeatmapPanel": "#/$defs/DashboardtypesPanelPluginVariantGithubComSigNozSignozPkgTypesDashboardtypesHeatmapPanelSpec",
                     "signoz/HistogramPanel": "#/$defs/DashboardtypesPanelPluginVariantGithubComSigNozSignozPkgTypesDashboardtypesHistogramPanelSpec",
@@ -10726,6 +11397,9 @@
                   },
                   {
                     "$ref": "#/$defs/DashboardtypesPanelPluginVariantGithubComSigNozSignozPkgTypesDashboardtypesTopListPanelSpec"
+                  },
+                  {
+                    "$ref": "#/$defs/DashboardtypesPanelPluginVariantGithubComSigNozSignozPkgTypesDashboardtypesDistributionPanelSpec"
                   }
                 ],
                 "type": "object"
@@ -10761,6 +11435,27 @@
                     "allOf": [
                       {
                         "$ref": "#/$defs/DashboardtypesBarChartPanelSpec"
+                      }
+                    ],
+                    "description": "The options for this panel kind. {} accepts every default."
+                  }
+                },
+                "required": [
+                  "kind",
+                  "spec"
+                ],
+                "type": "object"
+              },
+              "DashboardtypesPanelPluginVariantGithubComSigNozSignozPkgTypesDashboardtypesDistributionPanelSpec": {
+                "properties": {
+                  "kind": {
+                    "const": "signoz/DistributionPanel",
+                    "type": "string"
+                  },
+                  "spec": {
+                    "allOf": [
+                      {
+                        "$ref": "#/$defs/DashboardtypesDistributionPanelSpec"
                       }
                     ],
                     "description": "The options for this panel kind. {} accepts every default."
@@ -11029,7 +11724,7 @@
                         "$ref": "#/$defs/DashboardtypesPanelPlugin"
                       }
                     ],
-                    "description": "The visualization: kind is one of signoz/TimeSeriesPanel, signoz/BarChartPanel, signoz/AreaChartPanel, signoz/NumberPanel, signoz/PieChartPanel, signoz/TablePanel, signoz/HistogramPanel, signoz/ListPanel, signoz/TextPanel or signoz/HeatmapPanel, and spec holds that kind's options ({} accepts every default)."
+                    "description": "The visualization: kind is one of signoz/TimeSeriesPanel, signoz/BarChartPanel, signoz/AreaChartPanel, signoz/NumberPanel, signoz/PieChartPanel, signoz/TablePanel, signoz/HistogramPanel, signoz/ListPanel, signoz/TextPanel, signoz/HeatmapPanel or signoz/DistributionPanel, and spec holds that kind's options ({} accepts every default)."
                   },
                   "queries": {
                     "description": "The queries the panel runs. Use exactly one entry for a data panel and [] for signoz/TextPanel. To run several named queries or formulas, use one entry whose spec.plugin.kind is signoz/CompositeQuery and put the constituent queries in its plugin spec.",
@@ -11110,7 +11805,7 @@
                         "$ref": "#/$defs/Querybuildertypesv5RequestType"
                       }
                     ],
-                    "description": "The result shape the panel requests: time_series for time series, bar, area and histogram panels, scalar for number, table and pie panels, raw for list panels, heatmap for heatmap panels, trace for trace panels."
+                    "description": "The result shape the panel requests: time_series for time series, bar, area and histogram panels, scalar for number, table and pie panels, raw for list panels, heatmap for heatmap panels, distribution for distribution panels, trace for trace panels."
                   },
                   "spec": {
                     "allOf": [
@@ -11324,7 +12019,7 @@
                         "$ref": "#/$defs/DashboardtypesQueryPlugin"
                       }
                     ],
-                    "description": "The query: kind is one of signoz/BuilderQuery, signoz/AIBuilderQuery (builder query over AI observability traces), signoz/CompositeQuery (several named queries and formulas), signoz/Formula, signoz/PromQLQuery, signoz/ClickHouseSQL or signoz/TraceOperator, and spec holds that kind's query. Pie and table panels reject signoz/PromQLQuery; heatmap panels reject signoz/AIBuilderQuery and signoz/TraceOperator; list panels accept only signoz/BuilderQuery and signoz/AIBuilderQuery."
+                    "description": "The query: kind is one of signoz/BuilderQuery, signoz/AIBuilderQuery (builder query over AI observability traces), signoz/CompositeQuery (several named queries and formulas), signoz/Formula, signoz/PromQLQuery, signoz/ClickHouseSQL or signoz/TraceOperator, and spec holds that kind's query. Pie and table panels reject signoz/PromQLQuery; heatmap and distribution panels reject signoz/AIBuilderQuery and signoz/TraceOperator; list panels accept only signoz/BuilderQuery and signoz/AIBuilderQuery."
                   }
                 },
                 "required": [
@@ -12910,7 +13605,7 @@
                         "$ref": "#/$defs/TelemetrytypesSource"
                       }
                     ],
-                    "description": "The data source within the signal. Set to meter for Cost Meter metrics; leave empty for regular telemetry."
+                    "description": "The data source within the signal. Set to meter for Cost Meter metrics or audit for audit logs; leave empty for regular telemetry."
                   },
                   "stepInterval": {
                     "allOf": [
@@ -13054,7 +13749,7 @@
                         "$ref": "#/$defs/TelemetrytypesSource"
                       }
                     ],
-                    "description": "The data source within the signal. Set to meter for Cost Meter metrics; leave empty for regular telemetry."
+                    "description": "The data source within the signal. Set to meter for Cost Meter metrics or audit for audit logs; leave empty for regular telemetry."
                   },
                   "stepInterval": {
                     "allOf": [
@@ -13198,7 +13893,7 @@
                         "$ref": "#/$defs/TelemetrytypesSource"
                       }
                     ],
-                    "description": "The data source within the signal. Set to meter for Cost Meter metrics; leave empty for regular telemetry."
+                    "description": "The data source within the signal. Set to meter for Cost Meter metrics or audit for audit logs; leave empty for regular telemetry."
                   },
                   "stepInterval": {
                     "allOf": [
@@ -13644,6 +14339,7 @@
               },
               "TelemetrytypesSource": {
                 "enum": [
+                  "audit",
                   "meter",
                   ""
                 ],
@@ -13745,7 +14441,8 @@
             ],
             "type": "object"
           },
-          "name": "signoz_update_dashboard"
+          "name": "signoz_update_dashboard",
+          "title": "Replace a dashboard"
         },
         {
           "annotations": {
@@ -13785,7 +14482,8 @@
             ],
             "type": "object"
           },
-          "name": "signoz_update_notification_channel"
+          "name": "signoz_update_notification_channel",
+          "title": "Replace a notification channel configuration"
         },
         {
           "annotations": {
@@ -13794,7 +14492,7 @@
             "openWorldHint": true,
             "readOnlyHint": false
           },
-          "description": "Use this when the user wants to change an existing saved view. This is a full replacement: call signoz_get_view first, modify its data object, preserve every unrequested field, and pass that full object as view. Upstream keeps name immutable on update; the display name lives in spec.displayName. Read signoz://view/instructions and signoz://view/examples when changing source or spec. When changing source or queries, keep every builder_query signal equal to source (metrics for a Cost Meter view); SigNoz saves a mismatch. Keep the UUID only in id; omit server-populated IDs and timestamps from view.",
+          "description": "Use this when the user wants to change an existing saved view. This is a full replacement: call signoz_get_view first, modify its data object, preserve every unrequested field, and pass that full object as view. Upstream keeps name immutable on update; the display name lives in spec.displayName. Read signoz://view/instructions and signoz://view/examples when changing source or spec. Match each builder_query signal to the view source. For audit use signal logs and builder source audit. For Cost Meter use signal metrics and builder source meter. SigNoz accepts mismatches. Keep the UUID only in id; omit server-populated IDs and timestamps from view.",
           "inputSchema": {
             "properties": {
               "id": {
@@ -13813,7 +14511,7 @@
                     "type": "string"
                   },
                   "source": {
-                    "description": "The explorer page the view belongs to: traces, logs, metrics, meter or ai_observability. The machine name cannot be changed; it is identified by the id in the path.",
+                    "description": "The explorer page the view belongs to: traces, logs, metrics, meter, ai_observability or audit. The machine name cannot be changed; it is identified by the id in the path.",
                     "type": "string"
                   },
                   "spec": {
@@ -13954,7 +14652,8 @@
             ],
             "type": "object"
           },
-          "name": "signoz_update_view"
+          "name": "signoz_update_view",
+          "title": "Replace a saved view"
         }
       ],
       "ttlMs": 0

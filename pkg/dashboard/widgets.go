@@ -116,7 +116,7 @@ Best for: comparing discrete categories (e.g. service names, status codes), or t
 - Bar Chart displays frequency or aggregated values for one or more categories over time or across categories.
 - It supports data from logs, traces, or metrics.
 - You can configure the Y-axis unit, and optionally set "Soft Min/Max" to control vertical scale so small values aren't exaggerated.
-- You can add thresholds to highlight important limits. SigNoz colors the threshold label or tints the panel background when the condition holds. It does NOT support a Grafana-style line marker.
+- You can add thresholds to mark important limits. SigNoz draws each one as a dashed horizontal line in its color, with its label, as it does for Timeseries.
 
 Geo Map panel [CRITICAL]:
 Best for: values that differ by place, such as request count or error rate by country, region, or coordinates.
@@ -184,7 +184,7 @@ Best for: any metric whose meaning depends on change over time, such as throughp
 - Fill Gaps converts missing timestamps into zeros, useful when sparse data must be interpreted as absence of activity rather than missing samples.
 - Y-axis Unit formats numerical values for readability and domain correctness (bytes, durations, percentages, counts).
 - Soft Min/Max constrains the y-axis so small fluctuations aren't visually amplified or drowned out.
-- Thresholds highlight limits, SLOs, warning levels, or expected baselines. SigNoz colors the threshold label or tints the panel background. It does NOT render a horizontal line at the threshold value.
+- Thresholds mark limits, SLOs, warning levels, or expected baselines. SigNoz draws each one as a dashed horizontal line in its color, with its label on the line.
 
 Top List panel [CRITICAL]:
 Best for: ranking groups by one value, such as the top services by request count or the slowest endpoints by p95 latency.

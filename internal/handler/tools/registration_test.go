@@ -35,7 +35,7 @@ func TestGuardrail_DuplicateRegistrationsRejectedBeforeSDKOverwrite(t *testing.T
 			name: "tool",
 			kind: registrationTool,
 			add: func(h *Handler, s *mcp.Server) {
-				h.AddTool(s, mcp.NewTool("duplicate_probe"), toolHandler)
+				h.AddTool(s, mcp.NewTool("duplicate_probe", "Duplicate probe"), toolHandler)
 			},
 		},
 		{
@@ -81,13 +81,13 @@ func TestGuardrail_RegistrationStateScopedPerSDKServer(t *testing.T) {
 		return mcp.NewToolResultText("ok"), nil
 	}
 
-	h.AddTool(newMCPTestServer(), mcp.NewTool("same_name"), handler)
-	h.AddTool(newMCPTestServer(), mcp.NewTool("same_name"), handler)
+	h.AddTool(newMCPTestServer(), mcp.NewTool("same_name", "Same name"), handler)
+	h.AddTool(newMCPTestServer(), mcp.NewTool("same_name", "Same name"), handler)
 }
 
 func TestGuardrail_ToolRegistrationDoesNotMutateDefinition(t *testing.T) {
 	h := NewHandler(logpkg.New("error"), &config.Config{ClientCacheSize: 1, ClientCacheTTL: time.Minute})
-	tool := mcp.NewTool("immutable_probe",
+	tool := mcp.NewTool("immutable_probe", "Immutable probe",
 		mcp.WithObject("payload", mcp.AdditionalProperties(false)),
 		withReadOnlyToolAnnotations())
 	before, err := json.Marshal(tool)

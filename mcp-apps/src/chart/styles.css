@@ -1,0 +1,603 @@
+/*
+ * Chart view styles. The theme and the page chrome are in ../shared/theme.css.
+ */
+
+.zoom-bar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px 12px;
+	margin: 0 0 8px;
+	color: var(--color-text-secondary);
+	font-size: var(--font-text-xs-size);
+	line-height: var(--font-text-xs-line-height);
+}
+
+.zoom-bar[hidden] {
+	display: none;
+}
+
+.panel + .panel {
+	margin-top: 20px;
+}
+
+.panel-title {
+	margin: 0 0 6px;
+	font-size: var(--font-text-xs-size);
+	line-height: var(--font-text-xs-line-height);
+	font-weight: var(--font-weight-medium);
+	overflow-wrap: anywhere;
+}
+
+.panel-note {
+	margin: 6px 0 0;
+	color: var(--color-text-secondary);
+	font-size: var(--font-text-xs-size);
+	line-height: var(--font-text-xs-line-height);
+	overflow-wrap: anywhere;
+}
+
+/* Text for a reader who gets a cell without its color. */
+.unseen {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
+/* Headline numbers. Proportional figures: tabular ones look loose at this size. */
+.stats {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 12px 32px;
+}
+
+.stat-label {
+	color: var(--color-text-secondary);
+	font-size: var(--font-text-xs-size);
+	line-height: var(--font-text-xs-line-height);
+	overflow-wrap: anywhere;
+}
+
+.stat-value {
+	font-size: 28px;
+	line-height: 36px;
+	font-weight: var(--font-weight-semibold);
+}
+
+.stats.hero .stat-value {
+	font-size: 48px;
+	line-height: 56px;
+}
+
+.stat-exact {
+	color: var(--color-text-secondary);
+	font-size: var(--font-text-xs-size);
+	line-height: var(--font-text-xs-line-height);
+	font-variant-numeric: tabular-nums;
+}
+
+/* The saved threshold a number meets, in words under it. */
+.stat-rule {
+	margin-top: 2px;
+	color: var(--color-text-secondary);
+	font-size: var(--font-text-xs-size);
+	line-height: var(--font-text-xs-line-height);
+}
+
+/* A number whose threshold colors what is behind it. */
+.stat.filled {
+	padding: 8px 12px;
+	border-radius: var(--border-radius-md);
+}
+
+.stat.filled .stat-label,
+.stat.filled .stat-exact,
+.stat.filled .stat-rule {
+	color: inherit;
+}
+
+/* One bar per row. Labels share a column so every bar starts on one baseline. */
+.bars {
+	position: relative;
+	display: grid;
+	grid-template-columns: fit-content(40%) minmax(0, 1fr);
+	gap: 2px 10px;
+	border-radius: var(--border-radius-sm);
+	outline: none;
+}
+
+.bars:focus-visible {
+	box-shadow: 0 0 0 2px var(--color-ring-primary);
+}
+
+.bar-row {
+	display: grid;
+	grid-column: 1 / -1;
+	grid-template-columns: subgrid;
+	align-items: center;
+	padding: 3px 0;
+	border-radius: var(--border-radius-sm);
+	font-size: var(--font-text-xs-size);
+	line-height: var(--font-text-xs-line-height);
+}
+
+.bar-row.active {
+	background-color: var(--color-background-secondary);
+}
+
+.bar-label {
+	overflow: hidden;
+	padding-left: 4px;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.bar-track {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+}
+
+/* The widest bar leaves room for its value, which sits at the tip. */
+.bar {
+	flex: none;
+	width: calc((100% - 72px) * var(--share, 0));
+	height: 16px;
+	border-radius: 0 4px 4px 0;
+	background-color: var(--series-1);
+}
+
+.bar-value {
+	flex: none;
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+.tooltip-pair {
+	display: flex;
+	justify-content: space-between;
+	gap: 12px;
+}
+
+.plot {
+	position: relative;
+	border-radius: var(--border-radius-sm);
+	outline: none;
+}
+
+.plot:focus-visible {
+	box-shadow: 0 0 0 2px var(--color-ring-primary);
+}
+
+.plot .u-over {
+	cursor: crosshair;
+}
+
+/* The range a drag selects to zoom to. */
+.plot .u-select {
+	background-color: color-mix(in srgb, var(--color-ring-primary) 18%, transparent);
+}
+
+/* uPlot's own cursor lines, restyled as solid hairlines. */
+.plot .u-cursor-x {
+	border-right: 1px solid var(--color-border-primary);
+}
+
+.plot .u-cursor-y {
+	display: none;
+}
+
+.tooltip {
+	position: absolute;
+	z-index: 10;
+	top: 0;
+	left: 0;
+	min-width: 140px;
+	max-width: min(320px, 80%);
+	padding: 8px 10px;
+	border: var(--border-width-regular) solid var(--color-border-secondary);
+	border-radius: var(--border-radius-md);
+	background-color: var(--color-background-primary);
+	box-shadow: var(--shadow-md);
+	font-size: var(--font-text-xs-size);
+	line-height: var(--font-text-xs-line-height);
+	pointer-events: none;
+}
+
+.tooltip[hidden] {
+	display: none;
+}
+
+.tooltip-time {
+	margin-bottom: 4px;
+	color: var(--color-text-secondary);
+}
+
+.tooltip-row {
+	display: grid;
+	grid-template-columns: 12px auto 1fr;
+	align-items: center;
+	column-gap: 6px;
+}
+
+.tooltip-value {
+	font-weight: var(--font-weight-semibold);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+.tooltip-label {
+	overflow: hidden;
+	color: var(--color-text-secondary);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.tooltip-more {
+	margin-top: 2px;
+	color: var(--color-text-secondary);
+}
+
+/* A short stroke of the series color: the key for a line, not a filled box. */
+.key {
+	display: inline-block;
+	flex: none;
+	width: 12px;
+	height: 2px;
+	border-radius: 1px;
+	background-color: var(--key-color, var(--series-rest));
+}
+
+/* A filled mark (a bar or an area) is keyed by a block of its color. */
+.key.block {
+	width: 10px;
+	height: 10px;
+	border-radius: 2px;
+}
+
+/* A block that sits in a line of text, before the value it colors. */
+.key.inline {
+	margin-right: 6px;
+}
+
+.tooltip-row.total {
+	margin-top: 4px;
+	padding-top: 4px;
+	border-top: var(--border-width-regular) solid var(--color-border-secondary);
+}
+
+.legend {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 2px 4px;
+	max-height: 84px;
+	margin: 8px 0 0;
+	padding: 0;
+	overflow-y: auto;
+	list-style: none;
+}
+
+.legend-caption {
+	margin: 8px 0 0;
+	color: var(--color-text-secondary);
+	font-size: var(--font-text-xs-size);
+	line-height: var(--font-text-xs-line-height);
+}
+
+.legend-item {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	max-width: 100%;
+	padding: 2px 6px;
+	border: 0;
+	border-radius: var(--border-radius-sm);
+	background: transparent;
+	color: var(--color-text-primary);
+	font: inherit;
+	font-size: var(--font-text-xs-size);
+	line-height: var(--font-text-xs-line-height);
+	cursor: pointer;
+}
+
+.legend-item:hover {
+	background-color: var(--color-background-secondary);
+}
+
+.legend-item:focus-visible {
+	outline: 2px solid var(--color-ring-primary);
+	outline-offset: -2px;
+}
+
+.legend-item[aria-pressed="false"] {
+	color: var(--color-text-secondary);
+	text-decoration: line-through;
+}
+
+.legend-item[aria-pressed="false"] .key {
+	opacity: 0.35;
+}
+
+.legend-label {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* A pie chart panel: the donut, then one legend row per slice with its value and share. */
+.donut-svg {
+	display: block;
+	overflow: visible;
+}
+
+.donut .arc {
+	transition: opacity 120ms ease;
+}
+
+/* Every slice but the one under the pointer or focus, as in the SigNoz UI. */
+.donut .arc.dimmed {
+	opacity: 0.4;
+}
+
+.donut-leader {
+	fill: none;
+	stroke: var(--color-text-secondary);
+	stroke-width: 1;
+}
+
+.donut-label {
+	fill: var(--color-text-primary);
+	font-size: 10px;
+}
+
+.donut-label.strong,
+.donut-total {
+	fill: var(--color-text-primary);
+	font-weight: var(--font-weight-semibold);
+}
+
+/* Every slice stays in view: the legend is the one place each share reads without hover. */
+.pie-legend {
+	flex-direction: column;
+	flex-wrap: nowrap;
+	max-height: none;
+	overflow: visible;
+}
+
+.pie-item {
+	align-items: baseline;
+	text-align: left;
+}
+
+/* A slice's whole name, so it reads without hover. */
+.pie-item .legend-label {
+	overflow: visible;
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
+.pie-facts {
+	flex: none;
+	color: var(--color-text-secondary);
+	font-variant-numeric: tabular-nums;
+}
+
+/* A list panel: a table of its columns; under 480 px each row is a block of label and value. */
+.list-scroll {
+	overflow-x: auto;
+}
+
+.list-table {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: var(--font-text-xs-size);
+	line-height: var(--font-text-xs-line-height);
+}
+
+.list-table th,
+.list-table td {
+	padding: 4px 8px;
+	border-bottom: var(--border-width-regular) solid var(--color-border-secondary);
+	text-align: left;
+	vertical-align: top;
+}
+
+.list-table th {
+	color: var(--color-text-secondary);
+	font-weight: var(--font-weight-medium);
+	white-space: nowrap;
+}
+
+.list-value {
+	display: block;
+	overflow-wrap: anywhere;
+	white-space: pre-wrap;
+}
+
+.list-value.clamped {
+	display: -webkit-box;
+	overflow: hidden;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 3;
+}
+
+.list-more {
+	margin-top: 2px;
+}
+
+@media (max-width: 480px) {
+	.list-table thead {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+	}
+
+	.list-table tr {
+		display: block;
+		padding: 6px 0;
+		border-bottom: var(--border-width-regular) solid var(--color-border-secondary);
+	}
+
+	.list-table td {
+		display: grid;
+		grid-template-columns: minmax(72px, 30%) 1fr;
+		gap: 8px;
+		padding: 2px 0;
+		border: 0;
+	}
+
+	/* Tables keep their cells on one line; a column's name wraps here, or it runs into the value beside it. */
+	.list-table td::before {
+		content: attr(data-label);
+		color: var(--color-text-secondary);
+		overflow-wrap: anywhere;
+		white-space: normal;
+	}
+
+	.list-more {
+		grid-column: 2;
+		justify-self: start;
+	}
+}
+
+/* The toggles under a chart share one row; what each opens goes under the row. */
+.extras {
+	margin-top: 12px;
+	font-size: var(--font-text-xs-size);
+	line-height: var(--font-text-xs-line-height);
+}
+
+.extras-row {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px 20px;
+}
+
+.extra-toggle {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 0;
+	border: 0;
+	border-radius: var(--border-radius-sm);
+	background: transparent;
+	color: var(--color-text-secondary);
+	font: inherit;
+	cursor: pointer;
+}
+
+.extra-toggle::before {
+	width: 0;
+	height: 0;
+	border-top: 4px solid transparent;
+	border-bottom: 4px solid transparent;
+	border-left: 6px solid currentcolor;
+	content: "";
+}
+
+.extra-toggle[aria-expanded="true"]::before {
+	transform: rotate(90deg);
+}
+
+.extra-toggle:hover {
+	color: var(--color-text-primary);
+}
+
+.extra-toggle:focus-visible {
+	outline: 2px solid var(--color-ring-primary);
+	outline-offset: 2px;
+}
+
+.table-scroll {
+	max-height: 280px;
+	margin-top: 8px;
+	overflow: auto;
+	border: var(--border-width-regular) solid var(--color-border-secondary);
+	border-radius: var(--border-radius-md);
+}
+
+table {
+	width: 100%;
+	border-collapse: collapse;
+	font-variant-numeric: tabular-nums;
+}
+
+caption {
+	padding: 6px 10px;
+	color: var(--color-text-secondary);
+	text-align: left;
+	caption-side: top;
+}
+
+th,
+td {
+	padding: 4px 10px;
+	border-bottom: var(--border-width-regular) solid var(--color-border-secondary);
+	text-align: right;
+	white-space: nowrap;
+}
+
+th:first-child,
+td:first-child {
+	text-align: left;
+}
+
+/* A scalar table: names read from the left, numbers line up on the right. */
+table.scalar th,
+table.scalar td {
+	text-align: right;
+}
+
+table.scalar .text {
+	max-width: 320px;
+	overflow: hidden;
+	text-align: left;
+	text-overflow: ellipsis;
+}
+
+thead th {
+	position: sticky;
+	top: 0;
+	background-color: var(--color-background-primary);
+	font-weight: var(--font-weight-medium);
+}
+
+tbody tr:last-child th,
+tbody tr:last-child td {
+	border-bottom: 0;
+}
+
+.query {
+	max-height: 280px;
+	margin: 8px 0 0;
+	padding: 8px 10px;
+	overflow: auto;
+	border-radius: var(--border-radius-md);
+	background-color: var(--color-background-secondary);
+	font-family: var(--font-mono), ui-monospace, monospace;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.pending {
+		animation: pulse 1.6s ease-in-out infinite;
+	}
+}
+
+@keyframes pulse {
+	50% {
+		opacity: 0.45;
+	}
+}
+
+/* A dashed line is keyed by a dashed stroke. */
+.key.dashed {
+	background: repeating-linear-gradient(90deg, var(--key-color, var(--series-rest)) 0 4px, transparent 4px 6px);
+}

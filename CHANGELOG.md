@@ -30,6 +30,50 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 
+
+
+
+## [1.2.0] - 2026-12-16
+
+### Breaking changes
+- return a trace in bounded pieces from the trace detail routes ([#487](https://github.com/SigNoz/signoz-mcp-server/pull/487))
+
+### Added
+- list and route the view tools by what the client declared ([#514](https://github.com/SigNoz/signoz-mcp-server/pull/514))
+- say what a view could not draw, and draw the embedded views in CI ([#515](https://github.com/SigNoz/signoz-mcp-server/pull/515))
+- draw a trace, donuts and list panels, and zoom charts ([#512](https://github.com/SigNoz/signoz-mcp-server/pull/512))
+- draw SigNoz charts and saved dashboard panels with MCP Apps ([#510](https://github.com/SigNoz/signoz-mcp-server/pull/510))
+
+### Fixed
+- explain how to read same-name fields and whole-trace duration ([#516](https://github.com/SigNoz/signoz-mcp-server/pull/516))
+- describe the logs query guide as the server does ([#517](https://github.com/SigNoz/signoz-mcp-server/pull/517))
+- order AI trace rows by last activity when asked for timestamp ([#491](https://github.com/SigNoz/signoz-mcp-server/pull/491))
+- say when the instance URL is the MCP server's own address ([#507](https://github.com/SigNoz/signoz-mcp-server/pull/507))
+
+### Other
+- add checks for agent guidance rules ([#508](https://github.com/SigNoz/signoz-mcp-server/pull/508))
+- keep read-only tool parameter names in one vocabulary ([#511](https://github.com/SigNoz/signoz-mcp-server/pull/511))
+
+## [1.1.1] - 2026-12-09
+
+### Documentation
+- fix the binary install steps and say how to upgrade safely ([#505](https://github.com/SigNoz/signoz-mcp-server/pull/505))
+
+### Other
+- post-release v1.1.0 ([#504](https://github.com/SigNoz/signoz-mcp-server/pull/504))
+
+## [1.1.0] - 2026-12-09
+
+### Added
+- accept feedback messages of up to 8000 characters ([#502](https://github.com/SigNoz/signoz-mcp-server/pull/502))
+- list the hosted regional endpoints and icons in server.json ([#495](https://github.com/SigNoz/signoz-mcp-server/pull/495))
+- identify the MCP client on every request span ([#493](https://github.com/SigNoz/signoz-mcp-server/pull/493))
+- support OpenAI Apps domain verification ([#490](https://github.com/SigNoz/signoz-mcp-server/pull/490))
+
+### Fixed
+- show error text to clients that read only structuredContent ([#492](https://github.com/SigNoz/signoz-mcp-server/pull/492))
+- stop list tools returning a page the caller did not ask for ([#494](https://github.com/SigNoz/signoz-mcp-server/pull/494))
+
 ## [1.0.1] - 2026-11-27
 
 ### Added
@@ -639,3 +683,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 [0.20.0]: https://github.com/SigNoz/signoz-mcp-server/compare/v0.19.0...v0.20.0
 [1.0.0]: https://github.com/SigNoz/signoz-mcp-server/compare/v0.20.0...v1.0.0
 [1.0.1]: https://github.com/SigNoz/signoz-mcp-server/compare/v1.0.0...v1.0.1
+[1.1.0]: https://github.com/SigNoz/signoz-mcp-server/compare/v1.0.1...v1.1.0
+[1.1.1]: https://github.com/SigNoz/signoz-mcp-server/compare/v1.1.0...v1.1.1
+[1.2.0]: https://github.com/SigNoz/signoz-mcp-server/compare/v1.1.1...v1.2.0

@@ -3,7 +3,6 @@ package tools
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"log/slog"
 	"strconv"
 	"strings"
@@ -26,7 +25,7 @@ func (h *Handler) RegisterTracesHandlers(s *mcp.Server) {
 	h.logger.Debug("Registering traces handlers")
 
 	// aggregate_traces: compute statistics over traces with GROUP BY
-	aggregateTracesTool := mcp.NewTool("signoz_aggregate_traces",
+	aggregateTracesTool := mcp.NewTool("signoz_aggregate_traces", "Aggregate trace spans",
 		withReadOnlyToolAnnotations(),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
 		mcp.WithDescription("Use this when the user wants request counts, rates, latency percentiles, error counts, grouped or top-N breakdowns, or time series over spans, rather than individual span rows or a full trace hierarchy. SigNoz aggregates every span the filter matches: for a service's requests, filter on "+querybuilder.EntrySpanFilter+", as signoz_list_services does. For the built-in operation table for one traced service, ranked by p99, use signoz_get_service_top_operations. Use signoz_search_traces for raw spans, trace-ID discovery, or one row per trace (such as the most expensive AI traces), and signoz_get_trace_details for one known trace ID. Discover unfamiliar workspace fields with signoz_get_field_keys; signoz://traces/query-builder-guide has the filter grammar and span fields. For the user's LLM, AI agent, token, cost, model, tool-call, or prompt questions (AI observability), set queryType to builder_ai_query; signoz://ai/query-builder-guide has its fields. Defaults to the last 1 hour."),
@@ -52,10 +51,10 @@ func (h *Handler) RegisterTracesHandlers(s *mcp.Server) {
 
 	h.addTool(s, aggregateTracesTool, h.handleAggregateTraces)
 
-	searchTracesTool := mcp.NewTool("signoz_search_traces",
+	searchTracesTool := mcp.NewTool("signoz_search_traces", "Search trace spans",
 		withReadOnlyToolAnnotations(),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
-		mcp.WithDescription("Use this when the user wants individual span rows matching service, operation, error, duration, or field filters, needs to discover trace IDs, or wants one row per trace (requestType=trace), such as the slowest traces or the most expensive AI traces. It returns paginated rows, not aggregate trends/groups or a full trace hierarchy; use signoz_aggregate_traces for statistics and signoz_get_trace_details for one known trace ID. Each span row is the span's complete record: span fields such as name and duration_nano, the attributes and resource maps (service.name is in resource), events, and links. Name fields in selectFields to get only those fields. Discover unfamiliar workspace fields with signoz_get_field_keys; signoz://traces/query-builder-guide has the filter grammar. For the user's LLM, AI agent, token, cost, model, tool-call, or prompt questions (AI observability), set queryType to builder_ai_query; signoz://ai/query-builder-guide has its fields. Defaults to the last 1 hour."),
+		mcp.WithDescription("Use this when the user wants individual span rows matching service, operation, error, duration, or field filters, needs to discover trace IDs, or wants one row per trace (requestType=trace), such as the slowest traces or the most expensive AI traces. It returns paginated rows, not aggregate trends/groups or a full trace hierarchy; use signoz_aggregate_traces for statistics and signoz_get_trace_details for one known trace ID. With no selectFields, each span row is the span's complete record: span fields, the attributes and resource maps (service.name is in resource), events, and links. selectFields takes span fields or attribute keys, not the attributes, resource, or scope map. Discover unfamiliar workspace fields with signoz_get_field_keys; signoz://traces/query-builder-guide has the filter grammar. For the user's LLM, AI agent, token, cost, model, tool-call, or prompt questions (AI observability), set queryType to builder_ai_query; signoz://ai/query-builder-guide has its fields. Defaults to the last 1 hour."),
 		mcp.WithString("filter", mcp.Description(searchTracesFilterParamDescription)),
 		mcp.WithString("service", mcp.Description(searchTracesServiceParamDescription)),
 		mcp.WithString("operation", mcp.Description(searchTracesOperationParamDescription)),
@@ -75,12 +74,19 @@ func (h *Handler) RegisterTracesHandlers(s *mcp.Server) {
 
 	h.addTool(s, searchTracesTool, h.handleSearchTraces)
 
-	getTraceDetailsTool := mcp.NewTool("signoz_get_trace_details",
+	getTraceDetailsTool := mcp.NewTool("signoz_get_trace_details", "Get trace details",
 		withReadOnlyToolAnnotations(),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
-		mcp.WithDescription("Use this when the user already has a known trace ID and wants that trace's spans, metadata, and hierarchy. If the ID is unknown, discover it with signoz_search_traces first. Each span comes back as its complete record: the span fields plus its attributes and resource maps, events, and links. SigNoz locates the trace by its ID alone, so no time window is needed; an ID SigNoz does not know returns no spans. Do not use this for filtering many spans or aggregate analysis."),
+		mcp.WithDescription(traceDetailsToolDescription),
 		mcp.WithString("traceId", mcp.Required(), mcp.Description(traceIDParamDescription)),
-		mcp.WithBoolean("includeSpans", boolOrStringType(), mcp.Description(includeSpansParamDescription)),
+		mcp.WithString("spanId", mcp.Description(traceSpanIDParamDescription)),
+		mcp.WithBoolean("includeOverview", boolOrStringType(), mcp.Description(traceIncludeOverviewParamDescription)),
+		mcp.WithString("scope", mcp.Enum("all", "descendants", "children", "ancestors"), mcp.Description(traceScopeParamDescription)),
+		mcp.WithArray("view", stringOrStringArrayType(), mcp.Description(traceViewParamDescription)),
+		mcp.WithString("filter", mcp.Description(traceDetailsFilterParamDescription)),
+		mcp.WithArray("selectFields", stringOrStringArrayType(), mcp.Description(traceSelectFieldsParamDescription)),
+		mcp.WithString("limit", intOrStringType(), mcp.Description(traceLimitParamDescription)),
+		mcp.WithString("cursor", mcp.Description(traceCursorParamDescription)),
 	)
 
 	h.addTool(s, getTraceDetailsTool, h.handleGetTraceDetails)
@@ -220,45 +226,6 @@ func aiSearchNotes(reqData *SearchTracesRequest, payload []byte) []string {
 		notes = append(notes, aiNoRowsNote)
 	}
 	return notes
-}
-
-func (h *Handler) handleGetTraceDetails(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-	args, errResult := requireArgsMap(req.Params.Arguments)
-	if errResult != nil {
-		return errResult, nil
-	}
-
-	traceID, errResult := requireStringArg(args, "traceId")
-	if errResult != nil {
-		return errResult, nil
-	}
-
-	includeSpans := true
-	if v, present, err := parseBoolArg(args, "includeSpans"); err != nil {
-		return errorWithCode(CodeValidationFailed, fmt.Sprintf(`Parameter validation failed: %s`, err.Error())), nil
-	} else if present {
-		includeSpans = v
-	}
-
-	h.logger.DebugContext(ctx, "Tool called: signoz_get_trace_details", slog.String("traceId", traceID), slog.Bool("includeSpans", includeSpans))
-	client, base, clientErr := h.getResourceClient(ctx)
-	if clientErr != nil {
-		return clientErr, nil
-	}
-	result, err := client.GetTraceDetails(ctx, traceID, includeSpans)
-	if err != nil {
-		h.logUpstreamFailure(ctx, "Failed to get trace details", err, slog.String("traceId", traceID))
-		return upstreamError(err), nil
-	}
-	result = h.enrichTraceWebURL(ctx, base, result, traceID)
-	return structuredResult(result), nil
-}
-
-// enrichTraceWebURL injects a webUrl deep link into a single-trace passthrough
-// body. Delegates to util.InjectWebURL, which preserves large int64 fields
-// (e.g. duration_nano) and fails open on unparseable input.
-func (h *Handler) enrichTraceWebURL(ctx context.Context, base string, data []byte, traceID string) []byte {
-	return util.InjectWebURL(data, base, "trace", traceID)
 }
 
 // enrichSearchTracesWebURL injects a per-row webUrl deep link into a search

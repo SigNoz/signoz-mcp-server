@@ -1,0 +1,76 @@
+{
+  "tool": "signoz_query_metrics",
+  "arguments": {
+    "metricName": "signoz_calls_total",
+    "timeRange": "15m",
+    "stepInterval": 60,
+    "groupBy": [
+      "service.name"
+    ],
+    "requestType": "scalar",
+    "reduceTo": "avg",
+    "limit": 3
+  },
+  "isError": false,
+  "payload": {
+    "status": "success",
+    "data": {
+      "type": "scalar",
+      "meta": {
+        "rowsScanned": 2236304,
+        "bytesScanned": 46480501,
+        "durationMs": 216,
+        "stepIntervals": {
+          "A": 60
+        }
+      },
+      "data": {
+        "results": [
+          {
+            "queryName": "A",
+            "columns": [
+              {
+                "name": "service.name",
+                "signal": "",
+                "fieldContext": "",
+                "fieldDataType": "",
+                "queryName": "A",
+                "aggregationIndex": 0,
+                "meta": {},
+                "columnType": "group"
+              },
+              {
+                "name": "__result_0",
+                "signal": "",
+                "fieldContext": "",
+                "fieldDataType": "",
+                "queryName": "A",
+                "aggregationIndex": 0,
+                "meta": {},
+                "columnType": "aggregation"
+              }
+            ],
+            "data": [
+              [
+                "checkout-svc",
+                20923.423
+              ],
+              [
+                "cart-svc",
+                6509.224
+              ],
+              [
+                "payment-svc",
+                255.671
+              ]
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "notes": [
+    "window queried: 2026-12-06T16:53:20.641Z to 2026-12-06T17:08:20.641Z (Unix ms 1796576000641 to 1796576900641)",
+    "[Decisions applied]\n  metricName: signoz_calls_total\n  metricType: sum (auto-fetched)\n  temporality: delta (auto-fetched)\n  isMonotonic: true (auto-fetched)\n  stepInterval: 60s (caller-provided)\n  timeAggregation: rate (default for monotonic counter: per-second rate of change)\n  spaceAggregation: sum (default for counter: sums rates across series)\n  reduceTo: avg (caller-provided)\n  requestType: scalar\n  groupBy: service.name\n  result bounds: limit=3 groups, order=__result desc"
+  ]
+}

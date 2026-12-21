@@ -5,8 +5,9 @@ teach against the pinned release. One service holds an expensive looping AI
 trace, a cheap AI trace, and a plain trace, so ordering, counting, and exclusion
 assertions can fail: builder_ai_query keeps only AI traces, per-trace filters
 and order keys pick between the two AI traces, per-trace order keys are rejected
-on span rows, plain trace rows come back slowest first, per-trace aggregates
-agree with the trace rows, and a builder_ai_query runs through
+on span rows, a timestamp order on AI trace rows sorts by latest activity, plain
+trace rows come back slowest first, per-trace aggregates agree with the trace
+rows, and a builder_ai_query runs through
 signoz_execute_builder_query and round-trips in an alert and a dashboard panel.
 """
 
@@ -92,21 +93,54 @@ def test_ai_span_rows_are_the_gen_ai_spans_of_ai_traces_newest_first(mcp_client:
     assert all(any(key.startswith("gen_ai.") for key in r.get("attributes", {})) for r in rows), (
         f"builder_ai_query span rows must be complete records with their gen_ai attributes: {rows}"
     )
+    agent = next(r for r in rows if r["name"] == "invoke_agent e2e-agent")
+    assert agent["resource"]["e2e.context"] == "resource"
+    assert agent["attributes"]["e2e.context"] == "span"
     timestamps = [datetime.fromisoformat(r["timestamp"]) for r in rows]
     assert timestamps == sorted(timestamps, reverse=True), "span rows are not newest first"
 
 
 def test_trace_details_show_model_tokens_and_tool_per_span(mcp_client: MCPClient, seeded: Seeded) -> None:
-    """signoz_get_trace_details returns each span's gen_ai.* attributes, so an AI trace shows each call's model and usage."""
+    """A signoz_get_trace_details list returns the gen_ai.* attributes named in selectFields on each span, so an AI
+    trace shows each call's model and usage."""
     result = mcp_client.call_tool(
         "signoz_get_trace_details",
-        {"searchContext": "show this agent trace", "traceId": seeded.looping},
+        {
+            "searchContext": "show this agent trace",
+            "traceId": seeded.looping,
+            "scope": "all",
+            "selectFields": ["gen_ai.request.model", "gen_ai.usage.input_tokens", "gen_ai.tool.name"],
+        },
     )
-    spans = [span.get("attributes", {}) for span in query_range_rows(first_text_block(assert_tool_ok(result)))]
+    items = first_block_json(assert_tool_ok(result))["items"]
+    assert len(items) == LOOPING_SPAN_COUNT + 1, f"expected every span of the trace, the plain child included: {items}"
+    spans = [item["span"].get("attributes") or {} for item in items]
     llm_calls = [span for span in spans if span.get("gen_ai.request.model")]
     assert {span["gen_ai.request.model"] for span in llm_calls} == {"gpt-4o-mini"}, spans
     assert all(float(span["gen_ai.usage.input_tokens"]) == 1000 for span in llm_calls), llm_calls
     assert {span.get("gen_ai.tool.name") for span in spans} >= {"search_docs", "read_file"}, spans
+
+
+def test_trace_thread_continues_in_time_order_and_excludes_plain_spans(mcp_client: MCPClient, seeded: Seeded) -> None:
+    def thread(trace_id: str, **args: str) -> dict:
+        result = mcp_client.call_tool(
+            "signoz_get_trace_details",
+            {"searchContext": "agent conversation", "traceId": trace_id, "view": "thread", "limit": 2, **args},
+        )
+        return first_block_json(assert_tool_ok(result))
+
+    first = thread(seeded.cheap)
+    assert first["pagination"]["hasMore"], first
+    last = thread(seeded.cheap, cursor=first["pagination"]["nextCursor"])
+    assert not last["pagination"]["hasMore"], last
+    assert [span["name"] for span in first["spans"] + last["spans"]] == [
+        "invoke_agent e2e-agent",
+        "chat gpt-4o-mini",
+        "execute_tool search_docs",
+        "execute_tool read_file",
+    ]
+    plain = thread(seeded.plain)
+    assert plain["spans"] == [] and not plain["pagination"]["hasMore"], plain
 
 
 def test_ai_span_rows_filter_on_per_trace_counts(mcp_client: MCPClient, seeded: Seeded) -> None:
@@ -158,6 +192,7 @@ def test_ai_trace_rows_carry_per_trace_columns(mcp_client: MCPClient, seeded: Se
     rows = {r["trace_id"]: r for r in ai_rows(mcp_client, seeded, "trace")}
     assert set(rows) == {seeded.looping, seeded.cheap}, f"expected one row per AI trace: {sorted(rows)}"
     row = rows[seeded.looping]
+    assert int(row["trace_duration_nano"]) > int(rows[seeded.cheap]["trace_duration_nano"])
     assert PER_TRACE_COLUMNS <= set(row), f"AI trace row lacks per-trace columns: {sorted(row)}"
     assert float(row["llm_call_count"]) == 2
     assert float(row["tool_call_count"]) == 12
@@ -172,6 +207,14 @@ def test_ai_trace_rows_order_by_per_trace_tokens(mcp_client: MCPClient, seeded: 
     assert [r["trace_id"] for r in most_tokens_first] == [seeded.looping, seeded.cheap]
     fewest_tokens_first = ai_rows(mcp_client, seeded, "trace", orderBy="trace.total_tokens asc")
     assert [r["trace_id"] for r in fewest_tokens_first] == [seeded.cheap, seeded.looping]
+
+
+def test_ai_trace_rows_ordered_by_timestamp_sort_by_latest_activity(mcp_client: MCPClient, seeded: Seeded) -> None:
+    """A trace row has no timestamp; the server sends trace.last_activity_time, which SigNoz accepts."""
+    by_timestamp = [r["trace_id"] for r in ai_rows(mcp_client, seeded, "trace", orderBy="timestamp asc")]
+    by_activity = [r["trace_id"] for r in ai_rows(mcp_client, seeded, "trace", orderBy="trace.last_activity_time asc")]
+    assert sorted(by_timestamp) == sorted([seeded.looping, seeded.cheap]), by_timestamp
+    assert by_timestamp == by_activity
 
 
 def test_plain_trace_rows_come_back_slowest_first(mcp_client: MCPClient, seeded: Seeded) -> None:

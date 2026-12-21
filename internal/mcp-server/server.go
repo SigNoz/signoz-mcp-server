@@ -15,10 +15,12 @@ import (
 	"sync/atomic"
 	"time"
 
+	signozmcp "github.com/SigNoz/signoz-mcp-server"
 	signozclient "github.com/SigNoz/signoz-mcp-server/internal/client"
 	"github.com/SigNoz/signoz-mcp-server/internal/config"
 	docsindex "github.com/SigNoz/signoz-mcp-server/internal/docs"
 	"github.com/SigNoz/signoz-mcp-server/internal/handler/tools"
+	"github.com/SigNoz/signoz-mcp-server/internal/mcpapps"
 	mcpcontract "github.com/SigNoz/signoz-mcp-server/internal/mcpcontract"
 	"github.com/SigNoz/signoz-mcp-server/internal/oauth"
 	"github.com/SigNoz/signoz-mcp-server/pkg/analytics"
@@ -41,6 +43,7 @@ import (
 
 const (
 	officialSDKPageSize = 128
+	cacheScopePrivate   = "private"
 	unknownToolName     = "unknown"
 	unknownResourceURI  = "unknown"
 	// maxRequestedToolNameLength bounds the logged name of an unknown tool;
@@ -492,21 +495,148 @@ func (m *MCPServer) registerHandlers(s *mcp.Server) {
 }
 
 func (m *MCPServer) newSDKServer() *mcp.Server {
-	s := mcp.NewServer(&mcp.Implementation{Name: "SigNozMCP", Version: version.Version}, &mcp.ServerOptions{
+	return m.newSDKServerWithPageSize(officialSDKPageSize)
+}
+
+// newSDKServerWithPageSize is newSDKServer with a list page size of the
+// caller's choosing, so a test can page tools/list through the production
+// middleware; the catalog fits on one production page.
+func (m *MCPServer) newSDKServerWithPageSize(pageSize int) *mcp.Server {
+	info := signozmcp.RegistryInfo()
+	// Clients know this server by its original MCP name, distinct from its registry ID.
+	info.Name = "SigNozMCP"
+	s := mcp.NewServer(&info, &mcp.ServerOptions{
 		Instructions: instructions.ServerInstructions,
 		Logger:       slog.New(&sdkLogHandler{next: m.logger.Handler()}),
-		PageSize:     officialSDKPageSize,
+		PageSize:     pageSize,
 		Capabilities: &mcp.ServerCapabilities{
 			Tools:     &mcp.ToolCapabilities{},
 			Resources: &mcp.ResourceCapabilities{},
 			Prompts:   &mcp.PromptCapabilities{},
+			// An extension is in use only when both sides declare it.
+			Extensions: map[string]any{mcpapps.ExtensionID: map[string]any{}},
+		},
+		SetCacheable: func(_ context.Context, req mcp.Request, cache *mcp.Cacheable) {
+			switch params := req.GetParams().(type) {
+			case *mcp.ListToolsParams, *mcp.DiscoverParams:
+				// The tools and the instructions follow what the request declared
+				// about MCP Apps, so no shared cache may hand one client's copy to
+				// another. ttlMs stays 0: private still lets one token's callers share.
+				cache.CacheScope = cacheScopePrivate
+			case *mcp.ReadResourceParams:
+				// The embedded pages change URI on each revision. Live data arrives separately in tool results.
+				switch params.URI {
+				case mcpapps.ChartResourceURI, mcpapps.TraceResourceURI, mcpapps.ThreadResourceURI:
+					cache.TTLMs = int((24 * time.Hour).Milliseconds())
+				}
+			}
 		},
 	})
+	// The telemetry middleware runs first, so it observes the shaped result.
 	s.AddReceivingMiddleware(m.receivingMiddleware(
 		func(name string) bool { return m.handler != nil && m.handler.HasRegisteredTool(s, name) },
 		func(uri string) bool { return m.handler != nil && m.handler.HasRegisteredResource(s, uri) },
-	))
+	), appsDiscoveryMiddleware)
 	return s
+}
+
+// appsDiscoveryMiddleware shapes initialize, server/discover, and tools/list
+// by what the client declared about MCP Apps, and leaves tools/call alone.
+// It shapes copies: the listed *mcp.Tool values are the shared registrations.
+func appsDiscoveryMiddleware(next mcp.MethodHandler) mcp.MethodHandler {
+	return func(ctx context.Context, method string, request mcp.Request) (mcp.Result, error) {
+		discovery, applies := clientAppsDiscovery(request)
+		result, err := next(ctx, method, request)
+		if err != nil || !applies {
+			return result, err
+		}
+		switch res := result.(type) {
+		case *mcp.InitializeResult:
+			if res != nil && discovery == mcpapps.DiscoveryConfirmed {
+				shaped := *res
+				shaped.Instructions = instructions.AppsServerInstructions
+				return &shaped, nil
+			}
+		case *mcp.DiscoverResult:
+			if res != nil && discovery == mcpapps.DiscoveryConfirmed {
+				shaped := *res
+				shaped.Instructions = instructions.AppsServerInstructions
+				return &shaped, nil
+			}
+		case *mcp.ListToolsResult:
+			// The SDK cursor names the last registered tool of the page, so a
+			// page left shorter, or empty, still continues where it should.
+			if res != nil && discovery == mcpapps.DiscoveryUnsupported {
+				shaped := *res
+				shaped.Tools = make([]*mcp.Tool, 0, len(res.Tools))
+				for _, tool := range res.Tools {
+					if !tools.DrawsOnly(tool.Name) {
+						shaped.Tools = append(shaped.Tools, tool)
+					}
+				}
+				return &shaped, nil
+			}
+		}
+		return result, err
+	}
+}
+
+// clientAppsDiscovery classifies the client behind an initialize,
+// server/discover, or tools/list request; applies is false for other methods.
+// initialize is read from its params: the session takes them only in the handler.
+func clientAppsDiscovery(request mcp.Request) (discovery mcpapps.Discovery, applies bool) {
+	if request == nil {
+		return mcpapps.DiscoveryUnknown, false
+	}
+	var capabilities *mcp.ClientCapabilities
+	switch params := request.GetParams().(type) {
+	case *mcp.InitializeParams:
+		if params != nil {
+			capabilities = params.Capabilities
+		}
+	case *mcp.DiscoverParams:
+		if params != nil {
+			capabilities = eraCapabilities(request, params.GetMeta())
+		} else {
+			capabilities = eraCapabilities(request, nil)
+		}
+	case *mcp.ListToolsParams:
+		if params != nil {
+			capabilities = eraCapabilities(request, params.GetMeta())
+		} else {
+			capabilities = eraCapabilities(request, nil)
+		}
+	default:
+		return mcpapps.DiscoveryUnknown, false
+	}
+	if capabilities == nil {
+		return mcpapps.DiscoveryFrom(nil, false), true
+	}
+	return mcpapps.DiscoveryFrom(capabilities.Extensions, true), true
+}
+
+// perRequestCapabilitiesVersion is the first protocol version whose requests
+// carry the client's capabilities in their own _meta.
+const perRequestCapabilitiesVersion = "2026-07-28"
+
+// eraCapabilities returns the capabilities that count for the request's
+// protocol era. Before 2026-07-28 nothing sends them in a request's _meta, so
+// there they are no declaration and must not hide a tool: the session's count.
+func eraCapabilities(request mcp.Request, meta map[string]any) *mcp.ClientCapabilities {
+	if version, _ := meta[mcp.MetaKeyProtocolVersion].(string); version >= perRequestCapabilitiesVersion {
+		if declared, ok := request.(interface {
+			ClientCapabilities() *mcp.ClientCapabilities
+		}); ok {
+			return declared.ClientCapabilities()
+		}
+		return nil
+	}
+	if session, ok := request.GetSession().(*mcp.ServerSession); ok && session != nil {
+		if params := session.InitializeParams(); params != nil {
+			return params.Capabilities
+		}
+	}
+	return nil
 }
 
 // Shutdown closes the HTTP listener if one is active. It is the caller's
@@ -572,7 +702,9 @@ func methodErrorLogLevel(err error) slog.Level {
 	return logpkg.LevelForError(err)
 }
 
-func (m *MCPServer) completeMethodObservation(ctx context.Context, method string, started time.Time, err error) {
+// completeMethodObservation records a method's span status and metrics.
+// metricAttrs adds low-cardinality dimensions the method alone has.
+func (m *MCPServer) completeMethodObservation(ctx context.Context, method string, started time.Time, err error, metricAttrs ...attribute.KeyValue) {
 	ctx = context.WithoutCancel(ctx)
 	span := trace.SpanFromContext(ctx)
 	spanAttrs := []attribute.KeyValue{}
@@ -588,9 +720,9 @@ func (m *MCPServer) completeMethodObservation(ctx context.Context, method string
 	span.SetAttributes(spanAttrs...)
 
 	if m.meters != nil {
-		metricAttrs := []attribute.KeyValue{
+		metricAttrs = append([]attribute.KeyValue{
 			attribute.String("mcp.method.name", otelpkg.NormalizeMCPMethod(method)),
-		}
+		}, metricAttrs...)
 		metricAttrs = otelpkg.AppendTenantURL(ctx, metricAttrs)
 		metricAttrs = otelpkg.AppendClientSource(ctx, metricAttrs)
 		if errorType != "" {
@@ -632,10 +764,16 @@ func (m *MCPServer) receivingMiddleware(isRegisteredTool, isRegisteredResource f
 			observedMethod := otelpkg.NormalizeMCPMethod(method)
 			ctx, span := otel.Tracer("signoz-mcp-server").Start(ctx, observedMethod, trace.WithSpanKind(trace.SpanKindServer))
 			toolName := ""
+			// The share of each declared MCP Apps state, on the three methods it shapes.
+			var appsAttrs []attribute.KeyValue
+			if discovery, applies := clientAppsDiscovery(request); applies {
+				appsAttrs = append(appsAttrs, otelpkg.MCPClientAppsKey.String(discovery.String()))
+			}
 			if method == "tools/call" {
 				toolName = observedToolName(request, isRegisteredTool)
 				ctx = util.SetToolName(ctx, toolName)
 				ctx = context.WithValue(ctx, requestContextKey{}, request)
+				ctx = mcpapps.WithSupport(ctx, clientAppsSupport(request))
 			}
 			if req, ok := request.(*mcp.CallToolRequest); ok && req.Params != nil {
 				var arguments any
@@ -672,7 +810,7 @@ func (m *MCPServer) receivingMiddleware(isRegisteredTool, isRegisteredResource f
 					span.SetAttributes(otelpkg.GenAIOperationNameKey.String("execute_tool"), otelpkg.GenAIToolNameKey.String(toolName))
 					result = m.completeToolObservation(ctx, request, result, err, start, toolName)
 				} else if shouldObserveMethod(method) {
-					m.completeMethodObservation(ctx, method, start, err)
+					m.completeMethodObservation(ctx, method, start, err, appsAttrs...)
 				} else if err != nil {
 					span.RecordError(err)
 					span.SetStatus(codes.Error, err.Error())
@@ -687,6 +825,7 @@ func (m *MCPServer) receivingMiddleware(isRegisteredTool, isRegisteredResource f
 				spanAttrs = append(spanAttrs, otelpkg.MCPResourceURIKey.String(observedResourceURI(request, isRegisteredResource)))
 			}
 			spanAttrs = append(spanAttrs, requestTelemetryAttrs(request)...)
+			spanAttrs = append(spanAttrs, appsAttrs...)
 			spanAttrs = otelpkg.AppendTenantURL(ctx, spanAttrs)
 			spanAttrs = otelpkg.AppendCallerCorrelation(ctx, spanAttrs)
 			if searchContext, ok := util.GetSearchContext(ctx); ok && searchContext != "" && !logpkg.IsSecretBearingTool(toolName) {
@@ -696,6 +835,24 @@ func (m *MCPServer) receivingMiddleware(isRegisteredTool, isRegisteredResource f
 			return next(ctx, method, request)
 		}
 	}
+}
+
+// clientAppsSupport reports whether the client behind request declared MCP
+// Apps. Capabilities reach a stateless HTTP request only on protocol versions
+// that send them with every request; an older client declares them once in
+// initialize, which a later request cannot see.
+func clientAppsSupport(request mcp.Request) mcpapps.Support {
+	declared, ok := request.(interface {
+		ClientCapabilities() *mcp.ClientCapabilities
+	})
+	if !ok {
+		return mcpapps.SupportUnknown
+	}
+	capabilities := declared.ClientCapabilities()
+	if capabilities == nil {
+		return mcpapps.SupportUnknown
+	}
+	return mcpapps.SupportFrom(capabilities.Extensions, true)
 }
 
 func requestTelemetryAttrs(request mcp.Request) []attribute.KeyValue {
@@ -914,6 +1071,9 @@ func (m *MCPServer) trackMethodAnalytics(ctx context.Context, method string, req
 		}
 		if initialized, ok := result.(*mcp.InitializeResult); ok && initialized.ProtocolVersion != "" {
 			props[analytics.AttrProtocolVersion] = initialized.ProtocolVersion
+		}
+		if discovery, applies := clientAppsDiscovery(request); applies {
+			props[analytics.AttrClientApps] = discovery.String()
 		}
 		attachCallerCorrelation(ctx, props)
 		m.trackEventAsync(ctx, analytics.EventClientInitialized, props)
@@ -1390,8 +1550,8 @@ func (m *MCPServer) buildHTTP(s *mcp.Server) *http.Server {
 	}
 
 	mcpHandler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s }, m.streamableHTTPOptions())
-	protectedMCPHandler := http.NewCrossOriginProtection().Handler(m.maxBytesMiddleware(m.authMiddleware(mcpHandler)))
-	mux.Handle("/mcp", protectedMCPHandler)
+	endpoint := m.withCloudSetup(m.authMiddleware(mcpHandler))
+	mux.Handle("/mcp", http.NewCrossOriginProtection().Handler(m.maxBytesMiddleware(endpoint)))
 
 	m.logger.Info("Listening for MCP clients",
 		slog.String("addr", addr),

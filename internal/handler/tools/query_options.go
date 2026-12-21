@@ -157,5 +157,5 @@ func selectFieldCollision(item, name, heldContext, context string) error {
 	if heldContext == "" || context == "" || heldContext == context {
 		return nil
 	}
-	return fmt.Errorf(`%s invalid "selectFields" item %q: rows already carry the %s field %q, and a row holds one value per field name; select only one of them`, validationErrorPrefix, item, heldContext, name)
+	return fmt.Errorf(`%s invalid "selectFields" item %q: the %s field %q already uses that row key. Select one context or omit selectFields for the complete record`, validationErrorPrefix, item, heldContext, name)
 }

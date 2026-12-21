@@ -67,66 +67,16 @@ uv run pytest --basetemp=./tmp/ e2e/tests/test_logs.py::test_seeded_logs_are_sea
 - Tests talk to the server through the official Python MCP SDK
   (`fixtures/mcpclient.py` wraps it in a sync facade over a background event
   loop) and to SigNoz directly (`SigNoz.api`) for setup and verification.
-  Telemetry is seeded over OTLP/HTTP (`fixtures/telemetry.py`).
+  Telemetry is seeded over OTLP/HTTP (`fixtures/telemetry.py`). `seed_ai_trace` seeds AI
+  traces with model, tool, and token attributes and no messages; `seed_ai_conversation` seeds
+  one whose spans carry their `gen_ai` messages and a tool call, for the fields the thread
+  view reads (`test_render_thread.py`).
 - Every resource a test creates uses a unique `mcp-e2e-<slug>` name and is
   deleted before the test returns.
 
 All fixtures live in `fixtures/` and are registered via the root `conftest.py`
 `pytest_plugins`. Configuration flows through pytest CLI flags, not environment
 variables: `--reuse`, `--teardown`, `--foundry-binary-path`, `--license-key`.
-
-## Suites
-
-- `test_query_response_paths.py` — upstream response JSON-path drift checks
-  (list_metrics and top_metrics paths, completeness notes, execute_builder_query).
-- `test_param_coercion.py` — ns and ms windows both find a seeded service on the
-  nanosecond services API.
-- `test_output_envelopes.py` — structuredContent on list and get tools,
-  JSON-first query_metrics.
-- `test_enums_and_grammar.py` — field-key signals, the advertised aggregation set
-  and both request types vs the backend, the top-operations tag filter.
-- `test_notification_channels.py` — canonical notification v2 lifecycle for every
-  provider with `test: false`, config round-trip, config-free listing, an opt-in
-  webhook test sink, and confirmed deletion. The sink runs on the foundry-generated
-  Docker network and exposes captured requests only on host loopback; no external
-  destination is contacted.
-- `test_saved_views.py` — view CRUD round-trip cloned from a seeded source view.
-- `test_trace_fields.py` — core trace fields, deep links, shortcut filters,
-  group-by, selectFields, entry spans against every span, and span metrics
-  against `signoz_list_services`, with the notes that say which was counted.
-- `test_metric_aggregations.py` — counter and histogram aggregations, the
-  window percentile against per-step percentiles (bucket counts and PromQL),
-  step alignment, and the counter reducers, with their notes.
-- `test_result_shaping.py` — several aggregations, having, functions, limits,
-  formulas, and the note on a formula input with its own limit.
-- `test_ai_traces.py` — seeded agent traces searched and aggregated with
-  `queryType` and `requestType`: span rows for both query types, per-trace
-  filters and order keys, AI trace rows with their per-trace columns, plain
-  trace rows, per-trace aggregates that agree with the trace rows, and a
-  `builder_ai_query` run through `signoz_execute_builder_query`, an alert, and a
-  dashboard panel.
-- `test_org_overview.py` — org overview conservation vs `GET /api/v1/stats`.
-- `test_service_map.py` — seeded caller-to-callee calls read from both ends of the
-  dependency graph, with a bounded call count, percentage error rate, and nanosecond
-  latency, plus the note for a service no edge touches.
-- `test_ai_pricing_and_mappings.py` — AI pricing envelopes for both views, a seeded
-  model listed as unpriced, the shipped `gen_ai.llm` mapping group with its mappers, and an
-  OpenInference span run through the saved mappings.
-- `test_upstream_errors.py` — coded NOT_FOUND and UNAUTHORIZED upstream errors
-  with the uniform prefix.
-- `test_applied_step.py` — the step SigNoz applies when it raises a `stepInterval`,
-  and every number the aggregate step note and the metrics guide state: the logs
-  and traces minimum over 7 days, the windows that allow 60 s and 5 s buckets, the
-  5 s floor, a metric step raised over 7 days, and the Cost Meter step.
-- `test_logs.py` — seeded log search, explicit scoped/unscoped search grammar,
-  quoted terms, body-only legacy search text, and upstream warning preservation.
-- `test_audit_logs.py` — audit events through `source="audit"`: the audit row shape,
-  attribute and resource filters, a grouped count, the note on every empty result
-  shape, and SigNoz rejecting `search()` on audit events.
-- `test_dashboards.py` — TextPanel create/get/update/patch/default/layout
-  lifecycle, global-config browser links across create/get/list/update/patch with
-  a localhost backend and per-request aliases, unset-config fallback, confirmed
-  cleanup, and read-only system dashboard behavior.
 
 ## CI
 

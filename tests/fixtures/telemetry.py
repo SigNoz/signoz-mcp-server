@@ -160,6 +160,62 @@ def seed_traces(
     return trace_ids
 
 
+def seed_trace_with_deep_error(service_name: str, *, selects: int = 140) -> tuple[str, dict[str, str]]:
+    """Push one trace too large for one render result, its only error deep in it; return its id and span ids.
+
+    A root span of 1 s has `selects` sequential "SELECT rows" children (the first 3 ms, the rest
+    2 ms each, from 10 ms) and then a chain "process" > "validate" > "reserve" > "authorize" >
+    "charge card", from 300 ms to 900 ms. Only "charge card" (400 ms to 800 ms, level 5) is an
+    error, so it is the trace's one error origin, and it comes last in tree order. By own time the
+    sibling groups rank "charge card" (400 ms), the SELECT group (3 + 2 * (selects - 1) ms), then
+    "authorize" (140 ms). The returned ids are keyed root, select, authorize, and charge.
+    """
+    now = time.time_ns()
+    trace_id = uuid.uuid4().hex
+    start = now - 5_000_000_000
+    ids = {"root": uuid.uuid4().hex[:16]}
+
+    def span(name: str, parent: str, begin_ms: float, end_ms: float, *, span_id: str = "", error: bool = False) -> dict:
+        return {
+            "traceId": trace_id,
+            "spanId": span_id or uuid.uuid4().hex[:16],
+            "parentSpanId": parent,
+            "name": name,
+            "kind": 1,  # SPAN_KIND_INTERNAL
+            "startTimeUnixNano": str(start + int(begin_ms * 1_000_000)),
+            "endTimeUnixNano": str(start + int(end_ms * 1_000_000)),
+            "status": {"code": 2 if error else 1},
+        }
+
+    spans = [span("POST /checkout", "", 0, 1000, span_id=ids["root"])]
+    ids["select"] = uuid.uuid4().hex[:16]
+    spans.append(span("SELECT rows", ids["root"], 10, 13, span_id=ids["select"]))
+    for i in range(selects - 1):
+        spans.append(span("SELECT rows", ids["root"], 13 + i * 2, 15 + i * 2))
+    parent = ids["root"]
+    for depth, name in enumerate(["process", "validate", "reserve", "authorize"]):
+        span_id = uuid.uuid4().hex[:16]
+        spans.append(span(name, parent, 300 + depth * 10, 900 - depth * 10, span_id=span_id))
+        parent = span_id
+    ids["authorize"] = parent
+    ids["charge"] = uuid.uuid4().hex[:16]
+    spans.append(span("charge card", parent, 400, 800, span_id=ids["charge"], error=True))
+    payload = {
+        "resourceSpans": [
+            {
+                "resource": {
+                    "attributes": [_attr("service.name", service_name), _attr("telemetry.sdk.language", "e2e")]
+                },
+                "scopeSpans": [{"scope": {"name": "signoz-mcp-e2e"}, "spans": spans}],
+            }
+        ]
+    }
+    resp = requests.post(f"{OTLP_ENDPOINT}/v1/traces", json=payload, timeout=30)
+    resp.raise_for_status()
+    logger.info("seeded trace %s (%d spans) with a deep error for service %s", trace_id, len(spans), service_name)
+    return trace_id, ids
+
+
 def seed_service_calls(
     caller: str,
     callee: str,
@@ -310,7 +366,11 @@ def seed_ai_trace(service_name: str, *, model: str = "gpt-4o-mini", llm_calls: i
         "invoke_agent e2e-agent",
         0,
         root_duration_ms,
-        [_attr("gen_ai.operation.name", "invoke_agent"), _attr("gen_ai.agent.name", "e2e-agent")],
+        [
+            _attr("gen_ai.operation.name", "invoke_agent"),
+            _attr("gen_ai.agent.name", "e2e-agent"),
+            _attr("e2e.context", "span"),
+        ],
         parent="",
     )
     root["spanId"] = root_id
@@ -348,6 +408,7 @@ def seed_ai_trace(service_name: str, *, model: str = "gpt-4o-mini", llm_calls: i
             {
                 "resource": {
                     "attributes": [
+                        _attr("e2e.context", "resource"),
                         {"key": "service.name", "value": {"stringValue": service_name}},
                         {"key": "telemetry.sdk.language", "value": {"stringValue": "e2e"}},
                     ]
@@ -360,6 +421,135 @@ def seed_ai_trace(service_name: str, *, model: str = "gpt-4o-mini", llm_calls: i
     resp.raise_for_status()
     logger.info("seeded AI trace %s (%d spans) for service %s", trace_id, len(spans), service_name)
     return trace_id
+
+
+def seed_ai_conversation(service_name: str) -> tuple[str, dict[str, str]]:
+    """Push one AI agent trace whose spans carry their messages, and return its trace id and span ids.
+
+    The agent span holds a model call that asks for a tool, the tool span that
+    runs it, and a model call that answers. The messages are OpenTelemetry
+    GenAI semconv: gen_ai.input.messages and gen_ai.output.messages as JSON
+    text on the model calls, gen_ai.tool.call.id, .arguments, and .result on
+    the tool span. The second model call sends the first call's input and
+    output again, then the tool's result, as an LLM client does.
+    """
+    now = time.time_ns()
+    trace_id = uuid.uuid4().hex
+    ids = {name: uuid.uuid4().hex[:16] for name in ("agent", "ask", "tool", "answer")}
+    start = now - 5_000_000_000
+    system = {
+        "role": "system",
+        "parts": [{"type": "text", "content": "You are a support agent. Use the tools to look up orders."}],
+    }
+    user = {"role": "user", "parts": [{"type": "text", "content": "Where is order ord_7719?"}]}
+    lookup = {"type": "tool_call", "id": "call_e2e_1", "name": "lookup_order", "arguments": {"order_id": "ord_7719"}}
+    order = {"order_id": "ord_7719", "status": "shipped"}
+    reply = "Order ord_7719 has shipped."
+
+    def span(key: str, name: str, offset_ms: int, duration_ms: int, attributes: list[dict], parent: str) -> dict:
+        begin = start + offset_ms * 1_000_000
+        return {
+            "traceId": trace_id,
+            "spanId": ids[key],
+            "parentSpanId": parent,
+            "name": name,
+            "kind": 1,  # SPAN_KIND_INTERNAL
+            "startTimeUnixNano": str(begin),
+            "endTimeUnixNano": str(begin + duration_ms * 1_000_000),
+            "attributes": attributes,
+            "status": {"code": 1},
+        }
+
+    def llm(input_tokens: int, output_tokens: int) -> list[dict]:
+        return [
+            _attr("gen_ai.operation.name", "chat"),
+            _attr("gen_ai.provider.name", "openai"),
+            _attr("gen_ai.request.model", "gpt-4o-mini"),
+            _attr("gen_ai.usage.input_tokens", input_tokens),
+            _attr("gen_ai.usage.output_tokens", output_tokens),
+        ]
+
+    spans = [
+        span(
+            "agent",
+            "invoke_agent e2e-agent",
+            0,
+            900,
+            [_attr("gen_ai.operation.name", "invoke_agent"), _attr("gen_ai.agent.name", "e2e-agent")],
+            "",
+        ),
+        span(
+            "ask",
+            "chat gpt-4o-mini",
+            100,
+            200,
+            [
+                *llm(300, 20),
+                _attr("gen_ai.input.messages", json.dumps([system, user])),
+                _attr(
+                    "gen_ai.output.messages",
+                    json.dumps([{"role": "assistant", "parts": [lookup], "finish_reason": "tool_calls"}]),
+                ),
+            ],
+            ids["agent"],
+        ),
+        span(
+            "tool",
+            "execute_tool lookup_order",
+            320,
+            40,
+            [
+                _attr("gen_ai.operation.name", "execute_tool"),
+                _attr("gen_ai.tool.name", "lookup_order"),
+                _attr("gen_ai.tool.call.id", "call_e2e_1"),
+                _attr("gen_ai.tool.call.arguments", json.dumps(lookup["arguments"])),
+                _attr("gen_ai.tool.call.result", json.dumps(order)),
+            ],
+            ids["agent"],
+        ),
+        span(
+            "answer",
+            "chat gpt-4o-mini",
+            400,
+            300,
+            [
+                *llm(400, 30),
+                _attr(
+                    "gen_ai.input.messages",
+                    json.dumps(
+                        [
+                            system,
+                            user,
+                            {"role": "assistant", "parts": [lookup]},
+                            {
+                                "role": "tool",
+                                "parts": [{"type": "tool_call_response", "id": "call_e2e_1", "response": order}],
+                            },
+                        ]
+                    ),
+                ),
+                _attr(
+                    "gen_ai.output.messages",
+                    json.dumps(
+                        [{"role": "assistant", "parts": [{"type": "text", "content": reply}], "finish_reason": "stop"}]
+                    ),
+                ),
+            ],
+            ids["agent"],
+        ),
+    ]
+    payload = {
+        "resourceSpans": [
+            {
+                "resource": {"attributes": [{"key": "service.name", "value": {"stringValue": service_name}}]},
+                "scopeSpans": [{"scope": {"name": "signoz-mcp-e2e"}, "spans": spans}],
+            }
+        ]
+    }
+    resp = requests.post(f"{OTLP_ENDPOINT}/v1/traces", json=payload, timeout=30)
+    resp.raise_for_status()
+    logger.info("seeded AI conversation %s (%d spans) for service %s", trace_id, len(spans), service_name)
+    return trace_id, ids
 
 
 def seed_metrics(

@@ -1,0 +1,24 @@
+{
+  "name": "signoz-mcp-apps",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Views the SigNoz MCP server ships for MCP Apps hosts. Built into internal/mcpapps/assets by `make apps`.",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test \"src/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit",
+    "test:browser": "node browser/chrome.ts && node --test \"browser/*.test.ts\""
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/ext-apps": "2.1.0",
+    "@types/node": "22.20.7",
+    "esbuild": "0.28.2",
+    "playwright-core": "1.65.1",
+    "typescript": "7.0.2",
+    "uplot": "1.6.32"
+  }
+}

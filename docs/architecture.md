@@ -13,7 +13,7 @@ subgraph Startup["Server Initialization"]
     LOG --> OTEL["Init OpenTelemetry<br/>(Tracer, Meter; OTLP export only when configured)"]
     OTEL --> HANDLER["Handler with LRU clientCache"]
     HANDLER --> CHSCHEMA["dashboard.InitClickhouseSchema"]
-    CHSCHEMA --> MCPSRV["NewMCPServer<br/>official MCP Go SDK v1.8.0"]
+    CHSCHEMA --> MCPSRV["NewMCPServer<br/>official MCP Go SDK"]
     MCPSRV --> REGISTER["Register all tool handlers<br/>(Org Overview, Metrics, TopMetrics, MetricUsage, Alerts, Dashboards, Services,<br/>QueryBuilderV5, Logs, Docs, Traces)"]
     REGISTER --> MODE{"TransportMode?"}
 end
@@ -36,6 +36,7 @@ subgraph HTTPPath["HTTP Transport — Multi Tenant"]
     HEALTHCHECK -->|/readyz| READY["200 when docs index is ready<br/>503 while docs index is warming"]
     HEALTHCHECK -->|/.well-known/*<br/>/oauth/*| OAUTHFLOW["OAuth 2.1 Endpoints<br/>(no auth required)"]
     HEALTHCHECK -->|/mcp| AUTH["authMiddleware"]
+    HEALTHCHECK -->|"Cloud /mcp browser GET accepting HTML"| GUIDE["Public setup HTML"]
 
     AUTH --> APIKEY{"Authorization header?"}
     APIKEY -->|Yes + OAuth enabled| TRYDECRYPT["Try decrypt as OAuth token"]
@@ -109,7 +110,7 @@ subgraph GetClient["GetClient — Unified for Both Transports"]
 end
 
 subgraph Cache["Bounded Cache (expirable LRU)"]
-    LRU_C["clientCache<br/>maxSize: 256, TTL: 30min"]
+    LRU_C["clientCache<br/>CLIENT_CACHE_SIZE, CLIENT_CACHE_TTL_MINUTES"]
 end
 
 subgraph APICall["SigNoz API Call"]
@@ -132,7 +133,7 @@ LOOKUP -.->|read/write| LRU_C
 `internal/client` is the only package that calls SigNoz. Every API call except credential
 validation goes through one transport, the `doer` in `internal/client/doer.go`, which stamps the auth and custom headers, retries
 replay-safe requests on transport errors and 429/502/503/504, and buffers each response under a
-64 MiB cap. Requests reach the `doer` in one of two ways:
+size cap (`maxResponseBytes`). Requests reach the `doer` in one of two ways:
 
 - **Generated client** (`internal/apiclient`): built by `make gen` with
   [skaff](https://github.com/SigNoz/skaff) from the operations in `skaff.yml` and the OpenAPI spec of
@@ -149,10 +150,8 @@ replay-safe requests on transport errors and 429/502/503/504, and buffers each r
   `pkg/*/examples.generated.md` files that the `signoz://*/examples` resources embed, rendered
   from the request examples the spec publishes on each operation. `make gen-spec` regenerates
   them without skaff; `make gen-check` fails when any generated file is stale.
-- **Hand-written requests** (`doRequest`): only for routes missing from the spec, today three:
-  the services list (`POST /api/v2/services`), a service's top operations
-  (`POST /api/v2/service/top_operations`), and the service dependency graph
-  (`POST /api/v1/dependency_graph`). It shares `callAPI`'s response path, so it rejects a 2xx
+- **Hand-written requests** (`doRequest`, `doReplaySafePost`): only for routes missing from the
+  spec, allowlisted in `HandWrittenUpstreamRoutes` in `guardrails/policy.go`. It shares `callAPI`'s response path, so it rejects a 2xx
   HTML page too.
   Query parameters the spec omits for a documented route, such as the Alertmanager filters of
   `GET /api/v1/alerts`, are appended to the generated request with a request editor. Credential
@@ -160,7 +159,9 @@ replay-safe requests on transport errors and 429/502/503/504, and buffers each r
   `doer`, because a credential check must not retry.
 
 The hand-written path is legacy, not a route for new tools: `CLAUDE.md` asks for new tools to use
-routes in the spec.
+routes in the spec. `TestGuardrail_HandWrittenUpstreamRoutesAreAllowlisted` flags a direct call to
+the shared hand-written request helpers, or a raw `http.NewRequest*`, in `internal/client` whose
+route is not allowlisted. It does not check the HTTP method, method values, or other packages.
 
 Both paths return the raw response body. Tools pass it through or parse only the fields they need,
 so fields the spec doesn't model still reach clients. Request bodies go through the generated
@@ -180,7 +181,7 @@ attributes in one labels set and a name with no context would read an intrinsic 
 
 ## MCP Runtime and Transports
 
-The runtime is `github.com/modelcontextprotocol/go-sdk` v1.8.0. The same
+The runtime is `github.com/modelcontextprotocol/go-sdk` (version in `go.mod`). The same
 production catalog supports both lifecycle models on HTTP and stdio:
 
 | Protocol era | Lifecycle and request identity |
@@ -193,8 +194,8 @@ production catalog supports both lifecycle models on HTTP and stdio:
 The `/mcp` handler uses the official SDK with `Stateless: true` and
 `JSONResponse: true`. Requests are authenticated and resolve the SigNoz URL on
 every POST. The handler does not issue or require `Mcp-Session-Id`; inbound
-session headers have no effect, so any instance can serve any request without sticky routing. `GET /mcp` and
-`DELETE /mcp` return `405 Method Not Allowed`; the former GET listener and its
+session headers have no effect, so any instance can serve any request without sticky routing.
+Authenticated MCP `GET` and `DELETE` requests return `405 Method Not Allowed`. The former GET listener and its
 heartbeat were intentionally removed because this server sends no
 server-initiated messages.
 
@@ -209,6 +210,13 @@ transport before dispatch. Request cancellation is propagated for modern HTTP
 calls; legacy clients should use MCP cancellation notifications because
 disconnect-only cancellation is not guaranteed by the official transport.
 
+On hosted OAuth deployments, the server renders a static guide at startup when
+the configured issuer matches a regional endpoint in [server.json](../server.json).
+After the origin and size checks, only anonymous `GET /mcp` requests explicitly
+accepting HTML can receive the guide. Credentials, instance or protocol headers,
+JSON and event-stream requests all follow the usual authentication path. The
+guide uses no request or tenant data and cannot invoke tools.
+
 The migration intentionally accepts the official SDK's protocol-owned behavior:
 no advertised logging capability, no discovery-order guarantee, standard
 invalid-params responses for unknown tools/resources/prompts, cache metadata on
@@ -222,9 +230,8 @@ catalog. API credentials, SigNoz URL, and default client source are seeded into
 the process context. SIGTERM/context cancellation is normalized as graceful
 shutdown. An invalid JSON frame terminates that one-client process under the
 official SDK; the server does not carry a custom framing layer solely to retain
-the previous parse-error-and-continue behavior. The SDK bounds inbound frames to
-16 MiB by default and rejects JSON nesting deeper than 1,000 levels. These
-transport rejections terminate the connection before handler dispatch.
+the previous parse-error-and-continue behavior. The SDK's own frame-size and
+JSON-nesting limits terminate the connection before handler dispatch.
 
 ## OAuth 2.1 — Stateless Token Design
 
@@ -272,16 +279,17 @@ A scheduled fallback skips page requests when the sitemap hash matches the curre
 If the hash changes, it conditionally revalidates each unique sitemap URL. A forced refresh
 can still fetch pages on a matching hash. Both paths use the same index rebuild thresholds.
 
-The search index builds in 64-page batches. Its in-memory segments retain their backing
-buffers, so the segment size estimate limits extra capacity to 16 pages.
+The search index builds in bounded batches (`indexBatchSize`). Its in-memory segments retain their
+backing buffers, so the segment size estimate bounds their extra capacity, and
+`TestGuardrail_DocsIndexBuildPeakHeap` holds a refresh inside its memory budget.
 
 ## Resource browser links
 
 SigNoz owns the browser URL in `global.external_url`. Before a resource operation
 that emits links, the request's existing tenant client reads
 `GET /api/v1/global/config` from its API backend. The client caches a valid or
-unconfigured value for 15 minutes and an unavailable or invalid response for
-one minute. Cache scope includes the backend URL, authentication header, and
+unconfigured value longer than an unavailable or invalid response
+(`internal/client/global_config.go`). Cache scope includes the backend URL, authentication header, and
 credential through the existing bounded tenant-client cache.
 
 Only absolute HTTP(S) browser URLs without user information, queries, fragments,
@@ -292,3 +300,155 @@ back to the request's API URL. Failed discovery and response-contract violations
 produce a WARN log and the same fallback. Upstream 401/403 responses propagate
 as coded errors before the resource request, so link discovery cannot fail after
 a dashboard mutation has already committed.
+
+## MCP Apps views
+
+The server implements the [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview)
+extension (`io.modelcontextprotocol/ui`). A host that supports it draws an HTML page in a
+sandboxed iframe beside a tool call. The server's part is three declarations and a resource for
+each view:
+
+- `initialize` and `server/discover` list the extension in `capabilities.extensions`.
+- A tool with a view carries `_meta.ui.resourceUri`, and the flat `_meta["ui/resourceUri"]` that
+  hosts from before the stable specification read.
+- Each view is a `ui://` resource with MIME type `text/html;profile=mcp-app`: the chart view
+  (`ui://signoz/chart-v1.html`), the trace view (`ui://signoz/trace-v1.html`), and the thread
+  view (`ui://signoz/thread-v1.html`). Its listing and its read contents carry `_meta.ui.csp`
+  with no origins. Each uses ChatGPT's
+  [`_meta["openai/widgetDomain"]` alias](https://developers.openai.com/plugins/reference) for
+  `https://signoz.io`. This keeps `ui.domain` unset for [Claude](https://claude.com/docs/connectors/building/mcp-apps/troubleshooting#ui-domain-validation-fails),
+  which validates it against the connector URL and cannot use it on stdio.
+
+Discovery follows what the client behind each request declared, read from
+`capabilities.extensions["io.modelcontextprotocol/ui"].mimeTypes` by `mcpapps.DiscoveryFrom` and
+applied by `appsDiscoveryMiddleware` in `internal/mcp-server/server.go`. A confirmed client (the
+list holds `text/html;profile=mcp-app`) gets `instructions.AppsServerInstructions`, which adds a
+routing line for `signoz_render_chart` and removes nothing. A client that declared
+no support (capabilities without the extension, or a list of strings without the view type) does
+not see
+the three that only draw, `signoz_render_chart`, `signoz_render_trace`, and `signoz_render_thread`, in tools/list
+(`tools.DrawsOnly`): the query tools and `signoz_get_trace_details` return the same data. It
+keeps `signoz_query_dashboard_panel`, because no other tool runs a saved panel. Every other
+client, including one whose request carries no capabilities, sees what it saw before. The
+middleware shapes copies of the SDK's results and leaves tools/call untouched;
+`mcpapps.SupportFrom` still decides the "no chart is shown" note on a result.
+
+| Method | stdio, 2025-11-25 | stdio, 2026-07-28 | stateless HTTP, 2025-11-25 | stateless HTTP, 2026-07-28 |
+| --- | --- | --- | --- | --- |
+| `initialize` | its params | not allowed | its params | not allowed |
+| `server/discover` | the request's `_meta` | the request's `_meta` | not allowed | the request's `_meta` |
+| tools/list | the session's `initialize` | the request's `_meta` | none | the request's `_meta` |
+
+The SDK fills the session's capabilities only when the `initialize` handler runs, so the
+middleware reads `initialize`'s params. A stateless HTTP request before 2026-07-28 runs in a new
+session with no capabilities, so its tools/list lists all tools. Because both results vary with
+the request, `SetCacheable` marks tools/list and `server/discover` `cacheScope: "private"` and
+leaves `ttlMs` at 0. The SDK pages before the middleware filters, and its cursor names the last
+registered tool of a page, so a page left short or empty still continues correctly. Each of the
+three methods records the state as `mcp.client.capability.apps` (`confirmed`, `unsupported`, or
+`unknown`) on its span and on `mcp.method.calls`, and the client-initialized analytics event
+carries it as `clientApps`.
+
+`internal/mcpapps` holds these values and embeds the pages: a chart view, a trace waterfall
+view, and a thread view. Only `signoz_render_chart`, `signoz_query_dashboard_panel`,
+`signoz_render_trace`, and `signoz_render_thread` link a view, because a host mounts a view on every call of a linked tool. `signoz_render_chart`
+(`internal/handler/tools/charts.go`) takes the name of a query tool and that tool's arguments,
+checks that the request is a time series or a scalar, and calls the query tool's own handler from
+behind its schema validation. The result is the query tool's result, so a client without MCP Apps
+loses nothing and the view reads one envelope. The view runs in the user's browser and cannot
+report a result it failed to read, so the tool logs a WARN when a successful result is not the
+envelope of its request type.
+
+Each page is built from `mcp-apps/` by `make apps` into `internal/mcpapps/assets/`, one
+self-contained file with script and styles inlined. It gets the call's arguments and result
+from the host over `postMessage`, calls no server tool, and loads nothing from the network, the
+host's font CSS included. Beyond the handshake and its size reports, a page asks two things of
+the host: the chart view's request to enter or leave full screen, made only when the host lists
+that display mode, and the thread view's request to open the result's `webUrl` (`ui/open-link`),
+made only when the reader presses its button, which it shows only when the host declares
+`openLinks` and the address is absolute `http` or `https`. The page passes the server's address
+unchanged and never builds one. The model that turns a result into what the page draws is plain
+TypeScript tested with `node --test`: the chart's against results captured from SigNoz, the
+trace's against synthetic span list items in the shape SigNoz returns, and the thread's against
+synthetic thread spans in that shape. `make check-apps-browser`
+loads the committed pages into a sandboxed iframe in headless Chrome through the ext-apps
+`AppBridge`, as a host does, and checks what they draw and say, that they fit 360 px, and that
+they make no request. A page says in words what it cannot draw (`mcp-apps/src/shared/fallbacks.ts`
+holds what the pages share): a chart with no canvas, entries it cannot read, a result still missing
+after 20 seconds, highlights the server could not read, and an uncaught error. `tests/e2e/tests/` has
+`test_render_chart.py`, `test_query_dashboard_panel.py`, `test_render_trace.py`, and
+`test_render_thread.py`, which check the fields the views read against the pinned release. For
+these pages, `resources/read` sets `ttlMs` to 86,400,000 so hosts can reuse the HTML for 24
+hours. A release that changes a page ships it under a new `chart-vN.html`, `trace-vN.html`, or
+`thread-vN.html` URI. Tool results have no such cache hint.
+
+`signoz_render_trace` (`internal/handler/tools/trace_render.go`) reads the trace detail routes
+that `signoz_get_trace_details` reads, through the same client functions and helpers
+(`fetchTrace`, `traceListTotal`, `cutLongValues`), so it shares that tool's 40,000-character
+budget, its value cuts, and its errors. It reads the trace's summary first, so an unknown trace
+is `NOT_FOUND` as there; then the first page of the span list in tree order, or with `spanId`
+the span, its ancestors, and its descendants, where SigNoz's span-not-found 404 is the span and a
+`VALIDATION_FAILED` error names `spanId`. Every listed span is compact: the fields the waterfall
+draws and nothing else. The span named by `spanId` keeps those fields whatever happens and fills
+its details into the room left (`fitFocusedSpan`). From the root, when the spans do not all fit,
+it reads SigNoz's highlights of the whole trace once (`error_origins`, `unmarked_failures`, and
+`time_spent`, three spans each, through the route the details overview reads) and returns them
+compact in `highlights`, within the same budget; SigNoz's 401 and 403 there fail the call, and any
+other failure draws the trace without them, with a note and a WARN. The finished result is
+measured and gives up spans, from the end of the tree order, then highlights, until it fits. Each part that can be cut names the `signoz_get_trace_details` call that
+continues it, with a cursor made by that tool's own list plan (`traceListPlan`); the drawing tool
+takes no cursor of its own, because a host draws every call of it (OUT-3 in
+`docs/mcp-best-practices.md`). A result missing a field the view reads is logged as a WARN. The
+view (`mcp-apps/src/trace/model.ts`) draws the spans in SigNoz's tree order and levels;
+`tests/e2e/tests/test_render_trace.py` checks the fields it reads against the pinned release.
+
+`signoz_render_thread` (`internal/handler/tools/thread_render.go`) reads the trace's summary, so
+an unknown trace is `NOT_FOUND`, then the first page of SigNoz's thread route (the trace's spans
+with `gen_ai.request.model`, `gen_ai.tool.name`, or `gen_ai.agent.name`, in time order, each with
+its messages formatted by SigNoz), the route `signoz_get_trace_details` reads for
+`view: "thread"`. It keeps the fields the view reads of each span, the attributes the SigNoz UI
+reads for model, tool, agent, tokens, and cost, and the messages whole, within the same
+40,000-character budget measured on the finished result. A conversation that fits keeps its values
+whole; otherwise values are cut (`cutLongValues`, a large tool payload as its JSON text) at the
+longest of `threadValueLimits` that lets every span of the page fit, and at the shortest the result
+gives up spans from the end. When the spans do not all fit, it asks SigNoz again for
+only the ones kept (`shortThreadCursor`, shared with `signoz_get_trace_details`), so the
+`nextCall` it names, `signoz_get_trace_details` with `view: "thread"`, starts at the first span
+left out. Its `webUrl` is the trace page on its Thread tab (`util.ResourceWebURL` type
+`"thread"`, `/trace/<id>?tab=thread`), counted in the size budget like the other trace links. The
+view (`mcp-apps/src/thread/model.ts`) lays the conversation out by turn, folds the
+conversation an LLM call sends again, and draws each tool call with its result, as a chat with the
+agent's work on a timeline rail; it draws message text as text only and loads no part. When more
+spans follow, a banner above the first turn says the conversation is partial and how to read the
+rest.
+
+`signoz_query_dashboard_panel` (`internal/handler/tools/panels.go`) runs one panel of a saved
+dashboard for any client, and links the chart view so a host with MCP Apps draws it.
+It reads the dashboard, builds the `query_range` request the SigNoz UI sends for that panel, and
+runs it through the handler of `signoz_execute_builder_query`, so the same result bounds, notes,
+and error texts apply. The request follows the panel's kind (request type, table merging, gap
+filling, the bar chart step, the top list limit) as `panelDrawings` records it from the UI's
+panel definitions. Variables go to SigNoz in the request's `variables` field, which SigNoz
+substitutes itself: each takes the caller's value, or else the selection the dashboard opens
+with. SigNoz returns no rows, and no error, for a filter that names a variable the request does
+not carry. So a variable the panel uses and nothing resolves is rejected, and a filter that names
+an undeclared variable adds a note and a WARN log. The result wraps SigNoz's response with the
+panel, its saved display options, and the request, which is what the view needs to title the
+chart, pick the mark, and apply the unit. A list panel's raw rows are cut down to the panel's
+saved columns and the fields that name each record, as the SigNoz UI applies the columns after the
+query (the request asks for whole records), and are bounded with the helpers of
+`signoz_get_trace_details` (`cutLongValues`, its 40,000-character budget, measured on the finished
+result). The result's `pagination` says how many rows came back and the offset of the next ones.
+`tests/e2e/tests/test_query_dashboard_panel.py` checks the request against the pinned release.
+
+Over stateless HTTP a request carries the client's capabilities only on protocol version
+`2026-07-28` and later. A client on an older version declared them in an `initialize` that later
+requests cannot see, so the server cannot tell whether it renders views. The catalog is therefore
+the same for every client. When a request or a session does declare capabilities without the
+extension, the tools that link a view add a note that no chart or waterfall is shown.
+
+No result says that a chart was shown: a declared extension does not prove that the host mounted
+the view. The descriptions of the tools that link a view carry the rule instead. They tell the model to treat the
+chart as shown, unless that note or the user says otherwise, and not to draw the same data with
+another chart tool. Without the rule, a host that ships a chart tool of its own (Claude Desktop)
+drew a second chart from the same result.

@@ -285,7 +285,7 @@ func TestProductionHTTPFailureLogsOmitArgumentAndHeaderSecrets(t *testing.T) {
 			handler := tools.NewHandler(logger, cfg)
 			server := NewMCPServer(logger, handler, cfg, noopanalytics.New(), nil)
 			sdkServer := server.newSDKServer()
-			handler.AddTool(sdkServer, mcpcontract.NewTool("http_failure_probe"), tt.handler)
+			handler.AddTool(sdkServer, mcpcontract.NewTool("http_failure_probe", "Http failure probe"), tt.handler)
 
 			body := protocolRequestJSON(t, 302, "tools/call", map[string]any{
 				"name": "http_failure_probe",
@@ -496,4 +496,94 @@ func TestSecretBearingToolTelemetryScrubsSearchContextAndErrorText(t *testing.T)
 			}
 		})
 	}
+}
+
+// The share of clients in each declared MCP Apps state is measurable from the
+// three methods that state shapes: a span and metric attribute with one of
+// three values, and the clientApps property on the initialize event.
+func TestDiscoveryTelemetryRecordsTheDeclaredAppsState(t *testing.T) {
+	appsHost := map[string]any{"extensions": map[string]any{"io.modelcontextprotocol/ui": map[string]any{"mimeTypes": []any{"text/html;profile=mcp-app"}}}}
+	tests := []struct {
+		name    string
+		method  string
+		request mcp.Request
+		result  mcp.Result
+		want    string // "" means the attribute must be absent
+	}{
+		{"initialize without the extension", "initialize",
+			&mcp.ServerRequest[*mcp.InitializeParams]{Params: &mcp.InitializeParams{ProtocolVersion: "2025-11-25", Capabilities: &mcp.ClientCapabilities{}}},
+			&mcp.InitializeResult{}, "unsupported"},
+		{"server/discover from a host that draws views", "server/discover",
+			&mcp.ServerRequest[*mcp.DiscoverParams]{Params: &mcp.DiscoverParams{Meta: mcp.Meta{
+				mcp.MetaKeyProtocolVersion: modernProtocolVersion, mcp.MetaKeyClientCapabilities: appsHost,
+			}}},
+			&mcp.DiscoverResult{}, "confirmed"},
+		{"tools/list that carries no capabilities", "tools/list",
+			&mcp.ListToolsRequest{Params: &mcp.ListToolsParams{}}, &mcp.ListToolsResult{}, "unknown"},
+		{"tools/call", "tools/call", toolRequest("probe", `{}`), &mcp.CallToolResult{}, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			server, reader, exporter := testServerWithTelemetry(t, logpkg.New("error"))
+			if _, err := callReceiving(t, server, context.Background(), tt.method, tt.request, tt.result, nil); err != nil {
+				t.Fatal(err)
+			}
+			spans := exporter.GetSpans()
+			if len(spans) != 1 {
+				t.Fatalf("span count = %d, want 1", len(spans))
+			}
+			got, ok := spanAttrValue(spans[0].Attributes, otelpkg.MCPClientAppsKey)
+			if tt.want == "" {
+				if ok {
+					t.Fatalf("%s span carries %s = %s; only initialize, server/discover, and tools/list do", tt.method, otelpkg.MCPClientAppsKey, got.AsString())
+				}
+				return
+			}
+			if !ok || got.AsString() != tt.want {
+				t.Fatalf("%s span %s = %q (present=%t), want %q", tt.method, otelpkg.MCPClientAppsKey, got.AsString(), ok, tt.want)
+			}
+			var metrics metricdata.ResourceMetrics
+			if err := reader.Collect(context.Background(), &metrics); err != nil {
+				t.Fatal(err)
+			}
+			methodCalls, found := oteltest.FindInt64SumMetric(metrics, "mcp.method.calls")
+			if !found || len(methodCalls.DataPoints) != 1 {
+				t.Fatalf("method calls = %#v, found=%t", methodCalls.DataPoints, found)
+			}
+			if value, _ := methodCalls.DataPoints[0].Attributes.Value(otelpkg.MCPClientAppsKey); value.AsString() != tt.want {
+				t.Fatalf("mcp.method.calls %s = %q, want %q", otelpkg.MCPClientAppsKey, value.AsString(), tt.want)
+			}
+		})
+	}
+
+	t.Run("initialize analytics event", func(t *testing.T) {
+		identity := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte(`{"status":"success","data":{"id":"sa-1","orgId":"org-1"}}`))
+		}))
+		defer identity.Close()
+		cfg := &config.Config{URL: identity.URL, ClientCacheSize: 1, ClientCacheTTL: time.Minute}
+		spy := &spyAnalytics{enabled: true}
+		server := NewMCPServer(logpkg.New("error"), tools.NewHandler(logpkg.New("error"), cfg), cfg, spy, nil)
+		ctx := util.SetAPIKey(context.Background(), "key")
+		ctx = util.SetAuthHeader(ctx, "SIGNOZ-API-KEY")
+		ctx = util.SetSigNozURL(ctx, identity.URL)
+		request := &mcp.ServerRequest[*mcp.InitializeParams]{Params: &mcp.InitializeParams{
+			ProtocolVersion: "2025-11-25",
+			ClientInfo:      &mcp.Implementation{Name: "apps-host", Version: "1"},
+			Capabilities:    &mcp.ClientCapabilities{Extensions: appsHost["extensions"].(map[string]any)},
+		}}
+		if _, err := callReceiving(t, server, ctx, "initialize", request, &mcp.InitializeResult{ProtocolVersion: "2025-11-25"}, nil); err != nil {
+			t.Fatal(err)
+		}
+		if err := server.WaitForAnalytics(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		_, tracked := spy.snapshot()
+		if len(tracked) != 1 {
+			t.Fatalf("analytics calls = %d, want 1", len(tracked))
+		}
+		if got := tracked[0].attrs["clientApps"]; got != "confirmed" {
+			t.Fatalf("initialize event clientApps = %#v, want %q; attrs: %#v", got, "confirmed", tracked[0].attrs)
+		}
+	})
 }

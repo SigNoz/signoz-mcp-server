@@ -1,0 +1,483 @@
+/*
+ * Trace view styles. The theme and the page chrome are in ../shared/theme.css.
+ *
+ * Each row is a grid of two columns: the span's name, indented by its depth,
+ * and its lane, where the bar sits at its start and spans its duration
+ * against the whole trace. The ruler above uses the same columns.
+ */
+
+.panel-note {
+	margin: 0 0 8px;
+	color: var(--color-text-secondary);
+	font-size: var(--font-text-xs-size);
+	line-height: var(--font-text-xs-line-height);
+}
+
+.panel-note[hidden] {
+	display: none;
+}
+
+.waterfall {
+	--name-width: minmax(0, 42%);
+	margin-top: 4px;
+}
+
+.ruler,
+.row {
+	display: grid;
+	grid-template-columns: var(--name-width) minmax(0, 1fr);
+	align-items: center;
+}
+
+.ruler {
+	height: 22px;
+	border-bottom: var(--border-width-regular) solid var(--color-border-secondary);
+	color: var(--color-text-secondary);
+	font-size: var(--font-text-xs-size);
+	line-height: var(--font-text-xs-line-height);
+}
+
+.ruler-label {
+	padding-left: 4px;
+}
+
+.ruler-lane {
+	position: relative;
+	height: 100%;
+	margin-right: 8px;
+}
+
+.tick {
+	position: absolute;
+	bottom: 2px;
+	padding-left: 3px;
+	border-left: var(--border-width-regular) solid var(--color-border-primary);
+	white-space: nowrap;
+	font-variant-numeric: tabular-nums;
+}
+
+/* A tick near the right edge is labeled on its left, so the label stays in the lane. */
+.tick.end {
+	padding-left: 0;
+	padding-right: 3px;
+	border-left: 0;
+	border-right: var(--border-width-regular) solid var(--color-border-primary);
+	transform: translateX(-100%);
+}
+
+.rows {
+	outline: none;
+}
+
+/* The buttons that move the drawn rows when a trace has more than the waterfall draws at once. */
+.paging {
+	display: flex;
+	gap: 8px;
+	margin: 0 0 8px;
+}
+
+.paging[hidden],
+.paging .control[hidden] {
+	display: none;
+}
+
+.row {
+	min-height: 26px;
+	border-bottom: var(--border-width-regular) solid var(--color-border-secondary);
+	cursor: pointer;
+	outline: none;
+}
+
+.row:hover {
+	background-color: var(--color-background-secondary);
+}
+
+.row:focus-visible {
+	box-shadow: inset 0 0 0 2px var(--color-ring-primary);
+}
+
+.row.selected {
+	background-color: color-mix(in srgb, var(--color-ring-primary) 12%, var(--color-background-primary));
+}
+
+.name {
+	display: flex;
+	align-items: center;
+	gap: 5px;
+	min-width: 0;
+	/* Deep trees keep a readable name: the indent stops at a third of the column. */
+	padding: 3px 6px 3px min(calc(var(--depth) * 12px + 2px), 33%);
+	font-size: var(--font-text-xs-size);
+	line-height: var(--font-text-xs-line-height);
+}
+
+.name.orphan {
+	box-shadow: inset 2px 0 0 var(--color-text-warning);
+}
+
+.toggle {
+	flex: none;
+	width: 12px;
+	color: var(--color-text-secondary);
+	text-align: center;
+}
+
+.labels {
+	display: flex;
+	flex: 1;
+	gap: 5px;
+	min-width: 0;
+}
+
+.service {
+	flex: none;
+	max-width: 45%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	color: var(--color-text-secondary);
+}
+
+.operation {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.badge {
+	flex: none;
+	display: inline-grid;
+	place-items: center;
+	width: 14px;
+	height: 14px;
+	border-radius: 50%;
+	font-size: 10px;
+	font-weight: var(--font-weight-semibold);
+	line-height: 1;
+}
+
+.error-badge {
+	background-color: var(--color-text-danger);
+	color: var(--color-background-primary);
+}
+
+.orphan-badge {
+	border: var(--border-width-regular) solid var(--color-text-warning);
+	color: var(--color-text-warning);
+}
+
+/* Spans below the row that the result does not hold: a count, not a toggle, since the view cannot load them. */
+.unloaded-badge {
+	flex: none;
+	padding: 0 4px;
+	border: var(--border-width-regular) dashed var(--color-text-secondary);
+	border-radius: 7px;
+	color: var(--color-text-secondary);
+	font-size: 10px;
+	line-height: 12px;
+	white-space: nowrap;
+}
+
+.lane {
+	position: relative;
+	height: 26px;
+	margin-right: 8px;
+}
+
+.bar {
+	position: absolute;
+	top: 8px;
+	height: 10px;
+	/* A span too short for a pixel still shows. */
+	min-width: 2px;
+	border-radius: 2px;
+	background-color: var(--key-color, var(--series-rest));
+}
+
+.row.error .bar {
+	background-color: var(--color-text-danger);
+	box-shadow: 0 0 0 1px var(--color-background-primary), 0 0 0 2px var(--color-text-danger);
+}
+
+/*
+ * Inside a bar that spans most of the lane, the duration sits on a chip of the
+ * surface color at the bar's middle: at its end the chip hid where the bar ends.
+ */
+.duration.inside {
+	padding: 0 4px;
+	border-radius: 2px;
+	background-color: var(--color-background-primary);
+	color: var(--color-text-primary);
+	transform: translateX(-50%);
+}
+
+.duration {
+	position: absolute;
+	top: 5px;
+	color: var(--color-text-secondary);
+	font-size: 11px;
+	line-height: 16px;
+	white-space: nowrap;
+	font-variant-numeric: tabular-nums;
+}
+
+.key {
+	display: inline-block;
+	flex: none;
+	width: 8px;
+	height: 8px;
+	border-radius: 2px;
+	background-color: var(--key-color, var(--series-rest));
+}
+
+.details {
+	margin-top: 16px;
+	padding-top: 12px;
+	border-top: var(--border-width-regular) solid var(--color-border-secondary);
+	overflow-wrap: anywhere;
+}
+
+.details-title {
+	margin: 0 0 8px;
+	font-size: var(--font-heading-sm-size);
+	line-height: var(--font-heading-sm-line-height);
+	font-weight: var(--font-weight-semibold);
+}
+
+.details-heading {
+	margin: 12px 0 4px;
+	font-size: var(--font-text-xs-size);
+	line-height: var(--font-text-xs-line-height);
+	font-weight: var(--font-weight-semibold);
+}
+
+.fields {
+	display: grid;
+	grid-template-columns: max-content minmax(0, 1fr);
+	gap: 2px 12px;
+	margin: 0;
+	font-size: var(--font-text-xs-size);
+	line-height: var(--font-text-xs-line-height);
+}
+
+.fields dt {
+	color: var(--color-text-secondary);
+}
+
+.fields dd {
+	margin: 0;
+}
+
+.pairs {
+	width: 100%;
+	border-collapse: collapse;
+	table-layout: fixed;
+	font-size: var(--font-text-xs-size);
+	line-height: var(--font-text-xs-line-height);
+}
+
+.pairs th,
+.pairs td {
+	padding: 2px 6px 2px 0;
+	border-bottom: var(--border-width-regular) solid var(--color-border-secondary);
+	text-align: left;
+	vertical-align: top;
+	overflow-wrap: anywhere;
+}
+
+.pairs th {
+	width: 40%;
+	color: var(--color-text-secondary);
+	font-weight: var(--font-weight-normal);
+	font-family: var(--font-mono), ui-monospace, monospace;
+}
+
+.events {
+	margin: 0;
+	padding-left: 16px;
+	font-size: var(--font-text-xs-size);
+	line-height: var(--font-text-xs-line-height);
+}
+
+.events li + li {
+	margin-top: 4px;
+}
+
+.event-name {
+	font-weight: var(--font-weight-medium);
+}
+
+.event-time,
+.event-attributes {
+	display: block;
+	color: var(--color-text-secondary);
+}
+
+/* Narrow frames give the bars more of the row. */
+@media (max-width: 420px) {
+	.waterfall {
+		--name-width: minmax(0, 50%);
+	}
+
+	/* The service goes over the span's name, so each keeps the full width. */
+	.labels {
+		flex-direction: column;
+		gap: 0;
+	}
+
+	.service {
+		max-width: none;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		font-size: 11px;
+		line-height: 14px;
+	}
+
+	.row,
+	.lane {
+		min-height: 34px;
+		height: auto;
+	}
+
+	.lane {
+		align-self: stretch;
+	}
+
+	.bar {
+		top: calc(50% - 5px);
+	}
+
+	.duration {
+		top: calc(50% - 8px);
+	}
+}
+
+/*
+ * SigNoz's highlights of the whole trace, above the tree on the same ruler:
+ * one button per span, with why it is highlighted. Not part of the tree, so
+ * the tree's keys, paging, and counts do not see them.
+ */
+.highlights {
+	border-bottom: 2px solid var(--color-border-primary);
+}
+
+.highlights-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 2px 8px;
+	padding: 6px 4px 4px;
+	font-size: var(--font-text-xs-size);
+	line-height: var(--font-text-xs-line-height);
+}
+
+.highlights-title {
+	margin: 0;
+	font-size: inherit;
+	line-height: inherit;
+	font-weight: var(--font-weight-semibold);
+}
+
+.highlights-counts {
+	color: var(--color-text-secondary);
+}
+
+.highlights-list {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.highlight {
+	display: grid;
+	grid-template-columns: var(--name-width) minmax(0, 1fr);
+	align-items: stretch;
+	width: 100%;
+	min-height: 26px;
+	padding: 0;
+	border: 0;
+	border-top: var(--border-width-regular) solid var(--color-border-secondary);
+	background-color: transparent;
+	color: inherit;
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+	outline: none;
+}
+
+.highlight:hover {
+	background-color: var(--color-background-secondary);
+}
+
+.highlight:focus-visible {
+	box-shadow: inset 0 0 0 2px var(--color-ring-primary);
+}
+
+.highlight.selected {
+	background-color: color-mix(in srgb, var(--color-ring-primary) 12%, var(--color-background-primary));
+}
+
+.highlight-name {
+	display: grid;
+	gap: 2px;
+	min-width: 0;
+	padding: 4px 6px;
+	font-size: var(--font-text-xs-size);
+	line-height: var(--font-text-xs-line-height);
+}
+
+.highlight-line {
+	display: flex;
+	align-items: center;
+	gap: 5px;
+	min-width: 0;
+}
+
+.reasons {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 3px;
+}
+
+.reason {
+	max-width: 100%;
+	padding: 0 5px;
+	border: var(--border-width-regular) solid var(--color-border-primary);
+	border-radius: 7px;
+	color: var(--color-text-secondary);
+	font-size: 10px;
+	line-height: 14px;
+	overflow-wrap: anywhere;
+}
+
+.reason.errorOrigins {
+	border-color: var(--color-text-danger);
+	color: var(--color-text-danger);
+}
+
+.span-id {
+	color: var(--color-text-secondary);
+	font-family: var(--font-mono), ui-monospace, monospace;
+	font-size: 10px;
+	line-height: 14px;
+	overflow-wrap: anywhere;
+}
+
+.highlight .lane {
+	height: auto;
+}
+
+.highlight .bar {
+	top: calc(50% - 5px);
+}
+
+.highlight .duration {
+	top: calc(50% - 8px);
+}
+
+.highlight.error .bar {
+	background-color: var(--color-text-danger);
+	box-shadow: 0 0 0 1px var(--color-background-primary), 0 0 0 2px var(--color-text-danger);
+}

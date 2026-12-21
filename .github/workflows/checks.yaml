@@ -34,6 +34,28 @@ jobs:
       - name: Check formatting
         run: make check-fmt
 
+  apps:
+    name: apps
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout pull request
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: mcp-apps/package-lock.json
+
+      - name: Check MCP Apps views
+        run: make check-apps
+
+      # Drives the runner image's Google Chrome (CHROME_BIN, else /usr/bin/google-chrome); the tests download no browser.
+      - name: Draw MCP Apps views in Chrome
+        run: make check-apps-browser
+
   repo-docs:
     name: repo-docs
     runs-on: ubuntu-latest

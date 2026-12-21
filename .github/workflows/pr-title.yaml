@@ -1,0 +1,31 @@
+name: pr-title
+
+on:
+  pull_request:
+    branches:
+      - main
+    # edited: a corrected title must rerun the check; a rerun of an old event keeps the old title.
+    types:
+      - opened
+      - edited
+      - synchronize
+      - reopened
+
+permissions: {}
+
+jobs:
+  # Squash merges use the PR title as the commit subject, and the release workflows
+  # group CHANGELOG.md entries by its type and list `!` titles under breaking changes.
+  pr-title:
+    name: pr-title
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check conventional commit title
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          pattern='^((feat|fix|chore|refactor|test|docs|ci|perf|build|revert)(\([a-z0-9._/,-]+\))?!?: [^ ].*|Revert ".+")$'
+          if ! grep -Eq "$pattern" <<<"$TITLE"; then
+            echo "::error::PR title must be a conventional commit, e.g. 'fix(alerts): keep labels on update' or 'feat!: rename filter'. Got: $TITLE"
+            exit 1
+          fi

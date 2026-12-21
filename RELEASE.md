@@ -18,3 +18,11 @@
    - [binarybuildci](.github/workflows/binarybuildci.yaml) builds the linux and darwin binaries with GoReleaser and attaches their `tar.gz` archives and a checksums file to the release.
 5. Review and merge the chart PR on SigNoz/charts.
 6. The [post-release](.github/workflows/post-release.yaml) workflow runs on the published release. If `manifest.json`, `server.json` or `CHANGELOG.md` on `main` do not match the tag, it opens a `chore: post-release v<version>` PR to fix them; otherwise it does nothing.
+
+## Docs corpus
+
+The pre-release workflow also rebuilds the embedded docs corpus and adds it to its PR when the docs tests pass. If the refresh fails, the workflow logs a warning and keeps the committed corpus. Post-release attempts the same refresh when it reconciles a skipped version bump, so the next release picks it up.
+
+## Publishing to the MCP Registry by hand
+
+If re-running dockerbuildci on the tag does not publish, check out the tagged commit and, as a SigNoz GitHub org member, run `mcp-publisher login github`, then `mcp-publisher publish`. This publishes the committed `server.json`.

@@ -9,7 +9,14 @@ All read-only against seeded traces (the Go test read staging's).
 import json
 
 from fixtures.mcpclient import MCPClient, assert_tool_ok, text_blocks
-from fixtures.results import aggregate_columns_and_row_count, first_text_block, note_blocks, query_range_rows
+from fixtures.results import (
+    aggregate_columns_and_row_count,
+    first_block_json,
+    first_text_block,
+    note_blocks,
+    query_range_rows,
+    result_code,
+)
 from fixtures.telemetry import seed_service_calls, seed_traces, wait_for
 
 # SigNoz adds these to every explicit search_traces field list.
@@ -101,13 +108,9 @@ def test_trace_deep_links_shortcut_filters_and_group_by(mcp_client: MCPClient, t
     assert "service.name" in columns, f"aggregate_traces groupBy columns missing service.name; columns: {columns}"
 
     details = assert_tool_ok(
-        mcp_client.call_tool(
-            "signoz_get_trace_details",
-            {"searchContext": f"trace {trace_id}", "traceId": trace_id, "timeRange": "1h", "includeSpans": True},
-        )
+        mcp_client.call_tool("signoz_get_trace_details", {"searchContext": f"trace {trace_id}", "traceId": trace_id})
     )
-    body = first_text_block(details)
-    assert '"webUrl"' in body and "/trace/" in body, "get_trace_details response missing trace webUrl"
+    assert "/trace/" in first_block_json(details).get("webUrl", ""), "get_trace_details response missing trace webUrl"
 
 
 def test_search_traces_complete_rows_and_select_fields(mcp_client: MCPClient, test_id: str, telemetry: None) -> None:
@@ -209,31 +212,65 @@ def test_shortcut_filters_narrow_an_or_filter(mcp_client: MCPClient, test_id: st
 
 
 def test_trace_details_finds_a_trace_by_id_alone(mcp_client: MCPClient, test_id: str, telemetry: None) -> None:
-    """Pins the contract the get_trace_details description teaches: no time window, complete span records, and no spans for an unknown ID."""
-    trace_id = seed_traces(f"mcp-e2e-{test_id}", count=1)[0]
+    """Pins the contract the get_trace_details description teaches: no time window, traceId alone returns the
+    overview, a list span has only service.name unless selected, spanId returns the span whole, and an unknown
+    trace is NOT_FOUND."""
+    service = f"mcp-e2e-{test_id}"
+    trace_id = seed_traces(service, with_child=True)[0]
 
-    def spans() -> list[dict]:
-        result = mcp_client.call_tool(
-            "signoz_get_trace_details", {"searchContext": f"trace {trace_id}", "traceId": trace_id}
+    def call(arguments: dict) -> dict:
+        return mcp_client.call_tool(
+            "signoz_get_trace_details", {"searchContext": f"trace {trace_id}", "traceId": trace_id, **arguments}
         )
-        if result.get("isError", False):
-            return []
-        return query_range_rows(first_text_block(result))
 
-    rows = wait_for(spans, f"trace {trace_id} found by ID")
-    assert {r.get("trace_id") for r in rows} == {trace_id}, f"the trace lookup returned other traces: {rows}"
-    # Each span is its complete record: the seeding sets e2e.marker as a span
-    # attribute and service.name as a resource attribute.
-    span = rows[0]
-    assert span.get("attributes", {}).get("e2e.marker") == f"mcp-e2e-{test_id}", f"span attributes missing: {span}"
-    assert span.get("resource", {}).get("service.name") == f"mcp-e2e-{test_id}", f"span resource missing: {span}"
+    def overview() -> dict:
+        result = call({})
+        return {} if result.get("isError", False) else first_block_json(result)
 
-    unknown = assert_tool_ok(
-        mcp_client.call_tool(
-            "signoz_get_trace_details", {"searchContext": "trace that never existed", "traceId": "0" * 32}
-        )
+    trace = wait_for(overview, f"trace {trace_id} found by ID")
+    summary = trace["summary"]
+    assert summary.get("totalSpansCount") == 2, f"the overview counts other spans: {summary}"
+    assert summary.get("rootServiceName") == service, f"the overview names another root service: {summary}"
+
+    listed = first_block_json(assert_tool_ok(call({"scope": "all"})))
+    # The 250 ms root includes a 100 ms child in the same service.
+    assert {s["serviceName"]: s["ownTimeNano"] for s in trace["services"]} == {service: 250_000_000}
+    assert [item["treeStats"]["ownTimeNano"] for item in listed["items"]] == [150_000_000, 100_000_000]
+    spans = [item["span"] for item in listed["items"]]
+    assert [s.get("trace_id") for s in spans] == [trace_id, trace_id], f"the span list returned other spans: {spans}"
+    assert spans[0].get("resource", {}).get("service.name") == service, f"list span missing service.name: {spans[0]}"
+    assert not spans[0].get("attributes"), f"an unselected list span carried attributes: {spans[0]}"
+    assert listed["pagination"]["hasMore"] is False, listed["pagination"]
+
+    misspelled = "e2e.markre"
+    warned = first_block_json(assert_tool_ok(call({"scope": "all", "selectFields": [misspelled]})))
+    assert any(isinstance(w, str) and misspelled in w and w in warned["notes"] for w in warned["warnings"]), warned
+
+    children = first_block_json(assert_tool_ok(call({"spanId": spans[0]["span_id"], "scope": "children"})))
+    found = first_block_json(assert_tool_ok(call({"filter": "search('e2e-operation-child')"})))
+    for result in (children, found):
+        assert [item["span"]["span_id"] for item in result["items"]] == [spans[1]["span_id"]], result
+    missing = first_block_json(assert_tool_ok(call({"filter": "search('no-such-operation')"})))
+    assert missing["items"] == [] and missing["total"] == 0, missing
+    failures = first_block_json(assert_tool_ok(call({"view": "error_origins"})))
+    assert failures["errorOrigins"]["items"][0]["span"]["span_id"] == spans[0]["span_id"], failures
+
+    # Opened by spanId, the span is its complete record: the seeding sets
+    # e2e.marker as a span attribute and service.name as a resource attribute.
+    detail = first_block_json(assert_tool_ok(call({"spanId": spans[0]["span_id"], "includeOverview": True})))
+    assert detail["traceOverview"]["summary"]["rootServiceName"] == service, detail
+    span = detail["span"]
+    assert span.get("attributes", {}).get("e2e.marker") == service, f"span attributes missing: {span}"
+    assert span.get("resource", {}).get("service.name") == service, f"span resource missing: {span}"
+
+    selected = first_block_json(assert_tool_ok(call({"spanId": span["span_id"], "selectFields": ["e2e.marker"]})))
+    assert selected["span"]["attributes"] == {"e2e.marker": service}, selected
+
+    unknown = mcp_client.call_tool(
+        "signoz_get_trace_details", {"searchContext": "trace that never existed", "traceId": "0" * 32}
     )
-    assert not query_range_rows(first_text_block(unknown)), "an unknown trace ID returned spans"
+    assert unknown.get("isError", False), f"an unknown trace ID returned a result: {first_text_block(unknown)[:400]}"
+    assert result_code(unknown) == "NOT_FOUND"
 
 
 def test_is_root_selects_root_spans(mcp_client: MCPClient, test_id: str, telemetry: None) -> None:
@@ -252,6 +289,8 @@ def test_is_root_selects_root_spans(mcp_client: MCPClient, test_id: str, telemet
 
     # Wait until the child spans are visible, so the isRoot search below can fail.
     wait_for(lambda: len(search({})) == 4, f"root and child spans for {service} visible")
+    children = search({"filter": "search('e2e-operation-child')"})
+    assert [r.get("name") for r in children] == ["e2e-operation-child"] * 2, children
     rows = search({"filter": "isRoot = true"})
     assert sorted(r.get("name") for r in rows) == ["e2e-operation", "e2e-operation"], (
         f"isRoot = true must return only the two roots: {rows}"
@@ -295,7 +334,10 @@ def test_entry_spans_count_each_request_once(mcp_client: MCPClient, test_id: str
 
     assert count(caller, ENTRY_SPANS) == calls, "the caller's root span is its entry span"
     assert count(caller, "kind_string = 'Server'") == 2 * calls, "server spans count each request twice"
+    assert count(caller, "isRoot = true") == calls, "each trace starts at the caller"
+    assert count(caller, "isEntryPoint = true") == 0, "the caller's root and nested work must stay out of this count"
     assert count(callee, "isRoot = true") == 0, "a span under a remote parent is an entry point, not a root"
+    assert count(callee, "isEntryPoint = true") == calls, "each call enters the callee under a remote parent"
 
     # The all-span count's note names the filter whose count above is the request count.
     args = {"searchContext": "request count", "service": caller, "aggregations": "count()", "timeRange": "1h"}

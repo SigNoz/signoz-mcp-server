@@ -28,4 +28,9 @@ func (h *Handler) RegisterAllToolHandlers(s *mcp.Server) {
 	h.RegisterAIPricingHandlers(s)
 	h.RegisterAIAttributeMappingHandlers(s)
 	h.RegisterFeedbackHandlers(s)
+	// Last: it runs queries through the tools registered above.
+	h.RegisterChartHandlers(s)
+	h.RegisterPanelHandlers(s)
+	h.RegisterTraceViewHandlers(s)
+	h.RegisterThreadViewHandlers(s)
 }

@@ -218,7 +218,7 @@ type orgOverviewIncompleteGroup struct {
 func (h *Handler) RegisterOrgOverviewHandlers(s *mcp.Server) {
 	h.logger.Debug("Registering organization overview handlers")
 
-	tool := mcp.NewTool("signoz_get_org_overview",
+	tool := mcp.NewTool("signoz_get_org_overview", "Get an organization overview",
 		mcp.WithOutputSchema[orgOverviewOutput](),
 		withReadOnlyToolAnnotations(),
 		mcp.WithDescription("Get the current status and overall posture of the SigNoz deployment in one call. Returns typed telemetry, infrastructure, dashboard, alert, integration, access, license, and configuration summaries, the org's feature flags, plus sourceStats with every reported stats field. Use dedicated list and query tools for exact inventories or time-windowed data. Missing fields are unreported, not zero; metadata.incompleteGroups provides recovery guidance for partial projections."),

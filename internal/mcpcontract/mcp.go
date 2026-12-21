@@ -139,10 +139,11 @@ func AdaptPromptHandler(next PromptHandlerFunc) official.PromptHandler {
 	}
 }
 
-func NewTool(name string, opts ...ToolOption) Tool {
+func NewTool(name, title string, opts ...ToolOption) Tool {
 	trueValue := true
 	t := Tool{
-		Name: name,
+		Name:  name,
+		Title: title,
 		InputSchema: map[string]any{
 			"type": "object", "properties": map[string]any{}, "required": []string{},
 		},
@@ -159,6 +160,12 @@ func NewTool(name string, opts ...ToolOption) Tool {
 
 func WithDescription(description string) ToolOption {
 	return func(t *Tool) { t.Description = description }
+}
+
+// WithMeta sets the tool definition's _meta, which clients read for
+// extension data such as the MCP Apps view a tool's result is drawn in.
+func WithMeta(meta map[string]any) ToolOption {
+	return func(t *Tool) { t.Meta = official.Meta(meta) }
 }
 
 func WithInputSchema[T any]() ToolOption {
@@ -360,6 +367,11 @@ func NewResource(uri, name string, opts ...ResourceOption) Resource {
 }
 func WithResourceDescription(v string) ResourceOption { return func(r *Resource) { r.Description = v } }
 func WithMIMEType(v string) ResourceOption            { return func(r *Resource) { r.MIMEType = v } }
+
+// WithResourceMeta sets the resource's _meta in resources/list.
+func WithResourceMeta(meta map[string]any) ResourceOption {
+	return func(r *Resource) { r.Meta = official.Meta(meta) }
+}
 func WithResourceSize(v int64) ResourceOption {
 	return func(r *Resource) {
 		if v >= 0 {

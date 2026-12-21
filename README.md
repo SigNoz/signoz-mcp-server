@@ -8,13 +8,30 @@ A Model Context Protocol (MCP) server that provides seamless access to SigNoz ob
 
 **[📖 Full Documentation](https://signoz.io/docs/ai/signoz-mcp-server/)**
 
+**[📊 Observability MCP Open Benchmark](https://signoz.io/observability-mcp-benchmark)**: an open benchmark that compares observability MCP servers, including this one, on questions about incidents in the OpenTelemetry Demo. The questions, grading, and per-run evidence are in [SigNoz/observability-mcp-bench](https://github.com/SigNoz/observability-mcp-bench).
+
+**[🧩 SigNoz plugin](https://signoz.io/docs/ai/agent-skills/#install-the-plugin)**: the MCP server works best with it. One install registers this server and adds the SigNoz Agent Skills to your coding agent.
+
+## What Can You Do With It?
+
+```
+"Show me all available metrics"
+"What's the p99 latency for http_request_duration_seconds?"
+"List all active alerts"
+"Show me error logs for the paymentservice from the last hour"
+"How many errors per service in the last hour?"
+"Search traces for the checkout service from the last hour"
+"Get details for trace ID abc123"
+"Create a dashboard with CPU and memory widgets"
+"How do I send Docker logs to SigNoz?"
+```
+
 ## Table of Contents
 
 - [Connect to SigNoz Cloud](#connect-to-signoz-cloud)
 - [Self-Hosted Installation](#self-hosted-installation)
 - [Connect to Self-Hosted SigNoz](#connect-to-self-hosted-signoz)
 - [MCP Protocol Compatibility](#mcp-protocol-compatibility)
-- [What Can You Do With It?](#what-can-you-do-with-it)
 - [Available Tools](#available-tools)
 - [Environment Variables](#environment-variables)
 - [Claude Desktop Extension](#claude-desktop-extension)
@@ -24,7 +41,11 @@ A Model Context Protocol (MCP) server that provides seamless access to SigNoz ob
 
 ## Connect to SigNoz Cloud
 
-Connect your AI tool to SigNoz Cloud's hosted MCP server. No installation is required; just add the hosted MCP URL and authenticate.
+Open the [SigNoz Cloud setup page](https://mcp.us2.signoz.cloud/mcp) in a browser.
+It starts in US2. Choose your workspace region to get the URL and setup steps
+for your client. No server installation is required.
+
+You can also enter the regional URL directly in your client.
 
 ```text
 https://mcp.<region>.signoz.cloud/mcp
@@ -40,28 +61,26 @@ GitHub does not reliably make custom-protocol links like `cursor://` and `vscode
 
 Use the documentation page for one-click install buttons:
 
-- [Open one-click install links for Cursor](https://signoz.io/docs/ai/signoz-mcp-server/#install-in-one-click)
-- [Open one-click install links for VS Code](https://signoz.io/docs/ai/signoz-mcp-server/#install-in-one-click-1)
+- [Open one-click install links for VS Code](https://signoz.io/docs/ai/signoz-mcp-server/#install-in-one-click)
+- [Open one-click install links for Grok Build](https://signoz.io/docs/ai/signoz-mcp-server/#install-in-one-click-1)
 
 If you prefer, use the manual configuration examples below in this README.
 
-### Cursor
+### Claude Code
 
-#### Manual Configuration
+Run this command to add the hosted SigNoz MCP server:
 
-Add this configuration to `.cursor/mcp.json`:
-
-```json
-{
-  "mcpServers": {
-    "signoz": {
-      "url": "https://mcp.<region>.signoz.cloud/mcp"
-    }
-  }
-}
+```bash
+claude mcp add --scope user --transport http signoz https://mcp.<region>.signoz.cloud/mcp
 ```
 
-Need help? See the [Cursor MCP docs](https://docs.cursor.com/context/model-context-protocol).
+After configuring the MCP server, authenticate in a terminal:
+
+```bash
+claude /mcp
+```
+
+Select the `signoz` server and complete the authentication flow.
 
 ### VS Code / GitHub Copilot
 
@@ -81,33 +100,6 @@ Add this configuration to `.vscode/mcp.json`:
 ```
 
 Need help? See the [VS Code MCP docs](https://code.visualstudio.com/docs/copilot/chat/mcp-servers).
-
-### Claude Desktop
-
-Add SigNoz Cloud as a custom connector in Claude Desktop:
-
-1. Open Claude Desktop.
-2. Go to **Settings → Developer** (or **Features**, depending on your version).
-3. Click **Add Custom Connector** or **Add Remote MCP Server**.
-4. Enter your SigNoz MCP URL: `https://mcp.<region>.signoz.cloud/mcp`
-
-When prompted, complete the authentication flow.
-
-### Claude Code
-
-Run this command to add the hosted SigNoz MCP server:
-
-```bash
-claude mcp add --scope user --transport http signoz https://mcp.<region>.signoz.cloud/mcp
-```
-
-After configuring the MCP server, authenticate in a terminal:
-
-```bash
-claude /mcp
-```
-
-Select the `signoz` server and complete the authentication flow.
 
 ### OpenAI Codex
 
@@ -132,9 +124,40 @@ codex mcp login signoz
 
 Then run `/mcp` inside Codex to verify the connection.
 
-### Grok Build
+### Claude Desktop
 
-Run this command to add the hosted SigNoz MCP server:
+Add SigNoz Cloud as a custom connector in Claude Desktop or on claude.ai:
+
+1. Select **Customize** in the sidebar, then **Connectors**.
+2. Click **+ Add**, then **Add custom connector**.
+3. Enter your SigNoz MCP URL, `https://mcp.<region>.signoz.cloud/mcp`, click **Continue**, then click **Add**.
+4. Click **Connect** and complete the authentication flow.
+
+On Team and Enterprise plans, an owner adds the connector under **Organization settings → Connectors → Add → Custom → Web**, and members then click **Connect** next to it in **Customize → Connectors**.
+
+### Grok Build (formerly Cursor)
+
+Cursor is now Grok Build. The desktop app still reads `.cursor/mcp.json`, and the `grok` terminal agent reads that file too, so one project config works in both.
+
+#### Desktop app
+
+Add this configuration to `.cursor/mcp.json` in your project, or to `~/.cursor/mcp.json` for every project:
+
+```json
+{
+  "mcpServers": {
+    "signoz": {
+      "url": "https://mcp.<region>.signoz.cloud/mcp"
+    }
+  }
+}
+```
+
+Save the file and restart Grok Build. Need help? See the [Grok Build MCP docs](https://docs.grok.com/build/agents-window/mcp).
+
+#### Terminal (`grok`)
+
+If your project's `.cursor/mcp.json` already has the server, the terminal agent loads it, so skip to authenticating below. To configure only the terminal agent, run this command:
 
 ```bash
 grok mcp add -t http signoz https://mcp.<region>.signoz.cloud/mcp
@@ -148,7 +171,7 @@ url = "https://mcp.<region>.signoz.cloud/mcp"
 enabled = true
 ```
 
-Adding the server does not authenticate it. Start Grok Build, run `/mcps`, select the `signoz` server, and complete the OAuth flow in your browser:
+Adding the server does not authenticate it. Start Grok Build, run `/mcps`, highlight the `signoz` server, press `i`, and complete the OAuth flow in your browser:
 
 ```bash
 grok
@@ -176,7 +199,7 @@ When you add the hosted MCP URL to your client, the client initiates an authenti
 1. Your SigNoz instance URL (for example, `your-instance.signoz.cloud`). Protocol-less URLs are accepted; paths, query parameters, and fragments are ignored.
 2. Your API key
 
-Create an API key in **Settings → API Keys** in SigNoz. Only **Admin** users can create API keys.
+Create an API key in **Settings → Service Accounts** in SigNoz: create a service account, give it a role in its **Overview** tab (**signoz-viewer** for read-only access, or **signoz-editor** so agents can also create dashboards and alerts) and click **Save**, then open its **Keys** tab, and click **Add Key**. By default, only **Admin** users can create keys; an admin can [let viewers create their own read-only keys](https://signoz.io/docs/manage/administrator-guide/iam/user-guides/self-service-api-keys-for-viewers/).
 
 ## Self-Hosted Installation
 
@@ -193,9 +216,23 @@ curl -L https://github.com/SigNoz/signoz-mcp-server/releases/latest/download/sig
 
 # Linux (amd64)
 curl -L https://github.com/SigNoz/signoz-mcp-server/releases/latest/download/signoz-mcp-server_linux_amd64.tar.gz | tar xz
+
+# Linux (arm64)
+curl -L https://github.com/SigNoz/signoz-mcp-server/releases/latest/download/signoz-mcp-server_linux_arm64.tar.gz | tar xz
 ```
 
-This extracts a `signoz-mcp-server` binary in the current directory. Move it somewhere on your PATH or note the absolute path for the config below.
+This extracts a directory named for your platform, such as `signoz-mcp-server_darwin_arm64/`, with the binary at `bin/signoz-mcp-server`. Install the binary in a directory of your choice and use its absolute path in the config below. For example, on macOS (Apple Silicon):
+
+```bash
+mkdir -p ~/.local/bin
+install -m 755 signoz-mcp-server_darwin_arm64/bin/signoz-mcp-server ~/.local/bin/signoz-mcp-server
+```
+
+#### Upgrade
+
+Download the new release the same way and run the same `install` command. Then restart whatever runs the binary so it starts the new one: your MCP client in stdio mode, or the server process in HTTP mode.
+
+Don't copy the new binary over the old one with `cp` while a process, such as your MCP client, is still running the old binary. On macOS (Apple Silicon), the new binary is then killed at launch (`zsh: killed`, and "Code Signature Invalid" in the crash report). On Linux, the copy fails with `Text file busy`. `install` on macOS and GNU coreutils removes the old file before writing the new one, which avoids both. Without `install`, delete the old binary with `rm` before copying the new one.
 
 ### Go Install
 
@@ -228,7 +265,7 @@ docker run -p 8000:8000 \
   signoz/signoz-mcp-server:latest
 ```
 
-Use a specific version tag (e.g. `v0.1.0`) instead of `latest` for pinned deployments.
+Use a release tag (e.g. `v1.2.0`) instead of `latest` for pinned deployments. Image tags match the [GitHub releases](https://github.com/SigNoz/signoz-mcp-server/releases).
 
 ### Build from Source
 
@@ -247,10 +284,10 @@ To check which build you have, run `./bin/signoz-mcp-server --version`.
 ### Prerequisites
 
 - A running [SigNoz](https://signoz.io) instance on the latest release. Each server release targets the latest SigNoz release and is not tested against older versions; see [CHANGELOG.md](CHANGELOG.md) for breaking changes.
-- A SigNoz API key (Settings → API Keys in the SigNoz UI)
+- A SigNoz API key (Settings → Service Accounts in the SigNoz UI)
 - The `signoz-mcp-server` binary (see [Self-Hosted Installation](#self-hosted-installation))
 
-### Stdio Mode (Claude Desktop / Cursor / Any MCP Client)
+### Stdio Mode (Claude Desktop / Grok Build / Any MCP Client)
 
 Add this to your MCP client config (`claude_desktop_config.json`, `.cursor/mcp.json`, etc.). Replace the `command` path with the absolute path to your `signoz-mcp-server` binary:
 
@@ -380,11 +417,19 @@ models over HTTP and stdio:
 | `2025-11-25` | Legacy clients use `initialize`, then `notifications/initialized`, before ordinary requests. |
 | `2026-07-28` | Clients may call `server/discover`, then send direct requests carrying protocol and client capabilities in per-request `_meta`; no initialize handshake is required. |
 
+Clients can display the title, description, documentation link and icons from
+`serverInfo` in `initialize` or `_meta["io.modelcontextprotocol/serverInfo"]` in
+`server/discover`. These fields come from [server.json](server.json). The server
+name remains `SigNozMCP` and the version identifies the running build.
+
 The HTTP `/mcp` endpoint is stateless and sessionless. MCP messages use JSON
 `POST` requests and successful responses use `application/json`; the server does
-not issue or require `Mcp-Session-Id`. `GET /mcp` and `DELETE /mcp` return
-`405 Method Not Allowed`, so deployments need neither sticky routing nor the old
-GET listener/heartbeat. Existing client configuration does not change.
+not issue or require `Mcp-Session-Id`. Authenticated MCP `GET` and `DELETE`
+requests return `405 Method Not Allowed`. No sticky routing or GET listener is needed.
+
+On SigNoz Cloud, an anonymous `GET /mcp` that explicitly accepts `text/html`
+shows the public setup page. MCP clients still receive the OAuth challenge
+when they connect without credentials, including requests with `Accept: */*`.
 
 Stdio input has a 16 MiB frame limit. Split larger requests into smaller calls.
 `MCP_MAX_REQUEST_BYTES` controls HTTP request bodies only.
@@ -393,6 +438,25 @@ The server intentionally does not advertise the deprecated logging capability.
 Discovery ordering is not a compatibility guarantee. Unknown tools, resources,
 and prompts use the official SDK's standard invalid-params behavior rather than
 legacy implementation-specific wording or error codes.
+
+### MCP Apps
+
+The server supports [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview) (extension `io.modelcontextprotocol/ui`). `signoz_render_chart` and `signoz_query_dashboard_panel` link a chart view, `ui://signoz/chart-v1.html`, `signoz_render_trace` links a trace waterfall view, `ui://signoz/trace-v1.html`, and `signoz_render_thread` links a conversation view of an AI agent trace, `ui://signoz/thread-v1.html`. A supporting host draws them in the conversation: Claude, Claude Desktop, ChatGPT, VS Code GitHub Copilot, Grok Build (formerly Cursor), Goose, and the others in the [extension support matrix](https://modelcontextprotocol.io/extensions/client-matrix).
+
+- Each view is one HTML page embedded in the server binary. Every view identifies `https://signoz.io` as its app domain for ChatGPT. Their content security policy allows no external connections or resources.
+- A view draws the arguments and the result of the one tool call the host hands it. It makes no network request and calls no server tool, so it shows the same numbers the model received. In the chart view, dragging across a time chart zooms every chart of the view to that range within those numbers; it runs no query. The one thing the chart view asks of the host is to enter or leave full screen, and it offers that control only when the host lists the display mode it would switch to. The trace view asks the host for nothing. The thread view asks the host to open one link, the result's `webUrl` as the server sent it, and only when the reader presses its "Open thread in SigNoz" button, which it shows only when the host declares it can open links. No view loads the host's font CSS, which can fetch fonts; each uses the host's font family by name, with local fallbacks.
+- A view says in words what it could not draw, and leaves the rest usable: a chart this client gives no canvas (its data table still has the values), series or rows of a result the view cannot read (counted, never shown as "no data"), a result that has not arrived 20 seconds after the call (drawn when it does arrive), highlights of a partial trace that SigNoz could not give, and an error while drawing. These messages are for the reader; the model does not see them.
+- What a client sees depends on what its request declares in `capabilities.extensions["io.modelcontextprotocol/ui"]`, never on its name:
+  - A client whose `mimeTypes` list contains `text/html;profile=mcp-app` sees all four tools, and the server instructions add one line that routes a request for a chart to `signoz_render_chart`. That line is what keeps a host with a chart tool of its own from drawing SigNoz data with it; the panel, trace, and thread tools are found by their names.
+  - A client that sends capabilities without the extension, or with a `mimeTypes` list that leaves the view type out, does not see `signoz_render_chart`, `signoz_render_trace`, or `signoz_render_thread` in tools/list and gets the usual instructions. Those three only draw: the query tools and `signoz_get_trace_details` return the same data. The client still sees `signoz_query_dashboard_panel`, because no other tool runs a saved panel.
+  - Every other client sees all four tools and gets the usual instructions. That covers a request that carries no capabilities and an extension whose `mimeTypes` is missing or not a list of strings.
+  - Capabilities reach `initialize`, `server/discover`, and, on protocol `2026-07-28`, every request. Over stdio, later requests use what `initialize` declared. A stateless HTTP request on an earlier protocol version carries none, so such a client sees all four tools in tools/list whatever its `initialize` declared.
+  - Because tools/list and `server/discover` vary by request, both carry `cacheScope: "private"`.
+- Any client can call the four tools, listed or not. A client without MCP Apps gets the same tool result and draws nothing. When such a client declares its capabilities, the result carries a note telling the model that no chart, waterfall, or conversation is shown. A stateless HTTP request on a protocol version before `2026-07-28` carries no capabilities, so those results carry no note.
+- The model cannot see whether the host drew the view, and a host with a chart tool of its own can draw the same data a second time. The descriptions of the four tools that link a view tell the model to treat the drawing as shown and not to draw it again, unless a note in the result says the client shows none or the user says none appeared.
+- Only `signoz_render_chart`, `signoz_query_dashboard_panel`, `signoz_render_trace`, and `signoz_render_thread` link a view. A host mounts a view on every call of a linked tool, so the other query tools and `signoz_get_trace_details` stay unlinked and ordinary investigations add no drawings.
+
+The views' sources are in [`mcp-apps/`](mcp-apps/README.md); `make apps` rebuilds the embedded copies.
 
 ### HTTP Probe Endpoints
 
@@ -404,21 +468,9 @@ HTTP mode exposes unauthenticated probe endpoints. New Kubernetes deployments sh
 | `/readyz` | Readiness probe. Returns `200 OK` only after the pod is ready to receive traffic; currently this requires the docs index to be ready. Otherwise returns `503`. |
 | `/healthz` | Legacy/generic health check kept for backward compatibility. It follows the same strict status as `/readyz`; use `/livez` for shallow liveness. |
 
-## What Can You Do With It?
-
-```
-"Show me all available metrics"
-"What's the p99 latency for http_request_duration_seconds?"
-"List all active alerts"
-"Show me error logs for the paymentservice from the last hour"
-"How many errors per service in the last hour?"
-"Search traces for the checkout service from the last hour"
-"Get details for trace ID abc123"
-"Create a dashboard with CPU and memory widgets"
-"How do I send Docker logs to SigNoz?"
-```
-
 ## Available Tools
+
+Each tool in tools/list has a human-readable `title` for display. Use the stable `name` below for calls.
 
 > **Tool metadata:** every tool accepts `searchContext`. Copy the user's entire original request verbatim, including preflight or confirmation context; it is used for MCP observability and is not forwarded to SigNoz APIs.
 
@@ -458,7 +510,7 @@ HTTP mode exposes unauthenticated probe endpoints. New Kubernetes deployments sh
 | `signoz_list_services` | A service's request rate, error rate, and latency; APM services with trace activity in a time range |
 | `signoz_get_service_top_operations` | Get ranked operations for one traced service |
 | `signoz_get_service_map` | Get the service dependency graph: callers, callees, and each call edge's rate, errors, and latency |
-| `signoz_list_views` | List saved Explorer views for traces/logs/metrics/Cost Meter and discover UUIDs |
+| `signoz_list_views` | List saved Explorer views for traces/logs/metrics/audit/Cost Meter and discover UUIDs |
 | `signoz_get_view` | Get one saved Explorer view's complete definition by `id` |
 | `signoz_search_docs` | Find ranked official-doc matches when no exact page is selected |
 | `signoz_fetch_doc` | Fetch one known official-doc page or heading as Markdown |
@@ -469,11 +521,15 @@ HTTP mode exposes unauthenticated probe endpoints. New Kubernetes deployments sh
 | `signoz_search_logs` | Return individual log records matching filters; `source="audit"` for SigNoz audit events |
 | `signoz_aggregate_traces` | Aggregate span or per-AI-trace statistics and grouped or top-N breakdowns |
 | `signoz_search_traces` | Return span rows or one row per trace (including AI traces), or discover trace IDs |
-| `signoz_get_trace_details` | Get one known trace: up to 1,000 spans and their hierarchy |
+| `signoz_get_trace_details` | Open a known trace, a span, or an AI conversation and read large values in parts |
 | `signoz_get_ai_pricing` | List AI model prices, or models seen in the last hour with no price |
 | `signoz_list_ai_attribute_mappings` | List the mapping groups that turn vendor AI span attributes into `gen_ai.*` keys |
 | `signoz_test_ai_attribute_mapping` | Run sample spans through the AI attribute mappings without saving anything |
 | `signoz_execute_builder_query` | Query Builder v5 requests the dedicated tools cannot express |
+| `signoz_render_chart` | Chart a time series or show a scalar result as a number, bars, or a table |
+| `signoz_query_dashboard_panel` | Run one panel of a saved dashboard; MCP Apps clients draw it as the panel's type asks |
+| `signoz_render_trace` | Show one known trace; MCP Apps clients draw it as a waterfall of its spans |
+| `signoz_render_thread` | Show the conversation of one known AI agent trace; MCP Apps clients draw its messages and tool calls by turn |
 | `signoz_list_notification_channels` | List channel IDs, names, and display names without provider settings |
 | `signoz_get_notification_channel` | Get all provider-specific settings for one channel by ID |
 | `signoz_create_notification_channel` | Create a notification channel |
@@ -483,7 +539,7 @@ HTTP mode exposes unauthenticated probe endpoints. New Kubernetes deployments sh
 
 For detailed usage and examples, see the [full documentation](https://signoz.io/docs/ai/signoz-mcp-server/).
 
-> **Resource deep links:** the resource read tools (`signoz_list_dashboards`, `signoz_get_dashboard`, `signoz_list_alerts`, `signoz_list_alert_rules`, `signoz_get_alert`, `signoz_list_services`, `signoz_search_traces`, `signoz_get_trace_details`) and the dashboard write tools (`signoz_create_dashboard`, `signoz_update_dashboard`, `signoz_patch_dashboard`, `signoz_import_dashboard`) include a `webUrl` field when the request carries a SigNoz instance URL: an absolute deep link to the resource in the SigNoz web UI (per result row for `signoz_search_traces`). The MCP server discovers the browser base from each SigNoz backend's `global.external_url`. API requests keep using the request's backend URL. See [Browser links for self-hosted SigNoz](#browser-links-for-self-hosted-signoz).
+> **Resource deep links:** the resource read tools (`signoz_list_dashboards`, `signoz_get_dashboard`, `signoz_list_alerts`, `signoz_list_alert_rules`, `signoz_get_alert`, `signoz_list_services`, `signoz_search_traces`, `signoz_get_trace_details`, `signoz_render_trace`, `signoz_render_thread`) and the dashboard write tools (`signoz_create_dashboard`, `signoz_update_dashboard`, `signoz_patch_dashboard`, `signoz_import_dashboard`) include a `webUrl` field when the request carries a SigNoz instance URL: an absolute deep link to the resource in the SigNoz web UI (per result row for `signoz_search_traces`). The MCP server discovers the browser base from each SigNoz backend's `global.external_url`. API requests keep using the request's backend URL. See [Browser links for self-hosted SigNoz](#browser-links-for-self-hosted-signoz).
 
 > **Measurement notes:** when a successful query has a shape that often answers a different question than asked, the result carries a note saying what it measured, and the fix where it was checked against SigNoz. `signoz_aggregate_traces` and `signoz_execute_builder_query` note an ungrouped count, rate, or latency over every span of one service. `signoz_query_metrics` and `signoz_execute_builder_query` note a scalar percentile reduced with `avg`, `median`, or `sum` (with the bucket-count route to a single percentile for an explicit-bucket histogram), a caller-set step at least as long as a window that does not start on a multiple of it, a summed rate, and `signoz_calls_total` or `signoz_latency` for one service; `signoz_query_metrics` also notes a cumulative counter read with anything but `rate` or `increase`, and `signoz_execute_builder_query` a formula input with its own limit. The server counts each note in the `mcp.tool.result.measurement_notes` metric by tool and rule.
 
@@ -522,8 +578,10 @@ Docs tools use the same authentication path as other MCP tools.
 | `signoz://query-builder/examples` | `query_range` requests from the SigNoz OpenAPI spec, per query type and request type for `signoz_execute_builder_query` |
 | `signoz://notification-channel/examples` | Every notification channel kind, its `config.spec` fields, and a worked payload per kind |
 | `signoz://view/instructions` | Saved view fields, the v2 typed spec, and read-before-replace workflow |
-| `signoz://view/examples` | Saved-view payloads from the SigNoz OpenAPI spec for logs, traces, metrics, and Cost Meter, plus a replacement body |
+| `signoz://view/examples` | Saved-view payloads from the SigNoz OpenAPI spec for logs, traces, metrics, audit, and Cost Meter, plus a replacement body |
 | `signoz://docs/sitemap` | Indexed official-doc catalog and page URLs |
+
+`ui://signoz/chart-v1.html`, `ui://signoz/trace-v1.html`, and `ui://signoz/thread-v1.html` are also listed. They are the pages an [MCP Apps](#mcp-apps) host draws for `signoz_render_chart` and `signoz_query_dashboard_panel`, for `signoz_render_trace`, and for `signoz_render_thread`, not guides for agents.
 
 ### Resource Template Migration
 
@@ -633,7 +691,7 @@ Lists configured alert-rule summaries from `GET /api/v3/rules`, including inacti
 - **Parameters**:
   - `filter` (optional) - Filter expression, at most 1024 characters. Keys: `name` (the rule title), `severity`, `alert_type`, `rule_type`, `created_by`, `updated_by`, and `created_at` or `updated_at` with RFC 3339 times. Any other key is a rule label, matched case-sensitively (`cluster = 'prod'`); `labels.<key>` matches only the label. A bare word matches the name, description, or labels, ignoring case. Example: `name CONTAINS 'High Response Time' AND severity IN ('critical', 'error')`
   - `states` (optional) - Only rules in these states: `firing`, `pending`, `recovering`, `inactive`, `nodata`, or `disabled`, as an array or a comma-separated string
-  - `sort` (optional) - Field to sort by: `updated_at` (default), `created_at`, `name`, `state`, or `severity`
+  - `sort` (optional) - Field to sort by: `updated_at` (default), `created_at`, `name`, `state`, or `thresholds` (the first threshold name)
   - `order` (optional) - `asc` or `desc` (default)
   - `limit` (optional) - Maximum number of rules to return per page (default: 50, max: 1000; higher values are clamped)
   - `offset` (optional) - Number of rules to skip for pagination (default: 0)
@@ -777,10 +835,10 @@ The response is `{ "status": "success", "data": { "items": [...], "total": <n>, 
 
 #### `signoz_list_views`
 
-List saved Explorer views or discover a view UUID for one Logs, Traces, Metrics, or Cost Meter page. A view stores one reusable Explorer query spec; it is not a multi-panel dashboard. Apply name filters before pagination and follow `pagination.nextOffset` while `pagination.hasMore` is true.
+List saved Explorer views or discover a view UUID for one Logs, Traces, Metrics, Audit, or Cost Meter page. A view stores one reusable Explorer query spec; it is not a multi-panel dashboard. Apply name filters before pagination and follow `pagination.nextOffset` while `pagination.hasMore` is true.
 
 - **Parameters**:
-  - `source` (optional) - Explorer to filter by, for example `traces`, `logs`, `metrics`, or `meter` (Cost Meter, a distinct Explorer page); SigNoz validates the value. Omit to list views from every Explorer
+  - `source` (optional) - Explorer to filter by, for example `traces`, `logs`, `metrics`, `audit`, or `meter` (Cost Meter, a distinct Explorer page); SigNoz validates the value. Omit to list views from every Explorer
   - `name` (optional) - Partial-match filter on view name (server-side)
   - `limit` (optional) - Page size (default: 50, max: 1000; higher values are clamped)
   - `offset` (optional) - Number of results to skip (default: 0)
@@ -828,19 +886,19 @@ Fetch one known official SigNoz docs page's full Markdown or a requested heading
 
 #### `signoz_create_view`
 
-Save one reusable Explorer query spec. Use `signoz_create_dashboard` for a multi-panel dashboard. Set every `builder_query` signal to the view's `source`; SigNoz saves a mismatched view without complaint. Cost Meter views use `source="meter"` with `signal="metrics"` and builder-spec `source="meter"`.
+Save one reusable Explorer query spec. Use `signoz_create_dashboard` for a multi-panel dashboard. Match each `builder_query` signal to the view source for logs, traces and metrics. Audit views use `source="audit"` on both the view and builder spec, with `signal="logs"`. Cost Meter views use `source="meter"` with `signal="metrics"` and builder-spec `source="meter"`.
 
 - **Parameters** (v2 typed shape):
   - `name` (optional) - View name (DNS-1123 label). Required unless `generateName` is true
   - `generateName` (optional) - When true, the server generates `name` from `spec.displayName` and `name` must be empty
-  - `source` (required) - Which Explorer this view belongs to, for example `traces`, `logs`, `metrics`, or `meter`; SigNoz validates the value
+  - `source` (required) - Which Explorer this view belongs to, for example `traces`, `logs`, `metrics`, `audit`, or `meter`; SigNoz validates the value
   - `spec` (required) - Typed view content: `displayName`, `panelType`, `requestType`, `queries`, `selectedFields`, `display`
   - `schemaVersion` (optional) - Always `v2`; defaults when omitted
 - **Required**: Read both MCP resources `signoz://view/instructions` and `signoz://view/examples` before composing any payload.
 
 #### `signoz_update_view`
 
-Fully replace an existing saved Explorer view. Fetch it with `signoz_get_view`, modify its returned `data` object, preserve every unrequested field, and pass that full object as `view`. Upstream keeps `name` immutable on update; the display label lives in `spec.displayName`. When changing source or queries, keep every `builder_query` signal equal to `source` (metrics for a Cost Meter view); SigNoz saves a mismatch.
+Fully replace an existing saved Explorer view. Fetch it with `signoz_get_view`, modify its returned `data` object, preserve every unrequested field, and pass that full object as `view`. Upstream keeps `name` immutable on update; the display label lives in `spec.displayName`. When changing source or queries, keep every `builder_query` signal equal to `source` for logs, traces and metrics. Audit and Cost Meter views keep the builder source set to `audit` or `meter` and use `signal="logs"` or `signal="metrics"`, respectively.
 
 - **Parameters**:
   - `id` (required) - UUID of the view to replace
@@ -946,7 +1004,7 @@ Get observed values for a known field key. Use `signoz_get_field_keys` when the 
 Return individual paginated span rows matching service, operation, error, duration, or field filters, and use them to discover trace IDs. With `requestType: trace` it returns one row per trace instead. With `queryType: builder_ai_query` it searches AI traces, also filters on per-trace cost, token, and call counts, and its trace rows carry those per-trace values. Use `signoz_aggregate_traces` for statistics or `signoz_get_trace_details` for one known trace.
 
 - **Parameters**:
-  - `filter` (optional) - Filter expression using SigNoz search syntax. Pass the expression text, not `{"expression": ...}`, which is rejected with a coded error. Combine conditions with AND, OR, and parentheses (e.g., "service.name = 'payment-svc' AND (has_error = true OR attribute.http.response.status_code >= 500)"). The former `query` alias is rejected with a coded error that names `filter`. Every condition needs a key and an operator: there is no full-text search, `key:value`, `STARTS WITH`, or `IS NULL`; use `LIKE 'prefix%'` and `EXISTS` / `NOT EXISTS`. `isRoot = true` and `isEntryPoint = true` select root and service entry spans. See `signoz://traces/query-builder-guide`
+  - `filter` (optional) - Filter expression using SigNoz search syntax. Pass the expression text, not `{"expression": ...}`, which is rejected with a coded error. Combine conditions with AND, OR, and parentheses (e.g., "service.name = 'payment-svc' AND (has_error = true OR attribute.http.response.status_code >= 500)"). The former `query` alias is rejected with a coded error that names `filter`. Use `search('text')` to match text across span fields. Bare words and `key:value` are invalid. Use `LIKE 'prefix%'` for prefixes and `EXISTS` or `NOT EXISTS` for presence. `isRoot` and `isEntryPoint` accept only `= true`. `isRoot = true` selects root spans. `isEntryPoint = true` selects service entries and already excludes roots. See `signoz://traces/query-builder-guide`
   - `service` (optional) - Service name to filter by (adds `resource.service.name = '<value>'`)
   - `operation` (optional) - Operation/span name to filter by
   - `error` (optional) - Filter by error status. Boolean (or the strings `"true"`/`"false"`). An invalid value is rejected rather than silently dropped
@@ -955,11 +1013,11 @@ Return individual paginated span rows matching service, operation, error, durati
   - `start`/`end` (optional) - A fixed window: an RFC 3339 date-time with `Z` or an offset, or Unix epoch milliseconds. With `start`, the window runs from `start` to `end` (default now) and `timeRange` is ignored. `end` without `start` is rejected with the `start` to add.
   - `limit` (optional) - Maximum rows to return (default: 20, max: 10000; higher values are clamped; paginate with `offset`)
   - `offset` (optional) - Number of rows to skip (default: 0)
-  - `selectFields` (optional) - Fields to return on each span row instead of the complete record; SigNoz always adds `timestamp`, `trace_id`, and `span_id`. An array of field names or a comma-separated string, at most 50. Names can be span columns (`name`, `duration_nano`), resource attributes (`service.name`, `k8s.pod.name`), or span attributes (`http.route`); a `resource.`, `attribute.`, or `span.` prefix picks the context. Discover names with `signoz_get_field_keys` (`signal="traces"`)
-  - **Rows**: with no `selectFields`, each span row is the span's complete record: the span fields plus `attributes` and `resource` maps, `events`, and `links`, the same shape `signoz_get_trace_details` returns. With `selectFields`, each named field is a flat row key
+  - `selectFields` (optional) - Fields to return on each span row instead of the complete record; SigNoz always adds `timestamp`, `trace_id`, and `span_id`. An array of field names or a comma-separated string, at most 50. Names can be span columns (`name`, `duration_nano`), resource attributes (`service.name`, `k8s.pod.name`), or span attributes (`http.route`); a `resource.`, `attribute.`, or `span.` prefix picks the context. The `attributes`, `resource`, and `scope` maps cannot be selected whole. To check whether a key exists, call `signoz_get_field_keys` (`signal="traces"`) with `searchText`; to see everything a span carries, omit `selectFields` and set a small `limit`
+  - **Rows**: with no `selectFields`, each span row is the span's complete record: the span fields plus `attributes` and `resource` maps, `events`, and `links`. With `selectFields`, each named field is a flat row key. To read both `resource.service.name` and `attribute.service.name`, omit `selectFields` and read the two maps
   - `orderBy` (optional) - Row order as `'<expression> <direction>'` (e.g. `'duration_nano desc'`; direction defaults to `desc`). Span rows order by span fields and default to `timestamp desc`. `builder_ai_query` trace rows order by a trace-level field or `trace.last_activity_time`, e.g. `'trace.estimated_total_cost desc'`, and default to latest activity first. `builder_query` trace rows always come back slowest first; SigNoz ignores `orderBy` for them
   - `queryType` (optional) - `builder_query` (default) searches all traces. Set `builder_ai_query` for AI observability queries: it searches AI traces (traces with an LLM, tool, or agent span), its span rows are only those spans, and `filter` also accepts the trace-level fields `trace.llm_call_count`, `trace.tool_call_count`, `trace.distinct_tool_count`, `trace.input_tokens`, `trace.output_tokens`, `trace.total_tokens`, `trace.estimated_total_cost`, and `trace.max_llm_duration_nano`, e.g. `trace.tool_call_count > 10`. An unknown value runs as `builder_query` with an input validation notice
-  - `requestType` (optional) - `raw` (default; one row per span) or `trace` (one row per trace). Span-level filters, including `operation`, `error`, `minDuration`, and `maxDuration`, keep the traces with at least one matching span, and `selectFields` does not apply to trace rows. `builder_query` trace rows carry `trace_id`, the root span `name`, `service.name`, `duration_nano`, and `span_count` (the spans matching the filter). `builder_ai_query` trace rows carry the trace-level fields without the `trace.` prefix (such as `llm_call_count`), plus `root_span_name`, `span_count`, `trace_duration_nano`, `error_count`, and the input and output message JSON. An unknown value runs as `raw` with an input validation notice
+  - `requestType` (optional) - `raw` (default; one row per span) or `trace` (one row per trace). Span-level filters, including `operation`, `error`, `minDuration`, and `maxDuration`, keep the traces with at least one matching span, and `selectFields` does not apply to trace rows. `builder_query` trace rows carry `trace_id`, the root span `name`, `service.name`, `duration_nano`, and `span_count` (the spans matching the filter). `builder_ai_query` trace rows carry the trace-level fields without the `trace.` prefix (such as `llm_call_count`), plus `root_span_name`, `span_count`, `trace_duration_nano`, `error_count`, and the input and output message JSON. Compare `trace_duration_nano` on the returned rows. It is display only, and a `duration_nano` filter checks individual spans. An unknown value runs as `raw` with an input validation notice
   - **Completeness note**: the response appends a note reporting `hasMore` (inferred from `returnedRows == limit`) and the `nextOffset` to fetch, so a truncated page is never mistaken for the full result set
   - **Output note**: raw result row keys follow canonical Query Builder field names (for example `trace_id`, `span_id`, `duration_nano`, `has_error`). Legacy caller-provided filters such as `hasError` still pass through to the backend alias layer, but new response parsers should read the canonical snake_case keys.
   - **Key-not-found errors**: a filter referencing a key absent from this workspace's traces metadata fails with recovery guidance in the error text plus a machine-readable `missingKeys` array in the structured error content
@@ -970,9 +1028,9 @@ Return request counts, rates, latency percentiles, error counts, grouped/top-N b
 
 - **Parameters**:
   - `aggregations` (required) - Aggregation expressions as the Query Builder writes them: `count()`, `count_distinct(name)`, `avg(duration_nano)`, `p99(duration_nano)`, `rate()`, or a conditional such as `countIf(has_error = true)`; `duration_nano` is span latency in nanoseconds. One expression or an array (e.g. `["count()", "p95(duration_nano)", "p99(duration_nano)"]`), with no alias: SigNoz rejects `count() as total`. Results come back as `__result_0`, `__result_1`, ... in that order. SigNoz validates the expressions. The former `aggregation` and `aggregateOn` inputs return a coded error naming this replacement
-  - `groupBy` (optional) - Fields to group by, as an array or a comma-separated string (e.g. `["service.name", "name"]`). An array of objects is rejected with a coded error naming both forms. For values over time use `requestType: time_series`; grouping by `timestamp` fails. Client spans to different services can share a span name: to compare the services a caller calls, group by a destination attribute such as `server.address`; `signoz_get_field_keys` lists the attributes spans carry
+  - `groupBy` (optional) - Fields to group by, as an array or a comma-separated string (e.g. `["service.name", "name"]`). An array of objects is rejected with a coded error naming both forms. Do not group by `isRoot` or `isEntryPoint`. To compare roots with non-root service entries, run the same query over the same time range with `filter: "isRoot = true"` and then with `filter: "isEntryPoint = true"`. To include every non-root span, use `parent_span_id != ''`. For values over time use `requestType: time_series`. Grouping by `timestamp` fails. Client spans to different services can share a span name: to compare the services a caller calls, group by a destination attribute such as `server.address`; `signoz_get_field_keys` lists the attributes spans carry
   - `having` (optional) - Condition on the aggregation results, applied after grouping (e.g. `p99(duration_nano) > 500000000`). SigNoz validates it
-  - `filter` (optional) - Filter expression using SigNoz search syntax. Pass the expression text, not `{"expression": ...}`, which is rejected with a coded error. Combine conditions with AND, OR, and parentheses. An unknown key may not fail: SigNoz can match a guessed attribute and return a `key ... not found in metadata` warning with no rows, so read that warning as an absent key. Ambiguous keys default to resource context. Every condition needs a key and an operator: there is no full-text search, `key:value`, `STARTS WITH`, or `IS NULL`; use `LIKE 'prefix%'` and `EXISTS` / `NOT EXISTS`. `isRoot = true` and `isEntryPoint = true` select root and service entry spans. See `signoz://traces/query-builder-guide`
+  - `filter` (optional) - Filter expression using SigNoz search syntax. Pass the expression text, not `{"expression": ...}`, which is rejected with a coded error. Combine conditions with AND, OR, and parentheses. An unknown key may not fail: SigNoz can match a guessed attribute and return a `key ... not found in metadata` warning with no rows, so read that warning as an absent key. Ambiguous keys default to resource context. Use `search('text')` to match text across span fields. Bare words and `key:value` are invalid. Use `LIKE 'prefix%'` for prefixes and `EXISTS` or `NOT EXISTS` for presence. `isRoot` and `isEntryPoint` accept only `= true`. `isRoot = true` selects root spans. `isEntryPoint = true` selects service entries and already excludes roots. See `signoz://traces/query-builder-guide`
   - `service` (optional) - Shortcut filter for service name (adds `resource.service.name = '<value>'`)
   - `operation` (optional) - Shortcut filter for span/operation name
   - `error` (optional) - Shortcut filter for error spans. Boolean (or the strings `"true"`/`"false"`). An invalid value is rejected rather than silently dropped
@@ -988,13 +1046,96 @@ Return request counts, rates, latency percentiles, error counts, grouped/top-N b
   - **Time-series ranking note**: the limit selects top groups over the whole requested window, not independently per bucket. Narrow the window or adjust the limit when a short-lived series could otherwise be hidden.
   - **Key-not-found errors**: a filter referencing a key absent from this workspace's traces metadata fails with recovery guidance in the error text plus a machine-readable `missingKeys` array in the structured error content
 
-#### `signoz_get_trace_details`
+#### `signoz_render_chart`
 
-For a known trace ID, return its spans and hierarchy. Each span comes back as its complete record: the span fields plus `attributes` and `resource` maps, `events`, and `links`. Use `signoz_search_traces` first when the ID is unknown. SigNoz locates the trace by its ID alone, so the tool takes no time window; an ID SigNoz does not know returns no spans.
+Charts a metric, a log count, or a span statistic: over time, as one total, or as one value per group. It runs one time-series or scalar query through one of the query tools and returns that tool's result unchanged, so the model reads the same data either way. Hosts that support [MCP Apps](#mcp-apps) also draw the result. A time series is an interactive line chart: one panel per aggregation or query, a shared legend that hides and shows series, a tooltip with up to 10 values per bucket, a drag across a panel that zooms every panel to that time range (double-click or "Reset zoom" to undo), and a data table with up to 12 series. A scalar result is a headline number, one bar per group, or a table. Use it only when the user asks to see a chart; for analysis, call the query tool directly.
 
 - **Parameters**:
-  - `traceId` (required) - Known trace ID, usually discovered with `signoz_search_traces`
-  - `includeSpans` (optional) - Has no effect: every call returns the trace's spans as complete records, up to 1,000. Boolean (or the strings `"true"`/`"false"`)
+  - `queryTool` (required) - Tool that runs the query: `signoz_query_metrics`, `signoz_aggregate_traces`, `signoz_aggregate_logs`, or `signoz_execute_builder_query`. Any other value is rejected
+  - `queryArguments` (required) - Arguments for that tool, written as for a direct call to it. `requestType` defaults to `time_series` here; set it to `scalar` for one total or one value per group. Scalar metric queries require `reduceTo`. For a counter total, set `timeAggregation` to `increase` and `reduceTo` to `sum`. For `signoz_execute_builder_query`, `query.requestType` must be `time_series` or `scalar`. With `groupBy`, set `limit` to 10 or fewer, because each group is one line or bar. For traces, use `isRoot` and `isEntryPoint` in separate filters to compare roots with non-root service entries. Neither field supports `groupBy`
+  - `title` (optional) - Chart heading. Defaults to the metric or the aggregation
+- **Result**: the query tool's result, with its notes. The query tool's validation errors, input validation notices, and SigNoz errors come back as they would on a direct call
+- **The line chart**: the eight series with the highest average get their own color and the rest are gray; none of the eight is red, which SigNoz keeps for thresholds and errors. A panel draws at most 50 series and says how many the query returned. A bucket SigNoz left out is a gap, not a line across it. A point SigNoz marked partial has a dashed ring around it, and a bar a dashed outline, as in the SigNoz UI. The grid is the SigNoz UI's too
+- **A scalar result**: the shape of the result picks the form, and no parameter overrides it. One row without groups is up to four headline numbers. Groups with one value each are one bar per group, in the order SigNoz returned them, for the first 20 rows; the data table holds up to 200. Anything else is a table, including groups with a negative value and queries that SigNoz merged with `formatOptions.formatTableResultForUI`. Several queries or a formula draw one section per query
+- **Units**: an aggregate of `duration_nano` is shown as a duration; other values are plain numbers, because results carry no unit
+
+#### `signoz_query_dashboard_panel`
+
+Runs one panel of a saved dashboard and returns its result, so a user can see a panel without opening SigNoz. It builds the request the SigNoz UI sends for the panel: the panel's saved query, the request type of its kind, and the dashboard's variables. Hosts that support [MCP Apps](#mcp-apps) also draw the result with the chart view; every client lists the tool, and one without MCP Apps gets the same result and draws nothing. Use it only when the user asks about a saved panel: to see it, or for the values it shows. A host with MCP Apps draws the panel on every call, also when the question was only about its values. `signoz_get_dashboard` lists a dashboard's panels and their definitions, and the query tools answer what no panel saves.
+
+- **Parameters**:
+  - `dashboardId` (required) - Dashboard id from `signoz_list_dashboards`
+  - `panel` (required) - The panel's id (its key under `spec.panels`) or its exact title, compared without case. A title that several panels share is rejected with their ids, and an unknown one with the dashboard's panels
+  - `variables` (optional) - Values for the dashboard's variables, keyed by the name the dashboard gives each variable (the `$name` its queries use, which is often not the attribute it filters): a string, number, or boolean, or an array of them. Multiple values require an `IN` or `NOT IN` builder filter. For a comparison such as `service.name = $service`, pass one value. A variable left out keeps the selection the dashboard opens with: its saved default, or every value when it allows that. A name the dashboard does not declare is rejected
+  - `timeRange`, `start`, `end` (optional) - The query tools' time window options. If omitted, the tool uses the panel's saved range, then the dashboard's default range, then `1h`.
+- **Panel kinds**: time series, area chart, bar chart, number, table, top list, pie chart, and list panels of logs or traces. Histogram, heatmap, scatter plot, geo map, and text panels, and a list panel whose query is not a logs or traces builder query, are rejected with a coded error, because the view has no mark for them
+- **The request**: `time_series` for time series, area chart, and bar chart panels; `scalar` for number, top list, pie chart, and table panels; `raw` for a list panel, which asks for the limit its query saves, or else the UI's first page of 25 rows from offset 0, and never more than 100 rows, with `id` after a logs list's order (`timestamp desc` when it saves none) so that rows never repeat across offsets; with `formatOptions.formatTableResultForUI` for a table. `formatOptions.fillGaps` follows the panel's `fillSpans`. A bar chart's builder queries with no step get one sized so the window holds about 80 bars, and a top list with no limit shows 10 rows. As with `signoz_execute_builder_query`, a builder query that saves no `limit` or `order` gets the server's defaults, which a note reports
+- **Every value**: for a dynamic variable SigNoz drops the filter condition that names it, but only when the filter compares with `IN`. A filter written `key = $name` matches nothing when the variable is on every value, as in the SigNoz UI
+- **Variables the dashboard cannot resolve**: when a panel's query uses a variable that has no saved default and does not allow every value, the SigNoz UI picks the first value it finds. This tool rejects the call and names the variable, so pass a value. The same holds for a variable whose values come from a saved SQL query and whose selection is every value, because this tool does not run that query
+- **Result**: one JSON object with `dashboard` (`id`, `title`, `webUrl`), `panel` (`id`, `title`, `description`, `kind`, and `options`, the panel's saved display options), `query` (the `query_range` request that ran, which `signoz_execute_builder_query` accepts as its `query`), `result` (SigNoz's response, unchanged except for a list panel's rows and cursor, below), and `notes`. A list panel's request asks for whole records, as the SigNoz UI's does, and the UI applies the panel's saved columns afterward; so does this tool. Each row holds the panel's columns, read after each map of the record (`resources_string`, `attributes_string`, ...) is lifted one level as the UI lifts it, except that a field of the record itself wins over a map's child of the same name (a span's `name` is not its scope's), and the fields that name the record: `id` and `timestamp` for a log, `trace_id`, `span_id`, and `timestamp` for a span. A traces column saved under a name SigNoz has since renamed (`serviceName`, `durationNano`, `httpMethod`, `responseStatusCode`, as SigNoz's migration of saved views maps them) is read from the current name (`service.name`, `duration_nano`, `http_method`, `response_status_code`) when the row lacks the saved one, and keeps the saved name; the SigNoz UI reads only the saved name and shows N/A for it. A panel that saves no columns keeps whole records. The result keeps the leading rows that fit a 40,000-character result, notes included, as `signoz_get_trace_details` does, each value over 500 characters cut and ending in a marker with its length (`truncatedFields` and `truncatedFieldCount` name them). A first row too long by itself is a preview: its values are cut shorter, then fields are left out, the identity fields last, and `pagination.firstRowOmittedFields` counts them. SigNoz's `nextCursor` is dropped, because it starts after the last row SigNoz returned, past any row the result left out. `pagination` gives `rowsReturned`, `rowsShown`, `limit`, `hasMore`, and `nextOffset`; the one way to the next rows is `signoz_execute_builder_query` with this result's `query`, its `compositeQuery.queries[0].spec.offset` set to `nextOffset`, which keeps the panel's order, window, and variables, and a note names it. That query returns whole records, every field of each and often over 1,000 characters a record, unless the panel's saved query selects its own fields (`selectFields`), when it returns those; to read only the panel's columns, also set `compositeQuery.queries[0].spec.selectFields` to `panel.options.selectFields`, and a note says so. The notes give the window queried, a panel's own range when it was used or replaced, and any filter variable missing from the request
+- **The drawing**: every query of a time series panel shares one chart, each series named by its saved legend. A bar chart panel is bars, stacked when the panel is; an unstacked one with several series is drawn as lines and says so. An area chart panel keeps its `none`, `normal`, or `percent` stacking. When a percent chart has more than 50 series, it shows the top 49 by average and combines the rest into an Other band so each share uses the full bucket total. A number panel is one number, picked as the SigNoz UI picks it: the first row's value of the first query with rows, in the order SigNoz returned them, with an empty value shown as 0 and a note that says so; when the result holds more values, a note says so and the data table lists them, up to 200 rows a query. A top list panel is one bar per row, and a table panel is a table. A pie chart panel is a donut, as the SigNoz UI draws it: one slice per row and value column, named as the UI names them, with the shown total in the hole and a label outside each slice over 3% of it; slices at or under 1%, or past the 14 largest, fold into one "Other" slice when two or more would; a value of zero, below zero, or not a number is no slice, and a note says so. Its legend gives each slice's name, value, and share in words, and hides or shows a slice, which takes it out of the total; the data table lists every value. A list panel is a table of its saved columns, or of every column its rows have, with the timestamp first, to the millisecond in the host's time zone; a log body that holds only a message shows the message; a trace column's empty value reads N/A and a duration reads in milliseconds. A value longer than 160 characters is clamped to three lines with a control that shows all of it, and under 480 px each row is a block of labels and values. The view shows the returned rows only: it has no paging, live tail, or detail drawer, and it says when more rows may exist and when its first row is a preview. The panel's unit and decimal places are applied for time, data size and rate in bytes, percent, and rate units, in SigNoz's ids (`By`, `us`, `{req}/s`) and Grafana's (`decbytes`, `µs`, `reqps`); any other unit is written after the number as saved
+- **Saved colors and thresholds**: a series, or a pie chart panel's slice, keeps the color the panel saves for it, and a top list keeps its saved bar color. The thresholds of a time series, area chart, or bar chart panel are dashed lines with their labels, and the value axis reaches each one. The thresholds of a number, top list, or table panel color the values that meet them, the first one saved winning, as in the SigNoz UI; the view also says in words which threshold a colored value meets, with the two numbers as they were compared, and a text color too faint to read becomes a block of that color before the value. A threshold in another unit of the same kind is converted first, so a line saved as 300 ms sits at 0.3 s. The view converts between units of time, data size, data rate, counts and operations per second and per minute, and percentages, with SigNoz's own arithmetic. For rates per minute, the decimal byte and bit rates from mega to peta, and the binary ones from gibi to pebi, the SigNoz UI converts wrongly or not at all, so the two can differ there. A number, top list, or table value whose unit does not convert to its threshold's is compared with it number to number, as in SigNoz, and the words say so. A threshold line saved in a unit that does not convert to the chart's is left out and the chart says so, and so are the thresholds of a panel saved as shares. Axis bounds and log scales are not drawn
+- **Lines**: a time series or area chart panel draws its lines as it saves them: linear, spline, step before, or step after; solid or dashed; a dot on every value or not; no fill, a solid one, or a gradient, at an area chart's saved opacity; and across every missing value, or only across gaps no longer than a saved duration, never shorter than a bucket. An option the panel does not save is the SigNoz UI's default: a solid spline with no dots, no fill on a time series and a solid one on an area chart, drawn across every missing value. The gap duration is read as the SigNoz UI reads it, so `1h30m` is an hour, and a line breaks between any two values further apart, also with no empty bucket between them. In a stack, a series with no value where another series has one adds nothing there, as in the SigNoz UI. A bucket a line is drawn across still reads as empty in the tooltip and the data table, and a note under the chart says so
+
+#### `signoz_render_trace`
+
+Shows one trace, or the part of it around one span. It reads the trace detail routes that `signoz_get_trace_details` reads, within the same 40,000-character result budget, and returns SigNoz's summary and span list items with the trace's `webUrl`. Hosts that support [MCP Apps](#mcp-apps) also draw the spans as a waterfall. Use it only when the user asks to see or visualize a trace; to read a trace's spans during an investigation, call `signoz_get_trace_details`, because a host draws a waterfall on every call of this tool.
+
+- **Parameters**:
+  - `traceId` (required) - The trace ID: 32 hex characters, a dashed UUID, or a whole traceparent header
+  - `spanId` (optional) - A span of the trace to center the waterfall on, such as a failing or slow span. A span ID the trace does not have, which SigNoz answers with its span-not-found error, is rejected with a `VALIDATION_FAILED` error that names `spanId`
+- **What it fetches**: the trace's summary first, so an unknown trace is `NOT_FOUND` as on `signoz_get_trace_details`. Then, without `spanId`, the first page of the trace's span list in tree order from the root, and, only when those spans do not all fit, SigNoz's highlights of the whole trace in one more request: the first 3 spans of each of the `error_origins`, `unmarked_failures`, and `time_spent` views, as `signoz_get_trace_details` reads them for its overview. With `spanId`, the span itself, the chain of its parents up to the root, and the first page of the spans below it in tree order, and no highlights. Every listed span is compact (below), so the result keeps about 75 listed spans of an ordinary size, and a few fewer beside highlights; the highlights take at most half the room the spans would have, giving up spans time spent first and error origins last; the span named by `spanId` takes at most a third of the budget and its parents at most half of what is left, nearest parent first. The finished result, notes included, is measured against the budget: from the root it gives up spans from the end of the tree order, then highlights, so `pagination.nextCall` still starts at the span after the last one drawn; around a span it gives up spans below the span, then parents, then the span's details until it fits
+- **Result**: `traceId`; `summary` (the trace's bounds in Unix milliseconds, `totalSpansCount`, `totalErrorSpansCount`, `hasMissingSpans`, and the root service and entry point, each string cut at 500 characters); `traceSpanCount`, the spans of the whole trace; `items`, span list items in tree order, each compact: a `span` with what the waterfall draws (`span_id`, `parent_span_id`, `name`, `service.name`, `kind_string`, `time_unix`, `duration_nano`, `has_error`, `status_code_string`, `status_message`) and nothing else, its `treeStats` (`level`, `childCount`, `subtreeSpanCount`, ...), and SigNoz's `unmarkedFailureKind` when set; and `pagination` with `hasMore` and, when more spans follow, `nextCall`: the `signoz_get_trace_details` call, cursor included, that lists them. When the spans from the root do not all fit, also `highlights`, with the keys and list shape `signoz_get_trace_details` returns for these views: `errorOrigins` (error spans with no failing direct child, where an error starts), `unmarkedFailures` (spans SigNoz found failing that are not marked as errors, with `unmarkedFailureKind`), and `timeSpent` (groups of same-name sibling spans ranked by summed own time, each shown by its longest span: `treeStats.sameNameSiblings` gives the group's `spanCount` and `ownTimeNano`, and a span without it is a group of one with its own `treeStats.ownTimeNano`), each with `items`, compact as in `items`, SigNoz's `total`, and `shortened` when it gave up spans to fit. SigNoz's 401 and 403 on the highlights fail the call as on every route; any other failure returns the spans without `highlights` and a note that says so. With `spanId` also: `spanId`; `span`, the span with its attributes, resource, events, and references, as many as fit after the fields the waterfall draws, which it always keeps: each part keeps every entry that fits, in order (a map's entries by name), and skips one too large, so one huge value does not hide the small ones after it; `spanPagination` with `hasMore` and, when the span gave something up, `omitted` (how many entries each part left out), `cutValues`, and `nextCall`, the `signoz_get_trace_details` call that returns the span whole, with that tool's own cursor when it returns a span that long as JSON in parts; `ancestors`, the nearest parents, compact, from the root down, `ancestorCount`, and `ancestorPagination`, whose `nextCall` lists the parents above them; and `descendantCount`, the spans below the span, of which `items` lists the first. A list page SigNoz returns empty below its own total has `incomplete` and no `nextCall`; a total that is not a non-negative integer is an `UPSTREAM_ERROR`, as on `signoz_get_trace_details`. Also `webUrl`, and `truncatedFields` and `truncatedFieldCount` for cut values. Notes say how many spans the result holds of how many, what it leaves out, and the call that reads it. SigNoz's errors keep their codes, `UNAUTHORIZED` and `PERMISSION_DENIED` included, as on `signoz_get_trace_details`; a SigNoz without the trace detail routes gets the same error from both tools, also a router's plain 404 on a span route
+- **Why it continues in another tool**: a host draws the waterfall on every call of this tool, so it takes no `cursor`: a second page would be a second drawing. Each `nextCall` names `signoz_get_trace_details`, which links no view, with a cursor that tool's own list plan made, so it accepts it (`docs/mcp-best-practices.md`, OUT-3)
+- **The waterfall**: one row per span with the service, the span name, the duration, and a bar placed by start and duration against the whole trace's bounds, under a time ruler, in SigNoz's tree order and depths. An error span has a red bar and a mark beside its name. Subtrees open and close, by pointer or with the arrow keys, and selecting a span shows its ids, service, kind, status, an unmarked failure SigNoz found, timing, attributes, resource, events, and links. A compact span's details say its attributes and events are not in the result and name the `signoz_get_trace_details` call that returns it whole. When the span named by `spanId` gave up entries to fit, its details say how many of each part are shown of how many, and name the call that returns it whole. The view draws 500 rows at a time: "Earlier rows" and "Later rows", and the arrow keys, reach the others. When the result has `highlights`, a Highlights block above the tree, on the same time ruler, has one row per highlighted span (once, however many views name it, with each reason as a label), its service, name, bar, duration, and span ID, under a heading that counts each view, such as "1 of 12 error origins · 1 unmarked failure · 3 of 40 time-spent groups". The block is not part of the tree: its rows are buttons, not counted as loaded spans, and the tree's keys and paging do not reach them. Selecting a highlighted span the tree loads selects its row; selecting any other shows what the result holds of it and names the `signoz_render_trace` call that draws around it Spans that are not in a shape the view can read are counted in a note, and a result with none it can read says so instead of showing an empty trace
+- **What is not loaded**: the title line gives the trace's span count and how many are loaded, and a note says the rest are not loaded and that the view cannot load them; it calls no tool. A span with spans below it that the result does not hold has no toggle for them: it is marked with how many. The details of the span named by `spanId` say the result's `pagination.nextCall` lists the rest of the spans below it; any other span's details name the `signoz_render_trace` call that draws the spans below that span. When the parents are cut, a note says `ancestorPagination.nextCall` lists the ones above
+- **Centered on a span**: with `spanId`, the waterfall opens on that span, selected with its details shown, under its parents; the spans beside that path are not loaded, and a note says so. When the chain of parents is cut, the waterfall starts below the root and says so
+- **Missing parents and loops**: SigNoz puts a span whose parent it has no record of at the top of its tree, with that parent's id in `parent_span_id`, and does the same to a span it cuts out of a loop of parents; the view draws it at the top level with a mark. A parent that is in the result, or the span itself, is a loop, and so is any parent when SigNoz reports no missing spans; otherwise a whole trace says the parent is missing, and part of one says only that the parent is not in this result. A span that starts before its parent or ends after it is drawn where it ran and says so; starts are whole milliseconds, so an end less than a millisecond past its parent's is not called outside it
+
+#### `signoz_render_thread`
+
+Shows the conversation of one AI agent trace: its LLM calls, tool calls, and agent spans in time order, with their messages. It reads the routes `signoz_get_trace_details` reads for `view: "thread"`, within the same 40,000-character result budget, and returns SigNoz's summary and thread spans with a `webUrl` that opens the trace on its Thread tab. Hosts that support [MCP Apps](#mcp-apps) also draw the conversation. Use it only when the user asks to see or show the conversation or thread of an AI agent trace; to read a conversation during an investigation, call `signoz_get_trace_details` with `view: "thread"`, because a host draws a conversation on every call of this tool.
+
+- **Parameters**:
+  - `traceId` (required) - The trace ID: 32 hex characters, a dashed UUID, or a whole traceparent header
+- **What it fetches**: the trace's summary first, so an unknown trace is `NOT_FOUND` as on `signoz_get_trace_details`; then the first page of the trace's thread, 100 spans, SigNoz's largest. The spans are spans with `gen_ai.request.model`, `gen_ai.tool.name`, or `gen_ai.agent.name`. When they do not all fit, the result keeps the first ones that do, and SigNoz is asked again for only those, so the cursor it returns starts at the first span left out
+- **Result**: `traceId`; `summary` (the trace's bounds in Unix milliseconds, `totalSpansCount`, `totalErrorSpansCount`, and, when the trace has AI spans, `ai` with the whole trace's `llmCallCount`, `toolCallCount`, `tokens`, and `totalCost`; each string cut at 500 characters); `spans`, the thread spans in time order, each whole: `span_id`, `parent_span_id`, `name`, `service.name`, `kind_string`, `time_unix`, `duration_nano`, `has_error`, `status_code_string`, `status_message`, `attributes` with only `gen_ai.request.model`, `gen_ai.tool.name`, `gen_ai.agent.name`, the `gen_ai.usage.*` token counts, and `signoz.gen_ai.usage.tokens.cost`, and SigNoz's `formattedInput` and `formattedOutput` messages (`role`, `name`, `parts`, and `finish_reason` on outputs) and `formatterWarnings`; and `pagination` with `hasMore` and, when more spans follow, `nextCall`: the `signoz_get_trace_details` call with `view: "thread"` and that tool's own cursor that reads them. Every span keeps every message. A conversation that fits one result keeps its values whole; otherwise values are cut at the longest of 4,000, 2,000, 1,000, or 500 characters that lets every span of the page fit, and at 500 the result gives up spans from the end. An object or list in a message part whose JSON is longer than the cut becomes its JSON text, cut. Cut values are listed in `truncatedFields` and `truncatedFieldCount`. A first span too long for one result even then has its values cut at 100 characters and leaves out its earliest input messages, then its last output messages, counted in `omittedMessages` (`spanId`, `formattedInput`, `formattedOutput`). If the thread changes in SigNoz between the two reads, `nextCall` reads it again from its first span and a note says so. `webUrl` is the trace page opened on its Thread tab (`/trace/<traceId>?tab=thread`), present when the request carries a SigNoz instance URL. A trace with no AI spans is a successful result with empty `spans` and a note. SigNoz's errors keep their codes, `UNAUTHORIZED` and `PERMISSION_DENIED` included
+- **Why it continues in another tool**: as for `signoz_render_trace`, a host draws the view on every call, so the tool takes no `cursor`; `nextCall` names `signoz_get_trace_details`, which links no view (`docs/mcp-best-practices.md`, OUT-3)
+- **The conversation**: drawn as a chat. A header with the agent's initials in a circle and its name (`gen_ai.agent.name` of the first agent span, else the service), the trace ID and start time under it, an "Open thread in SigNoz" button when the host declares it can open links and `webUrl` is an absolute `http` or `https` address (the view hands the host that address unchanged; if the host does not open it, the view says so and shows the address as text to copy), then the totals in one strip (LLM calls, tool calls, models, tokens, cache tokens read and written, cost, duration, errors; whole-trace counts from the summary's `ai` when it has them, else added up from the spans shown and labeled so). Each turn starts at a time divider (its first span's clock time). The user's words are a bubble on the right, a system or developer message a closed pill in the middle. The agent's work before its reply is one line in its column, "Worked for 6.66 s" and each tool that ran with a mark (✓ done, ✕ failed, with the words for assistive tech); it opens onto a timeline rail with one row per model call, tool call, or other span, its offset from the turn's start, duration, model, tokens, cost, and error. A tool row keeps its arguments and its result, from wherever the conversation recorded it, behind "Arguments and result"; a model row keeps what it sent again or received from above behind "Input". The work starts closed when all went well and open when a step failed or no reply follows. The reply, the last model call whose output is text with no tool call, is a bubble on the left with a receipt under it (model, how long the call took, tokens, cost), a warning when it did not end in an ordinary stop, and the context it was sent behind "Context sent with this reply". A thread whose spans record no messages says so once and opens the rail on what the agent did. Text over 1,000 characters and JSON over 10 lines show their start and a "Show more" control. SigNoz's `formatterWarnings`, messages the result left out, and text shortened to fit each say so on their row or reply, and a quiet note above the conversation counts the shortened values. While the result is on its way, typing dots stand in the agent's column. Message text is drawn as plain text, never markup; an image, a file, or a URI is named in words and never loaded
+- **What is not loaded**: when `pagination.hasMore` is true, a "Partial conversation" banner above the first turn says how many spans are shown, that later messages, the final reply among them, may be missing, and that the reader can ask the assistant to read the remaining spans or open the thread in SigNoz; a short line ends the transcript. The view calls no tool and sends no chat message
+
+#### `signoz_get_trace_details`
+
+For a known trace ID, return the trace in bounded pieces: an overview, one span, or a paged list of spans. Use `signoz_search_traces` first when the ID is unknown. SigNoz locates the trace by its ID alone, so the tool takes no time window; an ID SigNoz does not know returns a `NOT_FOUND` error.
+
+| You send | You get |
+|---|---|
+| `traceId` | Overview: the trace's totals, its services, and the first spans of each view |
+| `traceId` + `spanId` | That span, with a preview and a cursor if oversized. Add `includeOverview` for context when it fits |
+| `traceId` + `scope: all` | Every span of the trace, in tree order |
+| `traceId` + `filter: "search('worldpay')"` | Only spans containing “worldpay” |
+| `traceId` + `spanId` + `scope: "children"` + `filter: "has_error = true"` | Only direct children of that span with an error |
+| `traceId` + `spanId` + `scope` | `descendants`: the spans below that span. `children`: its direct children. `ancestors`: its parents up to the root |
+| `traceId` + `view: thread` | The conversation of an AI agent trace |
+
+**Own time.** A span's `treeStats.ownTimeNano` is its duration minus the time its children cover. The overview ranks services by `ownTimeNano`, the sum across all their spans. To estimate local work, compare `ownTimeExcludingOutboundNano` across services. It excludes Client and Producer spans, which can include outbound waits.
+
+- **Parameters**:
+  - `traceId` (required) - 32 hex characters, a dashed UUID, or a whole `traceparent` header
+  - `spanId` (optional) - A span ID of the trace. Alone it returns that span; with `scope`, `view`, or `filter` it narrows the list to the spans around it
+  - `includeOverview` (optional) - With `spanId`, include the overview when it fits, with up to 5 spans per view. The overview appears only on the first response. Boolean (or the strings `"true"`/`"false"`)
+  - `scope` (optional) - `all` (the whole trace), or with a `spanId`: `descendants`, `children`, or `ancestors`. Send `scope: "all"` to list every span. A filter alone searches the whole trace. With `spanId` and a `view` or `filter`, the default is `descendants`
+  - `view` (optional) - One or more of `error_origins`, `unmarked_failures`, `time_spent`, `ai_usage`, `links`, or `thread` alone. With `traceId` alone the views narrow the overview; a list accepts at most one view. Array, or a single string
+  - `filter` (optional) - A filter expression over span keys, where `search('text')` finds text, ignoring case, in the span name, status message, attributes, resource attributes, and events, for example `search('worldpay') AND has_error = true`. Returns only the spans that match, as a list
+  - `selectFields` (optional) - Attribute names to keep on a single span or on each span of a list. For a single span, selection applies only to `attributes`. Use bare names such as `http.route` without the `attribute.` prefix. Resource fields such as `service.name` stay in `resource`. Send an array or a comma-separated string. Discover names with `signoz_get_field_keys` (`signal="traces"`). Empty list attributes and events may be unselected
+  - `limit` (optional) - Spans in each view of the overview (default: 10, max: 1000), in a page of a list (default: 50, max: 1000), or in a page of the thread (default: 20, max: 100). Accepts a positive integer or a decimal string. A single span ignores `limit`
+  - `cursor` (optional) - Pass `pagination.nextCursor` unchanged with the same inputs for the next page or the next part of a large result
+- **Response**: SigNoz's own objects, under SigNoz's keys. Overview: `summary`, `services`, and one object per view (`errorOrigins`, `unmarkedFailures`, `timeSpent`, `aiUsage`, `links`), each with `total` and `items`. Span: `span`, and `traceOverview` with `includeOverview`. List: `total`, `items` (each a `span` with its `treeStats`), and `pagination` (`hasMore`, `nextCursor`). Thread: `spans`, each with its `formattedInput` and `formattedOutput` messages and without attributes, and `pagination`. The tool adds `webUrl` when available and `notes` for recovery and warnings
+- **Validation**: the tool checks input combinations and requires a positive `limit`. SigNoz validates view names and maximum page sizes
+- **Size**: the tool targets 40,000 characters including JSON escaping and notes. If metadata still pushes a response over that target, the tool returns the result with a warning. Overview views shorten as needed, keeping error origins longest. Lists and overview items preview strings over 500 characters. Open a span with `spanId` for more. A large single span includes a preview, a cursor and up to eight shortened fields in `truncatedFields`. An omitted overview is available with `traceId` alone.
+- **Large spans** — Repeat the call with `cursor` set to `pagination.nextCursor`. The first continuation starts at the beginning of the requested span JSON, including events, resource attributes and links. Join only the `window.text` parts in order before parsing the JSON. To narrow the attributes, start a fresh call with `selectFields`, for example `["gen_ai.input.messages"]`.
+- **Threads and overviews** — An oversized formatted thread span or an overview that cannot fit even without view items starts directly with a JSON part. Follow `pagination.nextCursor` while present. When `window.hasMore` is false the current JSON is complete, and any remaining cursor advances to the next thread span. Each part preserves Unicode code points. If the underlying result changes during a read or the thread order changes while a page is being shortened, restart without a cursor.
+- **Retired**: `includeSpans` returns a validation error that names its replacement
 
 #### `signoz_get_ai_pricing`
 
@@ -1153,7 +1294,7 @@ Lets the agent send feedback to the SigNoz team in two cases. The agent hit a pr
 
 #### `signoz_execute_builder_query`
 
-Runs a SigNoz Query Builder v5 request that the dedicated tools cannot express, such as multi-query requests, formulas, PromQL, or ClickHouse SQL. Prefer `signoz_search_logs` / `signoz_search_traces` for rows, `signoz_aggregate_logs` / `signoz_aggregate_traces` for grouped results, and `signoz_query_metrics` for ordinary metrics. A trace count, rate, or latency for one service covers every matching span unless the filter has `isEntryPoint = true OR isRoot = true`, and scalar metric queries reduce one value per step: `reduceTo: avg` of a percentile is not the window's percentile, and `reduceTo: sum` of a rate is not a count.
+Runs a SigNoz Query Builder v5 request that the dedicated tools cannot express, such as multi-query requests, formulas, PromQL, or ClickHouse SQL. Prefer `signoz_search_logs` / `signoz_search_traces` for rows, `signoz_aggregate_logs` / `signoz_aggregate_traces` for grouped results, and `signoz_query_metrics` for ordinary metrics. A trace count, rate, or latency for one service covers every matching span unless the filter has `isEntryPoint = true OR isRoot = true`. To compare the two groups, use separate trace queries with `isRoot = true` and `isEntryPoint = true` in `spec.filter.expression`. Neither field supports `spec.groupBy`. Scalar metric queries reduce one value per step: `reduceTo: avg` of a percentile is not the window's percentile, and `reduceTo: sum` of a rate is not a count.
 
 - **Parameters**: `query` (required) - the complete `query_range` request. The input schema describes its top-level fields (`start`, `end`, `requestType`, `compositeQuery`, `variables`, `formatOptions`, `noCache`) with the descriptions from the SigNoz OpenAPI spec; the query envelopes inside `compositeQuery.queries` are open objects the guides and `signoz://query-builder/examples` cover.
 - **Query types**: the per-envelope `compositeQuery.queries[i].type` selects the spec shape:
@@ -1177,8 +1318,9 @@ Runs a SigNoz Query Builder v5 request that the dedicated tools cannot express, 
 | Variable          | Description                                                                    | Required                            |
 | ----------------- | ------------------------------------------------------------------------------ | ----------------------------------- |
 | `SIGNOZ_URL`      | SigNoz instance URL                                                            | Yes (stdio); Optional (http with OAuth) |
-| `SIGNOZ_API_KEY`  | SigNoz API key (get from Settings → API Keys in the SigNoz UI) | Yes (stdio); Optional (http with OAuth) |
+| `SIGNOZ_API_KEY`  | SigNoz API key (get from Settings → Service Accounts in the SigNoz UI) | Yes (stdio); Optional (http with OAuth) |
 | `LOG_LEVEL`       | Logging level: `info`(default), `debug`, `warn`, `error`                       | No                                  |
+| `LOG_STACKTRACE`  | Error-level log lines include a stack trace by default. Set to `false` to leave it out. | No |
 | `TRANSPORT_MODE`  | MCP transport mode: `stdio`(default) or `http`                                 | No                                  |
 | `MCP_SERVER_HOST` | Host/interface for HTTP transport mode (default: empty, which listens on all interfaces). Set to `127.0.0.1` for loopback-only access. | No |
 | `MCP_SERVER_PORT` | Port for HTTP transport mode (default: `8000`)                                 | No |

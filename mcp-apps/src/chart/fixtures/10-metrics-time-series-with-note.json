@@ -1,0 +1,99 @@
+{
+  "tool": "signoz_query_metrics",
+  "arguments": {
+    "metricName": "signoz_calls_total",
+    "timeRange": "15m",
+    "stepInterval": 60,
+    "filter": "service.name = 'payment-svc'",
+    "limit": 3
+  },
+  "isError": false,
+  "payload": {
+    "status": "success",
+    "data": {
+      "type": "time_series",
+      "meta": {
+        "rowsScanned": 5560849,
+        "bytesScanned": 50333887,
+        "durationMs": 191,
+        "stepIntervals": {
+          "A": 60
+        }
+      },
+      "data": {
+        "results": [
+          {
+            "queryName": "A",
+            "aggregations": [
+              {
+                "index": 0,
+                "alias": "__result_0",
+                "meta": {},
+                "series": [
+                  {
+                    "values": [
+                      {
+                        "timestamp": 1796576040000,
+                        "partial": true,
+                        "value": 248.483
+                      },
+                      {
+                        "timestamp": 1796576100000,
+                        "value": 261.533
+                      },
+                      {
+                        "timestamp": 1796576160000,
+                        "value": 275.783
+                      },
+                      {
+                        "timestamp": 1796576220000,
+                        "value": 271.333
+                      },
+                      {
+                        "timestamp": 1796576280000,
+                        "value": 255.333
+                      },
+                      {
+                        "timestamp": 1796576340000,
+                        "value": 260.583
+                      },
+                      {
+                        "timestamp": 1796576400000,
+                        "value": 270.283
+                      },
+                      {
+                        "timestamp": 1796576460000,
+                        "value": 262.433
+                      },
+                      {
+                        "timestamp": 1796576520000,
+                        "value": 249.583
+                      },
+                      {
+                        "timestamp": 1796576580000,
+                        "value": 276.717
+                      },
+                      {
+                        "timestamp": 1796576640000,
+                        "value": 252.567
+                      },
+                      {
+                        "timestamp": 1796576700000,
+                        "value": 257.95
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "notes": [
+    "window queried: 2026-12-06T16:54:30.065Z to 2026-12-06T17:09:30.065Z (Unix ms 1796576070065 to 1796576970065)",
+    "note: signoz_calls_total counts every span of service \"payment-svc\", one per span, so one request that records several spans counts several times. For the service's requests, use signoz_aggregate_traces with count() or rate(), service \"payment-svc\", and filter isEntryPoint = true OR isRoot = true, with requestType time_series, the same window, and stepInterval 60.",
+    "[Decisions applied]\n  metricName: signoz_calls_total\n  metricType: sum (auto-fetched)\n  temporality: delta (auto-fetched)\n  isMonotonic: true (auto-fetched)\n  stepInterval: 60s (caller-provided)\n  timeAggregation: rate (default for monotonic counter: per-second rate of change)\n  spaceAggregation: sum (default for counter: sums rates across series)\n  requestType: time_series\n  result bounds: limit=3 groups, order=__result desc\n  time-series selection: top groups are ranked across the entire time range; a short-lived spike can fall outside the selected groups"
+  ]
+}

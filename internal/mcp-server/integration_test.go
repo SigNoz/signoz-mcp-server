@@ -17,6 +17,7 @@ import (
 	"github.com/SigNoz/signoz-mcp-server/internal/config"
 	docsindex "github.com/SigNoz/signoz-mcp-server/internal/docs"
 	"github.com/SigNoz/signoz-mcp-server/internal/handler/tools"
+	"github.com/SigNoz/signoz-mcp-server/internal/mcpapps"
 	"github.com/SigNoz/signoz-mcp-server/pkg/dashboard"
 	logpkg "github.com/SigNoz/signoz-mcp-server/pkg/log"
 	otelpkg "github.com/SigNoz/signoz-mcp-server/pkg/otel"
@@ -71,7 +72,9 @@ func newIntegrationClient(t *testing.T, server *mcp.Server) (*integrationClient,
 	if err != nil {
 		t.Fatal(err)
 	}
-	client := mcp.NewClient(&mcp.Implementation{Name: "test-client", Version: version.Version}, &mcp.ClientOptions{Capabilities: &mcp.ClientCapabilities{}})
+	// The client draws MCP Apps views, so tools/list returns the whole catalog
+	// that the catalog checks read.
+	client := mcp.NewClient(&mcp.Implementation{Name: "test-client", Version: version.Version}, &mcp.ClientOptions{Capabilities: appsHostCapabilities()})
 	clientSession, err := client.Connect(context.Background(), clientTransport, nil)
 	if err != nil {
 		_ = serverSession.Close()
@@ -82,6 +85,13 @@ func newIntegrationClient(t *testing.T, server *mcp.Server) (*integrationClient,
 		_ = serverSession.Close()
 	})
 	return &integrationClient{client: clientSession, server: serverSession}, nil
+}
+
+// appsHostCapabilities are the capabilities of a client that draws MCP Apps views.
+func appsHostCapabilities() *mcp.ClientCapabilities {
+	return &mcp.ClientCapabilities{Extensions: map[string]any{
+		mcpapps.ExtensionID: map[string]any{"mimeTypes": []any{mcpapps.ResourceMIMEType}},
+	}}
 }
 
 func (c *integrationClient) Initialize(context.Context, *mcp.InitializeParams) (*mcp.InitializeResult, error) {
@@ -130,9 +140,14 @@ type manifestDocument struct {
 	Tools []struct {
 		Name string `json:"name"`
 	} `json:"tools"`
-	Resources []struct {
-		URI string `json:"uri"`
-	} `json:"resources"`
+	Resources []manifestResource `json:"resources"`
+}
+
+type manifestResource struct {
+	URI         string `json:"uri"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	MIMEType    string `json:"mimeType"`
 }
 
 func readManifest(t *testing.T) manifestDocument {
@@ -253,39 +268,19 @@ func TestIntegration_ListToolsInputSchemasAreOpenAPICompatible(t *testing.T) {
 }
 
 func TestIntegration_AllToolsExposeSearchContext(t *testing.T) {
-	s := buildTestServer(t)
-	ctx := context.Background()
-
-	c, err := newIntegrationClient(t, s)
-	if err != nil {
-		t.Fatalf("failed to create in-process client: %v", err)
-	}
-
-	if _, err := c.Initialize(ctx, &mcp.InitializeParams{
-		ProtocolVersion: "2025-11-25",
-		ClientInfo: &mcp.Implementation{
-			Name:    "test-client",
-			Version: version.Version,
-		},
-	}); err != nil {
-		t.Fatalf("Initialize failed: %v", err)
-	}
-
-	toolsResult, err := c.ListTools(ctx, &mcp.ListToolsParams{})
-	if err != nil {
-		t.Fatalf("ListTools failed: %v", err)
-	}
-
-	for _, tool := range toolsResult.Tools {
+	for _, tool := range listCatalogTools(t) {
 		schema := inputSchema(t, tool)
 		properties := schemaProperties(t, tool.Name, schema)
 		searchContext, ok := properties["searchContext"].(map[string]any)
 		if !ok {
-			t.Errorf("%s inputSchema is missing top-level searchContext", tool.Name)
+			t.Errorf("%s inputSchema is missing top-level searchContext; with mcp.WithInputSchema[T](), put a SearchContext field on T, because a typed schema replaces an earlier mcp.WithString(\"searchContext\", ...) option", tool.Name)
 			continue
 		}
 		if searchContext["type"] != "string" {
 			t.Errorf("%s searchContext type = %v, want string", tool.Name, searchContext["type"])
+		}
+		if desc, _ := searchContext["description"].(string); strings.Contains(strings.ToLower(desc), "optional") {
+			t.Errorf("%s searchContext description calls it optional; agents then skip it. Describe what to put in it instead", tool.Name)
 		}
 		for _, field := range schemaRequiredFields(schema) {
 			if field == "searchContext" {
@@ -519,6 +514,10 @@ func TestIntegration_InitializeListAndReadResources(t *testing.T) {
 	}
 
 	expectedURIs := manifestResourceURIs(t)
+	described := make(map[string]manifestResource)
+	for _, resource := range readManifest(t).Resources {
+		described[resource.URI] = resource
+	}
 	actualURIs := make([]string, 0, len(resourcesResult.Resources))
 	seenURIs := make(map[string]struct{}, len(resourcesResult.Resources))
 	seenNames := make(map[string]struct{}, len(resourcesResult.Resources))
@@ -538,6 +537,13 @@ func TestIntegration_InitializeListAndReadResources(t *testing.T) {
 		seenURIs[resource.URI] = struct{}{}
 		seenNames[resource.Name] = struct{}{}
 		actualURIs = append(actualURIs, resource.URI)
+		// Clients that read manifest.json must see what resources/list sends; the URI check below covers a missing entry.
+		if want, ok := described[resource.URI]; ok {
+			got := manifestResource{URI: resource.URI, Name: resource.Name, Description: resource.Description, MIMEType: resource.MIMEType}
+			if got != want {
+				t.Errorf("manifest.json describes %s differently from resources/list\nmanifest: %+v\nlisted:   %+v", resource.URI, want, got)
+			}
+		}
 	}
 	sort.Strings(actualURIs)
 	if !reflect.DeepEqual(actualURIs, expectedURIs) {
@@ -547,8 +553,15 @@ func TestIntegration_InitializeListAndReadResources(t *testing.T) {
 	for _, resource := range resourcesResult.Resources {
 		resource := resource
 		t.Run(resource.URI, func(t *testing.T) {
-			if resource.MIMEType != "text/markdown" {
-				t.Errorf("resource MIME type = %q, want text/markdown", resource.MIMEType)
+			// Guides are Markdown for agents; a ui:// resource is a page for an MCP Apps host.
+			wantMIME := "text/markdown"
+			wantTTLMs := 0
+			if strings.HasPrefix(resource.URI, "ui://") {
+				wantMIME = mcpapps.ResourceMIMEType
+				wantTTLMs = int((24 * time.Hour).Milliseconds())
+			}
+			if resource.MIMEType != wantMIME {
+				t.Errorf("resource MIME type = %q, want %s", resource.MIMEType, wantMIME)
 			}
 			// The sitemap is backed by the asynchronously built docs index, which
 			// buildTestServer deliberately does not initialize. Its readable-content
@@ -563,6 +576,9 @@ func TestIntegration_InitializeListAndReadResources(t *testing.T) {
 			result, err := c.ReadResource(ctx, &mcp.ReadResourceParams{URI: resource.URI})
 			if err != nil {
 				t.Fatalf("ReadResource(%s) failed: %v", resource.URI, err)
+			}
+			if result.TTLMs != wantTTLMs {
+				t.Errorf("ReadResource(%s) ttlMs = %d, want %d", resource.URI, result.TTLMs, wantTTLMs)
 			}
 			if len(result.Contents) != 1 {
 				t.Fatalf("ReadResource(%s) returned %d content items, want 1", resource.URI, len(result.Contents))

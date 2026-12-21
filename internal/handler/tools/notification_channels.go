@@ -16,29 +16,29 @@ import (
 
 func (h *Handler) RegisterNotificationChannelHandlers(server *mcp.Server) {
 	h.logger.Debug("Registering notification channel handlers")
-	h.addTool(server, mcp.NewTool("signoz_list_notification_channels",
+	h.addTool(server, mcp.NewTool("signoz_list_notification_channels", "List notification channels",
 		withReadOnlyToolAnnotations(),
 		mcp.WithDescription("List notification channels as configuration-free summaries. Use query and kind to filter before paging; total counts every matching channel. Use signoz_get_notification_channel with an ID to read the complete provider configuration."),
 		notificationSchemaOption(notificationListSchema()),
 	), h.handleListNotificationChannels)
-	h.addTool(server, mcp.NewTool("signoz_create_notification_channel",
+	h.addTool(server, mcp.NewTool("signoz_create_notification_channel", "Create a notification channel",
 		withCreateToolAnnotations(),
 		mcp.WithDescription("Use this when the user wants a new notification channel; use signoz_update_notification_channel to replace an existing one. The payload is config: {kind, spec} plus name, or generateName=true with displayName. Read signoz://notification-channel/examples for every kind SigNoz accepts, each kind's spec fields, and a worked payload per kind, unless already read in the same prepared operation. SigNoz rejects an unknown kind, an unknown or missing spec field, and a duplicate name, each with the exact requirement. Minimal example: {\"name\":\"ops-hook\",\"config\":{\"kind\":\"webhook\",\"spec\":{\"url\":\"https://example.com/hook\"}}}. name is an immutable DNS-1123 label; alert routing references displayName (SigNoz defaults it from name). test defaults to false: ask whether the user wants one live test notification and set test=true only if they agree; the channel remains created if the test fails."),
 		mcp.WithInputSchema[types.CreateNotificationChannelInput](),
 		boolOrStringProperties("test"),
 	), h.handleCreateNotificationChannel)
-	h.addTool(server, mcp.NewTool("signoz_update_notification_channel",
+	h.addTool(server, mcp.NewTool("signoz_update_notification_channel", "Replace a notification channel configuration",
 		withNonIdempotentUpdateToolAnnotations(),
 		mcp.WithDescription("Use this when the user wants to replace one notification channel's complete config: {kind, spec}; it is a full replacement and may change the provider kind. First call signoz_get_notification_channel and preserve every setting the user did not ask to change; send only id and config, because name and displayName are immutable. A fetched config is writable as-is; to unset an optional field, omit it, because SigNoz rejects an empty string for template-backed fields such as titles and messages. SigNoz also rejects an unknown kind and an unknown or missing spec field with the exact requirement; signoz://notification-channel/examples lists every kind's spec fields. Set test=true only when the user wants one live test notification after the update; the default is false and the update remains committed if the test fails."),
 		mcp.WithInputSchema[types.UpdateNotificationChannelInput](),
 		boolOrStringProperties("test"),
 	), h.handleUpdateNotificationChannel)
-	h.addTool(server, mcp.NewTool("signoz_get_notification_channel",
+	h.addTool(server, mcp.NewTool("signoz_get_notification_channel", "Get a notification channel",
 		withReadOnlyToolAnnotations(),
 		mcp.WithDescription("Get one notification channel by ID, including its complete provider config. Use signoz_list_notification_channels to discover IDs. The response preserves backend-owned fields so an update can retain the full current configuration."),
 		notificationSchemaOption(notificationIDSchema()),
 	), h.handleGetNotificationChannel)
-	h.addTool(server, mcp.NewTool("signoz_delete_notification_channel",
+	h.addTool(server, mcp.NewTool("signoz_delete_notification_channel", "Delete a notification channel",
 		withDeleteToolAnnotations(),
 		mcp.WithDescription("Permanently delete one notification channel by ID after the user has confirmed the exact channel. SigNoz rejects deleting a channel that an alert rule or routing policy routes to and names those routing policies. For a name that is a UUID, use signoz_get_alert to check whether that rule routes to this channel; if it does not, or for any other name, it is a routing policy in SigNoz settings. Re-route them first."),
 		notificationSchemaOption(notificationIDSchema()),

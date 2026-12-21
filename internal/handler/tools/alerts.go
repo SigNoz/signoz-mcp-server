@@ -34,7 +34,7 @@ type alertRuleListOutput struct {
 func (h *Handler) RegisterAlertsHandlers(s *mcp.Server) {
 	h.logger.Debug("Registering alerts handlers")
 
-	alertsTool := mcp.NewTool("signoz_list_alerts",
+	alertsTool := mcp.NewTool("signoz_list_alerts", "List current alerts",
 		mcp.WithOutputSchema[alertListOutput](),
 		withReadOnlyToolAnnotations(),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
@@ -49,21 +49,21 @@ func (h *Handler) RegisterAlertsHandlers(s *mcp.Server) {
 	)
 	h.addTool(s, alertsTool, h.handleListAlerts)
 
-	alertRulesTool := mcp.NewTool("signoz_list_alert_rules",
+	alertRulesTool := mcp.NewTool("signoz_list_alert_rules", "List alert rules",
 		mcp.WithOutputSchema[alertRuleListOutput](),
 		withReadOnlyToolAnnotations(),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
 		mcp.WithDescription("Use this when the user wants configured alert-rule summaries, including inactive/OK and disabled rules. It returns rule IDs, names, types, state, severity, labels, and timestamps; use signoz_get_alert with an ID for the full definition. Do not use it for current firing/silenced/inhibited instances: use signoz_list_alerts. To find rules by name, label, severity, or state, narrow with filter and states instead of paging through every rule; paginate with limit and offset."),
 		mcp.WithString("filter", mcp.Description(`Filter expression SigNoz applies before paging, at most 1024 characters. Keys: name (the rule title), severity, alert_type, rule_type, created_by, updated_by, and created_at or updated_at with RFC 3339 times (created_at >= '2026-01-02T15:04:05Z'). Any other key is a rule label, matched case-sensitively (cluster = 'prod'); labels.<key> matches only the label. A bare word matches the name, description, or labels, ignoring case. Example: "name CONTAINS 'High Response Time' AND severity IN ('critical', 'error')".`)),
 		mcp.WithArray("states", stringOrStringArrayType(), mcp.Description("Only rules in these states: firing, pending, recovering, inactive, nodata, or disabled. Omit for every state.")),
-		mcp.WithString("sort", mcp.Description("Field to sort by: updated_at (default), created_at, name, state, or severity.")),
+		mcp.WithString("sort", mcp.Description("Field to sort by: updated_at (default), created_at, name, state, or thresholds (the first threshold name).")),
 		mcp.WithString("order", mcp.Enum("asc", "desc"), mcp.Description("Sort direction. Default: desc.")),
 		mcp.WithString("limit", mcp.DefaultString("50"), intOrStringType(), mcp.Description("Maximum number of alert rules to return per page. Default: 50, max: 1000 (higher values are clamped).")),
 		mcp.WithString("offset", mcp.DefaultString("0"), intOrStringType(), mcp.Description("Number of results to skip for pagination. Default: 0.")),
 	)
 	h.addTool(s, alertRulesTool, h.handleListAlertRules)
 
-	getAlertTool := mcp.NewTool("signoz_get_alert",
+	getAlertTool := mcp.NewTool("signoz_get_alert", "Get an alert rule",
 		withReadOnlyToolAnnotations(),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
 		mcp.WithDescription("Use this when the user wants one configured alert rule's full definition, or before signoz_update_alert when a complete current definition is not already available for the prepared operation. Reuse a still-current definition fetched for that operation instead of repeating this preflight. It requires a known rule ID; use signoz_list_alert_rules to discover IDs. Do not use it for current alert instances or firing history: use signoz_list_alerts or signoz_get_alert_history."),
@@ -75,7 +75,7 @@ func (h *Handler) RegisterAlertsHandlers(s *mcp.Server) {
 	)
 	h.addTool(s, getAlertTool, h.handleGetAlert)
 
-	alertHistoryTool := mcp.NewTool("signoz_get_alert_history",
+	alertHistoryTool := mcp.NewTool("signoz_get_alert_history", "Get alert history",
 		withReadOnlyToolAnnotations(),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
 		mcp.WithDescription("Use this when the user wants alert firing history or the state-transition timeline of one configured rule; use signoz_list_alerts for current instances and signoz_get_alert for the rule definition. It requires a rule ID from signoz_list_alert_rules, defaults to the last 6 hours, and supports state/filter narrowing. For the next page, pass data.nextCursor as cursor and repeat the original filters, time range, and order."),
@@ -92,7 +92,7 @@ func (h *Handler) RegisterAlertsHandlers(s *mcp.Server) {
 	h.addTool(s, alertHistoryTool, h.handleGetAlertHistory)
 
 	createAlertTool := mcp.NewTool(
-		"signoz_create_alert",
+		"signoz_create_alert", "Create an alert rule",
 		withCreateToolAnnotations(),
 		mcp.WithDescription(
 			"Use this when the user wants a new SigNoz alert rule; use signoz_update_alert to change an existing rule. "+
@@ -105,7 +105,7 @@ func (h *Handler) RegisterAlertsHandlers(s *mcp.Server) {
 	h.addTool(s, createAlertTool, h.handleCreateAlert)
 
 	updateAlertTool := mcp.NewTool(
-		"signoz_update_alert",
+		"signoz_update_alert", "Replace an alert rule",
 		withUpdateToolAnnotations(),
 		mcp.WithDescription(
 			"Use this when the user wants to change an existing SigNoz alert rule; use signoz_create_alert for a new rule. This is a full replacement: call signoz_get_alert unless its complete result is available from the same still-current prepared operation, then preserve every unchanged field. Likewise reuse signoz://alert/instructions, signoz://alert/examples, and a fully paginated signoz_list_notification_channels result only from that operation; otherwise read/call them, refreshing only if state may have changed. Use the exact returned displayName, not name. If no channel fits, ask or offer signoz_create_notification_channel; never create one unasked. SigNoz rejects a threshold tier with no channels or an unknown channel name; confirmed v2 policy routing may omit tier channels. When a threshold sets targetUnit, set condition.compositeQuery.unit to the series unit; without it SigNoz compares the target unconverted. SigNoz saves a rule whose query has no data; dry-run changed queries with signoz_execute_builder_query.",
@@ -115,7 +115,7 @@ func (h *Handler) RegisterAlertsHandlers(s *mcp.Server) {
 	h.addTool(s, updateAlertTool, h.handleUpdateAlert)
 
 	deleteAlertTool := mcp.NewTool(
-		"signoz_delete_alert",
+		"signoz_delete_alert", "Delete an alert rule",
 		withDeleteToolAnnotations(),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
 		mcp.WithString("id", mcp.Description("Alert rule UUIDv7. Required; obtain it from signoz_list_alert_rules.")),

@@ -55,7 +55,7 @@ func (h *Handler) SetFeedbackSink(sink FeedbackSink) {
 func (h *Handler) RegisterFeedbackHandlers(s *mcp.Server) {
 	h.logger.Debug("Registering feedback handlers")
 
-	tool := mcp.NewTool("signoz_submit_feedback",
+	tool := mcp.NewTool("signoz_submit_feedback", "Send feedback to SigNoz",
 		withCreateToolAnnotations(),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
 		mcp.WithDescription("Use this to send feedback to the SigNoz team when it would help SigNoz improve. Send it when you hit a problem with this SigNoz MCP server: a tool error you could not explain, a confusing description, schema, or result, a missing capability, or unclear documentation. Report the problem when you hit it or worked around it, without waiting for the user to ask, then continue the user's task. Also send it when the user has feedback about SigNoz, such as a bug, a request, or praise. Mask personal and sensitive data before sending: replace names, email addresses, IP addresses, hostnames, IDs, credentials, and telemetry values with placeholders such as <email> or <service>."),

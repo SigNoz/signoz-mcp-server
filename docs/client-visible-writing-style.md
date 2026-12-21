@@ -17,3 +17,5 @@ Applies to tool and parameter descriptions, `signoz://` resource content (`pkg/a
 - **Out of scope.** Strings generated from upstream stay as generated: the dashboard input schemas (`internal/handler/tools/schemas/`, from the SigNoz OpenAPI spec) and `dashboard_templates.json` titles.
 
 Wording changes to these strings are MCP contract changes: sync the wire-catalog fixtures (mirror textual edits; recompute derived `size`/`serializedLength`/`sha256` through the oracle helpers, never re-record the catalog) and stay within the guardrail byte budgets. Reviewers should treat any pattern above in a diff as a change request; `grep -n '—'` over changed files is the fastest single check.
+
+`TestGuardrail_ClientVisibleTextStyle` checks the em-dash, banned-word, and empty-phrase rules (all but "in order to") and SigNoz version numbers, in Go string literals in the packages `guardrails/policy.go` lists and in `manifest.json` descriptions. It misses literals split with `+`, strings in other files, and every rule from **No AI-slop rhetoric** down, so review those by reading.

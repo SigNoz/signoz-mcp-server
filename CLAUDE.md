@@ -8,11 +8,10 @@ contracts.
 
 ## Commands
 
-- `make ci`: run before pushing. Runs everything the PR gate runs except the live e2e suite:
-  `check-fmt`, `lint` (golangci-lint pinned to CI's version), `check-deps`, `check-build`,
-  `test-race`, `check-guardrails`, `check-protocol`, `check-conformance`, `check-e2e-style`, and
-  `check-repo-docs`. Each step is also its own target. Needs Node, uv, goimports
-  (`make install-goimports`), and GNU `timeout` (on macOS, `brew install coreutils`). CI uses
+- `make ci`: run before pushing. Runs every code check CI runs except the live e2e suite; each
+  step is also its own target. Needs Node, uv, goimports
+  (`make install-goimports`), GNU `timeout` (on macOS, `brew install coreutils`), and Chrome
+  (`CHROME_PATH` names another Chrome, Chromium, or chrome-headless-shell). CI uses
   Go 1.26; run `GOTOOLCHAIN=go1.26.11 make ci` locally to use the minimum patched toolchain.
 - `make test`: all Go tests, verbose. One test: `go test ./internal/handler/tools -run TestName -count=1`.
 - `make fmt goimports`: rewrite formatting and imports. `make build` runs both first.
@@ -27,6 +26,11 @@ contracts.
   `signoz://*/examples` resources (`tools/specgen/specgen.py`). Takes several minutes and needs a
   `gh` login that can read SigNoz/skaff; `make gen-spec` regenerates only the schemas and
   examples and needs neither. `make gen-check` fails when any committed generated file is stale.
+- `make apps`: rebuild the MCP Apps views in `internal/mcpapps/assets/` from `mcp-apps/`. They are
+  embedded in the binary; never hand-edit them. Commit the rebuilt file with the source change, and
+  update its `size`, `serializedLength`, and `sha256` in the wire catalog (`mcp-apps/README.md`).
+  `make check-apps` type-checks and tests the views and fails when the committed build is stale;
+  `make check-apps-browser` draws the committed views in headless Chrome and checks what they show.
 - `make check-repo-docs READY=1`: the plan rules CI applies once a PR leaves draft.
 
 ## Tests
@@ -63,16 +67,17 @@ before opening the PR. Record any `MUST` exception, and the reason for any `SHOU
 the PR. Budgets and CI mechanics live in `guardrails/README.md`. In the same PR:
 
 - Every tool input schema exposes a top-level `searchContext` string with the user's original
-  question (SCH-5). Don't list it in `required` or describe it as optional. With
-  `mcp.WithInputSchema[T]()`, put `SearchContext` on `T`, because typed schemas replace earlier
-  `mcp.WithString("searchContext", ...)` options.
+  question (SCH-5). Don't list it in `required` or describe it as optional.
+- A parameter reuses the name other tools give its meaning (SCH-7): `filter` for an expression,
+  `searchText` for plain text, `limit` for a page size. Add a name to `ParameterVocabulary` in
+  `guardrails/policy.go` only for a new meaning. The guardrail rejects an unlisted name on a
+  read-only tool; it cannot tell a synonym from a new meaning, so check that yourself.
 - Handler tests cover the happy path and the most important failure path.
 - `manifest.json` tool metadata matches the registered handlers. Tool names are checked by
   `internal/mcp-server/integration_test.go`.
 - `README.md` tool tables and parameter references match current behavior.
 - In `internal/mcp-server/testdata/wire-catalog/`, update only the entries the change intends to
   alter. Never re-record the catalog.
-- Update `guardrails/tests.txt` when a `TestGuardrail_*` test is added, removed, or renamed.
 - Add an e2e test in `tests/e2e/tests/` when the behavior depends on SigNoz.
 - Client-visible text follows `docs/client-visible-writing-style.md`.
 - Evaluate a changed description, result note, error text, or server instruction before and after
@@ -172,8 +177,9 @@ copying an existing resource's shape over hand-crafting one.
 ## Plans
 
 - For non-trivial or multi-session work, check `plans/` and follow `plans/README.md`: one
-  `plans/YYYY-MM-DD-<slug>.md` per change, committed with the implementation, with no separate
-  context log. Current code, tests, schemas, and `docs/` take precedence over plans.
+  `plans/YYYY-MM-DD-<slug>.md` per change (`make plan SLUG=<slug>` creates it), committed with
+  the implementation, with no separate context log. Current code, tests, schemas, and `docs/`
+  take precedence over plans.
 - Before a PR leaves draft, mark its plan `Done` with the outcome and verification results, or
   explain in Outcome why it merges incomplete. The `checks / repo-docs` job fails ready PRs
   otherwise.
