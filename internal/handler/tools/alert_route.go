@@ -130,7 +130,7 @@ func (h *Handler) handleGetAlertRoute(ctx context.Context, req mcp.CallToolReque
 	result.NoData = notificationRoute{Status: "disabled", Channels: []string{}}
 	if rule.Condition.AlertOnAbsent != nil && *rule.Condition.AlertOnAbsent {
 		// Missing data is one rule-wide alert without the series or threshold labels.
-		result.NoData = resolveRoute(rule, nil, "", allChannels, matchers)
+		result.NoData = resolveRoute(rule, group, "", allChannels, matchers)
 	}
 	result.Delivery.Status = "unknown"
 	result.Delivery.Guidance = "Rules and policies show configured destinations only. Silences and inhibition can suppress sends. For delivery, cite timestamped provider evidence for this rule, group and channel. Acceptance alone does not confirm delivery. Without a receipt, keep delivery unknown."
@@ -159,7 +159,7 @@ func routeLabels(rule apitypes.RuletypesRule, group map[string]string, tier stri
 	labels := map[string]any{"ruleId": rule.Id, "alertname": rule.Alert}
 	reserved := []string{"__name__", "__temporality__", "ruleId", "alertname", "threshold.name", "severity", "nodata", "lastSeen", "ruleSource", "is_recovering"}
 	for name, value := range group {
-		if !slices.Contains(reserved, name) {
+		if name == "ruleSource" || (tier == "" && name == "lastSeen" && group["nodata"] == "true") || (tier != "" && !slices.Contains(reserved, name)) {
 			labels[name] = value
 		}
 	}

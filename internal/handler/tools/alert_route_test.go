@@ -49,6 +49,7 @@ func TestAlertRouteMatchesAllPoliciesWithoutInventingDelivery(t *testing.T) {
 		{"empty", `nodata == "true" && service.name == nil`},
 		{"unrelated", `service.name == "worker"`},
 		{"runtime", `pod == "one"`},
+		{"source", `ruleSource endsWith "/other"`},
 		{"unsupported", `len(team) > 4`},
 	} {
 		policies = append(policies, map[string]any{"id": fmt.Sprintf("019947a7-f200-7000-8000-%012d", i+1), "kind": "policy", "name": p.name, "channels": []string{p.name}, "expression": p.expression})
@@ -67,7 +68,7 @@ func TestAlertRouteMatchesAllPoliciesWithoutInventingDelivery(t *testing.T) {
 	})
 	s := newMCPTestServer()
 	h.RegisterAlertsHandlers(s)
-	result := callRegisteredTool(t, s, "signoz_get_alert_route", `{"id":"`+routeRuleID+`","labels":{"service.name":"api"}}`)
+	result := callRegisteredTool(t, s, "signoz_get_alert_route", `{"id":"`+routeRuleID+`","labels":{"service.name":"api","ruleSource":"https://workspace.invalid/chart"}}`)
 	data := resultStructuredMap(t, result)
 	require.Equal(t, "policy", data["mode"])
 	firing := data["thresholds"].([]any)[0].(map[string]any)

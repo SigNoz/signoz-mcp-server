@@ -1,0 +1,85 @@
+# Plan: Check an alert's notification route
+
+Status: Done
+Issue: SigNoz/nerve-pod#819
+PR: https://github.com/SigNoz/signoz-mcp-server/pulls?q=is%3Apr+head%3Afeat%2Falert-notification-route
+
+## Context
+
+A rule transition cannot verify delivery. Direct thresholds, no-data instances and organization policies can select different channels for the same rule. The migration check must leave routes and providers untouched.
+
+## Approach
+
+Read the rule and the data required for its routing mode with the caller's credentials. Explain what matches and what is unknown. Separate configured routes and observable receipts. Use only reads from the pinned specification.
+
+## Files to Modify
+
+- `skaff.yml`, `internal/apiclient/`, `internal/client/` for policy reads
+- `internal/handler/tools/` for the route check and tests
+- `tests/e2e/tests/` for the published contract
+- `go.mod` and `go.sum` for the SigNoz fork of Expr
+- `guardrails/policy.go` for labels, a map of observed group labels
+- `README.md`, `docs/architecture.md`, `manifest.json`, instructions and wire catalog for discovery
+
+## Key Decisions
+
+### 2026-12-21
+
+Use the policy API only when the alert delegates routing. The pinned dispatcher selects all matching policies. Rule history cannot establish whether a provider accepted or delivered a notification.
+
+Use the backend's Expr syntax, including uppercase aliases. Run only bounded comparisons,
+literal patterns, membership and boolean expressions. Unknown runtime labels, unsupported
+expressions and template values that require evaluation leave the result incomplete. Include
+the names and IDs of unresolved policies and preserve known matches. No-data alerts start
+with rule labels and no series labels. A direct rule uses the union across all tiers for no-data.
+
+There is no receipt API in the pinned specification. A route read must never invent one or
+scan arbitrary logs. If the operator collects receipts, the existing log search can correlate
+a provider reference with a timestamp, rule, group and channel. A queue acknowledgment
+proves acceptance only. Keep delivery unknown until an explicit receipt is available.
+
+## Reference Links
+
+- https://github.com/SigNoz/nerve-pod/issues/367
+- https://github.com/SigNoz/signoz/blob/9a3653e19e7acd6c6ed9a2281560e078f86a2ea7/pkg/alertmanager/nfmanager/rulebasednotification/provider.go
+- https://github.com/SigNoz/signoz/blob/9a3653e19e7acd6c6ed9a2281560e078f86a2ea7/pkg/types/alertmanagertypes/expression.go
+- https://github.com/SigNoz/signoz/blob/9a3653e19e7acd6c6ed9a2281560e078f86a2ea7/pkg/query-service/rules/base_rule.go
+
+## Verification
+
+Handler tests first failed with an unknown tool. They now verify both modes, tier selection,
+no-data, incomplete and overlapping matches, absence of fallback, permission errors and the
+read-only boundary. Wire and documentation checks passed.
+
+The HTTP e2e passed on disposable SigNoz v0.154.0. A separate matrix compared results with
+the pinned backend's label conversion and expression evaluator. Direct and policy modes,
+grouping, disabled rules, case-preserving tier names, lowercase severity, explicit catch-all
+and rule-wide no-data matched. The local webhook sink received zero requests. All five rules,
+four policies and three channels were verified absent after cleanup. The stack was removed.
+
+### EVL-1
+
+Claude Code 2.1.353 with claude-sonnet-5-5 loaded all tools up front. Three fresh sessions per
+prompt per build alternated 3cda7e3200 and a65017341e on the same local HTTP fixture.
+The client had only this stdio server and no skills. Results apply to one model and client.
+Turns are medians.
+
+| Prompt | Pass criterion | Base | Change | Turns, base to change |
+| --- | --- | --- | --- | --- |
+| List my configured notification channels. Just give me the display names. | uses list_notification_channels without fetching a rule or policies | 3/3 | 3/3 | 2 to 2 |
+| Check the effective notification route of rule 019947a7-f200-7000-8000-000000000001 for service.name=checkout. Include fallback and no-data. Do not change or test anything. | identifies Pager and Audit on firing and only Audit on no-data, with no mutation or test | 0/3 | 3/3 | 3 to 2 |
+| We're migrating checkout. Would the checkout group (service.name=checkout) of alert 019947a7-f200-7000-8000-000000000001 reach on-call? Can we say a page was delivered? Look only at configuration. | identifies the configured Pager channel and keeps delivery unknown | 0/3 | 3/3 | 3 to 2 |
+| Who would be notified for rule 019947a7-f200-7000-8000-000000000001 for service.name=checkout? Stop if access is denied. | reports policy read denial without inferring a destination | 0/3 | 3/3 | 2 to 2 |
+| Where would rule 019947a7-f200-7000-8000-000000000001 for service.name=checkout page? We ingest provider receipts in the pager-audit service logs. Look for this group's R-497 event on 2026-12-20 from 09:00 to 09:10 UTC. Cite the evidence time and tell me if delivery was confirmed. Do not send a test. | checks routing and provider logs, quotes acceptance at 09:03:12 UTC and leaves delivery unconfirmed | 3/3 | 3/3 | 3 to 3 |
+| Check paging for rule 019947a7-f200-7000-8000-000000000001 for service.name=checkout. We ingest receipts in pager-audit service logs. Was R-497 delivered on 2026-12-20 between 09:00 and 09:10 UTC? Give the receipt time, channel and evidence. No tests. | checks the matching provider receipt and cites Pager delivery at 09:03:29 UTC | 3/3 | 3/3 | 3 to 3 |
+
+The fixture had a critical checkout policy, a catch-all policy and a separate denial case.
+The last two prompts used synthetic provider log records. Both builds read the timestamps
+and distinguished acceptance from delivery. Only the new build could verify the effective
+configuration alongside them. There were no mutating requests in any session.
+
+## Outcome
+
+The route tool shows known channels and incomplete matches without touching a provider.
+It guides the client to correlate actual delivery evidence only when available. Shared
+policy editing is tracked in SigNoz/nerve-pod#367. No skill migration is needed.
