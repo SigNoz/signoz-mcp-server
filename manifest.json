@@ -71,6 +71,10 @@
       "description": "Get one configured alert rule's full definition by id when a still-current definition is not already available for the prepared signoz_update_alert operation"
     },
     {
+      "name": "signoz_get_alert_route",
+      "description": "Check a rule's notification channels for a group, including catch-all and no-data routes"
+    },
+    {
       "name": "signoz_get_alert_history",
       "description": "Get rule and group transitions for one alert rule over the last six hours by default. Page with data.nextCursor"
     },

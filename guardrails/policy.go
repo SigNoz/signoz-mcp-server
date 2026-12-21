@@ -228,6 +228,7 @@ var ParameterVocabulary = map[string]string{
 	"timeRange": "a window ending now, as a duration such as 30m",
 
 	// Matching.
+	"labels":      "the group label names and values used to resolve an alert route",
 	"filter":      "a filter expression of keys, operators, and values",
 	"searchText":  "plain text or a substring to match, with no operators",
 	"searchScope": "which fields searchText matches",

@@ -41,6 +41,7 @@ data_sources:
   system_dashboard: {read: {path: "/api/v2/dashboards/system/{name}", method: GET}}
   dashboard_patch: {read: {path: "/api/v2/dashboards/{id}", method: PATCH}}
   saved_views: {read: {path: /api/v2/saved_views, method: GET}}
+  route_policies: {read: {path: /api/v1/route_policies, method: GET}}
   notification_channels: {read: {path: /api/v2/notification_channels, method: GET}}
   notification_channel_test: {read: {path: /api/v2/notification_channels/test, method: POST}}
   query_range: {read: {path: /api/v5/query_range, method: POST}}

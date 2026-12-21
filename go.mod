@@ -6,6 +6,7 @@ require (
 	github.com/SigNoz/signoz-otel-collector v0.129.12
 	github.com/blevesearch/bleve/v2 v2.5.4
 	github.com/blevesearch/zapx/v16 v16.2.6
+	github.com/expr-lang/expr v1.17.7
 	github.com/google/jsonschema-go v0.4.3
 	github.com/google/uuid v1.6.0
 	github.com/hashicorp/golang-lru/v2 v2.0.7
@@ -94,3 +95,5 @@ require (
 	google.golang.org/protobuf v1.36.12 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 )
+
+replace github.com/expr-lang/expr => github.com/SigNoz/expr v1.17.7-beta

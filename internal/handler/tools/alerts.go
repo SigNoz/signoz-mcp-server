@@ -74,6 +74,7 @@ func (h *Handler) RegisterAlertsHandlers(s *mcp.Server) {
 		mcp.WithString("id", mcp.Description("Alert rule ID (UUIDv7 on v2 servers). Required; obtain it from signoz_list_alert_rules.")),
 	)
 	h.addTool(s, getAlertTool, h.handleGetAlert)
+	h.registerAlertRoute(s)
 
 	alertHistoryTool := mcp.NewTool("signoz_get_alert_history", "Get alert history",
 		withReadOnlyToolAnnotations(),

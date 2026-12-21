@@ -536,6 +536,7 @@ Each tool in tools/list has a human-readable `title` for display. Use the stable
 | `signoz_list_alerts` | List firing/silenced/inhibited Alertmanager alert *instances* (not rule definitions) |
 | `signoz_list_alert_rules` | List configured alert-rule summaries, including inactive/OK and disabled rules |
 | `signoz_get_alert` | Get one alert rule's full definition by `id` |
+| `signoz_get_alert_route` | Check a rule's notification channels for a group, including catch-all and no-data routes |
 | `signoz_get_alert_history` | Get one rule's firing or state-transition history |
 | `signoz_create_alert` | Create a v2alpha1 threshold, PromQL, or anomaly alert with direct or policy routing |
 | `signoz_update_alert` | Fully replace an existing alert rule by `id` |
@@ -864,6 +865,16 @@ Gets the service dependency graph that SigNoz's Service Map draws for a time win
   - `cluster` (optional) - Keep only edges recorded with this `k8s.cluster.name` resource value; discover values with `signoz_get_field_values` (`signal=traces`, `fieldContext=resource`, `name=k8s.cluster.name`)
   - `namespace` (optional) - Keep only edges recorded with this `k8s.namespace.name` resource value; discover values with `signoz_get_field_values` (`signal=traces`, `fieldContext=resource`, `name=k8s.namespace.name`)
 - **Response**: `data` (edges), `pagination` (`total`, `offset`, `limit`, `hasMore`, `nextOffset`), `window` (`start`, `end`, `startMs`, `endMs`), the window queried, and `notes`, which always states the units of the edge numbers
+
+#### `signoz_get_alert_route`
+
+Read the configured channels for one alert group without changing a rule or sending a test. Use `id` from `signoz_list_alert_rules` and copy the group's string `labels` from `signoz_list_alerts` or `signoz_get_alert_history`. Include `threshold.name` to select one threshold. Omit it for all thresholds. `groupBy` describes how notifications are grouped. A disabled rule still has a configuration.
+
+Direct routing uses the threshold's channels. An enabled no-data alert uses the channels across all thresholds. Policy routing applies every matching expression. A catch-all such as `true` applies even when another policy matches. There is no implicit fallback. The no-data alert has the rule's labels and `nodata=true`, without the series or threshold labels.
+
+A route can be `routed`, `unrouted`, `disabled` for no-data, or `unknown`. Unknown means `channels` may be incomplete. Supply `missingLabels` from the group and inspect `unresolvedPolicies` in SigNoz if a matcher cannot be evaluated. The check supports string comparisons, membership, literal regexes and boolean combinations.
+
+Delivery starts as `unknown`. A firing transition, configured channel or silence cannot confirm a send. If provider receipts are collected in SigNoz, use `signoz_search_logs` for the rule, group, channel and time range. Quote the event timestamp and provider reference. Report an acceptance or queue acknowledgment as **provider accepted**. Report **confirmed delivery** only for an explicit delivery receipt for the same notification. Without that evidence, keep delivery unknown. Never send a test to fill a gap.
 
 #### `signoz_get_alert_history`
 
