@@ -1540,6 +1540,7 @@ func (m *MCPServer) buildHTTP(s *mcp.Server) *http.Server {
 	}
 
 	if m.config.OAuthEnabled {
+		m.registerServerCard(mux)
 		oauthHandler := oauth.NewHandler(m.logger, m.config, m.trackOAuthEvent, m.meters)
 		mux.HandleFunc("GET /.well-known/oauth-protected-resource", oauthHandler.HandleProtectedResourceMetadata)
 		mux.HandleFunc("GET /.well-known/oauth-authorization-server", oauthHandler.HandleAuthorizationServerMetadata)
