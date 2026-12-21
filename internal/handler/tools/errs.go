@@ -94,12 +94,6 @@ const (
 
 const statusClientClosedConnection = 499
 
-var assistantAuthEnvelopeCodes = map[string]struct{}{
-	"forbidden":       {},
-	"token_expired":   {},
-	"unauthenticated": {},
-}
-
 // errorWithCode builds an error result whose text block is message and whose
 // StructuredContent carries {"code": code, "message": message}.
 func errorWithCode(code, message string) *mcp.CallToolResult {
@@ -565,10 +559,8 @@ func upstreamError(err error) *mcp.CallToolResult {
 	if parsed.Retry != nil {
 		fields["upstreamRetry"] = parsed.Retry
 	}
-	if statusErr.StatusCode == http.StatusUnauthorized {
-		if _, ok := assistantAuthEnvelopeCodes[parsed.Code]; ok {
-			fields["upstreamAuth"] = map[string]string{"code": parsed.Code}
-		}
+	if code := statusErr.AssistantAuthCode(); code != "" {
+		fields["upstreamAuth"] = map[string]string{"code": code}
 	}
 
 	return errorWithStructuredContent(upstreamCodeForStatus(statusErr.StatusCode, parsed.Type), message, fields)

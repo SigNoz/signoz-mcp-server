@@ -56,6 +56,24 @@ var (
 type HTTPStatusError struct {
 	StatusCode int
 	Body       string
+	authCode   string
+}
+
+// AssistantAuthCode keeps the assistant's 401 classifier usable even when
+// a credential-bearing endpoint needs to discard the entire error body.
+func (e *HTTPStatusError) AssistantAuthCode() string {
+	if e.StatusCode != http.StatusUnauthorized {
+		return ""
+	}
+	if e.authCode != "" {
+		return e.authCode
+	}
+	code := ParseUpstreamErrorBody(e.Body).Code
+	switch code {
+	case "forbidden", "token_expired", "unauthenticated":
+		return code
+	}
+	return ""
 }
 
 func (e *HTTPStatusError) Error() string {

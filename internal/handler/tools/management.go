@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/SigNoz/signoz-mcp-server/internal/client"
 	mcp "github.com/SigNoz/signoz-mcp-server/internal/mcpcontract"
@@ -16,7 +17,7 @@ func managementID(args map[string]any, name string) (string, *mcp.CallToolResult
 	if !client.ValidManagementID(id) {
 		return "", validationError(name, "provide the record UUID. Never supply a secret value")
 	}
-	return id, nil
+	return strings.ToLower(id), nil
 }
 
 func managementResult(value any) *mcp.CallToolResult {

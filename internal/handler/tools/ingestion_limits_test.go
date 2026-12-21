@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -11,7 +12,7 @@ import (
 )
 
 const (
-	limitKeyID = "019947a7-f200-7000-8000-000000000001"
+	limitKeyID = "019947a7-f200-7000-8000-0000000000ab"
 	limitID    = "019947a7-f200-7000-8000-000000000002"
 	limitsPath = "/api/v2/gateway/ingestion_limits"
 	limitPath  = limitsPath + "/" + limitID
@@ -26,7 +27,7 @@ func TestIngestionLimitsSeparateThresholdsAndReportedUsage(t *testing.T) {
 		_, _ = fmt.Fprint(w, `{"status":"success","data":[{"id":"`+limitID+`","key_id":"`+limitKeyID+`","signal":"metrics","config":{"day":{"count":10000000000000000},"second":{"count":200}},"metric":{"day":{"count":9007199254740993}},"value":"never-return-key-material"}]}`)
 	})
 	// Check both encodings before the SDK client decodes JSON numbers into float64.
-	result, err := h.handleListIngestionLimits(testCtx(), makeToolRequest("signoz_list_ingestion_limits", map[string]any{"keyId": limitKeyID}))
+	result, err := h.handleListIngestionLimits(testCtx(), makeToolRequest("signoz_list_ingestion_limits", map[string]any{"keyId": strings.ToUpper(limitKeyID)}))
 	require.NoError(t, err)
 	require.NotContains(t, textContent(t, result), "never-return-key-material")
 	body, err := json.Marshal(result.StructuredContent)
@@ -76,7 +77,7 @@ func TestIngestionLimitPatchPreservesOtherWindowsAndReportsFailedVerification(t 
 				_, _ = fmt.Fprint(w, `{"status":"error","error":{"type":"forbidden","code":"forbidden","message":"secret-in-upstream-body"}}`)
 				return
 			}
-			_, _ = fmt.Fprint(w, `{"status":"success","data":{"id":"`+limitID+`","key_id":"`+limitKeyID+`","signal":"metrics","config":{"day":{"count":1000000},"second":{"count":999}},"tags":["prod"]}}`)
+			_, _ = fmt.Fprint(w, `{"status":"success","data":{"id":"`+limitID+`","key_id":"`+limitKeyID+`","signal":"metrics","config":{"day":{"count":1000000},"second":{"count":999,"size":777}},"tags":["prod"]}}`)
 		case "PATCH " + limitPath:
 			saved.Store(true)
 			w.WriteHeader(http.StatusNoContent)
@@ -98,27 +99,46 @@ func TestIngestionLimitPatchPreservesOtherWindowsAndReportsFailedVerification(t 
 	require.NotContains(t, fmt.Sprint(fields, result.Content), "secret-in-upstream-body")
 	for _, req := range requests() {
 		if req.Method == "PATCH" {
-			require.JSONEq(t, `{"config":{"day":{"count":1000000},"second":{"count":1000}},"tags":["prod"]}`, req.Body)
+			require.JSONEq(t, `{"config":{"day":{"count":1000000},"second":{"count":1000,"size":777}},"tags":["prod"]}`, req.Body)
 		}
 	}
 }
 
 func TestDeleteIngestionLimitRequiresVerifiedAbsence(t *testing.T) {
-	h, _ := newAIToolsHandler(t, func(w http.ResponseWriter, r *http.Request) {
-		switch r.Method + " " + r.URL.Path {
-		case "DELETE " + limitPath:
-			w.WriteHeader(http.StatusNoContent)
-		case "GET " + limitPath:
-			w.WriteHeader(http.StatusNotFound)
-			_, _ = fmt.Fprint(w, `{"status":"error","error":{"type":"not-found","message":"missing limit"}}`)
-		default:
-			w.WriteHeader(http.StatusForbidden)
-		}
-	})
-	s := newMCPTestServer()
-	h.RegisterIngestionLimitHandlers(s)
-	result := callRegisteredTool(t, s, "signoz_delete_ingestion_limit", `{"id":"`+limitID+`"}`)
-	require.JSONEq(t, `{"id":"`+limitID+`","deleted":true}`, textContent(t, result))
+	for _, exists := range []bool{true, false} {
+		t.Run(fmt.Sprintf("still_present=%t", exists), func(t *testing.T) {
+			var deleted atomic.Bool
+			h, _ := newAIToolsHandler(t, func(w http.ResponseWriter, r *http.Request) {
+				switch r.Method + " " + r.URL.Path {
+				case "DELETE " + limitPath:
+					deleted.Store(true)
+					w.WriteHeader(http.StatusNoContent)
+				case "GET " + limitPath:
+					if !deleted.Load() {
+						http.Error(w, "delete was not requested", http.StatusBadRequest)
+						return
+					}
+					if exists {
+						_, _ = fmt.Fprint(w, `{"status":"success","data":{"id":"`+limitID+`","key_id":"`+limitKeyID+`","config":{"day":{"count":400}},"signal":"metrics"}}`)
+						return
+					}
+					w.WriteHeader(http.StatusNotFound)
+					_, _ = fmt.Fprint(w, `{"status":"error","error":{"type":"not-found","message":"missing limit"}}`)
+				default:
+					w.WriteHeader(http.StatusForbidden)
+				}
+			})
+			s := newMCPTestServer()
+			h.RegisterIngestionLimitHandlers(s)
+			result := callRegisteredTool(t, s, "signoz_delete_ingestion_limit", `{"id":"`+limitID+`"}`)
+			if exists {
+				require.Equal(t, CodeUpstreamError, resultCode(t, result))
+				require.Equal(t, true, resultStructuredMap(t, result)["mutationCommitted"])
+				return
+			}
+			require.JSONEq(t, `{"id":"`+limitID+`","deleted":true}`, textContent(t, result))
+		})
+	}
 }
 
 func TestUnavailableGatewayIsDistinctFromAMissingLimit(t *testing.T) {
@@ -133,12 +153,16 @@ func TestUnavailableGatewayIsDistinctFromAMissingLimit(t *testing.T) {
 		t.Run(tc.code, func(t *testing.T) {
 			h, _ := newAIToolsHandler(t, func(w http.ResponseWriter, _ *http.Request) {
 				w.WriteHeader(tc.status)
-				_, _ = fmt.Fprint(w, `{"status":"error","error":{"message":"gateway failure"}}`)
+				_, _ = fmt.Fprint(w, `{"status":"error","error":{"code":"token_expired","message":"gateway-secret-canary","type":"unauthenticated"}}`)
 			})
 			s := newMCPTestServer()
 			h.RegisterIngestionLimitHandlers(s)
 			result := callRegisteredTool(t, s, "signoz_get_ingestion_limit", `{"id":"`+limitID+`"}`)
 			require.Equal(t, tc.code, resultCode(t, result))
+			if tc.status == http.StatusUnauthorized {
+				require.Equal(t, map[string]any{"code": "token_expired"}, resultStructuredMap(t, result)["upstreamAuth"])
+				require.NotContains(t, textContent(t, result), "gateway-secret-canary")
+			}
 		})
 	}
 }

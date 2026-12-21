@@ -14,7 +14,9 @@ def test_gateway_availability_is_not_an_empty_limit_list(mcp_client: MCPClient, 
     if upstream.status_code == 200:
         assert assert_tool_ok(result)["structuredContent"]["limits"] == upstream.json()["data"]
         return
-    expected = {451: "LICENSE_UNAVAILABLE", 501: "UNSUPPORTED", 404: "NOT_FOUND"}
+    # The licensed test cast has no external gateway. Its upstream can fail
+    # while decoding the default localhost response. Preserve that failure.
+    expected = {451: "LICENSE_UNAVAILABLE", 501: "UNSUPPORTED", 404: "NOT_FOUND", 500: "UPSTREAM_ERROR"}
     assert upstream.status_code in expected
     assert result["isError"]
     assert result["structuredContent"]["code"] == expected[upstream.status_code]

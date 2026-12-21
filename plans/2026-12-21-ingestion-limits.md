@@ -38,6 +38,11 @@ The gateway can include a credential in an error. Keep coded HTTP failures, supp
 free text at the management boundary, and return recovery guidance for unsupported and
 unlicensed deployments. Avoid retrying writes even when the transport would otherwise replay them.
 
+An API-created window can have both byte and count values. Only the UI-supported unit is
+editable for each signal. Preserve the existing other unit, including within an edited window.
+Hide the arguments of limit tools in logs and traces because callers may confuse the public
+key ID with a credential. Preserve allowlisted 401 codes without forwarding error bodies.
+
 ## Reference Links
 
 - https://github.com/SigNoz/nerve-pod/issues/373
@@ -56,6 +61,12 @@ from unsupported deployments, the e2e passed. Key and limit reads confirmed lice
 Both stacks were removed. Successful gateway mutations were exercised with a recording HTTP
 fixture shaped from the pinned types and upstream gateway integration cases. No licensed
 gateway was available.
+
+A mixed-unit PATCH fixture first exposed a lost byte threshold, then verified its preservation.
+The delete check now fails when the limit is still present. Error fixtures verified recovery
+of the authentication code, credential redaction and the absence of contradictory retry
+guidance after a verification failure. The test cast may have a license without a gateway,
+so the e2e checks an upstream HTTP 500 as a coded upstream failure as well.
 
 ### EVL-1
 

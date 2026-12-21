@@ -49,14 +49,14 @@ func ingestionLimitConfigField(update bool) mcp.ToolOption {
 	description := `Set day, second or both. For logs or traces use size in bytes, for example {"day":{"size":1073741824}}. For metrics use count in data points, for example {"second":{"count":1000}}. Use non-negative integers.`
 	amount := map[string]any{"type": "integer", "minimum": 0, "maximum": maxExactLimit}
 	window := map[string]any{
-		"type": "object", "minProperties": 1, "maxProperties": 1, "additionalProperties": false,
+		"type": "object", "minProperties": 1, "maxProperties": 1,
 		"properties": map[string]any{"size": amount, "count": amount},
 	}
 	if update {
 		description += " Set a window to null to remove it."
 		window = map[string]any{"anyOf": []any{window, map[string]any{"type": "null"}}}
 	}
-	return mcp.WithObject("config", mcp.Required(), mcp.Description(description), mcp.AdditionalProperties(false),
+	return mcp.WithObject("config", mcp.Required(), mcp.Description(description),
 		mcp.Properties(map[string]any{"day": window, "second": window}))
 }
 
@@ -134,7 +134,10 @@ func parseIngestionLimit(args map[string]any, signal string, current *apitypes.G
 			return config, validationError("config."+name, fmt.Sprintf("provide only %s as a non-negative integer up to %d for %s", unit, maxExactLimit, signal))
 		}
 		amount := int(n)
-		*slot = &apitypes.GatewaytypesLimitValue{}
+		// API-created windows can carry both units. Keep the other one.
+		if *slot == nil {
+			*slot = &apitypes.GatewaytypesLimitValue{}
+		}
 		if unit == "size" {
 			(*slot).Size = &amount
 		} else {
