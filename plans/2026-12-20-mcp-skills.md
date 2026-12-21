@@ -1,7 +1,7 @@
 # Plan: Ship SigNoz skills over MCP
 
 Status: Done
-Issue:
+Issue: https://github.com/SigNoz/nerve-pod/issues/156
 PR: https://github.com/SigNoz/signoz-mcp-server/pull/532
 
 ## Context
@@ -70,6 +70,8 @@ boolean setting that passes the same preference as the environment variable.
   Both builds rejected stale lookups and reads for all four. Running
   `make skills-update` twice with the published commit reproduced the same
   files that passed the clean checkout's checks.
+- After the upstream merge, `make skills-update` reproduced all 34 Markdown
+  files and the license byte for byte. Only the source commit changed.
 - Replayed 12 scenarios with skill excerpts supplied directly to Sonnet 5.5
   and Opus 5.5 at medium effort. Both passed all 12 on the new pin. On the
   old pin, Sonnet omitted the explicit builder call in one saved-view plan.
@@ -90,7 +92,7 @@ boolean setting that passes the same preference as the environment variable.
 ## Outcome
 
 The server embeds 13 workflows and their references from
-[`5f636a43`](https://github.com/SigNoz/agent-skills/commit/5f636a43b0a28eff4e8851e2f3a9292477ff8e51).
+[`15267294`](https://github.com/SigNoz/agent-skills/commit/15267294b03d0ebc42c3327ff49442b566b4274e).
 Release preparation refreshes the pin or accepts a full commit for rollback.
 HTTP clients can disable skills per request. Operators and Desktop users can
 turn them off for the process. Setup and full Datadog migrations still need
@@ -101,10 +103,6 @@ lets clients use their own skill interface for saved views. Saving a builder
 query requires a successful run with its final limits and ordering. Docs,
 queries, views and alert investigations use ordinary text, links or code
 blocks when the host lacks the corresponding actions.
-
-Merge the upstream change first. If that creates a new commit, refresh the
-pin from that commit and verify the packaged files before merging the server
-change. This keeps the next default pre-release refresh from undoing the fix.
 
 Four rounds of independent review covered the server and snapshot. The
 release check now sees the full tool list, including Apps-only tools.
