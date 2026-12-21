@@ -16,8 +16,8 @@ type DashboardtypesListedDashboardV2 struct {
 	// Image Icon or logo shown in the dashboard list: the path of an icon or logo bundled with the UI under /assets/Icons/ or /assets/Logos/, or a base64 image data URI. Omitted when none is set.
 	Image *string `json:"image,omitempty" jsonschema:"Icon or logo shown in the dashboard list: the path of an icon or logo bundled with the UI under /assets/Icons/ or /assets/Logos/, or a base64 image data URI. Omitted when none is set."`
 
-	// Legacy Whether the dashboard is still in the v1 schema. It is listed but cannot be fetched or edited through the v2 endpoints.
-	Legacy bool `json:"legacy" jsonschema:"Whether the dashboard is still in the v1 schema. It is listed but cannot be fetched or edited through the v2 endpoints."`
+	// Legacy Whether SigNoz returned a fallback summary because it could not decode the v2 definition, often due to v1 data. Migrate or repair the dashboard before reading or editing it through v2.
+	Legacy bool `json:"legacy" jsonschema:"Whether SigNoz returned a fallback summary because it could not decode the v2 definition, often due to v1 data. Migrate or repair the dashboard before reading or editing it through v2."`
 
 	// Locked Whether the dashboard is locked against update and patch.
 	Locked bool `json:"locked" jsonschema:"Whether the dashboard is locked against update and patch."`

@@ -27,14 +27,14 @@
           "description": "Read this after signoz://alert/instructions only when examples are still needed. Resolve illustrative direct/anomaly names with signoz_list_notification_channels; if none fits, offer signoz_create_notification_channel. Confirmed v2 policy routing may omit direct channels.",
           "mimeType": "text/markdown",
           "name": "Alert Rule Examples",
-          "size": 32974,
+          "size": 33125,
           "uri": "signoz://alert/examples"
         },
         {
           "description": "Read this before creating or updating an alert unless its current content was already read for the same prepared operation. It explains the query envelopes, threshold tiers, and evaluation specs the input schema does not describe, anomaly scoring, and when to reuse or call signoz_list_notification_channels. Read signoz://alert/examples only when examples are still needed.",
           "mimeType": "text/markdown",
           "name": "Alert Rule Instructions",
-          "size": 22506,
+          "size": 23650,
           "uri": "signoz://alert/instructions"
         },
         {
@@ -55,21 +55,21 @@
           "description": "Read this after signoz://dashboard/clickhouse-schema-for-metrics when composing a raw ClickHouse metrics widget. It covers counter rates, error ratios, histogram quantiles, time-series tables, variables, and performance patterns.",
           "mimeType": "text/markdown",
           "name": "ClickHouse Metrics Examples",
-          "size": 11224,
+          "size": 4926,
           "uri": "signoz://dashboard/clickhouse-metrics-example"
         },
         {
           "description": "Read this before writing ClickHouse SQL for a dashboard widget over SigNoz metrics. It lists tables and columns from the schema bundled with this server. Also read signoz://dashboard/clickhouse-metrics-example. If the live SigNoz instance rejects a table or column, follow that error because the bundled schema may lag.",
           "mimeType": "text/markdown",
           "name": "ClickHouse Metrics Schema",
-          "size": 7191,
+          "size": 8520,
           "uri": "signoz://dashboard/clickhouse-schema-for-metrics"
         },
         {
           "description": "Read this after signoz://dashboard/clickhouse-schema-for-traces when composing a raw ClickHouse traces widget. It covers resource filters, timeseries/value/table result shapes, span events, latency analysis, and performance patterns.",
           "mimeType": "text/markdown",
           "name": "ClickHouse Traces Examples",
-          "size": 8423,
+          "size": 8412,
           "uri": "signoz://dashboard/clickhouse-traces-example"
         },
         {
@@ -83,7 +83,7 @@
           "description": "Read this before creating or fully replacing a dashboard. It explains dashboard fields, metadata, variables, variable chaining, and layout. Also read signoz://dashboard/widgets-instructions for widget and query choices.",
           "mimeType": "text/markdown",
           "name": "Dashboard Basic Instructions",
-          "size": 7594,
+          "size": 7684,
           "uri": "signoz://dashboard/instructions"
         },
         {
@@ -125,14 +125,14 @@
           "description": "Read this before writing Query Builder v5 JSON for logs or filtering on unfamiliar log fields. It explains filter syntax, field discovery, body, JSON-path, and cross-field search(), row and aggregate queries, stable pagination, limits, ordering, timestamps, and examples for rows, single values, and time series. It also lists the SigNoz audit event fields and values for source=\"audit\".",
           "mimeType": "text/markdown",
           "name": "Logs Query Builder Guide",
-          "size": 19509,
+          "size": 19817,
           "uri": "signoz://logs/query-builder-guide"
         },
         {
           "description": "Read this before choosing aggregations for signoz_query_metrics or building metrics Query Builder JSON. It explains timeAggregation, spaceAggregation, and reduceTo by metric type; formulas and limits; groupBy and filter label names; top-N selection across the full window; step intervals; examples; and Cost Meter queries.",
           "mimeType": "text/markdown",
           "name": "Metrics Aggregation Guide",
-          "size": 14234,
+          "size": 15108,
           "uri": "signoz://metrics-aggregation-guide"
         },
         {
@@ -146,7 +146,7 @@
           "description": "Read this when composing a PromQL dashboard widget or promql_rule alert. It explains SigNoz's Prometheus 3.x quoted-selector form for dotted OTel metric names, resource labels, examples, and query checks; do not use it for Query Builder or ClickHouse SQL.",
           "mimeType": "text/markdown",
           "name": "PromQL Instructions",
-          "size": 10288,
+          "size": 10814,
           "uri": "signoz://promql/instructions"
         },
         {
@@ -160,7 +160,7 @@
           "description": "Read this when composing the query argument of signoz_execute_builder_query and a complete request shape is still needed after the signal's guide. It provides one query_range request from the SigNoz OpenAPI spec per query type (builder, formula, PromQL, ClickHouse SQL) and request type (raw, scalar, time_series) across logs, traces, and metrics.",
           "mimeType": "text/markdown",
           "name": "Query Builder Request Examples",
-          "size": 30939,
+          "size": 30982,
           "uri": "signoz://query-builder/examples"
         },
         {
@@ -174,7 +174,7 @@
           "description": "Read this before creating or updating a saved view. It explains view fields, source, the typed spec (schemaVersion v2), audit and Cost Meter views, and how to read a view before replacing it. It does not describe dashboards.",
           "mimeType": "text/markdown",
           "name": "Saved View Instructions",
-          "size": 5795,
+          "size": 6634,
           "uri": "signoz://view/instructions"
         },
         {
@@ -238,7 +238,7 @@
           "description": "Read this before writing Query Builder v5 JSON for traces or filtering on unfamiliar trace fields. It explains filter syntax, field discovery, built-in span fields, row and aggregate queries, limits, ordering, timestamps, and examples for rows, single values, and time series.",
           "mimeType": "text/markdown",
           "name": "Traces Query Builder Guide",
-          "size": 11905,
+          "size": 12213,
           "uri": "signoz://traces/query-builder-guide"
         }
       ],

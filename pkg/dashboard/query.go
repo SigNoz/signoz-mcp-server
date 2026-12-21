@@ -1,265 +1,104 @@
 package dashboard
 
+import "github.com/SigNoz/signoz-mcp-server/pkg/querybuilder"
+
 const ClickhouseSqlQueryForMetrics = `
 SigNoz Metrics ClickHouse Query Examples
 Source: https://signoz.io/docs/userguide/write-a-metrics-clickhouse-query/
 
-================================================================================
-BASIC QUERIES
-================================================================================
-Fingerprints and Labels:
-  SELECT DISTINCT fingerprint, labels
+Before writing SQL
+1. Use signoz_list_metrics to check the exact metric name, type, temporality and unit.
+2. Pass signal="metrics" and metricName to signoz_get_field_keys. Check filter
+   values with signoz_get_field_values. Use the exact keys returned. For example,
+   service.name and service_name are different keys.
+3. Match the metadata table to the dashboard window. Round the metadata start
+   down to its interval. Keep the sample bounds at the selected start and end.
+
+Window length          Distributed metadata table                  Interval (ms)
+under 6 hours          distributed_time_series_v4                   3600000
+6 hours to < 1 day     distributed_time_series_v4_6hrs             21600000
+1 day to < 7 days      distributed_time_series_v4_1day             86400000
+7 days or longer       distributed_time_series_v4_1week           604800000
+
+The examples below assume a window under six hours. Change the table and
+interval together for longer windows. A direct join on each shard can use
+local labels. After aggregating distributed samples by fingerprint, join
+distributed labels so that fingerprints from other shards still match.
+Deduplicate labels by fingerprint and the keys you need.
+
+Inspect the label keys and temporality
+  SELECT DISTINCT fingerprint, temporality, labels
   FROM signoz_metrics.distributed_time_series_v4
   WHERE metric_name = 'signoz_calls_total'
-    AND temporality = 'Cumulative'
+    AND unix_milli >= intDiv({{.start_timestamp_ms}}, 3600000) * 3600000
+    AND unix_milli < {{.end_timestamp_ms}}
   LIMIT 10
 
-Extract Label Value:
-  SELECT DISTINCT fingerprint,
-         JSONExtractString(labels, 'service_name') AS service_name
-  FROM signoz_metrics.distributed_time_series_v4_1day
-  WHERE metric_name = 'signoz_calls_total'
-    AND temporality = 'Cumulative'
-  LIMIT 10
-
-Raw Samples:
-  SELECT timestamp_ms, value
+Raw samples
+  SELECT unix_milli, value
   FROM signoz_metrics.distributed_samples_v4
   WHERE metric_name = 'signoz_calls_total'
+    AND unix_milli >= {{.start_timestamp_ms}}
+    AND unix_milli < {{.end_timestamp_ms}}
   LIMIT 10
 
-================================================================================
-RATE CALCULATION PATTERN
-================================================================================
-Request Rate (Counter Metric):
-  SELECT ts, sum(per_series_value) AS value
-  FROM (
-      SELECT ts,
-             If((per_series_value - lagInFrame(per_series_value, 1, 0) OVER rate_window) < 0, nan,
-                If((ts - lagInFrame(ts, 1, toDate('1970-01-01')) OVER rate_window) >= 86400, nan,
-                   (per_series_value - lagInFrame(per_series_value, 1, 0) OVER rate_window) /
-                   (ts - lagInFrame(ts, 1, toDate('1970-01-01')) OVER rate_window))) AS per_series_value
-      FROM (
-          SELECT fingerprint,
-                 toStartOfInterval(toDateTime(intDiv(unix_milli, 1000)), toIntervalSecond(60)) AS ts,
-                 max(value) AS per_series_value
-          FROM signoz_metrics.distributed_samples_v4
-          INNER JOIN (
-              SELECT DISTINCT fingerprint
-              FROM signoz_metrics.time_series_v4_1day
-              WHERE metric_name = 'signoz_calls_total'
-                AND temporality = 'Cumulative'
-                AND unix_milli >= intDiv({{.start_timestamp_ms}}, 86400000) * 86400000
-                AND unix_milli < {{.end_timestamp_ms}}
-                AND JSONExtractString(labels, 'service_name') = 'frontend'
-          ) AS filtered_time_series USING (fingerprint)
-          WHERE metric_name = 'signoz_calls_total'
-            AND unix_milli >= {{.start_timestamp_ms}}
-            AND unix_milli < {{.end_timestamp_ms}}
-          GROUP BY fingerprint, ts
-          ORDER BY fingerprint ASC, ts ASC
-      )
-      WINDOW rate_window AS (PARTITION BY fingerprint ORDER BY fingerprint ASC, ts ASC)
-  )
-  WHERE isNaN(per_series_value) = 0
-  GROUP BY ts
-  ORDER BY ts ASC
+Delta counter: spans per second by service
+signoz_calls_total counts every span, including work inside a request. For
+request counts, query traces with (` + querybuilder.EntrySpanFilter + `).
+Use this example only after confirming Delta temporality and service.name.
+Each Delta sample is an increment. Sum increments in each complete minute
+and divide by 60. The outer filter drops minutes cut by either window edge.
 
-Key Pattern:
-  - Use lagInFrame() to calculate difference between consecutive values
-  - Handle counter resets (negative differences → nan)
-  - Handle large time gaps (>= 86400s → nan)
-  - Filter out nan values before aggregation
-
-================================================================================
-ERROR RATE (RATIO OF TWO METRICS)
-================================================================================
-  SELECT A.ts AS ts, (A.value * 100) / B.value AS error_percentage
+  SELECT fromUnixTimestamp64Milli(bucket_ms) AS ts, service,
+         sum(observations) / 60 AS value
   FROM (
-      -- Error count rate (status_code = ERROR)
-      SELECT ts, sum(value) AS value
-      FROM (
-          SELECT ts,
-                 if(runningDifference(ts) <= 0, nan,
-                    if(runningDifference(value) < 0, value / runningDifference(ts),
-                       runningDifference(value) / runningDifference(ts))) AS value
-          FROM (
-              SELECT fingerprint,
-                     toStartOfInterval(toDateTime(intDiv(unix_milli, 1000)), toIntervalSecond(60)) AS ts,
-                     max(value) AS value
-              FROM signoz_metrics.distributed_samples_v4
-              INNER JOIN (
-                  SELECT DISTINCT fingerprint
-                  FROM signoz_metrics.time_series_v4_1day
-                  WHERE metric_name = 'signoz_calls_total'
-                    AND temporality = 'Cumulative'
-                    AND unix_milli >= intDiv({{.start_timestamp_ms}}, 86400000) * 86400000
-                    AND unix_milli < {{.end_timestamp_ms}}
-                    AND JSONExtractString(labels, 'service_name') = 'redis'
-                    AND JSONExtractString(labels, 'status_code') IN ['STATUS_CODE_ERROR']
-              ) AS filtered_time_series USING (fingerprint)
-              WHERE metric_name = 'signoz_calls_total'
-                AND unix_milli >= {{.start_timestamp_ms}}
-                AND unix_milli <= {{.end_timestamp_ms}}
-              GROUP BY fingerprint, ts
-              ORDER BY fingerprint ASC, ts ASC
-          )
-          WHERE isNaN(value) = 0
-      )
-      GROUP BY ts
-      ORDER BY ts ASC
-  ) AS A
+      SELECT fingerprint, intDiv(unix_milli, 60000) * 60000 AS bucket_ms,
+             sum(value) AS observations
+      FROM signoz_metrics.distributed_samples_v4
+      WHERE metric_name = 'signoz_calls_total'
+        AND unix_milli >= {{.start_timestamp_ms}}
+        AND unix_milli < {{.end_timestamp_ms}}
+      GROUP BY fingerprint, bucket_ms
+  ) AS sample
   INNER JOIN (
-      -- Total count rate (all status codes)
-      SELECT ts, sum(value) AS value
-      FROM (
-          SELECT ts,
-                 if(runningDifference(ts) <= 0, nan,
-                    if(runningDifference(value) < 0, value / runningDifference(ts),
-                       runningDifference(value) / runningDifference(ts))) AS value
-          FROM (
-              SELECT fingerprint,
-                     toStartOfInterval(toDateTime(intDiv(unix_milli, 1000)), toIntervalSecond(60)) AS ts,
-                     max(value) AS value
-              FROM signoz_metrics.distributed_samples_v4
-              INNER JOIN (
-                  SELECT DISTINCT fingerprint
-                  FROM signoz_metrics.time_series_v4_1day
-                  WHERE metric_name = 'signoz_calls_total'
-                    AND temporality = 'Cumulative'
-                    AND unix_milli >= intDiv({{.start_timestamp_ms}}, 86400000) * 86400000
-                    AND unix_milli < {{.end_timestamp_ms}}
-                    AND JSONExtractString(labels, 'service_name') = 'redis'
-              ) AS filtered_time_series USING (fingerprint)
-              WHERE metric_name = 'signoz_calls_total'
-                AND unix_milli >= {{.start_timestamp_ms}}
-                AND unix_milli <= {{.end_timestamp_ms}}
-              GROUP BY fingerprint, ts
-              ORDER BY fingerprint ASC, ts ASC
-          )
-          WHERE isNaN(value) = 0
-      )
-      GROUP BY ts
-      ORDER BY ts ASC
-  ) AS B ON A.ts = B.ts
+      SELECT DISTINCT fingerprint, JSONExtractString(labels, 'service.name') AS service
+      FROM signoz_metrics.distributed_time_series_v4
+      WHERE metric_name = 'signoz_calls_total'
+        AND temporality = 'Delta'
+        AND unix_milli >= intDiv({{.start_timestamp_ms}}, 3600000) * 3600000
+        AND unix_milli < {{.end_timestamp_ms}}
+        AND JSONExtractString(labels, 'service.name') != ''
+  ) AS meta USING (fingerprint)
+  WHERE bucket_ms >= {{.start_timestamp_ms}}
+    AND bucket_ms + 60000 <= {{.end_timestamp_ms}}
+  GROUP BY bucket_ms, service
+  ORDER BY ts, service
 
-Key Pattern:
-  - Calculate rate for numerator (errors)
-  - Calculate rate for denominator (total)
-  - Join on timestamp and compute ratio
+Use {{service}} as the legend. To filter by a dashboard variable, add
+AND JSONExtractString(labels, 'service.name') = {{.service_name}} to the
+metadata query after defining the variable service_name on the dashboard.
+Before saving, compare each series with signoz_query_metrics over the same
+complete minutes, filters and groups. Use timeAggregation="rate",
+spaceAggregation="sum" and stepInterval=60. Check the applied step and
+the number of groups returned.
 
-================================================================================
-HISTOGRAM QUANTILE (LATENCY PERCENTILES)
-================================================================================
-  SELECT ts, histogramQuantile(arrayMap(x -> toFloat64(x), groupArray(le)),
-                                groupArray(value), 0.99) AS p99_latency
-  FROM (
-      SELECT le, ts, sum(value) AS value
-      FROM (
-          SELECT le, ts,
-                 if(runningDifference(ts) <= 0, nan,
-                    if(runningDifference(value) < 0, value / runningDifference(ts),
-                       runningDifference(value) / runningDifference(ts))) AS value
-          FROM (
-              SELECT fingerprint, le,
-                     toStartOfInterval(toDateTime(intDiv(unix_milli, 1000)), toIntervalSecond(60)) AS ts,
-                     max(value) AS value
-              FROM signoz_metrics.distributed_samples_v4
-              INNER JOIN (
-                  SELECT DISTINCT JSONExtractString(labels, 'le') AS le, fingerprint
-                  FROM signoz_metrics.time_series_v4_1day
-                  WHERE metric_name = 'signoz_latency_bucket'
-                    AND temporality = 'Cumulative'
-                    AND unix_milli >= intDiv({{.start_timestamp_ms}}, 86400000) * 86400000
-                    AND unix_milli < {{.end_timestamp_ms}}
-                    AND JSONExtractString(labels, 'service_name') = 'frontend'
-              ) AS filtered_time_series USING (fingerprint)
-              WHERE metric_name = 'signoz_latency_bucket'
-                AND unix_milli >= {{.start_timestamp_ms}}
-                AND unix_milli <= {{.end_timestamp_ms}}
-              GROUP BY fingerprint, le, ts
-              ORDER BY fingerprint ASC, le ASC, ts ASC
-          )
-          WHERE isNaN(value) = 0
-      )
-      GROUP BY le, ts
-      HAVING isNaN(value) = 0
-      ORDER BY le ASC, ts ASC
-  )
-  GROUP BY ts
-  ORDER BY ts ASC
-
-Key Pattern:
-  - Extract le (less than or equal) bucket labels
-  - Calculate rate for each bucket
-  - Use histogramQuantile() to compute percentile (0.99 = P99)
-  - Group buckets by timestamp
-
-================================================================================
-KEY PATTERNS
-================================================================================
-Time Series Tables by Granularity:
-  - distributed_time_series_v4       - 1 hour granularity
-  - distributed_time_series_v4_6hrs  - 6 hour granularity
-  - distributed_time_series_v4_1day  - 1 day granularity
-
-Use appropriate table for time range:
-  - Short queries (< 6h):    time_series_v4
-  - Medium queries (6h-24h): time_series_v4_6hrs
-  - Long queries (> 24h):    time_series_v4_1day
-
-Timestamp Filtering:
-  Time series table (unix_milli):
-    unix_milli >= intDiv({{.start_timestamp_ms}}, 86400000) * 86400000
-    AND unix_milli < {{.end_timestamp_ms}}
-
-  Samples table (unix_milli):
-    unix_milli >= {{.start_timestamp_ms}}
-    AND unix_milli < {{.end_timestamp_ms}}
-
-Label Filtering:
-  JSONExtractString(labels, 'label_name') = 'value'
-  JSONExtractString(labels, 'status_code') IN ['ERROR', 'WARN']
-
-Rate Calculation Methods:
-
-  Using lagInFrame() (Recommended):
-    (per_series_value - lagInFrame(per_series_value, 1, 0) OVER rate_window) /
-    (ts - lagInFrame(ts, 1, toDate('1970-01-01')) OVER rate_window)
-
-  Using runningDifference():
-    if(runningDifference(value) < 0, value / runningDifference(ts),
-       runningDifference(value) / runningDifference(ts))
-
-Time Interval Aggregation:
-  toStartOfInterval(toDateTime(intDiv(unix_milli, 1000)), toIntervalSecond(60))   -- 1 minute
-  toStartOfInterval(toDateTime(intDiv(unix_milli, 1000)), toIntervalSecond(300))  -- 5 minutes
-
-Variables:
-  {{.start_timestamp_ms}} - Start time (milliseconds)
-  {{.end_timestamp_ms}}   - End time (milliseconds)
-  {{.service_name}}       - Custom variable (user-defined)
-  {{.variable_name}}      - Any custom variable
-
-Using Variables:
-  JSONExtractString(labels, 'service_name') = {{.service_name}}
-
-Common Metric Types:
-  - Counter (cumulative):  signoz_calls_total, use rate calculation
-  - Histogram (buckets):   signoz_latency_bucket, use histogramQuantile()
-  - Gauge (point-in-time): Direct aggregation (avg, max, min)
-
-Performance Tips:
-  1. Use appropriate time_series table for query range
-  2. Filter on metric_name and temporality in time_series table
-  3. Use DISTINCT fingerprint in subquery for filtering
-  4. Add time range filters to both tables
-  5. Order by fingerprint and timestamp for window functions
-  6. Filter isNaN() values before final aggregation
-
-Legend Formatting:
-  If the query returns multiple series, include label columns in SELECT and set the dashboard legend with {{column_name}}.
-  Example: service_name column -> legend {{service_name}}
+Other calculations
+- For a cumulative counter, compute changes per fingerprint in timestamp
+  order before summing across series. Use the new reading after a reset.
+  Include a prior sample to measure the first change. Without one, omit that
+  change. Divide by elapsed seconds for rates. Summing the readings counts
+  the same events repeatedly.
+- For a span error percentage, verify the status key and error value first.
+  For status.code, add JSONExtractString(labels, 'status.code') AS status
+  to the metadata SELECT. Replace sum(observations) / 60 with
+  100 * sumIf(observations, status = 'STATUS_CODE_ERROR')
+  / nullIf(sum(observations), 0). Keep all statuses in the denominator.
+- For an explicit histogram, discover the .bucket metric and its le label.
+  Compute bucket increases by fingerprint, then sum by timestamp, group and
+  le. Keep the +Inf bucket. For p99 use histogramQuantile on the ordered
+  numeric bounds and corresponding counts, or use signoz_query_metrics with
+  spaceAggregation="p99" and omit timeAggregation.
+- For a gauge, aggregate readings directly with avg, min or max.
 `
 
 const ClickhouseSqlQueryForLogs = `
@@ -509,8 +348,8 @@ Group By Standard Attribute:
          toFloat64(avg(duration_nano)) AS value
   FROM signoz_traces.distributed_signoz_index_v3
   WHERE attributes_string['http.method'] != ''
-    AND timestamp > now() - INTERVAL 30 MINUTE
-    AND ts_bucket_start >= toUInt64(toUnixTimestamp(now() - toIntervalMinute(30))) - 1800
+    AND timestamp BETWEEN {{.start_datetime}} AND {{.end_datetime}}
+    AND ts_bucket_start BETWEEN $start_timestamp - 1800 AND $end_timestamp
   GROUP BY (method, interval)
   ORDER BY (method, interval) ASC;
 
@@ -558,8 +397,8 @@ Extract Span Event Attributes:
                             filteredEvents)) AS customer_id
   FROM signoz_traces.distributed_signoz_index_v3
   WHERE not empty(filteredEvents)
-    AND timestamp > toUnixTimestamp(now() - INTERVAL 30 MINUTE)
-    AND ts_bucket_start >= toUInt64(toUnixTimestamp(now() - toIntervalMinute(30))) - 1800
+    AND timestamp BETWEEN {{.start_datetime}} AND {{.end_datetime}}
+    AND ts_bucket_start BETWEEN $start_timestamp - 1800 AND $end_timestamp
   GROUP BY (customer_id, interval)
   ORDER BY (customer_id, interval) ASC;
 
@@ -590,8 +429,8 @@ Cross-Signal Query (Logs):
   SELECT toStartOfInterval(fromUnixTimestamp64Nano(timestamp), INTERVAL 1 MINUTE) AS interval,
          toFloat64(count()) AS value
   FROM signoz_logs.distributed_logs_v2
-  WHERE timestamp > toUnixTimestamp64Nano(now64() - INTERVAL 30 MINUTE)
-    AND ts_bucket_start >= toUInt64(toUnixTimestamp(now() - toIntervalMinute(30))) - 1800
+  WHERE timestamp BETWEEN $start_timestamp_nano AND $end_timestamp_nano
+    AND ts_bucket_start BETWEEN $start_timestamp - 1800 AND $end_timestamp
   GROUP BY interval
   ORDER BY interval ASC;
 
@@ -638,8 +477,8 @@ Common Fields:
   - has_error             - Boolean (span error status)
   - http_method           - String (GET, POST, etc.)
   - duration_nano         - UInt64 (span duration)
-  - trace_id              - String (trace identifier)
-  - resource_fingerprint  - UInt64 (for filtering)
+  - trace_id              - FixedString(32) (trace identifier)
+  - resource_fingerprint  - String (for filtering)
   - events                - Array (span events)
 
 Performance Tips:

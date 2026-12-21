@@ -63,6 +63,8 @@ var essentialTables = map[string][]string{
 		"distributed_time_series_v4_6hrs",
 		"time_series_v4_1day",
 		"distributed_time_series_v4_1day",
+		"time_series_v4_1week",
+		"distributed_time_series_v4_1week",
 		"exp_hist",
 		"distributed_exp_hist",
 	},

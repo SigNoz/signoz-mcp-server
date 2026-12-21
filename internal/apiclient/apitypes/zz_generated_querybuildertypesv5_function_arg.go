@@ -14,8 +14,8 @@ type Querybuildertypesv5FunctionArg struct {
 	// Name The argument name for functions that take named arguments, such as z_score_threshold or seasonality for anomaly.
 	Name *string `json:"name,omitempty" jsonschema:"The argument name for functions that take named arguments, such as z_score_threshold or seasonality for anomaly."`
 
-	// Value The argument value as a number, string or boolean, for example the threshold for cutOffMin or the duration for timeShift.
-	Value *Querybuildertypesv5FunctionArg_Value `json:"value,omitempty" jsonschema:"The argument value as a number, string or boolean, for example the threshold for cutOffMin or the duration for timeShift."`
+	// Value The argument value as a number, string or boolean, for example the threshold for cutoffmin or the duration for timeshift.
+	Value *Querybuildertypesv5FunctionArg_Value `json:"value,omitempty" jsonschema:"The argument value as a number, string or boolean, for example the threshold for cutoffmin or the duration for timeshift."`
 }
 
 // Querybuildertypesv5FunctionArgValue0 defines model for Querybuildertypesv5FunctionArg.Value.0.
@@ -24,7 +24,7 @@ type Querybuildertypesv5FunctionArgValue0 = float32
 // Querybuildertypesv5FunctionArgValue1 defines model for Querybuildertypesv5FunctionArg.Value.1.
 type Querybuildertypesv5FunctionArgValue1 = string
 
-// Querybuildertypesv5FunctionArg_Value The argument value as a number, string or boolean, for example the threshold for cutOffMin or the duration for timeShift.
+// Querybuildertypesv5FunctionArg_Value The argument value as a number, string or boolean, for example the threshold for cutoffmin or the duration for timeshift.
 type Querybuildertypesv5FunctionArg_Value struct {
 	union json.RawMessage
 }

@@ -53,7 +53,7 @@ Common Layout Patterns:
 
 Layout Validation Checklist:
 1. Every grid item's content.$ref points to an existing panel id in spec.panels
-2. Every panel in spec.panels has exactly one grid item
+2. Give each visible panel exactly one grid item. SigNoz accepts unplaced panels but hides them. It rejects a second placement of the same panel.
 3. No two panels share the same grid space (check x, y, width, height for overlaps)
 4. All width values are between 1 and 12
 5. Sum of width values in any horizontal row does not exceed 12
