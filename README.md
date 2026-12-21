@@ -439,6 +439,15 @@ Discovery ordering is not a compatibility guarantee. Unknown tools, resources,
 and prompts use the official SDK's standard invalid-params behavior rather than
 legacy implementation-specific wording or error codes.
 
+### Public server card
+
+HTTP deployments with OAuth enabled and an HTTPS origin in `OAUTH_ISSUER_URL` serve a
+[server card](https://modelcontextprotocol.io/seps/2127-mcp-server-cards) at
+`GET /mcp/server-card`. For example, the card at `https://mcp.in.signoz.cloud/mcp/server-card`
+advertises `https://mcp.in.signoz.cloud/mcp`. Clients can read the card before signing in.
+The card contains public server metadata and the endpoint for this deployment. Tool calls
+and catalog requests still require authentication at `/mcp`.
+
 ### MCP Apps
 
 The server supports [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview) (extension `io.modelcontextprotocol/ui`). `signoz_render_chart` and `signoz_query_dashboard_panel` link a chart view, `ui://signoz/chart-v1.html`, `signoz_render_trace` links a trace waterfall view, `ui://signoz/trace-v1.html`, and `signoz_render_thread` links a conversation view of an AI agent trace, `ui://signoz/thread-v1.html`. A supporting host draws them in the conversation: Claude, Claude Desktop, ChatGPT, VS Code GitHub Copilot, Grok Build (formerly Cursor), Goose, and the others in the [extension support matrix](https://modelcontextprotocol.io/extensions/client-matrix).
@@ -1345,7 +1354,7 @@ Runs a SigNoz Query Builder v5 request that the dedicated tools cannot express, 
 | `SIGNOZ_DOCS_FULL_REFRESH_INTERVAL` | Deprecated. Used only when `SIGNOZ_DOCS_REFRESH_INTERVAL` is off, preserving the legacy-only cadence (default `24h`). Set a positive `SIGNOZ_DOCS_REFRESH_INTERVAL` to choose the cadence for both manifest checks and sitemap fallback. | No |
 | `OAUTH_ENABLED`   | Enable OAuth 2.1 authentication flow (`true`/`false`)                          | No (default: `false`)               |
 | `OAUTH_TOKEN_SECRET` | Encryption key for OAuth tokens (min 32 bytes, e.g. `openssl rand -base64 32`) | Yes when `OAUTH_ENABLED=true`    |
-| `OAUTH_ISSUER_URL` | Public URL of this MCP server (used in OAuth metadata discovery)              | Yes when `OAUTH_ENABLED=true`       |
+| `OAUTH_ISSUER_URL` | Public URL of this MCP server for OAuth discovery. An HTTPS origin enables the [server card](#public-server-card). | Yes when `OAUTH_ENABLED=true`       |
 | `OAUTH_ACCESS_TOKEN_TTL_MINUTES` | Access token lifetime in minutes (default: 60)                  | No                                  |
 | `OAUTH_REFRESH_TOKEN_TTL_MINUTES` | Refresh token lifetime in minutes (default: 43200 / 30d)      | No                                  |
 | `OAUTH_AUTH_CODE_TTL_SECONDS` | Authorization code lifetime in seconds (default: 600 / 10min)      | No                                  |

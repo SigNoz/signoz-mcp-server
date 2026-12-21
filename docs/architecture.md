@@ -35,6 +35,7 @@ subgraph HTTPPath["HTTP Transport — Multi Tenant"]
     HEALTHCHECK -->|/healthz| HC200["Legacy health check<br/>same strict status as /readyz"]
     HEALTHCHECK -->|/readyz| READY["200 when docs index is ready<br/>503 while docs index is warming"]
     HEALTHCHECK -->|/.well-known/*<br/>/oauth/*| OAUTHFLOW["OAuth 2.1 Endpoints<br/>(no auth required)"]
+    HEALTHCHECK -->|"/mcp/server-card"| CARD["Public server card (OAuth with HTTPS origin)"]
     HEALTHCHECK -->|/mcp| AUTH["authMiddleware"]
     HEALTHCHECK -->|"Cloud /mcp browser GET accepting HTML"| GUIDE["Public setup HTML"]
 
@@ -199,6 +200,13 @@ session headers have no effect, so any instance can serve any request without st
 Authenticated MCP `GET` and `DELETE` requests return `405 Method Not Allowed`. The former GET listener and its
 heartbeat were intentionally removed because this server sends no
 server-initiated messages.
+
+OAuth deployments with a public HTTPS origin expose a [SEP-2127](https://modelcontextprotocol.io/seps/2127-mcp-server-cards)
+card at `/mcp/server-card`. At startup the server builds it from the registry identity, running
+version and configured issuer origin. The card uses the registry's reverse-DNS identifier.
+It advertises only this deployment's MCP endpoint. Neither tenant configuration nor request
+headers supply any part of the document. The public GET supports CORS, a one-hour cache
+lifetime and conditional requests with an ETag. These permissions apply only to the card.
 
 Successful MCP calls remain HTTP 200 `application/json`. The outer HTTP server
 provides OpenTelemetry request spans. MCP requests pass through `otelhttp`, the
