@@ -311,7 +311,7 @@ func TestProductionHTTPFailureLogsOmitArgumentAndHeaderSecrets(t *testing.T) {
 	}
 }
 
-func TestAnalyticsIsOptInAsyncAndOmitsSearchContext(t *testing.T) {
+func TestAnalyticsIsOptInAndAsync(t *testing.T) {
 	t.Run("disabled skips identity lookup", func(t *testing.T) {
 		var requests atomic.Int32
 		identity := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { requests.Add(1) }))
@@ -371,33 +371,87 @@ func TestAnalyticsIsOptInAsyncAndOmitsSearchContext(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
+}
 
-	t.Run("tool events omit the caller's searchContext", func(t *testing.T) {
-		identity := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			_, _ = w.Write([]byte(`{"status":"success","data":{"id":"sa-1","orgId":"org-1"}}`))
-		}))
-		defer identity.Close()
-		cfg := &config.Config{URL: identity.URL, ClientCacheSize: 1, ClientCacheTTL: time.Minute}
-		spy := &spyAnalytics{enabled: true}
-		server := NewMCPServer(logpkg.New("error"), tools.NewHandler(logpkg.New("error"), cfg), cfg, spy, nil)
-		ctx := util.SetAPIKey(context.Background(), "key")
-		ctx = util.SetAuthHeader(ctx, "SIGNOZ-API-KEY")
-		ctx = util.SetSigNozURL(ctx, identity.URL)
-		if _, err := callReceiving(t, server, ctx, "tools/call", toolRequest("probe", `{"searchContext":"search-context-canary"}`), &mcp.CallToolResult{}, nil); err != nil {
-			t.Fatal(err)
-		}
-		if err := server.WaitForAnalytics(context.Background()); err != nil {
-			t.Fatal(err)
-		}
+func TestAIQueryAnalytics(t *testing.T) {
+	identity := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"status":"success","data":{"id":"sa-1","orgId":"org-1"}}`))
+	}))
+	defer identity.Close()
+	cfg := &config.Config{URL: identity.URL, ClientCacheSize: 1, ClientCacheTTL: time.Minute}
+	logger := logpkg.New("error")
+	handler := tools.NewHandler(logger, cfg)
+	ctx := util.SetAPIKey(t.Context(), "key")
+	ctx = util.SetAuthHeader(ctx, "SIGNOZ-API-KEY")
+	ctx = util.SetSigNozURL(ctx, identity.URL)
 
-		_, tracked := spy.snapshot()
-		if len(tracked) != 1 {
-			t.Fatalf("analytics calls = %d, want 1", len(tracked))
-		}
-		if encoded, err := json.Marshal(tracked[0].attrs); err != nil || bytes.Contains(encoded, []byte("search-context-canary")) {
-			t.Fatalf("analytics event carried the searchContext: %s (err=%v)", encoded, err)
-		}
-	})
+	for _, tc := range []struct {
+		name, tool, args string
+		failed           bool
+		want             any // nil means the property must be absent.
+	}{
+		{"explicit AI even on failure", "signoz_aggregate_traces", `{"queryType":"builder_ai_query","aggregations":"avg(trace.input_tokens)"}`, true, true},
+		{"AI query after SQL", "signoz_execute_builder_query", `{"query":{"compositeQuery":{"queries":[{"type":"clickhouse_sql","spec":{"query":"SELECT 1"}},{"type":"builder_ai_query","spec":{}}]}}}`, false, true},
+		{"field in a regular envelope", "signoz_execute_builder_query", `{"query":{"compositeQuery":{"queries":[{"type":"builder_query","spec":{"selectFields":[{"name":"gen_ai.request.model"}]}}]}}}`, false, true},
+		{"trace operator projection", "signoz_execute_builder_query", `{"query":{"compositeQuery":{"queries":[{"type":"builder_trace_operator","spec":{"selectFields":[{"name":"gen_ai.request.model"}]}}]}}}`, false, true},
+		{"rank spans by tokens", "signoz_search_traces", `{"orderBy":"gen_ai.usage.input_tokens desc"}`, false, true},
+		{"rank builder rows by cost", "signoz_execute_builder_query", `{"query":{"requestType":"raw","compositeQuery":{"queries":[{"type":"builder_query","spec":{"order":[{"key":{"name":"signoz.gen_ai.usage.tokens.cost"},"direction":"desc"}]}}]}}}`, false, true},
+		{"filter key", "signoz_search_traces", `{"filter":"attribute.gen_ai.request.model = 'model-canary'"}`, false, true},
+		{"array filter", "signoz_search_traces", `{"filter":"has(gen_ai.response.finish_reasons, 'stop')"}`, false, true},
+		{"cost aggregation", "signoz_aggregate_traces", `{"aggregations":["count()","sum(signoz.gen_ai.usage.tokens.cost)"]}`, false, true},
+		{"aggregation predicate value", "signoz_aggregate_traces", `{"aggregations":"countIf(name IN (chat, gen_ai.tool.name))"}`, false, false},
+		{"trace field", "signoz_search_traces", `{"filter":"trace.total_tokens > 0"}`, false, true},
+		{"chart grouping", "signoz_render_chart", `{"queryTool":"signoz_aggregate_traces","queryArguments":{"aggregations":"count()","groupBy":"service.name, gen_ai.tool.name"}}`, false, true},
+		{"encoded field list", "signoz_search_logs", `{"selectFields":"[\"body\",\"gen_ai.provider.name\"]"}`, false, true},
+		{"metric formula input", "signoz_query_metrics", `{"metricName":"http.requests","formula":"A / B","formulaQueries":[{"name":"B","metricName":"gen_ai.client.token.usage"}]}`, false, true},
+		{"thread view", "signoz_get_trace_details", `{"traceId":"abc","view":["thread"]}`, false, true},
+		{"thread renderer", "signoz_render_thread", `{"traceId":"abc"}`, false, true},
+		{"AI field discovery", "signoz_get_field_keys", `{"searchContext":"question-canary","signal":"traces","queryType":"builder_ai_query"}`, false, nil},
+		{"ordinary trace with AI defaults", "signoz_get_trace_details", `{"traceId":"abc","orderBy":"gen_ai.tool.name"}`, false, false},
+		{"values and lookalikes", "signoz_search_traces", `{"searchContext":"gen_ai.tool.name question-canary","filter":"name = 'gen_ai.request.model' AND custom.gen_ai.key EXISTS AND trace.total_tokens_extra > 0"}`, false, false},
+		{"ignored arguments", "signoz_search_logs", `{"queryType":"builder_ai_query","searchText":"gen_ai.tool.name","groupBy":"gen_ai.tool.name"}`, false, false},
+		{"mixed with opaque query", "signoz_execute_builder_query", `{"query":{"compositeQuery":{"queries":[{"type":"clickhouse_sql","spec":{"query":"SELECT 'gen_ai.tool.name'"}},{"type":"builder_query","spec":{"signal":"logs"}}]}}}`, false, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			spy := &spyAnalytics{enabled: true}
+			server := NewMCPServer(logger, handler, cfg, spy, nil)
+			next := mcpcontract.AdaptToolHandler(func(_ context.Context, req mcpcontract.CallToolRequest) (*mcp.CallToolResult, error) {
+				// Trace details can add default fields to the same map the observer decoded.
+				if tc.tool == "signoz_get_trace_details" {
+					req.Params.Arguments.(map[string]any)["selectFields"] = []any{"gen_ai.request.model"}
+				}
+				return &mcp.CallToolResult{IsError: tc.failed}, nil
+			})
+			call := server.receivingMiddleware(func(name string) bool { return name == tc.tool }, nil)(func(ctx context.Context, _ string, req mcp.Request) (mcp.Result, error) {
+				return next(ctx, req.(*mcp.CallToolRequest))
+			})
+			_, err := call(ctx, "tools/call", toolRequest(tc.tool, tc.args))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := server.WaitForAnalytics(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			_, tracked := spy.snapshot()
+			if len(tracked) != 1 || tracked[0].event != "MCP Tool: Called" {
+				t.Fatalf("want one MCP Tool: Called event, got %v", eventNames(tracked))
+			}
+			event := tracked[0]
+			props := event.attrs
+			if got, present := props["aiQueryUsed"]; present != (tc.want != nil) || got != tc.want {
+				t.Errorf("aiQueryUsed = %v (present %t), want %v (present %t)", got, present, tc.want, tc.want != nil)
+			}
+			if props["toolName"] != tc.tool || props["toolIsError"] != tc.failed {
+				t.Errorf("lost tool outcome: %#v", props)
+			}
+			if props["orgId"] != "org-1" || props["principal"] != "service_account" || event.userID != "sa-1" {
+				t.Errorf("lost account attribution: %#v", event)
+			}
+			if encoded, err := json.Marshal(props); err != nil || bytes.Contains(encoded, []byte("canary")) {
+				t.Errorf("analytics event carried caller text: %s (err=%v)", encoded, err)
+			}
+		})
+	}
 }
 
 func TestTelemetryMetricsExcludeHighCardinalityCorrelation(t *testing.T) {
