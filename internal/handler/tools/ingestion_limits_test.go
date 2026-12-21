@@ -67,6 +67,54 @@ func TestCreateIngestionLimitUsesTheCanonicalRouteAndReadsBack(t *testing.T) {
 	}
 }
 
+func TestIngestionLimitCreateDistinguishesAnInterruptedWriteFromARejection(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status int
+		code   string
+	}{
+		{"interrupted after acceptance", http.StatusCreated, CodeUpstreamError},
+		{"no status", 0, CodeUpstreamError},
+		{"denied with incomplete body", http.StatusUnavailableForLegalReasons, CodeLicenseUnavailable},
+		{"web page", http.StatusOK, CodeUnsupported},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, requests := newAIToolsHandler(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != "POST" || r.URL.Path != limitsPath {
+					http.NotFound(w, r)
+					return
+				}
+				switch tc.status {
+				case 0:
+					panic(http.ErrAbortHandler)
+				case http.StatusOK:
+					w.Header().Set("Content-Type", "text/html")
+					_, _ = fmt.Fprint(w, "<html>Login</html>")
+				default:
+					w.Header().Set("Content-Length", "512")
+					w.WriteHeader(tc.status)
+					_, _ = fmt.Fprint(w, `{"status":`)
+				}
+			})
+			s := newMCPTestServer()
+			h.RegisterIngestionLimitHandlers(s)
+			result := callRegisteredTool(t, s, "signoz_create_ingestion_limit", `{"keyId":"`+limitKeyID+`","signal":"logs","config":{"day":{"size":1024}}}`)
+			require.Len(t, requests(), 1)
+			require.Equal(t, tc.code, resultCode(t, result))
+			fields := resultStructuredMap(t, result)
+			if tc.status == http.StatusCreated {
+				require.Equal(t, true, fields["mutationCommitted"])
+			} else {
+				require.NotContains(t, fields, "mutationCommitted")
+			}
+			if tc.code == CodeUpstreamError {
+				require.Contains(t, textContent(t, result), "Do not repeat")
+				require.Contains(t, textContent(t, result), "signoz_list_ingestion_limits")
+			}
+		})
+	}
+}
+
 func TestIngestionLimitPatchPreservesOtherWindowsAndReportsFailedVerification(t *testing.T) {
 	var saved atomic.Bool
 	h, requests := newAIToolsHandler(t, func(w http.ResponseWriter, r *http.Request) {
@@ -152,7 +200,10 @@ func TestDeleteIngestionLimitRequiresVerifiedAbsence(t *testing.T) {
 				switch r.Method + " " + r.URL.Path {
 				case "DELETE " + limitPath:
 					deleted.Store(true)
-					w.WriteHeader(http.StatusNoContent)
+					// Even if an accepted delete's body cuts off, a GET can verify absence.
+					w.Header().Set("Content-Length", "512")
+					w.WriteHeader(http.StatusOK)
+					_, _ = fmt.Fprint(w, `{"status":`)
 				case "GET " + limitPath:
 					if !deleted.Load() {
 						http.Error(w, "delete was not requested", http.StatusBadRequest)

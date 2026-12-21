@@ -177,7 +177,7 @@ func (h *Handler) handleCreateIngestionLimit(ctx context.Context, req mcp.CallTo
 	}
 	id, err := upstream.CreateIngestionLimit(ctx, client.CreateIngestionLimitInput{KeyId: key, Signal: &signal, Config: &config, Tags: tags})
 	if errors.Is(err, client.ErrCreateUnconfirmed) {
-		return errorWithCode(CodeUpstreamError, "Limit creation could not be confirmed. Do not repeat the write. "+limitRecovery), nil
+		return errorWithCause(err, CodeUpstreamError, "Limit creation could not be confirmed. Do not repeat the write. "+limitRecovery), nil
 	}
 	if errors.Is(err, client.ErrWriteResponse) {
 		return errorWithStructuredContent(CodeUpstreamError, "SigNoz accepted the new limit but its ID is unavailable. Do not repeat the write. "+limitRecovery, map[string]any{"mutationCommitted": true}), nil

@@ -69,11 +69,14 @@ guidance after a verification failure. The test cast may have a license without 
 so the e2e checks an upstream HTTP 500 as a coded upstream failure as well.
 
 Limit creation can discard incoming telemetry. Its safety hints now mark it destructive
-and non-idempotent. A PATCH with second set to null had the correct request shape but
-reported success even when a gateway kept the old threshold. The handler now verifies
-the entire saved configuration. The test covers both results. Temporary HTTP probes
-verified that an interrupted creation response requires reconciliation with the limit
-list, distinguishing a known 201 from a missing status.
+and non-idempotent. A PATCH clearing second with null used the correct request shape
+but reported success when a gateway retained the old threshold. Readback now checks
+the entire saved configuration. The test covers both outcomes.
+
+Registered tool tests distinguish an interrupted 201 from a missing response, a 451
+with an incomplete body and an HTML login page. Before the fix, a login page lost
+its UNSUPPORTED code. An accepted DELETE with an interrupted response still requires
+a GET to verify removal. Timeout and cancellation codes survive reconciliation guidance.
 
 ### EVL-1
 
