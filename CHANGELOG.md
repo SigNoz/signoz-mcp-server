@@ -33,6 +33,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 
+
+## [1.13.0] - 2026-12-22
+
+### Added
+- manage planned downtime for alert notifications ([#545](https://github.com/SigNoz/signoz-mcp-server/pull/545))
+- find and create ingestion keys and manage their limits ([#540](https://github.com/SigNoz/signoz-mcp-server/pull/540))
+- show where to send OTLP data for this workspace ([#538](https://github.com/SigNoz/signoz-mcp-server/pull/538))
+- manage notification policies and verify routing changes ([#539](https://github.com/SigNoz/signoz-mcp-server/pull/539))
+- read built-in dashboards and query their panels ([#536](https://github.com/SigNoz/signoz-mcp-server/pull/536))
+- track AI observability queries across MCP tools ([#535](https://github.com/SigNoz/signoz-mcp-server/pull/535))
+- give MCP clients SigNoz workflows without a plugin ([#532](https://github.com/SigNoz/signoz-mcp-server/pull/532))
+- let clients discover the regional MCP endpoint before sign-in ([#525](https://github.com/SigNoz/signoz-mcp-server/pull/525))
+- show an AI agent trace's conversation as a thread view ([#521](https://github.com/SigNoz/signoz-mcp-server/pull/521))
+- show SigNoz Cloud setup when opening /mcp in a browser ([#526](https://github.com/SigNoz/signoz-mcp-server/pull/526))
+- show the SigNoz server identity during discovery ([#524](https://github.com/SigNoz/signoz-mcp-server/pull/524))
+
+### Fixed
+- patch Go HTTP and cross-spawn vulnerabilities ([#544](https://github.com/SigNoz/signoz-mcp-server/pull/544))
+- guide clients after ClickHouse SQL rejections ([#543](https://github.com/SigNoz/signoz-mcp-server/pull/543))
+- correct MCP examples and report silent step increases ([#530](https://github.com/SigNoz/signoz-mcp-server/pull/530))
+- keep the tenant URL on HTTP client spans ([#529](https://github.com/SigNoz/signoz-mcp-server/pull/529))
+- run required checks for the merge queue ([#534](https://github.com/SigNoz/signoz-mcp-server/pull/534))
+- give every tool a display title and declare the ChatGPT app domain ([#523](https://github.com/SigNoz/signoz-mcp-server/pull/523))
+- clarify service own time in trace details ([#513](https://github.com/SigNoz/signoz-mcp-server/pull/513))
+- say the attributes and resource maps cannot be selected whole ([#527](https://github.com/SigNoz/signoz-mcp-server/pull/527))
+- explain that isRoot and isEntryPoint accept only true ([#522](https://github.com/SigNoz/signoz-mcp-server/pull/522))
+- guide agents to filter by isRoot and isEntryPoint ([#520](https://github.com/SigNoz/signoz-mcp-server/pull/520))
+
+### Documentation
+- rename Cursor to Grok Build, link the benchmark, and fix setup steps ([#519](https://github.com/SigNoz/signoz-mcp-server/pull/519))
+
 ## [1.2.0] - 2026-12-16
 
 ### Breaking changes
@@ -686,3 +717,4 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 [1.1.0]: https://github.com/SigNoz/signoz-mcp-server/compare/v1.0.1...v1.1.0
 [1.1.1]: https://github.com/SigNoz/signoz-mcp-server/compare/v1.1.0...v1.1.1
 [1.2.0]: https://github.com/SigNoz/signoz-mcp-server/compare/v1.1.1...v1.2.0
+[1.13.0]: https://github.com/SigNoz/signoz-mcp-server/compare/v1.2.0...v1.13.0

@@ -31,11 +31,11 @@
     "url": "https://github.com/SigNoz/signoz-mcp-server",
     "source": "github"
   },
-  "version": "1.2.0",
+  "version": "1.13.0",
   "packages": [
     {
       "registryType": "oci",
-      "identifier": "docker.io/signoz/signoz-mcp-server:v1.2.0",
+      "identifier": "docker.io/signoz/signoz-mcp-server:v1.13.0",
       "transport": {
         "type": "stdio"
       }
