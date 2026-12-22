@@ -2,6 +2,7 @@ package client
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 
@@ -14,12 +15,21 @@ type CreateIngestionLimitInput = apitypes.GatewaytypesPostableIngestionKeyLimit
 type UpdateIngestionLimitInput = apitypes.GatewaytypesUpdatableIngestionKeyLimit
 
 func (s *SigNoz) ListIngestionLimits(ctx context.Context, keyID string) ([]IngestionLimit, error) {
-	var limits []IngestionLimit
-	err := s.managementCall(ctx, func(ctx context.Context, api *apiclient.Client) (*http.Response, error) {
+	body, err := s.callAPI(ctx, DefaultQueryTimeout, func(ctx context.Context, api *apiclient.Client) (*http.Response, error) {
 		return api.GetIngestionKeyLimits(ctx, keyID)
-	}, &limits, false)
+	})
 	if err != nil {
-		return nil, err
+		return nil, safeManagementError(err)
+	}
+	// GetIngestionKeyLimits requires data but permits null for an empty list.
+	data, err := nullableSuccessResponseData(body, "ingestion limits")
+	var limits []IngestionLimit
+	if err != nil || json.Unmarshal(data, &limits) != nil {
+		s.logger.WarnContext(ctx, "Unexpected SigNoz ingestion limits response")
+		return nil, errors.New("SigNoz returned an unreadable management record")
+	}
+	if limits == nil {
+		return []IngestionLimit{}, nil
 	}
 	for _, limit := range limits {
 		if err := s.validateLimit(ctx, limit, "", keyID); err != nil {

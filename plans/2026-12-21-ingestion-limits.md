@@ -78,6 +78,11 @@ with an incomplete body and an HTML login page. Before the fix, a login page los
 its UNSUPPORTED code. An accepted DELETE with an interrupted response still requires
 a GET to verify removal. Timeout and cancellation codes survive reconciliation guidance.
 
+The pinned GetIngestionKeyLimits response requires `data` and permits null.
+A registered-tool test reproduced an error on a successful null list. It now
+returns an empty array while missing data still produces an upstream error.
+Other management reads and write verification continue to require a record.
+
 ### EVL-1
 
 Claude Code 2.1.353 with claude-sonnet-5-5 loaded all tools up front. Three fresh sessions per

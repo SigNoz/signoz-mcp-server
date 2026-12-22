@@ -659,7 +659,7 @@ Get the current status and overall posture of the SigNoz deployment before drill
 
 #### `signoz_list_ingestion_limits`
 
-Read a key's gateway limits. Compare each `config` threshold with the same `metric` usage field for the same window. `size` is bytes for logs and traces. `count` is data points for metrics. Missing usage is unknown. A deployment without a gateway reports `UNSUPPORTED`. A missing license returns `LICENSE_UNAVAILABLE`.
+Read a key's gateway limits. A key with no limits returns `limits: []`. Compare each `config` threshold with the same `metric` usage field for the same window. `size` is bytes for logs and traces. `count` is data points for metrics. Missing usage is unknown. A deployment without a gateway reports `UNSUPPORTED`. A missing license returns `LICENSE_UNAVAILABLE`.
 
 - **Parameters**
   - `keyId` (required) - Ingestion key UUID from Settings > Ingestion. Keep key values private.

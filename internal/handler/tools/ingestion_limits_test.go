@@ -18,6 +18,30 @@ const (
 	limitPath  = limitsPath + "/" + limitID
 )
 
+func TestIngestionLimitsDistinguishAnEmptyListFromMissingData(t *testing.T) {
+	for _, tc := range []struct {
+		name, response string
+		empty          bool
+	}{
+		{"no limits", `{"status":"success","data":null}`, true},
+		{"missing data", `{"status":"success"}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, _ := newAIToolsHandler(t, func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = fmt.Fprint(w, tc.response)
+			})
+			s := newMCPTestServer()
+			h.RegisterIngestionLimitHandlers(s)
+			result := callRegisteredTool(t, s, "signoz_list_ingestion_limits", `{"keyId":"`+limitKeyID+`"}`)
+			if tc.empty {
+				require.Equal(t, []any{}, resultStructuredMap(t, result)["limits"])
+			} else {
+				require.Equal(t, CodeUpstreamError, resultCode(t, result))
+			}
+		})
+	}
+}
+
 func TestIngestionLimitsSeparateThresholdsAndReportedUsage(t *testing.T) {
 	h, _ := newAIToolsHandler(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != "GET" || r.URL.Path != "/api/v2/gateway/ingestion_keys/"+limitKeyID+"/limits" {

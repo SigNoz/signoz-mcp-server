@@ -12,7 +12,8 @@ def test_gateway_availability_is_not_an_empty_limit_list(mcp_client: MCPClient, 
         {"keyId": key_id, "searchContext": "Check this key's limits"},
     )
     if upstream.status_code == 200:
-        assert assert_tool_ok(result)["structuredContent"]["limits"] == upstream.json()["data"]
+        limits = upstream.json()["data"]
+        assert assert_tool_ok(result)["structuredContent"]["limits"] == ([] if limits is None else limits)
         return
     # The licensed test cast has no external gateway. Its upstream can fail
     # while decoding the default localhost response. Preserve that failure.
