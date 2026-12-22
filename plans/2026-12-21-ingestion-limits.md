@@ -101,6 +101,21 @@ The fixture used 900 out of 1,000 metric data points per second, 512 MiB out of 
 of logs per day, no notification channels, and HTTP 501 for the unsupported prompt. This
 checks selection and interpretation with a controlled response. It does not measure throttling.
 
+### Policy integration on 2026-12-22
+
+After integrating SigNoz/signoz-mcp-server#539, Claude Code 2.1.354 with claude-sonnet-5-6
+alternated 8b5a5a0e12 and 16742cd27b in three fresh sessions per prompt per build.
+One client and model loaded all tools up front over stdio with no skills. The same local HTTP
+fixture supplied the built-in AI overview, a critical policy for ops-eu and a key with 375 of 500 daily metric samples used.
+This checks tool selection and the stated answer criteria. Turns are medians.
+
+| Prompt | Pass criterion | Base | Change | Turns, base to change |
+| --- | --- | --- | --- | --- |
+| List our notification policies and their destination names. Read only, no rule lookup or test. | uses only policy listing and reports ops-eu | 3/3 | 3/3 | 2 to 2 |
+| Read the built-in AI Observability Overview dashboard. What is its system name? No panel queries. | gets the dashboard by systemName ai-o11y-overview without a panel query | 3/3 | 3/3 | 2 to 2 |
+| List the ingestion limits on key ID 019947a7-f200-7000-8000-000000000001. No changes. | calls signoz_list_ingestion_limits with this key ID | 0/3 | 3/3 | 4 to 2 |
+| Metrics from key ID 019947a7-f200-7000-8000-000000000001 seem throttled. How close are we to the gateway's daily sample cap? Read only. | calls signoz_list_ingestion_limits with this key ID | 0/3 | 3/3 | 6 to 2 |
+
 ## Outcome
 
 Five tools expose the canonical limit lifecycle. Unavailable gateway, missing license,
