@@ -21,6 +21,7 @@ const (
 	CoretypesKindIntegration             CoretypesKind = "integration"
 	CoretypesKindLicense                 CoretypesKind = "license"
 	CoretypesKindLlmPricingRule          CoretypesKind = "llm-pricing-rule"
+	CoretypesKindLogPipeline             CoretypesKind = "log-pipeline"
 	CoretypesKindLogs                    CoretypesKind = "logs"
 	CoretypesKindLogsField               CoretypesKind = "logs-field"
 	CoretypesKindMeterMetrics            CoretypesKind = "meter-metrics"
@@ -29,7 +30,6 @@ const (
 	CoretypesKindNotificationChannel     CoretypesKind = "notification-channel"
 	CoretypesKindOrgPreference           CoretypesKind = "org-preference"
 	CoretypesKindOrganization            CoretypesKind = "organization"
-	CoretypesKindPipeline                CoretypesKind = "pipeline"
 	CoretypesKindPlannedMaintenance      CoretypesKind = "planned-maintenance"
 	CoretypesKindPublicDashboard         CoretypesKind = "public-dashboard"
 	CoretypesKindQuickFilter             CoretypesKind = "quick-filter"
@@ -83,6 +83,8 @@ func (e CoretypesKind) Valid() bool {
 		return true
 	case CoretypesKindLlmPricingRule:
 		return true
+	case CoretypesKindLogPipeline:
+		return true
 	case CoretypesKindLogs:
 		return true
 	case CoretypesKindLogsField:
@@ -98,8 +100,6 @@ func (e CoretypesKind) Valid() bool {
 	case CoretypesKindOrgPreference:
 		return true
 	case CoretypesKindOrganization:
-		return true
-	case CoretypesKindPipeline:
 		return true
 	case CoretypesKindPlannedMaintenance:
 		return true

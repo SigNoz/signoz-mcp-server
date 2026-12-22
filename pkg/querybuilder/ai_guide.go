@@ -87,8 +87,8 @@ Where they work:
 - orderBy: only trace rows (signoz_search_traces, requestType=trace) order by a per-trace key, any
   of the eight or trace.last_activity_time, e.g. trace.input_tokens desc; they default to
   last_activity_time descending. Span rows (requestType=raw) order by span fields such as timestamp
-  or duration_nano, as with builder_query. Aggregations order by one of the expressions in
-  aggregations or a groupBy key, e.g. avg(trace.input_tokens) desc.
+  or duration_nano, as with builder_query. Aggregations use the same order keys as builder_query,
+  e.g. avg(trace.input_tokens) desc or __result_0 desc for the first aggregation.
 - Group by: never. Group by span attributes such as gen_ai.request.model or service.name. Each
   trace's values are then split by that attribute: a group counts only the trace's spans with its
   value, spans without the attribute fall in a null group, and one trace can appear in several groups.

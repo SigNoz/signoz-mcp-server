@@ -1,5 +1,8 @@
 package querybuilder
 
+const aggregateOrderColumns = `You can also use a zero-based index or result column. Both 1 and __result_1 select the second
+aggregation. Use __result only with one aggregation. Do not use the query name (A) or timestamp.`
+
 const LogsQueryBuilderGuide = `
 === SIGNOZ QUERY BUILDER V5 - LOGS GUIDE ===
 
@@ -239,9 +242,9 @@ For standalone builder_query entries:
   scalar:     limit 100 groups; order by the primary aggregation desc unless the task needs another order
   time_series: limit 100 groups; order by the primary aggregation desc unless the task needs another order
 
-In scalar and time_series builder_query entries, order[].key.name must be an aggregation expression
-written exactly as in aggregations (count(), count_distinct(trace_id)), an aggregation index (0 for the
-first), or a groupBy key. The query name (A), __result, and timestamp are not order keys there.
+In scalar and time_series builder_query entries, set order[].key.name to a groupBy key or an
+expression exactly as written in aggregations (count(), count_distinct(trace_id)).
+` + aggregateOrderColumns + `
 
 For time_series queries with groupBy, the limit selects top groups using the ordering across the ENTIRE
 time range, not each time bucket. A short-lived spike can fall outside the selected groups. Use an explicit

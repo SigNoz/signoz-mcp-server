@@ -18,7 +18,7 @@ from typing import NamedTuple
 import pytest
 
 from fixtures.mcpclient import MCPClient, assert_tool_ok, first_json
-from fixtures.results import first_block_json, first_text_block, note_blocks, query_range_rows, result_code
+from fixtures.results import first_block_json, first_text_block, note_blocks, query_range_rows, result_code, scalar_rows
 from fixtures.telemetry import PLAIN_AI_CHILD_SPAN, seed_ai_trace, seed_traces, wait_for
 
 # gen_ai spans of seed_ai_trace: an agent root span plus the LLM and tool calls.
@@ -229,16 +229,6 @@ def test_plain_trace_rows_come_back_slowest_first(mcp_client: MCPClient, seeded:
 VALUE = "__result_0"
 
 
-def scalar_rows(result: dict) -> list[dict]:
-    """Rows of a scalar query_range result, keyed by column name."""
-    payload = first_block_json(result)
-    rows = []
-    for table in payload["data"]["data"]["results"]:
-        names = [column["name"] for column in table.get("columns") or []]
-        rows.extend(dict(zip(names, values, strict=True)) for values in table.get("data") or [])
-    return rows
-
-
 def aggregate(client: MCPClient, seeded: Seeded, **arguments: str) -> list[dict]:
     result = client.call_tool(
         "signoz_aggregate_traces",
@@ -265,7 +255,13 @@ def test_ai_aggregate_counts_only_ai_traces(mcp_client: MCPClient, seeded: Seede
 
 
 def test_ai_aggregate_per_trace_tokens_match_trace_rows(mcp_client: MCPClient, seeded: Seeded) -> None:
-    total = aggregate(mcp_client, seeded, queryType="builder_ai_query", aggregations="sum(trace.total_tokens)")
+    total = aggregate(
+        mcp_client,
+        seeded,
+        queryType="builder_ai_query",
+        aggregations="sum(trace.total_tokens)",
+        orderBy="__result_0 desc",
+    )
     assert float(only_value(total)) == trace_row_total(mcp_client, seeded, "total_tokens")
 
 

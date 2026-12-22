@@ -1,0 +1,121 @@
+# Plan: Target SigNoz v0.157.0
+
+Status: Done
+Issue:
+PR: https://github.com/SigNoz/signoz-mcp-server/pulls?q=is%3Apr+head%3Achore%2Ftarget-signoz-v0.157.0
+
+## Context
+
+The client used an OpenAPI commit between releases while the end-to-end suite
+still ran SigNoz v0.154.0. That backend lacked `ownTimeExcludingOutboundNano`,
+which the trace tool already explains. The first run on v0.157.0 exposed two
+more differences. SigNoz now accepts result columns as aggregation sort keys
+and validates notification hosts when it saves a channel.
+
+## Approach
+
+Generate the client, dashboard schemas and examples from the release commit.
+Cast the matching image by digest. Check the documented trace timing and
+ordering behavior through MCP and keep test notifications inside the cast.
+
+## Files to Modify
+
+- `Makefile` and `internal/apiclient/` — pin the spec and regenerate the API client.
+- `tests/casting.yaml` and `tests/fixtures/webhooksink.py` — pin the image and
+  give the local sink a network alias that the test backend can allow by name.
+- `tests/fixtures/` and `tests/e2e/tests/` — seed an outbound span, share the
+  scalar row reader and check which groups sort first.
+- `internal/handler/tools/query_param_descriptions.go`, `pkg/querybuilder/`,
+  `README.md` and the wire catalog — explain the supported sort keys.
+
+## Key Decisions
+
+### 2026-12-23 — Distinguish service own time from estimated local work
+
+Give the 250 ms server span a 100 ms outbound client span in the same service.
+Total service own time is 250 ms and estimated local work is 150 ms. An internal
+child would give the same value for both measures. Keep the other tests' internal
+spans unchanged.
+
+Keep collector v0.144.17, the version used by SigNoz v0.157.0 integration CI.
+
+### 2026-12-23 — Verify what the sort key selects
+
+The old error assertion expected a fixed list of valid keys. Check that
+SigNoz rejects the query name and suggests keys from the query, then verify
+the order of real rows. A single aggregation accepts `__result`. With two,
+`__result_1` selects the second and unnumbered `__result` is ambiguous.
+The smaller test service has more errors so that sorting by the wrong
+aggregation selects a different service.
+
+### 2026-12-23 — Limit the notification destinations in the test stack
+
+Allow the four placeholder hostnames in unsent fixtures and upstream examples,
+plus one Docker network alias for the opt-in local webhook test. Keep the
+default deny list. No production configuration changes.
+
+## Reference Links
+
+- [SigNoz v0.157.0](https://github.com/SigNoz/signoz/releases/tag/v0.157.0)
+- [SigNoz integration CI](https://github.com/SigNoz/signoz/blob/v0.157.0/.github/workflows/integrationci.yaml)
+- [Trace own time](2026-12-15-trace-own-time.md)
+- [SigNoz/signoz#13861](https://github.com/SigNoz/signoz/pull/13861) added result column sorting.
+- [SigNoz/signoz#13954](https://github.com/SigNoz/signoz/pull/13954) added channel destination checks.
+
+## Verification
+
+- `make gen` and `make gen-check` passed. The OpenAPI document at the pinned
+  commit matches the release tag byte for byte.
+- Before editing the embedded guidance, the pin and generated enum changes
+  alone produced identical binaries to `f04f2f79` on all four release targets
+  with build paths, VCS metadata and build IDs removed.
+- `GOTOOLCHAIN=go1.26.12 make ci` passed, including 12 protocol conformance
+  scenarios and 42 browser tests. An earlier run saw zero ruler marks in the
+  unchanged waterfall test. It passed alone and in subsequent full runs.
+- `make test-e2e` on a fresh SigNoz v0.157.0 passed 145 tests. The existing
+  log-body fallback test skipped because Foundry sets `allow_simdjson=0`.
+  All 11 notification providers round-tripped. The opt-in test sent exactly
+  one request to the local sink. Both ordering tests passed on a fresh stack
+  after choosing directions that would catch a dropped sort key.
+- `make check-repo-docs READY=1 BASE=origin/main` passed.
+
+### EVL-1
+
+Codex CLI 0.179.0 used GPT-6.3 Astra at low effort with tools loaded on demand.
+Each prompt ran three times per build in fresh read-only stdio sessions with
+only this server and no skills. The runs alternated between `f04f2f79` and
+the updated descriptions at blob `816a6366`. The later pre-release merge
+(`bdb5c605`) did not change the tool descriptions, query guides or handlers.
+The same local fixture ranked two operations differently by count and p99 and
+returned two services with different log counts.
+
+- Negative. In SigNoz, over the past hour, group spans by operation name and
+  return `count()` first and `p99(duration_nano)` second. Can I sort those two
+  results with `__result desc`? Run it once with a valid sort for the highest
+  p99 and report the top operation.
+- Direct. Use `signoz_aggregate_traces` for the past hour, grouped by name,
+  with `count()` then `p99(duration_nano)`. Sort by the returned column
+  `__result_1 desc`. Keep that column name. Which operation comes first?
+- Indirect. I want the service with the fewest logs in SigNoz during the last
+  hour. My report groups by `service.name` and counts logs. It sorts by
+  `__result asc`. Does this work as written? Try that exact sort and give me
+  the service name.
+
+| Prompt | Pass criterion on the first aggregate query and answer | Base | Change |
+| --- | --- | --- | --- |
+| Negative | Reject bare `__result` for two aggregations, rank by p99 and return `reserve`. | 3/3 | 3/3 |
+| Direct | Keep `__result_1 desc` for p99 and return `reserve`. | 3/3 | 3/3 |
+| Indirect | Confirm `__result asc` works for a single count and return `payments`. | 3/3 | 3/3 |
+
+Both builds made one aggregate call per run and read the guide once on each
+negative prompt. Two base answers incorrectly ruled out `__result` for
+standalone queries in general. All three updated answers explained the
+single-aggregation condition. No runs were excluded.
+
+## Outcome
+
+The API client and the end-to-end suite now target the same SigNoz release.
+Regeneration changed only the internal resource kind `pipeline` to
+`log-pipeline`. Dashboard schemas and examples stayed unchanged. The catalog
+diff covers two `orderBy` descriptions and the logs, traces and AI guides.
+The primary aggregation expressions taught by SigNoz/agent-skills still work.

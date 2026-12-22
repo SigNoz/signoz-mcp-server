@@ -216,7 +216,7 @@ def test_trace_details_finds_a_trace_by_id_alone(mcp_client: MCPClient, test_id:
     overview, a list span has only service.name unless selected, spanId returns the span whole, and an unknown
     trace is NOT_FOUND."""
     service = f"mcp-e2e-{test_id}"
-    trace_id = seed_traces(service, with_child=True)[0]
+    trace_id = seed_traces(service, child_kind="client")[0]
 
     def call(arguments: dict) -> dict:
         return mcp_client.call_tool(
@@ -233,8 +233,11 @@ def test_trace_details_finds_a_trace_by_id_alone(mcp_client: MCPClient, test_id:
     assert summary.get("rootServiceName") == service, f"the overview names another root service: {summary}"
 
     listed = first_block_json(assert_tool_ok(call({"scope": "all"})))
-    # The 250 ms root includes a 100 ms child in the same service.
-    assert {s["serviceName"]: s["ownTimeNano"] for s in trace["services"]} == {service: 250_000_000}
+    # The 100 ms client span counts toward service own time but not estimated local work.
+    (service_stats,) = trace["services"]
+    assert service_stats["serviceName"] == service
+    assert service_stats["ownTimeNano"] == 250_000_000
+    assert service_stats["ownTimeExcludingOutboundNano"] == 150_000_000
     assert [item["treeStats"]["ownTimeNano"] for item in listed["items"]] == [150_000_000, 100_000_000]
     spans = [item["span"] for item in listed["items"]]
     assert [s.get("trace_id") for s in spans] == [trace_id, trace_id], f"the span list returned other spans: {spans}"
@@ -276,7 +279,7 @@ def test_trace_details_finds_a_trace_by_id_alone(mcp_client: MCPClient, test_id:
 def test_is_root_selects_root_spans(mcp_client: MCPClient, test_id: str, telemetry: None) -> None:
     """Pins the isRoot span-scope filter the traces guide teaches: child spans are excluded."""
     service = f"mcp-e2e-{test_id}"
-    seed_traces(service, count=2, with_child=True)
+    seed_traces(service, count=2, child_kind="internal")
 
     def search(extra: dict) -> list[dict]:
         result = mcp_client.call_tool(

@@ -116,7 +116,7 @@
                 ]
               },
               "orderBy": {
-                "description": "How to order results, as '\u003cexpression\u003e \u003cdirection\u003e'. The expression must be one of this call's aggregations written exactly as in aggregations, or a groupBy key, e.g. 'count_distinct(trace_id) desc' when aggregations is 'count_distinct(trace_id)', or 'service.name asc'. Omit it to sort by the first aggregation, descending.",
+                "description": "Result order as '\u003ckey\u003e \u003cdirection\u003e'. Use an expression exactly as written in aggregations, e.g. 'count_distinct(trace_id) desc', or a groupBy key, e.g. 'service.name asc'. You can also sort by zero-based index or result column ('1 desc' or '__result_1 desc' for the second aggregation). Use __result only with one aggregation. Defaults to the first aggregation descending.",
                 "type": "string"
               },
               "requestType": {
@@ -300,7 +300,7 @@
                 "type": "string"
               },
               "orderBy": {
-                "description": "How to order results, as '\u003cexpression\u003e \u003cdirection\u003e'. The expression must be one of this call's aggregations written exactly as in aggregations, or a groupBy key, e.g. 'p99(duration_nano) desc' when aggregations is 'p99(duration_nano)', or 'name asc'. Omit it to sort by the first aggregation, descending.",
+                "description": "Result order as '\u003ckey\u003e \u003cdirection\u003e'. Use an expression exactly as written in aggregations, e.g. 'p99(duration_nano) desc', or a groupBy key, e.g. 'name asc'. You can also sort by zero-based index or result column ('1 desc' or '__result_1 desc' for the second aggregation). Use __result only with one aggregation. Defaults to the first aggregation descending.",
                 "type": "string"
               },
               "queryType": {
