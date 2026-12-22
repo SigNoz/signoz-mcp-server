@@ -2,7 +2,7 @@
 
 Status: Done
 Issue: SigNoz/nerve-pod#819
-PR: https://github.com/SigNoz/signoz-mcp-server/pulls?q=is%3Apr+head%3Afeat%2Fworkspace-otlp-destination
+PR: https://github.com/SigNoz/signoz-mcp-server/pull/538
 
 ## Context
 
@@ -32,10 +32,20 @@ A configured address verifies what the deployment advertises. It cannot establis
 from a workload. Never probe a reported URL, derive it from the MCP host, or call a key API.
 Keep customization of the Collector's environment reference in the deployment.
 
+### 2026-12-22
+
+Self-hosted operators can run a Collector without advertising an ingestion URL.
+When the destination is unknown, point them to the receiver and the network mapping
+visible to the workload. Make publishing the confirmed address optional. The SigNoz
+backend exposes global configuration without authentication, so only advertise an
+origin safe to disclose. No changes to the tool schema or the configured response.
+
 ## Reference Links
 
 - https://github.com/SigNoz/nerve-pod/issues/819
 - https://signoz.io/docs/ingestion/signoz-cloud/overview/
+- https://signoz.io/docs/ingestion/self-hosted/overview/
+- https://github.com/SigNoz/signoz/blob/77bb9432a800bd1fb37bee3ee779e443dd323170/pkg/apiserver/signozapiserver/global.go#L11-L25
 - https://github.com/SigNoz/signoz/blob/9a3653e19e7acd6c6ed9a2281560e078f86a2ea7/pkg/global/signozglobal/provider.go
 
 ## Verification
@@ -45,6 +55,12 @@ and wire tests passed after it. The HTTP e2e ran against disposable SigNoz v0.15
 configuration retained all 42 stats. Seeding a log, a metric and a trace verified each count and
 both timestamp formats. Changing global ingestion settings in one session gave the configured
 Cloud endpoint, then a custom HTTP origin, then unknown again. The stack was removed.
+
+The unset handler case failed before the self-hosted guidance and passed after it.
+On an isolated SigNoz v0.154.0 instance without a Collector, the public config API
+returned `//<unset>` by default, `http://collector.internal:4318` with the backend
+environment variable `SIGNOZ_GLOBAL_INGESTION__URL`, and `https://otel.example.invalid:4317`
+with `global.ingestion_url` in YAML. The address alone cannot prove delivery.
 
 ### EVL-1
 
@@ -84,5 +100,6 @@ I discarded an initial setup run with the wrong fixture policy kind and reran bo
 
 The existing overview reports the advertised origin and identifies the documented Cloud
 protocols, TLS requirement, authentication header and an environment reference. It leaves
-unverified protocol and authentication details unknown on custom origins. Key administration
+unverified protocol and authentication details unknown on custom origins. For an unknown
+destination it now explains how to find and advertise a self-hosted endpoint. Key administration
 is tracked in SigNoz/nerve-pod#223 and alert routing in SigNoz/nerve-pod#819.

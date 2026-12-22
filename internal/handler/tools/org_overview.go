@@ -322,7 +322,9 @@ var cloudIngestionHost = regexp.MustCompile(`^ingest\.[a-z0-9][a-z0-9-]*\.signoz
 func ingestionOverview(u *url.URL) orgIngestionOverview {
 	out := orgIngestionOverview{
 		Status: "unknown", TLS: "unknown", Authentication: "unknown",
-		NextAction: "Confirm the OTLP endpoint, transport and authentication with the collector operator. Never infer them from the MCP or web URL.",
+		NextAction: "Confirm the OTLP endpoint, protocol, TLS and authentication with the operator. Never infer the endpoint from the MCP, API or web URL. " +
+			"For self-hosted SigNoz, check the Collector's OTLP receiver and any Docker port mapping or Kubernetes Service for an address the workload can reach. " +
+			"To advertise it, the operator can set SIGNOZ_GLOBAL_INGESTION__URL on the SigNoz backend and restart it. Include only an HTTP(S) scheme, host and optional port safe to share publicly.",
 	}
 	if u == nil {
 		return out

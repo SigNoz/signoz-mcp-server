@@ -461,9 +461,12 @@ func TestOrgOverviewIngestionDestination(t *testing.T) {
 			if tc.endpoint == "" {
 				require.Equal(t, "unknown", ingestion["status"])
 				require.NotContains(t, ingestion, "endpoint")
+				require.Contains(t, ingestion["nextAction"], "SIGNOZ_GLOBAL_INGESTION__URL",
+					"point self-hosted operators to the SigNoz setting that advertises the endpoint")
 			} else {
 				require.Equal(t, "configured", ingestion["status"])
 				require.Equal(t, tc.endpoint, ingestion["endpoint"])
+				require.NotContains(t, ingestion["nextAction"], "SIGNOZ_GLOBAL_INGESTION__URL")
 			}
 			if tc.name == "Cloud" {
 				require.Equal(t, "ingestionKey", ingestion["authentication"])
