@@ -148,7 +148,8 @@ func (h *Handler) handleCreateIngestionKey(ctx context.Context, req mcp.CallTool
 		return errorWithCause(err, CodeUpstreamError, "Key creation could not be confirmed. "+recovery), nil
 	case errors.Is(err, client.ErrWriteResponse):
 		if key.Id != "" {
-			return managementReadbackError(upstreamResponseError("The new ingestion key value is missing."), key.Id, "Use signoz_get_ingestion_key with this ID."), nil
+			message := fmt.Sprintf("SigNoz created the ingestion key but did not return its value. Do not repeat the write. Call signoz_get_ingestion_key with id %q.", key.Id)
+			return errorWithStructuredContent(CodeUpstreamError, message, map[string]any{"mutationCommitted": true, "id": key.Id}), nil
 		}
 		return errorWithStructuredContent(CodeUpstreamError, "SigNoz accepted the new key but its ID is unavailable. "+recovery, map[string]any{"mutationCommitted": true}), nil
 	case err != nil:

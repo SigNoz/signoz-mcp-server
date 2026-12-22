@@ -145,7 +145,8 @@ func TestIngestionKeyCreateRecoversWithoutIssuingADuplicate(t *testing.T) {
 			if tc.committed {
 				require.Equal(t, true, resultStructuredMap(t, result)["mutationCommitted"])
 				require.Equal(t, ingestionKeyID, resultStructuredMap(t, result)["id"])
-				require.Contains(t, resultStructuredMap(t, result)["message"], "signoz_get_ingestion_key")
+				require.Contains(t, textContent(t, result), "signoz_get_ingestion_key")
+				require.Contains(t, textContent(t, result), ingestionKeyID)
 			} else {
 				require.Contains(t, textContent(t, result), "signoz_list_ingestion_keys")
 				require.NotContains(t, resultStructuredMap(t, result), "mutationCommitted")
