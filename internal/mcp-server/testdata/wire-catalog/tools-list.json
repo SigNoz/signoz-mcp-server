@@ -5568,6 +5568,45 @@
         },
         {
           "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": false,
+            "openWorldHint": true,
+            "readOnlyHint": false
+          },
+          "description": "Create a new key for sending telemetry only when the user requests it. Returns the public ID and credential value. For an existing key use signoz_list_ingestion_keys. If creation is uncertain, check that list before another write. Example\n{\"name\":\"checkout-otlp\",\"expiresAt\":\"2032-01-01T00:00:00Z\"}",
+          "inputSchema": {
+            "properties": {
+              "expiresAt": {
+                "description": "Future RFC 3339 timestamp with a time zone, or never for no expiry.",
+                "type": "string"
+              },
+              "name": {
+                "description": "Name for the new ingestion key.",
+                "type": "string"
+              },
+              "searchContext": {
+                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "type": "string"
+              },
+              "tags": {
+                "description": "Tags for this ingestion key.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "name",
+              "expiresAt"
+            ],
+            "type": "object"
+          },
+          "name": "signoz_create_ingestion_key",
+          "title": "Create an ingestion key"
+        },
+        {
+          "annotations": {
             "destructiveHint": true,
             "idempotentHint": false,
             "openWorldHint": true,
@@ -5617,7 +5656,7 @@
                 "type": "object"
               },
               "keyId": {
-                "description": "Ingestion key UUID from Settings \u003e Ingestion. Never supply a key value.",
+                "description": "Public UUID from signoz_list_ingestion_keys or Settings \u003e Ingestion. Never supply a key value.",
                 "type": "string"
               },
               "searchContext": {
@@ -6674,6 +6713,33 @@
           },
           "name": "signoz_get_field_values",
           "title": "List field values"
+        },
+        {
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": true,
+            "readOnlyHint": true
+          },
+          "description": "Get one telemetry ingestion key by public ID, including its credential value, name, tags and expiry. To find a key by name use signoz_list_ingestion_keys. For usage and caps use signoz_list_ingestion_limits.",
+          "inputSchema": {
+            "properties": {
+              "id": {
+                "description": "Public UUID from signoz_list_ingestion_keys. Never supply the key value.",
+                "type": "string"
+              },
+              "searchContext": {
+                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "type": "object"
+          },
+          "name": "signoz_get_ingestion_key",
+          "title": "Get an ingestion key"
         },
         {
           "annotations": {
@@ -8343,11 +8409,47 @@
             "openWorldHint": true,
             "readOnlyHint": true
           },
+          "description": "Find telemetry ingestion keys by name or list a page. Each result includes the credential value, public ID, tags and expiry. Use signoz_get_ingestion_key for one known ID. For throttling on a known key, use signoz_list_ingestion_limits directly.",
+          "inputSchema": {
+            "properties": {
+              "cursor": {
+                "description": "Pass pagination.nextCursor unchanged with the same searchText and limit.",
+                "type": "string"
+              },
+              "limit": {
+                "description": "Keys per page, from 1 to 100. Defaults to 10.",
+                "type": [
+                  "integer",
+                  "string"
+                ]
+              },
+              "searchContext": {
+                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "type": "string"
+              },
+              "searchText": {
+                "description": "Search ingestion key names. Omit to list all keys.",
+                "type": "string"
+              }
+            },
+            "required": [],
+            "type": "object"
+          },
+          "name": "signoz_list_ingestion_keys",
+          "title": "List ingestion keys"
+        },
+        {
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": true,
+            "readOnlyHint": true
+          },
           "description": "Check ingestion throttling for one key. List its per-signal limits, configured thresholds in config and reported usage in metric. size is bytes for logs and traces. count is data points for metrics. day and second are separate windows. Missing usage is unknown. Requires a deployment with an ingestion gateway.",
           "inputSchema": {
             "properties": {
               "keyId": {
-                "description": "Ingestion key UUID from Settings \u003e Ingestion. Never supply a key value.",
+                "description": "Public UUID from signoz_list_ingestion_keys or Settings \u003e Ingestion. Never supply a key value.",
                 "type": "string"
               },
               "searchContext": {

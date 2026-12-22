@@ -196,7 +196,8 @@ func IsSecretBearingTool(name string) bool {
 	switch name {
 	case "signoz_create_notification_channel", "signoz_update_notification_channel":
 		return true
-	case "signoz_list_ingestion_limits", "signoz_get_ingestion_limit", "signoz_create_ingestion_limit",
+	case "signoz_list_ingestion_keys", "signoz_get_ingestion_key", "signoz_create_ingestion_key",
+		"signoz_list_ingestion_limits", "signoz_get_ingestion_limit", "signoz_create_ingestion_limit",
 		"signoz_update_ingestion_limit", "signoz_delete_ingestion_limit":
 		return true
 	default:

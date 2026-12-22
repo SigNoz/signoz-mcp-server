@@ -16,7 +16,7 @@ const limitUnits = "size is bytes for logs and traces. count is data points for 
 
 func (h *Handler) RegisterIngestionLimitHandlers(s *mcp.Server) {
 	search := mcp.WithString("searchContext", mcp.Description(searchContextParamDescription))
-	key := mcp.WithString("keyId", mcp.Required(), mcp.Description("Ingestion key UUID from Settings > Ingestion. Never supply a key value."))
+	key := mcp.WithString("keyId", mcp.Required(), mcp.Description("Public UUID from signoz_list_ingestion_keys or Settings > Ingestion. Never supply a key value."))
 	id := mcp.WithString("id", mcp.Required(), mcp.Description("Limit UUID from signoz_list_ingestion_limits."))
 	tags := mcp.WithArray("tags", mcp.WithStringItems(), mcp.Description("Tags for this limit. Use [] to clear them."))
 	h.addTool(s, mcp.NewTool("signoz_list_ingestion_limits", "List ingestion limits",

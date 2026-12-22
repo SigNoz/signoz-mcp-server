@@ -163,6 +163,7 @@ func NewClient(log *slog.Logger, baseURL, apiKey, authHeaderName string, customH
 			// All clients share sharedTransport so connections to a SigNoz host
 			// are pooled/reused process-wide regardless of how many clients exist.
 			Transport: otelhttp.NewTransport(sharedTransport,
+				otelhttp.WithFilter(func(req *http.Request) bool { return !hasPrivateQuery(req) }),
 				otelhttp.WithSpanOptions(trace.WithAttributes(otelpkg.MCPTenantURLKey.String(baseURL))),
 			),
 			// The SigNoz API never redirects. Following one would carry the

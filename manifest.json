@@ -31,6 +31,18 @@
       "description": "Get the current status and overall posture of the SigNoz deployment, with typed telemetry, infrastructure, alert, workspace, authentication, licensing, and configuration projections, the org's feature flags, plus sourceStats containing every reported stats field"
     },
     {
+      "name": "signoz_list_ingestion_keys",
+      "description": "List or search ingestion keys with their public IDs, credential values and expiry"
+    },
+    {
+      "name": "signoz_get_ingestion_key",
+      "description": "Read one ingestion key and its value by public ID"
+    },
+    {
+      "name": "signoz_create_ingestion_key",
+      "description": "Issue a telemetry ingestion key and return its ID and credential value"
+    },
+    {
       "name": "signoz_list_ingestion_limits",
       "description": "List a key's ingestion thresholds and reported usage by signal and window"
     },

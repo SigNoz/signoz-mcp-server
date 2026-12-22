@@ -170,6 +170,17 @@ so fields the spec doesn't model still reach clients. Request bodies go through 
 `WithBody` methods with the bytes the tool built, and the generated enum `Valid()` helpers are
 never called, so SigNoz stays the only validator.
 
+### Ingestion credentials
+
+The gateway checks the caller's SigNoz permissions on each request. The list, get and create
+tools return the ingestion credential in `value` over both stdio and HTTP. Clients can retain
+that value in conversation history. Limit tools use only the public key ID.
+
+Ingestion tools omit arguments, search context and error text from server telemetry. A key
+name search puts user input in the URL, so the client omits that query from diagnostics and
+skips the outbound HTTP span that would record it. Gateway errors keep their status and known
+authentication codes but discard free-form text that could echo a credential.
+
 ### Field names in query tools
 
 SigNoz owns field metadata. The query tools send a field name the caller gives in `groupBy`,

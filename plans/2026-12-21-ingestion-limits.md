@@ -1,14 +1,15 @@
-# Plan: Manage per-key ingestion limits
+# Plan: Read and create ingestion keys and manage their limits
 
-Status: Done
-Issue: SigNoz/nerve-pod#373
-PR: https://github.com/SigNoz/signoz-mcp-server/pulls?q=is%3Apr+head%3Afeat%2Fingestion-limits
+Status: In Progress
+Issue: SigNoz/nerve-pod#373, SigNoz/nerve-pod#223, SigNoz/nerve-pod#819
+PR: https://github.com/SigNoz/signoz-mcp-server/pull/540
 
 ## Context
 
 A team investigating throttling needs the gateway's configured thresholds and the usage
 counters for the same signal and window. Workspace billing totals cannot answer this.
-Reading key values would expose credentials.
+A migration also needs a way to find or issue the credential the exporter will use.
+Only the key tools return its value. Throttling checks with a known key ID use the limit tools alone.
 
 ## Approach
 
@@ -42,6 +43,15 @@ An API-created window can have both byte and count values. Only the UI-supported
 editable for each signal. Preserve the existing other unit, including within an edited window.
 Hide the arguments of limit tools in logs and traces because callers may confuse the public
 key ID with a credential. Preserve allowlisted 401 codes without forwarding error bodies.
+
+### 2026-12-22
+
+The migration owner chose direct access to write-only ingestion values on both transports.
+Use the generated list, name search, get and create operations. Expose three tools and keep
+the five limit tools separate so reading a cap by ID never fetches a credential. Keep service
+account administration, key updates and key deletion out of scope. No local process or
+out-of-band storage is required. Prevent credentials, search strings and echoed errors from
+reaching server logs or spans. Require explicit expiry and avoid replaying ambiguous creates.
 
 ## Reference Links
 

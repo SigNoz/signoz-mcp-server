@@ -526,6 +526,9 @@ Each tool in tools/list has a human-readable `title` for display. Use the stable
 | Tool | Description |
 |------|-------------|
 | `signoz_get_org_overview` | Get the current status and overall posture of the SigNoz deployment, with typed projections plus `sourceStats` containing every reported stats field |
+| `signoz_list_ingestion_keys` | List or search ingestion keys with their public IDs, credential values and expiry |
+| `signoz_get_ingestion_key` | Read one ingestion key and its value by public ID |
+| `signoz_create_ingestion_key` | Issue a telemetry ingestion key and return its ID and credential value |
 | `signoz_list_ingestion_limits` | List a key's ingestion thresholds and reported usage by signal and window |
 | `signoz_get_ingestion_limit` | Inspect one ingestion limit and its available counters |
 | `signoz_create_ingestion_limit` | Set an ingestion limit and return the stored thresholds |
@@ -657,12 +660,39 @@ Get the current status and overall posture of the SigNoz deployment before drill
 - **Feature flags**: `featureFlags.flags` lists every flag from `GET /api/v2/features` with its `name`, `kind`, `stage`, `description`, and the `resolvedValue` in effect for this org, sorted by name. Some flags change how data is stored or queried, such as `use_json_body` for JSON log bodies. If SigNoz does not report them, `featureFlags.available` is `false` and `metadata.incompleteGroups` has a `featureFlags` entry; treat every flag as unknown, not off.
 - **Projection metadata**: `reportedStatCount` is the number of authoritative entries in `sourceStats`; `projectedStatCount` counts entries also represented in typed groups; and `unprojectedStatCount` counts entries available only in `sourceStats`, including future fields. `projectionPartial`, `incompleteGroups`, and `invalidProjectionFields` describe only typed-projection gaps; they do not indicate data was removed from `sourceStats` or claim endpoint-wide completeness.
 
+#### `signoz_list_ingestion_keys`
+
+List ingestion keys or search by name. Each item in `keys` includes the public `id`, `name`, credential `value`, `expiresAt` and any tags. Pass `pagination.nextCursor` with the same search and page size while `pagination.hasMore` is true.
+
+**Credential access.** Listing, reading and creating ingestion keys returns their values to the MCP client and its model. The client may retain these results. Use a trusted client and the narrowest lookup for the task. For usage or throttling on a known key, pass the public UUID directly to `signoz_list_ingestion_limits`. The limit tools never fetch a key. All eight tools require a configured ingestion gateway and the caller's SigNoz permissions.
+
+- **Parameters**
+  - `searchText` (optional) - Search key names, for example `checkout-otlp`.
+  - `limit` (optional) - Keys per page, 1 to 100. Defaults to 10.
+  - `cursor` (optional) - Continuation from `pagination.nextCursor`.
+
+#### `signoz_get_ingestion_key`
+
+Read a single ingestion key by public ID. The result includes its credential `value` and `expiresAt`, either a UTC timestamp or `never`. The credential lets an exporter send telemetry. Use the public ID for limit requests.
+
+- **Parameters**
+  - `id` (required) - Public UUID from `signoz_list_ingestion_keys` or Settings > Ingestion.
+
+#### `signoz_create_ingestion_key`
+
+Issue a new ingestion key and return its public `id` and credential `value`. Each call can create another key. If a response is incomplete, retrieve the key by its returned ID or search for the requested name before deciding whether to retry. A result with `mutationCommitted: true` means SigNoz accepted the write. The MCP server cannot rename or revoke a key.
+
+- **Parameters**
+  - `name` (required) - Name for this ingestion key.
+  - `expiresAt` (required) - Future RFC 3339 timestamp with a time zone, for example `2032-01-01T00:00:00Z`, or `never` for no expiry.
+  - `tags` (optional) - Array of strings.
+
 #### `signoz_list_ingestion_limits`
 
 Read a key's gateway limits. A key with no limits returns `limits: []`. Compare each `config` threshold with the same `metric` usage field for the same window. `size` is bytes for logs and traces. `count` is data points for metrics. Missing usage is unknown. A deployment without a gateway reports `UNSUPPORTED`. A missing license returns `LICENSE_UNAVAILABLE`.
 
 - **Parameters**
-  - `keyId` (required) - Ingestion key UUID from Settings > Ingestion. Keep key values private.
+  - `keyId` (required) - Public UUID from `signoz_list_ingestion_keys` or Settings > Ingestion. Never pass the credential value.
 
 #### `signoz_get_ingestion_limit`
 

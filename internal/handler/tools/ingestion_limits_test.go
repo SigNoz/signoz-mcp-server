@@ -12,10 +12,10 @@ import (
 )
 
 const (
-	limitKeyID = "019947a7-f200-7000-8000-0000000000ab"
-	limitID    = "019947a7-f200-7000-8000-000000000002"
-	limitsPath = "/api/v2/gateway/ingestion_limits"
-	limitPath  = limitsPath + "/" + limitID
+	ingestionKeyID = "019947a7-f200-7000-8000-0000000000ab"
+	limitID        = "019947a7-f200-7000-8000-000000000002"
+	limitsPath     = "/api/v2/gateway/ingestion_limits"
+	limitPath      = limitsPath + "/" + limitID
 )
 
 func TestIngestionLimitsDistinguishAnEmptyListFromMissingData(t *testing.T) {
@@ -32,7 +32,7 @@ func TestIngestionLimitsDistinguishAnEmptyListFromMissingData(t *testing.T) {
 			})
 			s := newMCPTestServer()
 			h.RegisterIngestionLimitHandlers(s)
-			result := callRegisteredTool(t, s, "signoz_list_ingestion_limits", `{"keyId":"`+limitKeyID+`"}`)
+			result := callRegisteredTool(t, s, "signoz_list_ingestion_limits", `{"keyId":"`+ingestionKeyID+`"}`)
 			if tc.empty {
 				require.Equal(t, []any{}, resultStructuredMap(t, result)["limits"])
 			} else {
@@ -44,14 +44,14 @@ func TestIngestionLimitsDistinguishAnEmptyListFromMissingData(t *testing.T) {
 
 func TestIngestionLimitsSeparateThresholdsAndReportedUsage(t *testing.T) {
 	h, _ := newAIToolsHandler(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != "GET" || r.URL.Path != "/api/v2/gateway/ingestion_keys/"+limitKeyID+"/limits" {
+		if r.Method != "GET" || r.URL.Path != "/api/v2/gateway/ingestion_keys/"+ingestionKeyID+"/limits" {
 			http.NotFound(w, r)
 			return
 		}
-		_, _ = fmt.Fprint(w, `{"status":"success","data":[{"id":"`+limitID+`","key_id":"`+limitKeyID+`","signal":"metrics","config":{"day":{"count":10000000000000000},"second":{"count":200}},"metric":{"day":{"count":9007199254740993}},"value":"never-return-key-material"}]}`)
+		_, _ = fmt.Fprint(w, `{"status":"success","data":[{"id":"`+limitID+`","key_id":"`+ingestionKeyID+`","signal":"metrics","config":{"day":{"count":10000000000000000},"second":{"count":200}},"metric":{"day":{"count":9007199254740993}},"value":"never-return-key-material"}]}`)
 	})
 	// Check both encodings before the SDK client decodes JSON numbers into float64.
-	result, err := h.handleListIngestionLimits(testCtx(), makeToolRequest("signoz_list_ingestion_limits", map[string]any{"keyId": strings.ToUpper(limitKeyID)}))
+	result, err := h.handleListIngestionLimits(testCtx(), makeToolRequest("signoz_list_ingestion_limits", map[string]any{"keyId": strings.ToUpper(ingestionKeyID)}))
 	require.NoError(t, err)
 	require.NotContains(t, textContent(t, result), "never-return-key-material")
 	body, err := json.Marshal(result.StructuredContent)
@@ -74,14 +74,14 @@ func TestCreateIngestionLimitUsesTheCanonicalRouteAndReadsBack(t *testing.T) {
 			w.WriteHeader(http.StatusCreated)
 			_, _ = fmt.Fprint(w, `{"status":"success","data":{"id":"`+limitID+`"}}`)
 		case "GET " + limitPath:
-			_, _ = fmt.Fprint(w, `{"status":"success","data":{"id":"`+limitID+`","key_id":"`+limitKeyID+`","signal":"logs","config":{"day":{"size":1073741824}},"metric":{"day":{"size":123}}}}`)
+			_, _ = fmt.Fprint(w, `{"status":"success","data":{"id":"`+limitID+`","key_id":"`+ingestionKeyID+`","signal":"logs","config":{"day":{"size":1073741824}},"metric":{"day":{"size":123}}}}`)
 		default:
 			http.NotFound(w, r)
 		}
 	})
 	s := newMCPTestServer()
 	h.RegisterIngestionLimitHandlers(s)
-	const input = `{"keyId":"` + limitKeyID + `","signal":"logs","config":{"day":{"size":1073741824}}}`
+	const input = `{"keyId":"` + ingestionKeyID + `","signal":"logs","config":{"day":{"size":1073741824}}}`
 	result := callRegisteredTool(t, s, "signoz_create_ingestion_limit", input)
 	require.Contains(t, textContent(t, result), `"size":123`)
 	for _, req := range requests() {
@@ -122,7 +122,7 @@ func TestIngestionLimitCreateDistinguishesAnInterruptedWriteFromARejection(t *te
 			})
 			s := newMCPTestServer()
 			h.RegisterIngestionLimitHandlers(s)
-			result := callRegisteredTool(t, s, "signoz_create_ingestion_limit", `{"keyId":"`+limitKeyID+`","signal":"logs","config":{"day":{"size":1024}}}`)
+			result := callRegisteredTool(t, s, "signoz_create_ingestion_limit", `{"keyId":"`+ingestionKeyID+`","signal":"logs","config":{"day":{"size":1024}}}`)
 			require.Len(t, requests(), 1)
 			require.Equal(t, tc.code, resultCode(t, result))
 			fields := resultStructuredMap(t, result)
@@ -149,7 +149,7 @@ func TestIngestionLimitPatchPreservesOtherWindowsAndReportsFailedVerification(t 
 				_, _ = fmt.Fprint(w, `{"status":"error","error":{"type":"forbidden","code":"forbidden","message":"secret-in-upstream-body"}}`)
 				return
 			}
-			_, _ = fmt.Fprint(w, `{"status":"success","data":{"id":"`+limitID+`","key_id":"`+limitKeyID+`","signal":"metrics","config":{"day":{"count":1000000},"second":{"count":999,"size":777}},"tags":["prod"]}}`)
+			_, _ = fmt.Fprint(w, `{"status":"success","data":{"id":"`+limitID+`","key_id":"`+ingestionKeyID+`","signal":"metrics","config":{"day":{"count":1000000},"second":{"count":999,"size":777}},"tags":["prod"]}}`)
 		case "PATCH " + limitPath:
 			saved.Store(true)
 			w.WriteHeader(http.StatusNoContent)
@@ -188,7 +188,7 @@ func TestIngestionLimitClearVerifiesOnlyTheRemainingWindow(t *testing.T) {
 				if saved.Load() {
 					config = savedConfig
 				}
-				_, _ = fmt.Fprint(w, `{"status":"success","data":{"id":"`+limitID+`","key_id":"`+limitKeyID+`","signal":"logs","config":`+config+`}}`)
+				_, _ = fmt.Fprint(w, `{"status":"success","data":{"id":"`+limitID+`","key_id":"`+ingestionKeyID+`","signal":"logs","config":`+config+`}}`)
 			case "PATCH " + limitPath:
 				saved.Store(true)
 				w.WriteHeader(http.StatusNoContent)
@@ -234,7 +234,7 @@ func TestDeleteIngestionLimitRequiresVerifiedAbsence(t *testing.T) {
 						return
 					}
 					if exists {
-						_, _ = fmt.Fprint(w, `{"status":"success","data":{"id":"`+limitID+`","key_id":"`+limitKeyID+`","config":{"day":{"count":400}},"signal":"metrics"}}`)
+						_, _ = fmt.Fprint(w, `{"status":"success","data":{"id":"`+limitID+`","key_id":"`+ingestionKeyID+`","config":{"day":{"count":400}},"signal":"metrics"}}`)
 						return
 					}
 					w.WriteHeader(http.StatusNotFound)
