@@ -667,7 +667,7 @@ List ingestion keys or search by name. Each item in `keys` includes the public `
 **Credential access.** Listing, reading and creating ingestion keys returns their values to the MCP client and its model. The client may retain these results. Use a trusted client and the narrowest lookup for the task. For usage or throttling on a known key, pass the public UUID directly to `signoz_list_ingestion_limits`. The limit tools never fetch a key. All eight tools require a configured ingestion gateway and the caller's SigNoz permissions.
 
 - **Parameters**
-  - `searchText` (optional) - Search key names, for example `checkout-otlp`.
+  - `searchText` (optional) - Search key names, for example `checkout-otlp`. Omit this field to list all keys. A blank filter is invalid.
   - `limit` (optional) - Keys per page, 1 to 100. Defaults to 10.
   - `cursor` (optional) - Continuation from `pagination.nextCursor`.
 

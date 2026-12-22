@@ -52,12 +52,12 @@ func managementReadbackError(result *mcp.CallToolResult, id, guidance string) *m
 	return result
 }
 
-// Reject misspelled or read-only fields before a management write. A notice
-// after the fact cannot undo an unintended change.
+// A notice after the fact cannot undo an unintended write or narrow an
+// accidentally unfiltered list of credentials.
 func managementFields(args map[string]any, allowed ...string) *mcp.CallToolResult {
 	for name := range args {
 		if name != "searchContext" && !slices.Contains(allowed, name) {
-			return validationError(name, "remove this field before making the change")
+			return validationErrorf(name, "remove this field. Use only %s and searchContext", strings.Join(allowed, ", "))
 		}
 	}
 	return nil

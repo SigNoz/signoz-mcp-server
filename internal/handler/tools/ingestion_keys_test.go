@@ -38,6 +38,17 @@ func TestIngestionKeySearchPagesByNameAndReturnsValues(t *testing.T) {
 		if page == 1 {
 			require.NotEmpty(t, pagination["nextCursor"])
 			args["cursor"] = pagination["nextCursor"]
+			for _, wrong := range []map[string]any{
+				{"cursor": args["cursor"], "limit": "1"},
+				{"cursor": args["cursor"], "limit": "1", "searchText": "different"},
+				{"cursor": args["cursor"], "limit": "2", "searchText": "db + app"},
+			} {
+				bad, err := json.Marshal(wrong)
+				require.NoError(t, err)
+				failure := callRegisteredTool(t, s, "signoz_list_ingestion_keys", string(bad))
+				require.Equal(t, CodeValidationFailed, resultCode(t, failure))
+				require.Contains(t, textContent(t, failure), "cursor")
+			}
 		} else {
 			require.NotContains(t, pagination, "nextCursor")
 		}
@@ -151,7 +162,11 @@ func TestInvalidIngestionKeyRequestsDoNotReachTheGateway(t *testing.T) {
 		{"signoz_create_ingestion_key", `{"name":"checkout","expiresAt":"2020-01-01T00:00:00Z"}`, "expiresAt"},
 		{"signoz_create_ingestion_key", `{"name":"checkout","expiresAt":"never","value":"client-supplied"}`, "value"},
 		{"signoz_get_ingestion_key", `{"id":"not-a-public-id"}`, "id"},
-		{"signoz_list_ingestion_keys", `{"cursor":"2:10","limit":5}`, "cursor"},
+		{"signoz_list_ingestion_keys", `{"name":"checkout"}`, "searchText"},
+		{"signoz_list_ingestion_keys", `{"searchText":null}`, "searchText"},
+		{"signoz_list_ingestion_keys", `{"searchText":" "}`, "searchText"},
+		{"signoz_list_ingestion_keys", `{"cursor":null}`, "cursor"},
+		{"signoz_list_ingestion_keys", `{"cursor":""}`, "cursor"},
 		{"signoz_list_ingestion_keys", `{"limit":"0"}`, "limit"},
 	} {
 		result := callRegisteredTool(t, s, tc.tool, tc.args)

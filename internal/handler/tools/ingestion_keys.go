@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"strconv"
@@ -36,15 +37,24 @@ func (h *Handler) RegisterIngestionKeyHandlers(s *mcp.Server) {
 	), h.handleCreateIngestionKey)
 }
 
-func ingestionCursor(page, limit int) string {
-	return fmt.Sprintf("%d:%d", page, limit)
+// Bind continuation to its search without repeating the query in the cursor.
+// Dropping a filter on page two would return unrelated credentials.
+func ingestionCursor(page, limit int, search string) string {
+	digest := sha256.Sum256([]byte(search))
+	return fmt.Sprintf("%d:%d:%x", page, limit, digest[:8])
 }
 
 func (h *Handler) handleListIngestionKeys(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	args := req.GetArguments()
+	if failure := managementFields(args, "searchText", "limit", "cursor"); failure != nil {
+		return failure, nil
+	}
 	search, failure := optionalStringArg(args, "searchText")
 	if failure != nil {
 		return failure, nil
+	}
+	if _, supplied := args["searchText"]; supplied && strings.TrimSpace(search) == "" {
+		return validationError("searchText", "supply a key name or omit the field to list all keys"), nil
 	}
 	limit := 10
 	if raw, supplied := args["limit"]; supplied {
@@ -59,10 +69,10 @@ func (h *Handler) handleListIngestionKeys(ctx context.Context, req mcp.CallToolR
 	if failure != nil {
 		return failure, nil
 	}
-	if cursor != "" {
+	if _, supplied := args["cursor"]; supplied {
 		raw, _, _ := strings.Cut(cursor, ":")
 		n, err := strconv.ParseInt(raw, 10, 32)
-		if err != nil || n < 2 || cursor != ingestionCursor(int(n), limit) {
+		if err != nil || n < 2 || cursor != ingestionCursor(int(n), limit, search) {
 			return validationError("cursor", "pass pagination.nextCursor with the same limit and searchText"), nil
 		}
 		page = int(n)
@@ -78,7 +88,7 @@ func (h *Handler) handleListIngestionKeys(ctx context.Context, req mcp.CallToolR
 	more := int64(page)*int64(limit) < int64(total)
 	pagination := map[string]any{"limit": limit, "total": total, "hasMore": more}
 	if more {
-		pagination["nextCursor"] = ingestionCursor(page+1, limit)
+		pagination["nextCursor"] = ingestionCursor(page+1, limit, search)
 	}
 	return managementResult(map[string]any{"keys": keys, "pagination": pagination}), nil
 }
