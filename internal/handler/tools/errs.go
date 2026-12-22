@@ -611,6 +611,10 @@ func upstreamCodeForStatus(status int, upstreamType string) string {
 
 func appendAuthorizationOperation(res *mcp.CallToolResult, toolName string) {
 	structured, code := toolerrors.NormalizeStructuredContent(res.StructuredContent)
+	// A failed read after a successful write must never prompt a second write.
+	if committed, _ := structured["mutationCommitted"].(bool); committed {
+		return
+	}
 	status, ok := structured["status"].(int)
 	if !ok {
 		return
