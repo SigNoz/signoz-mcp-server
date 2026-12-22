@@ -3,6 +3,7 @@ package client
 import (
 	"context"
 	"encoding/json"
+	"net/url"
 
 	"github.com/SigNoz/signoz-mcp-server/internal/apiclient"
 	"github.com/SigNoz/signoz-mcp-server/pkg/types"
@@ -12,6 +13,7 @@ import (
 // Handler code depends on this interface, enabling mock-based unit testing.
 type Client interface {
 	GetExternalURL(ctx context.Context) (string, error)
+	GetIngestionURL(ctx context.Context) (*url.URL, error)
 	GetAnalyticsIdentity(ctx context.Context) (*AnalyticsIdentity, error)
 	GetOrgOverview(ctx context.Context) (json.RawMessage, error)
 	ListIngestionKeys(ctx context.Context, search string, page, limit int) ([]IngestionKey, int, error)

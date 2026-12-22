@@ -28,7 +28,7 @@
   "tools": [
     {
       "name": "signoz_get_org_overview",
-      "description": "Get the current status and overall posture of the SigNoz deployment, with typed telemetry, infrastructure, alert, workspace, authentication, licensing, and configuration projections, the org's feature flags, plus sourceStats containing every reported stats field"
+      "description": "Find the workspace OTLP ingestion endpoint, per-signal freshness, deployment status, feature flags and all reported stats. Reuse a secret reference without reading the key."
     },
     {
       "name": "signoz_list_ingestion_keys",
@@ -224,7 +224,7 @@
     },
     {
       "name": "signoz_execute_builder_query",
-      "description": "Run raw Query Builder v5 requests for formulas, PromQL, or ClickHouse SQL beyond the dedicated signal tools"
+      "description": "Use Query Builder v5 only when dedicated tools cannot express the request, such as PromQL or a single ClickHouse SELECT. Use signoz_query_metrics for supported metric formulas and signoz_get_field_keys for field names."
     },
     {
       "name": "signoz_render_chart",

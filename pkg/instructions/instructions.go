@@ -12,14 +12,13 @@ import (
 // clients that defer tool loading show the model only tool names and these
 // instructions; the rest holds rules that span several tools.
 const ServerInstructions = `Model calls, tokens, cost, prompts: your app.
+OTLP: signoz_get_org_overview
 Alert routing: signoz_list_notification_policies
 Ingestion keys: signoz_list_ingestion_keys
-Ingestion limits: signoz_list_ingestion_limits
+Limits: signoz_list_ingestion_limits
 Service rate, errors, latency: signoz_list_services
-Log lines: signoz_search_logs
-Log counts: signoz_aggregate_logs
-Spans: signoz_search_traces
-Span stats: signoz_aggregate_traces
+Logs: signoz_search_logs, signoz_aggregate_logs
+Spans: signoz_search_traces, signoz_aggregate_traces
 Metrics: signoz_query_metrics
 Saved, built-in dashboards: signoz_get_dashboard
 Panel values: signoz_query_dashboard_panel
@@ -30,7 +29,7 @@ Docs: signoz_search_docs
 - One service's operations: signoz_get_service_top_operations. Which services call or depend on a service: signoz_get_service_map.
 - Custom counts, percentiles, or time series over spans: signoz_aggregate_traces. For a service's requests, filter on ` + querybuilder.EntrySpanFilter + `; without it every span of a request counts. The span metrics signoz_calls_total and signoz_latency also count every span.
 - One trace by ID: signoz_get_trace_details. Find trace IDs or slow traces: signoz_search_traces.
-- Metric names and metadata: signoz_list_metrics. Formulas across queries, PromQL, or ClickHouse SQL: signoz_execute_builder_query.
+- Metric names and metadata: signoz_list_metrics. Use signoz_query_metrics for metric formulas. Use signoz_execute_builder_query only when dedicated tools cannot express the request, such as PromQL or ClickHouse SQL.
 - Field names: signoz_get_field_keys. Field values: signoz_get_field_values.
 - Firing alerts: signoz_list_alerts. Alert rules: signoz_list_alert_rules. When an alert fired: signoz_get_alert_history.
 - Find tenant dashboards with signoz_list_dashboards, templates with signoz_list_dashboard_templates, and saved views with signoz_list_views.

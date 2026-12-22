@@ -6136,7 +6136,7 @@
             "openWorldHint": true,
             "readOnlyHint": true
           },
-          "description": "Use this only when dedicated log, trace, and metric tools cannot express the request, such as multi-query requests, formulas, PromQL, or ClickHouse SQL. Use signoz_search_logs/signoz_search_traces for raw rows, signoz_aggregate_logs/signoz_aggregate_traces for grouped or top-N analysis, and signoz_query_metrics for ordinary metrics queries. A trace count, rate, or latency for one service covers every matching span unless the filter has isEntryPoint = true OR isRoot = true. Scalar metric queries reduce one value per step: reduceTo avg of a percentile is not the window's percentile, and reduceTo sum of a rate is not a count. Leave limit unset on each builder_query a formula references, because SigNoz applies it before the formula runs and drops the other series. signoz://query-builder/examples has full requests; signoz://traces/query-builder-guide, signoz://logs/query-builder-guide, signoz://ai/query-builder-guide, signoz://metrics-aggregation-guide, and signoz://promql/instructions have the grammar.",
+          "description": "Use only when dedicated tools cannot express the request, such as PromQL or ClickHouse SQL (one SELECT). Use signoz_query_metrics for metric values and supported formulas. Use signoz_search_logs/signoz_search_traces for raw rows and signoz_aggregate_logs/signoz_aggregate_traces for grouped or top-N results. Discover fields with signoz_get_field_keys. A trace count, rate, or latency for one service covers every matching span unless the filter has isEntryPoint = true OR isRoot = true. Scalar metric queries reduce one value per step: reduceTo avg of a percentile is not the window's percentile, and reduceTo sum of a rate is not a count. Leave limit unset on each builder_query a formula references, because SigNoz applies it before the formula runs and drops the other series. signoz://query-builder/examples has full requests; signoz://traces/query-builder-guide, signoz://logs/query-builder-guide, signoz://ai/query-builder-guide, signoz://metrics-aggregation-guide, and signoz://promql/instructions have the grammar.",
           "inputSchema": {
             "properties": {
               "query": {
@@ -6831,7 +6831,7 @@
             "openWorldHint": true,
             "readOnlyHint": true
           },
-          "description": "Get the current status and overall posture of the SigNoz deployment in one call. Returns typed telemetry, infrastructure, dashboard, alert, integration, access, license, and configuration summaries, the org's feature flags, plus sourceStats with every reported stats field. Use dedicated list and query tools for exact inventories or time-windowed data. Missing fields are unreported, not zero; metadata.incompleteGroups provides recovery guidance for partial projections.",
+          "description": "Find the workspace OTLP ingestion endpoint, signal freshness, or deployment overview. data.ingestion reports configured transport and authentication details where known. Reuse an approved secret reference. Never request or print a key. An unknown destination needs confirmation from the operator. data.signals covers the whole deployment. Use signoz_search_logs, signoz_search_traces or signoz_query_metrics for a specific workload. Includes dashboards, alerts, integrations, access, configuration, feature flags and every reported stat in sourceStats. Missing stats are unreported. See metadata.incompleteGroups for recovery.",
           "inputSchema": {
             "properties": {
               "searchContext": {
@@ -7243,6 +7243,54 @@
                     ],
                     "type": "object"
                   },
+                  "ingestion": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "authentication": {
+                        "description": "ingestionKey or unknown.",
+                        "type": "string"
+                      },
+                      "collectorSecretRefExample": {
+                        "description": "Example Collector environment reference. Reuse the workload's approved secret reference without reading its value.",
+                        "type": "string"
+                      },
+                      "endpoint": {
+                        "description": "Base OTLP endpoint from the workspace ingestion setting.",
+                        "type": "string"
+                      },
+                      "header": {
+                        "type": "string"
+                      },
+                      "nextAction": {
+                        "type": "string"
+                      },
+                      "protocols": {
+                        "description": "Known OTLP exporter protocols. Omitted when unknown.",
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": [
+                          "null",
+                          "array"
+                        ]
+                      },
+                      "status": {
+                        "description": "Configured by the workspace or unknown. Configuration does not verify connectivity from the workload.",
+                        "type": "string"
+                      },
+                      "tls": {
+                        "description": "required for HTTPS, plaintext for HTTP, or unknown.",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "status",
+                      "tls",
+                      "authentication",
+                      "nextAction"
+                    ],
+                    "type": "object"
+                  },
                   "license": {
                     "additionalProperties": false,
                     "properties": {
@@ -7628,6 +7676,7 @@
                 },
                 "required": [
                   "sourceStats",
+                  "ingestion",
                   "signals",
                   "dashboards",
                   "alerts",
