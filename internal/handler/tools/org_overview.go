@@ -9,6 +9,8 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -26,6 +28,7 @@ type orgOverviewOutput struct {
 
 type orgOverviewData struct {
 	SourceStats       map[string]any               `json:"sourceStats" jsonschema:"Authoritative complete flat stats bag for this response. It contains every key and value reported by SigNoz, including backend-owned and future fields. Dotted keys and value shapes can evolve; a missing key means unreported, not zero."`
+	Ingestion         orgIngestionOverview         `json:"ingestion"`
 	Signals           orgSignalsOverview           `json:"signals"`
 	Dashboards        orgDashboardsOverview        `json:"dashboards"`
 	Alerts            orgAlertsOverview            `json:"alerts"`
@@ -40,6 +43,17 @@ type orgOverviewData struct {
 	Configuration     orgConfigurationOverview     `json:"configuration"`
 	FeatureFlags      orgFeatureFlagsOverview      `json:"featureFlags" jsonschema:"Feature flags as SigNoz resolves them for this org. Some change how data is stored or queried, such as use_json_body for JSON log bodies."`
 	Metadata          orgOverviewMetadata          `json:"metadata"`
+}
+
+type orgIngestionOverview struct {
+	Status                    string   `json:"status" jsonschema:"Configured by the workspace or unknown. Configuration does not verify connectivity from the workload."`
+	Endpoint                  string   `json:"endpoint,omitempty" jsonschema:"Base OTLP endpoint from the workspace ingestion setting."`
+	Protocols                 []string `json:"protocols,omitempty" jsonschema:"Known OTLP exporter protocols. Omitted when unknown."`
+	TLS                       string   `json:"tls" jsonschema:"required for HTTPS, plaintext for HTTP, or unknown."`
+	Authentication            string   `json:"authentication" jsonschema:"ingestionKey or unknown."`
+	Header                    string   `json:"header,omitempty"`
+	CollectorSecretRefExample string   `json:"collectorSecretRefExample,omitempty" jsonschema:"Example Collector environment reference. Reuse the workload's approved secret reference without reading its value."`
+	NextAction                string   `json:"nextAction"`
 }
 
 type orgSignalsOverview struct {
@@ -221,7 +235,7 @@ func (h *Handler) RegisterOrgOverviewHandlers(s *mcp.Server) {
 	tool := mcp.NewTool("signoz_get_org_overview", "Get an organization overview",
 		mcp.WithOutputSchema[orgOverviewOutput](),
 		withReadOnlyToolAnnotations(),
-		mcp.WithDescription("Get the current status and overall posture of the SigNoz deployment in one call. Returns typed telemetry, infrastructure, dashboard, alert, integration, access, license, and configuration summaries, the org's feature flags, plus sourceStats with every reported stats field. Use dedicated list and query tools for exact inventories or time-windowed data. Missing fields are unreported, not zero; metadata.incompleteGroups provides recovery guidance for partial projections."),
+		mcp.WithDescription("Find the workspace OTLP ingestion endpoint, signal freshness, or deployment overview. data.ingestion reports configured transport and authentication details where known. Reuse an approved secret reference. Never request or print a key. An unknown destination needs confirmation from the operator. data.signals covers the whole deployment. Use signoz_search_logs, signoz_search_traces or signoz_query_metrics for a specific workload. Includes dashboards, alerts, integrations, access, configuration, feature flags and every reported stat in sourceStats. Missing stats are unreported. See metadata.incompleteGroups for recovery."),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
 	)
 
@@ -269,6 +283,20 @@ func (h *Handler) handleGetOrgOverview(ctx context.Context, _ mcp.CallToolReques
 	if err := applyOrgFeatureFlags(&overview, features, err); err != nil {
 		h.logger.WarnContext(ctx, "Feature flags missing from the deployment overview", logpkg.ErrAttr(err))
 	}
+	ingestionURL, err := client.GetIngestionURL(ctx)
+	if err != nil {
+		// A diagnostic from the configuration endpoint can contain credentials.
+		var status *signozclient.HTTPStatusError
+		if errors.As(err, &status) {
+			err = &signozclient.HTTPStatusError{StatusCode: status.StatusCode}
+		}
+		if isGlobalUpstreamFailure(ctx, err) {
+			h.logUpstreamFailure(ctx, "Failed to get workspace ingestion configuration", err)
+			return upstreamError(err), nil
+		}
+		h.logger.WarnContext(ctx, "Workspace ingestion configuration unavailable", logpkg.ErrAttr(err))
+	}
+	overview.Data.Ingestion = ingestionOverview(ingestionURL)
 	if len(driftFields) > 0 {
 		sort.Strings(driftFields)
 		const maxLoggedFields = 20
@@ -287,6 +315,36 @@ func (h *Handler) handleGetOrgOverview(ctx context.Context, _ mcp.CallToolReques
 		return InternalErrorResult(fmt.Sprintf("failed to encode organization overview: %v", err)), nil
 	}
 	return structuredResult(payload), nil
+}
+
+var cloudIngestionHost = regexp.MustCompile(`^ingest\.[a-z0-9][a-z0-9-]*\.signoz\.cloud(:443)?$`)
+
+func ingestionOverview(u *url.URL) orgIngestionOverview {
+	out := orgIngestionOverview{
+		Status: "unknown", TLS: "unknown", Authentication: "unknown",
+		NextAction: "Confirm the OTLP endpoint, protocol, TLS and authentication with the operator. Never infer the endpoint from the MCP, API or web URL. " +
+			"For self-hosted SigNoz, check the Collector's OTLP receiver and any Docker port mapping or Kubernetes Service for an address the workload can reach. " +
+			"To advertise it, the operator can set SIGNOZ_GLOBAL_INGESTION__URL on the SigNoz backend and restart it. Include only an HTTP(S) scheme, host and optional port safe to share publicly.",
+	}
+	if u == nil {
+		return out
+	}
+	out.Status = "configured"
+	out.Endpoint = u.String()
+	out.TLS = "plaintext"
+	if u.Scheme == "https" {
+		out.TLS = "required"
+	}
+	if u.Scheme == "https" && cloudIngestionHost.MatchString(u.Host) {
+		out.Protocols = []string{"grpc", "http/protobuf"}
+		out.Authentication = "ingestionKey"
+		out.Header = "signoz-ingestion-key"
+		out.CollectorSecretRefExample = "${env:SIGNOZ_INGESTION_KEY}"
+		out.NextAction = "Reuse the workload's approved ingestion key reference. If missing, have an authorized user provision it through SigNoz Settings > Ingestion and the workload's secret manager. Never paste a key into chat."
+	} else {
+		out.NextAction = "Confirm the supported OTLP protocols and authentication with the collector operator before exporting."
+	}
+	return out
 }
 
 func buildOrgOverview(payload []byte) (orgOverviewOutput, []string, error) {

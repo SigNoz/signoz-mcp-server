@@ -78,6 +78,13 @@ def test_org_overview(mcp_client: MCPClient, signoz: SigNoz) -> None:
     assert isinstance(data["signals"]["logs"]["available"], bool)
     assert data["configuration"]["sqlStoreProvider"] == "sqlite"
 
+    # This foundry installation advertises no public collector. Its API is reachable.
+    config = signoz.api("GET", "/api/v1/global/config")
+    assert config.status_code == 200
+    assert config.json()["data"]["ingestion_url"] in ("", "<unset>", "//<unset>", "//%3Cunset%3E")
+    assert data["ingestion"]["status"] == "unknown"
+    assert "endpoint" not in data["ingestion"]
+
     # Feature flags mirror GET /api/v2/features: same names, each with SigNoz's resolved value.
     features_resp = signoz.api("GET", "/api/v2/features")
     assert features_resp.status_code == 200, f"/api/v2/features: {features_resp.status_code} {features_resp.text[:200]}"
