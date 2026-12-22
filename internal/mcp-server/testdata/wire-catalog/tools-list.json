@@ -5573,7 +5573,7 @@
             "openWorldHint": true,
             "readOnlyHint": false
           },
-          "description": "Create a key for telemetry ingestion after the user approves the handoff. First check signoz_list_ingestion_keys for a reusable key. The server sends the new credential directly to its configured secret store and returns only metadata. If handoff is unavailable, use Settings \u003e Ingestion. Never ask for a key value.",
+          "description": "Create a key for telemetry ingestion after the user approves the handoff. First check signoz_list_ingestion_keys for a reusable key. The server sends the new credential directly to its configured secret store and returns only metadata. If handoff is unavailable, use Settings \u003e Ingestion. Never ask for a key value. Example after approval\n{\"name\":\"checkout-otlp\",\"expiresAt\":\"2032-01-01T00:00:00Z\",\"approveHandoff\":true}",
           "inputSchema": {
             "properties": {
               "approveHandoff": {
@@ -5728,7 +5728,7 @@
             "openWorldHint": true,
             "readOnlyHint": false
           },
-          "description": "Create an API key for an existing service account after the user approves the handoff. The key inherits that account's access. The server sends the one-time credential directly to its configured secret store. If handoff is unavailable, use Settings \u003e Service Accounts. Never request a key value in chat.",
+          "description": "Create an API key for an existing service account after the user approves the handoff. The key inherits that account's access. The server sends the one-time credential directly to its configured secret store. If handoff is unavailable, use Settings \u003e Service Accounts. Never request a key value in chat. Example after approval\n{\"serviceAccountId\":\"019947a7-f200-7000-8000-000000000001\",\"name\":\"deploy-bot\",\"expiresAt\":\"2032-01-01T00:00:00Z\",\"approveHandoff\":true}",
           "inputSchema": {
             "properties": {
               "approveHandoff": {
@@ -14938,7 +14938,7 @@
             "openWorldHint": true,
             "readOnlyHint": false
           },
-          "description": "Change an ingestion key's name, tags or expiry. Start with signoz_get_ingestion_key and preserve the current name and expiry unless the user asks to change them. Omitted tags stay unchanged. Moving expiry earlier can stop ingestion.",
+          "description": "Change an ingestion key's name, tags or expiry. Start with signoz_get_ingestion_key and preserve the current name and expiry unless the user asks to change them. Omitted tags stay unchanged. Moving expiry earlier can stop ingestion. Example rename with the existing expiry\n{\"id\":\"019947a7-f200-7000-8000-000000000002\",\"name\":\"checkout-prod\",\"expiresAt\":\"2032-01-01T00:00:00Z\"}",
           "inputSchema": {
             "properties": {
               "expiresAt": {
@@ -15079,7 +15079,7 @@
             "openWorldHint": true,
             "readOnlyHint": false
           },
-          "description": "Rename a service account API key or change its expiry. Start with signoz_get_service_account_key and preserve unchanged values. An earlier expiry can interrupt clients using the key.",
+          "description": "Rename a service account API key or change its expiry. Start with signoz_get_service_account_key and preserve unchanged values. An earlier expiry can interrupt clients using the key. Example rename with the existing expiry\n{\"serviceAccountId\":\"019947a7-f200-7000-8000-000000000001\",\"id\":\"019947a7-f200-7000-8000-000000000002\",\"name\":\"deploy-prod\",\"expiresAt\":\"2032-01-01T00:00:00Z\"}",
           "inputSchema": {
             "properties": {
               "expiresAt": {

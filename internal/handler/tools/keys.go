@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 
@@ -32,10 +31,12 @@ func (h *Handler) RegisterKeyHandlers(s *mcp.Server) {
 		mcp.WithDescription("Get the name, tags and expiry of an ingestion key by ID from signoz_list_ingestion_keys. For an exporter, reuse the workload's approved secret reference. No key value is returned."),
 	), h.handleGetIngestionKey)
 	h.addTool(s, mcp.NewTool("signoz_create_ingestion_key", "Create an ingestion key", withCreateToolAnnotations(), search, keyName, expiry, tags, approve,
-		mcp.WithDescription("Create a key for telemetry ingestion after the user approves the handoff. First check signoz_list_ingestion_keys for a reusable key. The server sends the new credential directly to its configured secret store and returns only metadata. If handoff is unavailable, use Settings > Ingestion. Never ask for a key value."),
+		mcp.WithDescription(`Create a key for telemetry ingestion after the user approves the handoff. First check signoz_list_ingestion_keys for a reusable key. The server sends the new credential directly to its configured secret store and returns only metadata. If handoff is unavailable, use Settings > Ingestion. Never ask for a key value. Example after approval
+{"name":"checkout-otlp","expiresAt":"2032-01-01T00:00:00Z","approveHandoff":true}`),
 	), h.handleCreateIngestionKey)
 	h.addTool(s, mcp.NewTool("signoz_update_ingestion_key", "Update an ingestion key", withUpdateToolAnnotations(), search, id, keyName, expiry, tags,
-		mcp.WithDescription("Change an ingestion key's name, tags or expiry. Start with signoz_get_ingestion_key and preserve the current name and expiry unless the user asks to change them. Omitted tags stay unchanged. Moving expiry earlier can stop ingestion."),
+		mcp.WithDescription(`Change an ingestion key's name, tags or expiry. Start with signoz_get_ingestion_key and preserve the current name and expiry unless the user asks to change them. Omitted tags stay unchanged. Moving expiry earlier can stop ingestion. Example rename with the existing expiry
+{"id":"019947a7-f200-7000-8000-000000000002","name":"checkout-prod","expiresAt":"2032-01-01T00:00:00Z"}`),
 	), h.handleUpdateIngestionKey)
 	h.addTool(s, mcp.NewTool("signoz_delete_ingestion_key", "Delete an ingestion key", withDeleteToolAnnotations(), search, id,
 		mcp.WithDescription("Permanently delete the exact ingestion key the user confirmed from signoz_list_ingestion_keys. Workloads still using the key will lose access. Migrate them first."),
@@ -53,17 +54,17 @@ func (h *Handler) RegisterKeyHandlers(s *mcp.Server) {
 		mcp.WithDescription("Get metadata for one API key from signoz_list_service_account_keys. This reads the account's key inventory and returns only the requested key's metadata."),
 	), h.handleGetServiceAccountKey)
 	h.addTool(s, mcp.NewTool("signoz_create_service_account_key", "Create a service account key", withCreateToolAnnotations(), search, account, apiName, expiry, approve,
-		mcp.WithDescription("Create an API key for an existing service account after the user approves the handoff. The key inherits that account's access. The server sends the one-time credential directly to its configured secret store. If handoff is unavailable, use Settings > Service Accounts. Never request a key value in chat."),
+		mcp.WithDescription(`Create an API key for an existing service account after the user approves the handoff. The key inherits that account's access. The server sends the one-time credential directly to its configured secret store. If handoff is unavailable, use Settings > Service Accounts. Never request a key value in chat. Example after approval
+{"serviceAccountId":"019947a7-f200-7000-8000-000000000001","name":"deploy-bot","expiresAt":"2032-01-01T00:00:00Z","approveHandoff":true}`),
 	), h.handleCreateServiceAccountKey)
 	h.addTool(s, mcp.NewTool("signoz_update_service_account_key", "Update a service account key", withUpdateToolAnnotations(), search, account, id, apiName, expiry,
-		mcp.WithDescription("Rename a service account API key or change its expiry. Start with signoz_get_service_account_key and preserve unchanged values. An earlier expiry can interrupt clients using the key."),
+		mcp.WithDescription(`Rename a service account API key or change its expiry. Start with signoz_get_service_account_key and preserve unchanged values. An earlier expiry can interrupt clients using the key. Example rename with the existing expiry
+{"serviceAccountId":"019947a7-f200-7000-8000-000000000001","id":"019947a7-f200-7000-8000-000000000002","name":"deploy-prod","expiresAt":"2032-01-01T00:00:00Z"}`),
 	), h.handleUpdateServiceAccountKey)
 	h.addTool(s, mcp.NewTool("signoz_revoke_service_account_key", "Revoke a service account key", withDeleteToolAnnotations(), search, account, id,
 		mcp.WithDescription("Permanently revoke the exact API key the user confirmed from signoz_list_service_account_keys. Clients using it lose access immediately. Other keys and the service account remain unchanged."),
 	), h.handleRevokeServiceAccountKey)
 }
-
-var serviceKeyName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,79}$`)
 
 func keyDetails(args map[string]any, service bool) (string, time.Time, *mcp.CallToolResult) {
 	name, failure := requireStringArg(args, "name")
@@ -72,9 +73,6 @@ func keyDetails(args map[string]any, service bool) (string, time.Time, *mcp.Call
 	}
 	if strings.TrimSpace(name) == "" {
 		return "", time.Time{}, validationError("name", "supply a key name")
-	}
-	if service && !serviceKeyName.MatchString(name) {
-		return "", time.Time{}, validationError("name", "start with a lowercase letter and use up to 80 lowercase letters, digits or hyphens")
 	}
 	raw, failure := requireStringArg(args, "expiresAt")
 	if failure != nil {

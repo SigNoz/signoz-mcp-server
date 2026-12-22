@@ -122,3 +122,16 @@ Both key types have metadata lookup and lifecycle tools. Creation requires a tru
 for the configured instance. The new serviceAccountId vocabulary entry identifies the parent
 of a key, distinct from the key ID. Gateway errors retain status codes but drop free-form fields
 that could carry credentials. No companion skill or client migration is needed.
+
+### Key names and executable examples
+
+The backend owns the service account key name format. The name parameter keeps
+its format guidance. The handler still checks that a name is present and
+checks whole seconds because it converts the expiration to Unix seconds.
+
+Ran the four create and update examples straight from the registered tools
+against a loopback fixture. Both creates delivered only to the test receiver.
+Both renames returned the saved metadata, preserving the ingestion key's tag
+order. A name outside the documented format reached the fixture unchanged.
+SigNoz still decides which names a live deployment accepts.
+The focused key, wire and guardrail checks passed.
