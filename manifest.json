@@ -192,7 +192,7 @@
     },
     {
       "name": "signoz_execute_builder_query",
-      "description": "Run Query Builder v5 for formulas, PromQL, or a single ClickHouse SELECT beyond the dedicated signal tools. Discover fields with signoz_get_field_keys."
+      "description": "Use Query Builder v5 only when dedicated tools cannot express the request, such as PromQL or a single ClickHouse SELECT. Use signoz_query_metrics for supported metric formulas and signoz_get_field_keys for field names."
     },
     {
       "name": "signoz_render_chart",
