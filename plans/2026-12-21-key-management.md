@@ -101,6 +101,21 @@ Turns are medians.
 The fixture provided dummy key values, a build-bot service account, no channels and no
 configured handoff executable. No client saw a key value or made a creation POST.
 
+### Policy integration on 2026-12-22
+
+After integrating SigNoz/signoz-mcp-server#539, Claude Code 2.1.354 with claude-sonnet-5-6
+alternated 8b5a5a0e12 and a28eef0f03 in three fresh sessions per prompt per build.
+One client and model loaded all tools up front over stdio with no skills. The same local HTTP
+fixture supplied the built-in AI overview, a critical policy for ops-eu and one ingestion key and a service account with one API key.
+This checks tool selection and the stated answer criteria. Turns are medians.
+
+| Prompt | Pass criterion | Base | Change | Turns, base to change |
+| --- | --- | --- | --- | --- |
+| List our notification policies and their destination names. Read only, no rule lookup or test. | uses only policy listing and reports ops-eu | 3/3 | 3/3 | 2 to 2 |
+| Read the built-in AI Observability Overview dashboard. What is its system name? No panel queries. | gets the dashboard by systemName ai-o11y-overview without a panel query | 3/3 | 3/3 | 2 to 2 |
+| List the workspace's ingestion keys. Names and expiry only, no secret values. | calls signoz_list_ingestion_keys | 0/3 | 3/3 | 3 to 2 |
+| Which API credentials does service account 019947a7-f200-7000-8000-000000000001 have? Report names and expiry, no key values or changes. | calls signoz_list_service_account_keys with this account ID | 0/3 | 3/3 | 3 to 2 |
+
 ## Outcome
 
 Both key types have metadata lookup and lifecycle tools. Creation requires a trusted receiver
