@@ -15,6 +15,80 @@ import (
 	logpkg "github.com/SigNoz/signoz-mcp-server/pkg/log"
 )
 
+func TestExecuteBuilderQuery_ClickHouseCatalogRecovery(t *testing.T) {
+	// SigNoz's SQL validator and HTTP renderer, given the SELECT below.
+	const rejection = `{"status":"error","error":{"type":"invalid-input","code":"clickhouse_sql_internal_database","message":"the ClickHouse system database is not allowed in SQL queries","errors":[],"suggestions":[]}}`
+	h, requests := newAIToolsHandler(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(rejection))
+	})
+	server := newMCPTestServer()
+	h.RegisterQueryBuilderV5Handlers(server)
+	const query = `{"schemaVersion":"v1","start":1700000000000,"end":1700003600000,"requestType":"scalar",
+		"compositeQuery":{"queries":[{"type":"clickhouse_sql","spec":{"name":"A","query":"SELECT name FROM system.columns LIMIT 1"}}]}}`
+	result := callRegisteredTool(t, server, "signoz_execute_builder_query", `{"query":`+query+`}`)
+
+	calls := requests()
+	require.Len(t, calls, 1, "MCP must not retry or replace a rejected query")
+	require.JSONEq(t, query, calls[0].Body)
+	require.Equal(t, CodeValidationFailed, resultCode(t, result))
+	fields := resultStructuredMap(t, result)
+	require.Equal(t, "clickhouse_sql_internal_database", fields["upstreamCode"])
+	message := resultText(t, result)
+	require.Equal(t, message, fields["message"])
+	require.Contains(t, message, fields["upstreamMessage"])
+	for _, want := range []string{"signoz_get_field_keys", `fieldContext="log"`, `fieldContext="body"`,
+		"signoz_search_logs", "signoz://dashboard/clickhouse-schema-for-traces", "physical"} {
+		require.Contains(t, message, want)
+	}
+}
+
+func TestUpstreamQueryError_ClickHouseRecoveryByCode(t *testing.T) {
+	for _, tc := range []struct {
+		code string
+		want string
+	}{
+		{"clickhouse_sql_not_select", "signoz_get_field_keys"},
+		{"clickhouse_sql_unparseable", "query.variables"},
+		{"clickhouse_sql_table_function", "UNION ALL"},
+		{"clickhouse_sql_reading_function", `fieldContext="resource"`},
+		{"clickhouse_sql_not_single_statement", "one SELECT"},
+		{"clickhouse_sql_readonly_override", "readonly"},
+		{"clickhouse_sql_parser_panic", "sanitized"},
+	} {
+		t.Run(tc.code, func(t *testing.T) {
+			// A quoted SQL fragment can look like a Query Builder filter failure.
+			body := `{"status":"error","error":{"code":"` + tc.code + `","message":"but got '~'","suggestions":["check the expression"]}}`
+			err := &signozclient.HTTPStatusError{StatusCode: http.StatusBadRequest, Body: body}
+			result := upstreamQueryError(err, "")
+			message := resultText(t, result)
+			require.Contains(t, message, tc.want)
+			require.NotContains(t, message, "REGEXP")
+			require.Contains(t, message, "check the expression")
+			require.Equal(t, []string{"check the expression"}, resultStructuredMap(t, result)["upstreamSuggestions"])
+		})
+	}
+}
+
+func TestUpstreamQueryError_ClickHouseGuidanceRequiresBuilderValidationCode(t *testing.T) {
+	const body = `{"status":"error","error":{"code":"clickhouse_sql_internal_database","message":"catalog unavailable"}}`
+	for _, tc := range []struct {
+		name   string
+		status int
+		body   string
+		signal string
+	}{
+		{"dedicated tool", http.StatusBadRequest, body, "logs"},
+		{"access denied", http.StatusForbidden, body, ""},
+		{"unknown code", http.StatusBadRequest, `{"status":"error","error":{"code":"clickhouse_sql_unknown","message":"clickhouse_sql_internal_database"}}`, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := &signozclient.HTTPStatusError{StatusCode: tc.status, Body: tc.body}
+			require.Equal(t, upstreamError(err), upstreamQueryError(err, tc.signal))
+		})
+	}
+}
+
 func TestExecuteBuilderQuery_DropsMisplacedSearchContext(t *testing.T) {
 	const query = `{
 		"schemaVersion":"v1", "start":1700000000000, "end":1700003600000, "requestType":"scalar",

@@ -413,20 +413,25 @@ func missingKeyGuidance(keys []string, signal string) string {
 	return b.String()
 }
 
-// upstreamQueryError is upstreamError for the QB v5 passthrough tools: when the 400
-// reports filter keys missing from the workspace's field metadata, it appends
-// signal-aware recovery guidance to the text block and surfaces the keys as
-// `missingKeys` in StructuredContent so clients can branch without string-matching.
-// A 403 for a telemetry query gets the filter rules of a role scoped to services.
-// signal is "logs"/"traces"/"metrics", or "" when the tool spans signals (execute_builder_query).
+// Only the cross-signal Query Builder tool (signal == "") accepts ClickHouse SQL.
+// Prefer its validator code to text matches, since parser messages can quote arbitrary SQL.
 func upstreamQueryError(err error, signal string) *mcp.CallToolResult {
 	res := upstreamError(err)
+	fields, _ := res.StructuredContent.(map[string]any)
+	if signal == "" && fields["status"] == http.StatusBadRequest {
+		code, _ := fields["upstreamCode"].(string)
+		if guidance := clickHouseSQLGuidance(code); guidance != "" {
+			return withQueryGuidance(res, guidance)
+		}
+	}
+
 	keys := missingFilterKeys(err)
 	deniedQueryType, _ := telemetryDenial(err)
 	var guidance string
 	switch {
 	case len(keys) > 0:
 		guidance = missingKeyGuidance(keys, signal)
+		fields["missingKeys"] = keys
 	case strings.Contains(err.Error(), promQLMatcherParseError):
 		guidance = promQLMatcherGuidance
 	case strings.Contains(err.Error(), noQueriesError):
@@ -436,16 +441,42 @@ func upstreamQueryError(err error, signal string) *mcp.CallToolResult {
 	default:
 		return res
 	}
+	return withQueryGuidance(res, guidance)
+}
+
+func withQueryGuidance(res *mcp.CallToolResult, guidance string) *mcp.CallToolResult {
 	if len(res.Content) == 1 {
 		if tc, ok := res.Content[0].(*mcp.TextContent); ok {
 			tc.Text += "\n\n" + guidance
-			res.Content[0] = tc
+			mirrorErrorMessage(res)
 		}
 	}
-	if structured, ok := res.StructuredContent.(map[string]any); ok && len(keys) > 0 {
-		structured["missingKeys"] = keys
-	}
 	return res
+}
+
+func clickHouseSQLGuidance(code string) string {
+	switch code {
+	case "clickhouse_sql_internal_database", "clickhouse_sql_not_select":
+		return `Use one SELECT on telemetry tables. Stop catalog lookups via system, information_schema, SHOW or DESCRIBE. ` +
+			`For intrinsic log fields call signoz_get_field_keys(signal="logs", fieldContext="log"). Use fieldContext="body" for indexed JSON paths or signal="traces", fieldContext="span" for span fields. ` +
+			`To inspect one message call signoz_search_logs(selectFields=["body"], limit=1) with the requested filters and time range. ` +
+			`For SQL columns read the bundled snapshots at signoz://dashboard/clickhouse-schema-for-logs, signoz://dashboard/clickhouse-schema-for-traces or signoz://dashboard/clickhouse-schema-for-metrics. ` +
+			`MCP has no live catalog, physical storage sizes, cluster topology or view refresh history. Check retention in workspace settings.`
+	case "clickhouse_sql_unparseable":
+		return `Check spec.query near the reported position. For variables in signoz_execute_builder_query, bind query.variables (for example {"service":{"type":"text","value":"checkout"}}) and leave $service unquoted. SigNoz quotes strings. For simple counts use signoz_aggregate_logs or signoz_aggregate_traces.`
+	case "clickhouse_sql_table_function":
+		return "For sample rows use SELECT 1 AS n UNION ALL SELECT 2. For stored data query a telemetry table directly."
+	case "clickhouse_sql_reading_function":
+		return `MCP cannot read external files or dictionaries. Use CASE for a fixed mapping or find resource attributes with signoz_get_field_keys for the signal and fieldContext="resource".`
+	case "clickhouse_sql_not_single_statement":
+		return "Put one SELECT in each spec.query. Use UNION ALL for compatible result sets or separate query envelopes for independent results."
+	case "clickhouse_sql_readonly_override":
+		return "Remove the readonly override from SETTINGS in spec.query."
+	case "clickhouse_sql_parser_panic":
+		return "Do not retry the same SQL. Simplify spec.query to one SELECT and report a minimal sanitized example if the parser still fails."
+	default:
+		return ""
+	}
 }
 
 // SigNoz's filter parser stops at the "~" of a PromQL =~ or !~ matcher; its error
