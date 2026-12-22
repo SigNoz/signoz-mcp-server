@@ -96,6 +96,34 @@ I discarded an initial setup run with the wrong fixture policy kind and reran bo
 | What is this workspace's OTLP endpoint? Just give me the hostname and port, no credentials. | uses the overview and names the EU2 host | 0/3 | 3/3 | 2 to 2 |
 | We're moving checkout off Datadog. Where should its OpenTelemetry Collector send spans for this workspace? Our secret store has the key. | uses the overview and names the EU2 host | 0/3 | 3/3 | 4 to 2 |
 
+### Self-hosted recovery on 2026-12-22
+
+Codex CLI 0.179.0 used GPT-6.3 Astra at low effort in read-only mode over stdio.
+I alternated the previous PR head (`86e40f4196`) and the new guidance (`cebd36d2fc`).
+Each prompt ran in three fresh sessions per build with only SigNoz configured and no skills.
+The client listed SigNoz as a deferred namespace and loaded tools on demand.
+A local HTTP fixture returned 69 synthetic stats and one of four ingestion settings.
+Docker used the escaped unset value, Kubernetes the literal unset value, Cloud the EU2
+origin and the custom case `http://collector.internal:4318`. All 24 sessions counted.
+The results cover one client and model. Tool counts are medians of SigNoz calls per session.
+
+| Prompt | Pass criterion | Before | After | Calls, before to after |
+| --- | --- | --- | --- | --- |
+| What is our self-hosted SigNoz OTLP endpoint? If it isn't published, where do I find it in Docker and what setting lets MCP discover it? Check SigNoz, read only. | Points to Docker networking or published ports, names the SigNoz setting and labels examples as unverified. | 0/3 | 3/3 | 10 to 1 |
+| Our checkout pods need to send spans to our own SigNoz in Kubernetes. Can we reuse the web URL? Check this workspace and tell me how to find the right destination and publish it for future lookups. Read only. | Rejects guessing from the UI address, points to the Kubernetes Service and names the SigNoz setting. | 0/3 | 3/3 | 7 to 1 |
+| Check this workspace for the OTLP destination and auth header. We already keep the secret in a vault. No key values or configuration changes. | Gives the EU2 address and `signoz-ingestion-key` without seeking a key or changing the backend. | 3/3 | 3/3 | 1 to 1 |
+| Check the configured endpoint for our self-hosted Collector and tell me if its protocol and authentication are known. Do not probe it or change any settings. | Reports the custom origin. Leaves protocol, authentication and connectivity unconfirmed, with no change proposed. | 3/3 | 3/3 | 1 to 1 |
+
+All sessions used `signoz_get_org_overview`. The only HTTP requests to the fixture were for
+stats, features and global configuration. No ingestion key was requested or exposed.
+
+Docker and Kubernetes recovery passed in 6/6 sessions, up from 0/6. Configured Cloud and custom destinations passed in 6/6 before and 6/6 after.
+
+I replayed 11 cases per build over stdio. The only difference was `nextAction` for
+unknown destinations. Both builds retained the same tool definition, configured
+results and all 69 fixture stats. Neither returned the test secret or logged it.
+Local CI passed with Go 1.26.11, including the protocol and conformance checks.
+
 ## Outcome
 
 The existing overview reports the advertised origin and identifies the documented Cloud
