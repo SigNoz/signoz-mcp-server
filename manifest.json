@@ -28,7 +28,7 @@
   "tools": [
     {
       "name": "signoz_get_org_overview",
-      "description": "Get the current status and overall posture of the SigNoz deployment, with typed telemetry, infrastructure, alert, workspace, authentication, licensing, and configuration projections, the org's feature flags, plus sourceStats containing every reported stats field"
+      "description": "Find the workspace OTLP ingestion endpoint, per-signal freshness, deployment status, feature flags and all reported stats. Reuse a secret reference without reading the key."
     },
     {
       "name": "signoz_list_metrics",

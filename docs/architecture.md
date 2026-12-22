@@ -310,6 +310,15 @@ produce a WARN log and the same fallback. Upstream 401/403 responses propagate
 as coded errors before the resource request, so link discovery cannot fail after
 a dashboard mutation has already committed.
 
+## Ingestion destination
+
+The organization overview reads `data.ingestion_url` from the same tenant's global
+configuration on each call. Only a plain HTTP(S) origin is eligible. The server
+never sends traffic or credentials to it. It reports the documented OTLP protocols
+and ingestion key header only for SigNoz Cloud HTTPS ingress on port 443. An unset
+or unreadable setting leaves the destination unknown. A failed lookup emits a WARN
+without the configured value. A 401 or 403 fails the overview.
+
 ## MCP Skills
 
 The server implements the [MCP Skills extension](https://github.com/modelcontextprotocol/ext-skills/blob/main/specification/beta/skills.mdx)
