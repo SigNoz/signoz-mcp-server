@@ -250,12 +250,14 @@ fine; the limit is human readability of the dropdown.
 
 Lock in before creating alerts:
 
-1. **Notification routing.** Decide *which* channel each severity tier
-   routes to (e.g. critical → PagerDuty, warning → Slack). Reuse an
-   existing channel from `signoz_list_notification_channels` where
-   one fits; never invent a name. The actual channel resolution/creation
-   and secret handling are owned by `signoz-creating-alerts` (Phase 8);
-   here you only lock the tier→channel mapping.
+1. **Notification routing.** Agree on destinations per severity tier.
+   For direct routing, reuse channels from `signoz_list_notification_channels`.
+   For an existing alert, check `notificationSettings.usePolicy` with
+   `signoz_get_alert`. For policy routing, check all matches with
+   `signoz_list_notification_policies`, including catch-alls. Preview each tier
+   and any no-data route separately. Flag unknown group labels or unavailable
+   policies. A shared policy can affect other services. Get separate approval
+   for the exact policy, expression and ordered destinations before a write.
 2. **Burn-rate windows.** Common starting points for a 99.9% SLO over a
    30-day budget:
 
@@ -410,12 +412,22 @@ What this orchestration layer adds on top of that skill:
   handling. SigNoz has no absent-only rule, so presence coverage is a
   threshold tier plus `alertOnAbsent`, created only after the user
   approves that combined rule; report it as not created if they decline.
-- **Batch + sequence.** Resolve/confirm the channel (Phase 5 mapping) before
-  any rule references it, then batch the alerts by routing tier, not per metric.
-- **Manual-TODO boundary.** Inhibition rules, org-level notification
-  policies (`usePolicy: true` only *opts into* one), and maintenance
-  windows are configured in the SigNoz UI / Terraform; these tools
-  don't create them. Flag as TODO; never report them done.
+- **Shared policies.** For requested policy routing, reuse an existing match.
+  Setting `usePolicy: true` only opts the rule into policy routing.
+  For an approved policy change, verify channel display names. Check for
+  duplicates before using `signoz_create_notification_policy`.
+  Before `signoz_update_notification_policy`, read the exact policy with
+  `signoz_get_notification_policy` and preserve unrelated fields and order.
+  Verify the saved result before creating dependent alerts. If a write
+  times out or verification fails, check `signoz_list_notification_policies`
+  without repeating the write. Hold dependent alerts until verified.
+  Tell the operator whether SigNoz accepted the write
+  (`mutationCommitted: true`), its outcome is unknown, or missing access
+  or tools prevented the attempt. Include the policy name, any returned
+  ID, target channels and what remains to verify.
+- **Batch + sequence.** Confirm each route before creating its alerts, then
+  batch by routing tier. Leave inhibition rules and maintenance windows for
+  the operator in the SigNoz UI or Terraform.
 
 ## Phase 9: Hand off
 
@@ -426,8 +438,8 @@ without headers, bold labels, or emoji:
    sentences (e.g. "checkout now has a RED dashboard, three saved views,
    and two burn-rate alerts routed to PagerDuty and Slack. Still open: no
    presence alert, because you declined the combined rule.").
-2. Dashboard ID(s), view IDs, and alert IDs. Include a `webUrl` only when that
-   exact value was returned by an MCP tool; otherwise return the ID. Never
+2. Dashboard, view, alert and changed policy IDs. Include a `webUrl` only
+   when an MCP tool returned that exact value. Otherwise return the ID. Never
    construct a frontend URL from an ID or tenant hostname.
 3. Open questions you couldn't resolve and anything not created, as
    explicit TODOs.

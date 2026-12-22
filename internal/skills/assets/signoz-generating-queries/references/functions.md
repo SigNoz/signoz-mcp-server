@@ -24,22 +24,22 @@ take no functions. In `signoz_execute_builder_query`, `functions` goes on the
 
 On a scalar request (`requestType: "scalar"`):
 
-- `signoz_aggregate_logs` and `signoz_aggregate_traces`: only `timeShift` has
+- `signoz_aggregate_logs` and `signoz_aggregate_traces`: only `timeshift` has
   an effect. SigNoz skips the other functions; set
   `requestType: "time_series"` to use them.
 - `signoz_query_metrics`: the functions run on each series before `reduceTo`.
 
 ## Compare a window with an earlier one
 
-`timeShift` reads the window that many seconds earlier and returns its points
+`timeshift` reads the window that many seconds earlier and returns its points
 on the current window's timestamps. The number is positive: `3600` is one hour
 back, `86400` one day, `604800` one week.
 
 Pick the shape from the question:
 
 - **Two numbers or two series to read side by side:** call the same tool
-  twice with the same arguments, once without `timeShift` and once with
-  `functions: [{"name": "timeShift", "args": [{"value": 604800}]}]`. Both
+  twice with the same arguments, once without `timeshift` and once with
+  `functions: [{"name": "timeshift", "args": [{"value": 604800}]}]`. Both
   results have the same timestamps, so compare them point by point. On a
   scalar request the second call returns last week's value for the same
   window.
@@ -78,7 +78,7 @@ Error logs in the last hour against the same hour last week, as the change per
             "stepInterval": 900,
             "aggregations": [{ "expression": "count()" }],
             "filter": { "expression": "severity_text = 'ERROR'" },
-            "functions": [{ "name": "timeShift", "args": [{ "value": 604800 }] }]
+            "functions": [{ "name": "timeshift", "args": [{ "value": 604800 }] }]
           }
         },
         {
@@ -111,7 +111,7 @@ Error logs in the last hour against the same hour last week, as the change per
 
 Use this only when the question already needs ClickHouse SQL for a join or a
 log-body extraction (`SKILL.md`, **ClickHouse SQL**). Otherwise use
-`timeShift` as above. A wrong window bound gives a wrong count with no error.
+`timeshift` as above. A wrong window bound gives a wrong count with no error.
 
 1. Set the request's `start` and `end` to span both windows, on whole
    seconds. `$start_datetime` and `$end_datetime` drop fractions of a second.
@@ -137,13 +137,13 @@ log-body extraction (`SKILL.md`, **ClickHouse SQL**). Otherwise use
 
 | Function | Args | What it does | Use it for |
 |---|---|---|---|
-| `cutOffMin`, `cutOffMax` | threshold | Removes the points below or above the threshold. | Hiding idle hosts from a chart. |
-| `clampMin`, `clampMax` | threshold | Sets the points below or above the threshold to the threshold. | Capping spikes without hiding them. |
-| `runningDiff` | none | Replaces each point with the change from the point before, and drops the first point. | A gauge as change per step, such as disk usage as bytes written per step. Add `clampMin` with `0` after it to remove the negative step that a reset gives. |
-| `cumulativeSum` | none | Replaces each point with the sum of all points up to it. The total starts again with each window. | A running total of errors in the window. |
+| `cutoffmin`, `cutoffmax` | threshold | Removes the points below or above the threshold. | Hiding idle hosts from a chart. |
+| `clampmin`, `clampmax` | threshold | Sets the points below or above the threshold to the threshold. | Capping spikes without hiding them. |
+| `runningdiff` | none | Replaces each point with the change from the point before, and drops the first point. | A gauge as change per step, such as disk usage as bytes written per step. Add `clampmin` with `0` after it to remove the negative step that a reset gives. |
+| `cumulativesum` | none | Replaces each point with the sum of all points up to it. The total starts again with each window. | A running total of errors in the window. |
 | `ewma3`, `ewma5`, `ewma7` | optional alpha | Exponentially weighted average; the default alpha is 0.5, 0.333, or 0.25. A higher alpha follows the raw series more closely. | Smoothing a noisy trend. |
 | `median3`, `median5`, `median7` | none | Median of the 3, 5, or 7 points around each point. A spike that lasts one step disappears. | Removing one-step spikes from a trend. |
-| `fillZero` | none needed; optional start, end, and step in milliseconds | Adds a zero at each step with no data, over the request window at the query's step unless the arguments say otherwise. | Counts of sparse events, such as failed requests. |
+| `fillzero` | none needed; optional start, end, and step in milliseconds | Adds a zero at each step with no data, over the request window at the query's step unless the arguments say otherwise. | Counts of sparse events, such as failed requests. |
 | `absolute`, `log2`, `log10` | none | Transform each value. Zero and negative values have no logarithm. | Series with very different sizes on one chart. |
 
 `anomaly` takes named arguments (`seasonality`, `z_score_threshold`) and

@@ -122,9 +122,9 @@ choice; that's an internal decision in Step 3b):
   these, (b) create a new dashboard anyway, or (c) stop?"
 - **No duplicates:** "I'll create a new dashboard for this. Proceed?"
   (No "modify" option when there's nothing to modify.)
-- **A match whose list row has `legacy: true`:** list it as a duplicate, say
-  that it is still in the v1 schema and that these tools cannot fetch or edit
-  it, and do not offer to modify it.
+- If a match has `legacy: true`, include it in the duplicate check. Explain
+  that SigNoz could not read a v2 definition, often due to v1 data. It needs
+  migration or repair before editing.
 
 Wait for the user's choice. "modify" → Step 3a. "create new" / confirm
 → Step 3b. "stop" → stop.
@@ -308,14 +308,21 @@ skill. Read these before authoring panel JSON:
 4. `signoz://dashboard/examples`: whole create payloads with panels, layouts,
    and variables assembled.
 5. The guides for each query language the panels use:
+   - Use lowercase function names from the dashboard schema, such as
+     `timeshift`, `cutoffmin` and `runningdiff`. A successful Query Builder
+     dry run can accept other spellings that the dashboard schema rejects.
    - Query Builder: `signoz://dashboard/query-builder-example`, plus the
      signal's guide: `signoz://metrics-aggregation-guide` (valid
      `timeAggregation` / `spaceAggregation` per metric type),
      `signoz://traces/query-builder-guide`,
      `signoz://logs/query-builder-guide`, or
      `signoz://ai/query-builder-guide` for LLM and AI-agent telemetry.
-   - PromQL: `signoz://promql/instructions`. Grafana-only
-     `$__rate_interval` and `$__interval` are invalid in SigNoz.
+   - For PromQL read `signoz://promql/instructions`. Use a literal range
+     such as `[5m]` unless the saved dashboard explicitly binds the variable.
+     SigNoz does not calculate Grafana's `$__rate_interval` or `$__interval`.
+     To test a five-minute window without changing the expression, pass
+     `query.variables` as `{"__rate_interval":{"type":"text","value":"5m"}}`.
+     This binding applies only to that run.
    - ClickHouse SQL on metrics:
      `signoz://dashboard/clickhouse-schema-for-metrics` and
      `signoz://dashboard/clickhouse-metrics-example`.
@@ -416,6 +423,9 @@ absolute Unix-ms window (usually the last 30-60 minutes), never the panel's
 display range by reflex; apply that section's empty-result and timeout rules
 before widening or retrying. Use representative variable values in the
 dry-run copy and keep `$var` in `signoz_create_dashboard`.
+For ClickHouse SQL, keep the same unquoted placeholders in both requests
+and bind the dry-run values in `query.variables`. Substituting literals by
+hand can hide a broken template.
 
 If the executor cannot represent a saved field, report the
 panel as unvalidated and continue only after explicit user acceptance. Server or

@@ -117,15 +117,11 @@ Read both MCP resources by URI using your client's resource-read mechanism:
    columns. Set the top-level `name` (a DNS-1123 label: lowercase letters,
    digits, hyphens) or pass `generateName: true` to derive it from
    `spec.displayName`.
-   The copied queries must retain every positive `spec.limit` and v5
-   `spec.order` entry losslessly. Never translate them to dashboard `orderBy`.
-   Raw/list views use 100 rows (logs: timestamp/id desc; traces: timestamp
-   desc); standalone aggregate views and formula results use 100 groups.
-   Builder queries referenced by a formula carry neither `limit` nor `order`,
-   because a limit is applied before the formula runs; this overrides the
-   "every builder_query" wording in `signoz://view/instructions`. Order a
-   standalone metrics query and a formula result by `__result` desc, and a
-   standalone log or trace aggregate by its primary aggregation desc.
+   Preserve the validated v5 `spec.limit` and `spec.order` on standalone
+   queries and formula results. Use the defaults in `signoz://view/instructions`
+   for missing bounds. Only rank and limit formula inputs when the user
+   wants the top groups selected before the calculation. If a copied input
+   has an unintended limit, remove it and rerun the query before saving.
    Time-series top-N ranks groups over the whole selected window and can omit
    a short-lived local spike.
    Preserve raw query entries exactly where the v2 resource permits them,

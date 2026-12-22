@@ -7,9 +7,9 @@ description: >
   knows whether the alert has been active. Make sure to use this skill
   whenever the user asks "what does this alert do", "explain alert X",
   "walk me through this rule", "how does my [Y] alert work", "is this
-  alert configured correctly", or otherwise asks for an interpretation
-  of an existing alert's configuration. Static explanation only; for
-  diagnosing a specific firing incident, use `signoz-investigating-alerts`.
+  alert configured correctly", "who would this alert page", or asks for
+  an interpretation of an existing rule. Use `signoz-investigating-alerts`
+  to diagnose a specific firing incident.
 metadata:
   argument-hint: <alert name or rule id>
 ---
@@ -94,20 +94,20 @@ Step 4 and say which field you could not interpret.
 
 ### Step 3: Pull a one-line fire-frequency summary
 
-Call `signoz_get_alert_history` with `timeRange: "7d"`, `state: "firing"`,
-`order: "desc"`, and a large limit. While the result's completeness note
+Call `signoz_get_alert_history` with `timeRange: "7d"`, `order: "desc"` and
+a large limit. For rule-wide counts omit `state` and `filter`. Both select
+group rows and can hide a rule transition. While the result's completeness note
 reports more results, fetch the next page exactly as the note says. The
 history is complete only when the note says all matching results were
 returned (`hasMore=false`). An absent `nextCursor` alone does not show that:
 the note can instead say the tool could not count the returned rows and more
 may exist. Treat that note, a failed call, or a pagination stopped early as
 incomplete history.
-For "resolved" / "recovered", use `state: "inactive"`; `recovering` is a
-transient keep-firing state, not resolution.
-Derive a single rule-level line from the complete set. History rows are emitted
-per label-group `fingerprint`, so never equate row count with alert-fire count.
-Count distinct rule transitions where `overallStateChanged: true` and
-`overallState: "firing"` (deduplicate rows from the same transition timestamp):
+
+For a rule, count distinct `(ruleId, unixMilli)` pairs across pages where
+`overallStateChanged: true` and `overallState: "firing"`. For resolution,
+look for a transition to `inactive`. A rule in `recovering` is still firing.
+Report `nodata` separately.
 
 > Fired N times in the last 7d (last fire: <relative-time>).
 
@@ -131,11 +131,13 @@ Report these as separate facts, each from its own source:
 - **Firing history**: transitions returned by `signoz_get_alert_history`.
 - **Current state**: the rule's `state` from `signoz_get_alert`, or current
   instances from `signoz_list_alerts`.
-- **Configuration**: `disabled`, thresholds, and routing from
-  `signoz_get_alert`.
-- **Notification delivery**: no SigNoz alert tool returns it. A firing
-  transition, a configured channel, or a passed channel test does not show
-  that a notification was sent or received.
+- **Configuration**: `disabled`, thresholds, and routing mode from
+  `signoz_get_alert`. Resolve the destinations in Step 4.
+- **Notification delivery** needs a timestamped provider receipt for that
+  event. Match the rule, group, channel and message ID when available.
+  Cite the source, time and status. Report provider acceptance separately.
+  Without a delivery receipt, keep delivery unknown, even if the rule fired
+  or a channel test passed.
 
 Do not derive one from another. A disabled rule can still have earlier fires
 in the lookback, and an empty history does not show the rule is inactive now.
@@ -149,8 +151,8 @@ not a generic alert summary. Some users read nothing else.
 Match the TL;DR shape to the user's question:
 
 - **"What does this alert do?" / "Explain X"**: describe what fires:
-  > **TL;DR**: Fires when `<condition>` for `<scope>`, notifies
-  > `<channel>`. `<fire-frequency line>`.
+  > The alert fires when `<condition>` for `<scope>`. It would route to
+  > `<destinations or unresolved conditions>`. `<fire-frequency line>`.
 
 - **"Is it configured correctly?" / "Audit this" / "Anything I should
   change?"**: lead with the **verdict and the top 1–3 changes**, not
@@ -204,7 +206,9 @@ only on drops, and `outside_bounds` with target 3 on either. Say which
 directions the rule catches.
 
 **2. When it fires**: one paragraph covering threshold + timing.
-Decode the threshold spec into plain English using these mappings:
+Use the threshold table in `signoz://alert/instructions` to decode each tier.
+Report unfamiliar codes as unknown. When the table is unavailable, use these
+mappings for stored numeric strings.
 
 - `op` codes: `1` above, `2` below, `3` equal, `4` not equal, `5`
   above-or-equal, `6` below-or-equal, `7` outside-bounds
@@ -213,7 +217,7 @@ Decode the threshold spec into plain English using these mappings:
   all_the_times (entire window), `3` on_average (window average), `4`
   in_total (window sum), `5` last (most recent point).
 
-State each threshold tier's `name`, `target`, unit, and attached channels.
+State each threshold tier's `name`, `target` and unit.
 State the threshold in its `targetUnit` (e.g. "fires when p99 exceeds
 500 ms", not "…exceeds 500 000 000 ns"); a tier with no `targetUnit` is in
 the query unit, `compositeQuery.unit`. Note `recoveryTarget` if set
@@ -224,16 +228,38 @@ rule totals from the schedule's reset point (for example daily at 00:00 in
 its `timezone`) and checks every `<frequency>`. With `at_least_once` a
 single-point breach triggers, while `all_the_times` requires the full window.
 
-**3. Where it notifies**: decode effective routing, not just fields in
-isolation. If `notificationSettings.usePolicy` is true, say that org policy
-matches the rule/static/dynamic labels and that threshold channels are ignored.
-Otherwise a rule of any type, `anomaly_rule` included, routes only through
-each threshold tier's `channels`. If a tier has no channels, call it unrouted
-or misconfigured.
-Resolve names from the fully paginated `signoz_list_notification_channels`
-result if needed. Also explain `notificationSettings.groupBy` (bundling) and
-`renotify` (interval + states). Skip this section only when routing is already
-unambiguous in the TL;DR.
+**3. Where it notifies.** Read `notificationSettings.usePolicy` from the
+`signoz_get_alert` result in Step 2. Report the configured destinations
+per tier. If the rule is disabled, explain what would apply if enabled.
+If the routing mode is unclear, say what information is missing.
+
+- **Direct routing** (`false`). Use each tier's `channels`, including for
+  anomaly rules. Flag an empty tier as unrouted. Skip policy lookup.
+  One sample can cross two thresholds. For the same group, a critical
+  alert can inhibit the warning notification even if both tiers fire.
+- **Policy routing** (`true`). Call `signoz_list_notification_policies`.
+  Every matching policy adds its channels, including a catch-all `true`.
+  Ignore tier channels even when no policy matches. There is no implicit
+  fallback. If lookup is unavailable or denied, leave destinations unknown.
+
+For each policy, check the rule labels and the observed group labels from
+the user or a matching history row. A query filter alone does not establish
+a group label. Use the firing tier's name for `threshold.name` and its
+lowercase form for `severity`, regardless of `labels.severity`. Keep definite
+matches separate from conditional ones. Name any missing label, unexpanded
+template or expression you cannot resolve. Report no match only when you
+can rule out every policy.
+
+Check no-data separately. Without `condition.alertOnAbsent: true`, missing
+data does not trigger a page. With it, direct routing uses the union of all
+tiers' channels. In policy mode, check all policies again for one rule-wide
+alert with `nodata="true"`, the rule labels and `alertname` set to
+`[No data] <rule name>`. Omit `severity`, `threshold.name` and query group
+labels.
+
+Explain `notificationSettings.groupBy` (bundling) and `renotify` (interval
+and states). Silences or inhibition can suppress sends. Never send a test
+or change routing to explain a rule.
 
 **4. Notable concerns**: flag *only* what's non-default and worth the
 user's attention. Don't list every absent field; focus on the
@@ -244,12 +270,12 @@ high-impact ones:
   alert. Always call this out for production-tier rules.
 - **`alertOnAbsent: true` but `nodata` not in `renotify.alertStates`**:
   the absent-data fire pages once and then goes silent (easy to miss).
-- **Annotation template variables**: the `signoz_create_alert` schema
-  shows `{{$labels.service_name}}` for the `service.name` label and
-  `signoz://alert/examples` writes `{{$service.name}}`, so do not call
-  either form broken from the config alone. Flag a variable only when it
-  names something the rule does not produce (not a `groupBy` key, `$value`,
-  or `$threshold`). A static rule label is not available to an annotation.
+- Check rule labels and annotations against the query's `groupBy` keys.
+  For `service.name`, `{{$service.name}}` inserts the service. Flag
+  `{{$labels.service_name}}` because it looks up a different key and can
+  render blank. An explicit lookup such as `{{index $labels "service.name"}}`
+  works. Keep `{{$value}}` and `{{$threshold}}`. Static rule labels do not
+  supply template variables.
 - **`having` on an aggregation a logs or traces query does not select**:
   the alert guide requires a `having.expression` aggregation to be in that
   query's own `aggregations`. Flag `count() > N` on a query whose
@@ -353,12 +379,16 @@ Offering no follow-ups is better than offering wrong ones.
 2. `signoz_get_alert id=42` → traces formula (A errored spans / B
    total spans × 100), single critical threshold at 5%, `op=1`,
    `matchType=1`, channel `pagerduty-oncall`.
-3. `signoz_get_alert_history id=42 timeRange=7d state=firing order=desc`
-   → fired 3 times, last fire 2h ago.
+3. `signoz_get_alert_history id=42 timeRange=7d order=desc` without
+   `state` or `filter`. For each next page, pass `data.nextCursor` as
+   `cursor` with the fixed `start`, `end` and `order` from the result note.
+   Count distinct `(ruleId, unixMilli)` pairs with `overallStateChanged: true`
+   and `overallState: "firing"` across all pages.
+   The complete history shows three starts, most recently 2h ago.
 4. Replies:
 
    > **TL;DR**: Fires when checkout's span error rate (errored spans / all
-   > spans) exceeds 5% at any point in the last 5 min, pages
+   > spans) exceeds 5% at any point in the last 5 min. Routes to
    > `pagerduty-oncall`. Fired 3 times in the last 7d (last 2h ago).
    >
    > **What it watches**: traces from `service.name = 'checkout'`.

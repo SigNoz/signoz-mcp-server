@@ -36,7 +36,7 @@ sum:http.requests{env:prod,service:web,!status:2xx} by {host,version}.as_count()
 | Group | `by {tag1,tag2}` | `groupBy`, one entry per tag, using the discovered field descriptor |
 | `.as_count()` / `.as_rate()` | on COUNT and RATE metrics | `timeAggregation: increase` / `rate` |
 | `.rollup(method, seconds)` | `avg`, `sum`, `min`, `max`, `count` | `timeAggregation` and `stepInterval` |
-| `.fill(mode)` | `null`, `zero`, `linear`, `last`, optional limit in seconds | `zero` → `fillZero` function or the panel's `fillSpans`; `linear` / `last` → display-only, see the panel's `spanGaps`; `null` → nothing |
+| `.fill(mode)` | `null`, `zero`, `linear`, `last`, optional limit in seconds | `zero` → `fillzero` function or the panel's `fillSpans`; `linear` / `last` → display-only, see the panel's `spanGaps`; `null` → nothing |
 
 ### Scope filters
 
@@ -67,21 +67,21 @@ are the canonical wire values (SigNoz also accepts them in lower case and stores
 |---|---|---|
 | `abs()` | `absolute` | none |
 | `log2()`, `log10()` | `log2`, `log10` | none |
-| `cumsum()` | `cumulativeSum` | none |
-| `diff()`, `monotonic_diff()`, `per_second()`, `per_minute()`, `per_hour()`, `derivative()` | Apply the counter rule in [Step 4](../SKILL.md#step-4-translate) to the source reading. `diff()` on a gauge level maps to `runningDiff`. | Check the input, resets and rollup order. |
+| `cumsum()` | `cumulativesum` | none |
+| `diff()`, `monotonic_diff()`, `per_second()`, `per_minute()`, `per_hour()`, `derivative()` | Apply the counter rule in [Step 4](../SKILL.md#step-4-translate) to the source reading. `diff()` on a gauge level maps to `runningdiff`. | Check the input, resets and rollup order. |
 | `ewma_3()`, `ewma_5()`, `ewma_7()` | `ewma3`, `ewma5`, `ewma7` | none |
 | `ewma_1()`, `ewma_10()`, `ewma_20()`, `ewma()` | nearest of `ewma3` / `ewma7` | approximate |
 | `median_3()`, `median_5()`, `median_7()` | `median3`, `median5`, `median7` | none |
 | `median_9()`, `median()` | nearest available | approximate |
-| `timeshift(q, -N)` | `timeShift` with `N` seconds | none |
-| `hour_before()` | `timeShift` 3600 | none |
-| `day_before()` | `timeShift` 86400 | none |
-| `week_before()` | `timeShift` 604800 | none |
-| `month_before()` | `timeShift` 2419200 (28 days) | approximate; confirm the intended shift |
-| `calendar_shift()` | nearest fixed `timeShift` | approximate |
-| `clamp_min(q, v)`, `clamp_max(q, v)` | `clampMin`, `clampMax` with `v` | none |
-| `cutoff_min(q, v)`, `cutoff_max(q, v)` | `cutOffMin`, `cutOffMax` with `v` | none |
-| `default_zero()` | `fillZero` for gaps in returned time series | approximate. Datadog can interpolate gauges before filling. SigNoz does not create a missing series |
+| `timeshift(q, -N)` | `timeshift` with `N` seconds | none |
+| `hour_before()` | `timeshift` 3600 | none |
+| `day_before()` | `timeshift` 86400 | none |
+| `week_before()` | `timeshift` 604800 | none |
+| `month_before()` | `timeshift` 2419200 (28 days) | approximate; confirm the intended shift |
+| `calendar_shift()` | nearest fixed `timeshift` | approximate |
+| `clamp_min(q, v)`, `clamp_max(q, v)` | `clampmin`, `clampmax` with `v` | none |
+| `cutoff_min(q, v)`, `cutoff_max(q, v)` | `cutoffmin`, `cutoffmax` with `v` | none |
+| `default_zero()` | `fillzero` for gaps in returned time series | approximate. Datadog can interpolate gauges before filling. SigNoz does not create a missing series |
 | `exclude_null()` | filter `<group key> EXISTS` | none |
 | `top(q, N, 'mean'\|'max'\|…, 'desc')` | `order` by the aggregation + `limit: N` | approximate: SigNoz ranks by the query's own aggregation over the whole window, not by a separate ranking statistic |
 | `round()`, `ceil()`, `floor()`, `pow()` | none (`ceil` and `floor` are not formula functions) | drop if only cosmetic and say so, else unsupported |
