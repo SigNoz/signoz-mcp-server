@@ -27,6 +27,12 @@ type GetAIObservabilityFieldsKeysParams struct {
 	Limit          *int                                  `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
+// ListDowntimeSchedulesParams defines parameters for ListDowntimeSchedules.
+type ListDowntimeSchedulesParams struct {
+	Active    *bool `form:"active,omitempty" json:"active,omitempty"`
+	Recurring *bool `form:"recurring,omitempty" json:"recurring,omitempty"`
+}
+
 // GetFieldsKeysParams defines parameters for GetFieldsKeys.
 type GetFieldsKeysParams struct {
 	// Signal The signal to look up keys in: traces, logs or metrics. Empty searches every signal.
@@ -349,6 +355,12 @@ type ListRulesV3Params struct {
 	Offset *int `form:"offset,omitempty" json:"offset,omitempty"`
 }
 
+// CreateDowntimeScheduleJSONRequestBody defines body for CreateDowntimeSchedule for application/json ContentType.
+type CreateDowntimeScheduleJSONRequestBody = apitypes.AlertmanagertypesPostablePlannedMaintenance
+
+// UpdateDowntimeScheduleByIDJSONRequestBody defines body for UpdateDowntimeScheduleByID for application/json ContentType.
+type UpdateDowntimeScheduleByIDJSONRequestBody = apitypes.AlertmanagertypesPostablePlannedMaintenance
+
 // CreateRoutePolicyJSONRequestBody defines body for CreateRoutePolicy for application/json ContentType.
 type CreateRoutePolicyJSONRequestBody = apitypes.AlertmanagertypesPostableRoutePolicy
 
@@ -490,6 +502,63 @@ type ClientInterface interface {
 	//
 	// Corresponds with GET /api/v1/alerts (the `GetAlerts` operationId).
 	GetAlerts(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListDowntimeSchedules List downtime schedules
+	//
+	// This endpoint lists all planned maintenance / downtime schedules.
+	//
+	// Corresponds with GET /api/v1/downtime_schedules (the `ListDowntimeSchedules` operationId).
+	ListDowntimeSchedules(ctx context.Context, params *ListDowntimeSchedulesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateDowntimeScheduleWithBody Create downtime schedule
+	//
+	// This endpoint creates a new planned maintenance / downtime schedule.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /api/v1/downtime_schedules (the `CreateDowntimeSchedule` operationId).
+	CreateDowntimeScheduleWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateDowntimeSchedule Create downtime schedule
+	//
+	// This endpoint creates a new planned maintenance / downtime schedule.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /api/v1/downtime_schedules (the `CreateDowntimeSchedule` operationId).
+	CreateDowntimeSchedule(ctx context.Context, body CreateDowntimeScheduleJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteDowntimeScheduleByID Delete downtime schedule
+	//
+	// This endpoint deletes a downtime schedule by ID.
+	//
+	// Corresponds with DELETE /api/v1/downtime_schedules/{id} (the `DeleteDowntimeScheduleByID` operationId).
+	DeleteDowntimeScheduleByID(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetDowntimeScheduleByID Get downtime schedule by ID
+	//
+	// This endpoint returns a downtime schedule by ID.
+	//
+	// Corresponds with GET /api/v1/downtime_schedules/{id} (the `GetDowntimeScheduleByID` operationId).
+	GetDowntimeScheduleByID(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UpdateDowntimeScheduleByIDWithBody Update downtime schedule
+	//
+	// This endpoint updates a downtime schedule by ID.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with PUT /api/v1/downtime_schedules/{id} (the `UpdateDowntimeScheduleByID` operationId).
+	UpdateDowntimeScheduleByIDWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UpdateDowntimeScheduleByID Update downtime schedule
+	//
+	// This endpoint updates a downtime schedule by ID.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with PUT /api/v1/downtime_schedules/{id} (the `UpdateDowntimeScheduleByID` operationId).
+	UpdateDowntimeScheduleByID(ctx context.Context, id string, body UpdateDowntimeScheduleByIDJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetFieldsKeys Get field keys
 	//
@@ -1169,6 +1238,133 @@ func (c *Client) GetAIObservabilityFieldsKeys(ctx context.Context, params *GetAI
 // Corresponds with GET /api/v1/alerts (the `GetAlerts` operationId).
 func (c *Client) GetAlerts(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetAlertsRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListDowntimeSchedules List downtime schedules
+//
+// This endpoint lists all planned maintenance / downtime schedules.
+//
+// Corresponds with GET /api/v1/downtime_schedules (the `ListDowntimeSchedules` operationId).
+func (c *Client) ListDowntimeSchedules(ctx context.Context, params *ListDowntimeSchedulesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListDowntimeSchedulesRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateDowntimeScheduleWithBody Create downtime schedule
+//
+// This endpoint creates a new planned maintenance / downtime schedule.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /api/v1/downtime_schedules (the `CreateDowntimeSchedule` operationId).
+func (c *Client) CreateDowntimeScheduleWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateDowntimeScheduleRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateDowntimeSchedule Create downtime schedule
+//
+// This endpoint creates a new planned maintenance / downtime schedule.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /api/v1/downtime_schedules (the `CreateDowntimeSchedule` operationId).
+func (c *Client) CreateDowntimeSchedule(ctx context.Context, body CreateDowntimeScheduleJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateDowntimeScheduleRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// DeleteDowntimeScheduleByID Delete downtime schedule
+//
+// This endpoint deletes a downtime schedule by ID.
+//
+// Corresponds with DELETE /api/v1/downtime_schedules/{id} (the `DeleteDowntimeScheduleByID` operationId).
+func (c *Client) DeleteDowntimeScheduleByID(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteDowntimeScheduleByIDRequest(c.Server, id)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetDowntimeScheduleByID Get downtime schedule by ID
+//
+// This endpoint returns a downtime schedule by ID.
+//
+// Corresponds with GET /api/v1/downtime_schedules/{id} (the `GetDowntimeScheduleByID` operationId).
+func (c *Client) GetDowntimeScheduleByID(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetDowntimeScheduleByIDRequest(c.Server, id)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// UpdateDowntimeScheduleByIDWithBody Update downtime schedule
+//
+// This endpoint updates a downtime schedule by ID.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with PUT /api/v1/downtime_schedules/{id} (the `UpdateDowntimeScheduleByID` operationId).
+func (c *Client) UpdateDowntimeScheduleByIDWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateDowntimeScheduleByIDRequestWithBody(c.Server, id, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// UpdateDowntimeScheduleByID Update downtime schedule
+//
+// This endpoint updates a downtime schedule by ID.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with PUT /api/v1/downtime_schedules/{id} (the `UpdateDowntimeScheduleByID` operationId).
+func (c *Client) UpdateDowntimeScheduleByID(ctx context.Context, id string, body UpdateDowntimeScheduleByIDJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateDowntimeScheduleByIDRequest(c.Server, id, body)
 	if err != nil {
 		return nil, err
 	}
@@ -2799,6 +2995,227 @@ func NewGetAlertsRequest(server string) (*http.Request, error) {
 	if err != nil {
 		return nil, err
 	}
+
+	return req, nil
+}
+
+// NewListDowntimeSchedulesRequest constructs an http.Request for the ListDowntimeSchedules method
+func NewListDowntimeSchedulesRequest(server string, params *ListDowntimeSchedulesParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/downtime_schedules")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Active != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "active", *params.Active, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Recurring != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "recurring", *params.Recurring, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCreateDowntimeScheduleRequest calls the generic CreateDowntimeSchedule builder with application/json body
+func NewCreateDowntimeScheduleRequest(server string, body CreateDowntimeScheduleJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateDowntimeScheduleRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewCreateDowntimeScheduleRequestWithBody constructs an http.Request for the CreateDowntimeSchedule method, with any body, and a specified content type
+func NewCreateDowntimeScheduleRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/downtime_schedules")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewDeleteDowntimeScheduleByIDRequest constructs an http.Request for the DeleteDowntimeScheduleByID method
+func NewDeleteDowntimeScheduleByIDRequest(server string, id string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/downtime_schedules/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetDowntimeScheduleByIDRequest constructs an http.Request for the GetDowntimeScheduleByID method
+func NewGetDowntimeScheduleByIDRequest(server string, id string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/downtime_schedules/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewUpdateDowntimeScheduleByIDRequest calls the generic UpdateDowntimeScheduleByID builder with application/json body
+func NewUpdateDowntimeScheduleByIDRequest(server string, id string, body UpdateDowntimeScheduleByIDJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewUpdateDowntimeScheduleByIDRequestWithBody(server, id, "application/json", bodyReader)
+}
+
+// NewUpdateDowntimeScheduleByIDRequestWithBody constructs an http.Request for the UpdateDowntimeScheduleByID method, with any body, and a specified content type
+func NewUpdateDowntimeScheduleByIDRequestWithBody(server string, id string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/downtime_schedules/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
 
 	return req, nil
 }
@@ -6548,6 +6965,69 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with GET /api/v1/alerts (the `GetAlerts` operationId).
 	GetAlertsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetAlertsResponse, error)
 
+	// ListDowntimeSchedulesWithResponse List downtime schedules
+	//
+	// This endpoint lists all planned maintenance / downtime schedules.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/v1/downtime_schedules (the `ListDowntimeSchedules` operationId).
+	ListDowntimeSchedulesWithResponse(ctx context.Context, params *ListDowntimeSchedulesParams, reqEditors ...RequestEditorFn) (*ListDowntimeSchedulesResponse, error)
+
+	// CreateDowntimeScheduleWithBodyWithResponse Create downtime schedule
+	//
+	// This endpoint creates a new planned maintenance / downtime schedule.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/downtime_schedules (the `CreateDowntimeSchedule` operationId).
+	CreateDowntimeScheduleWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateDowntimeScheduleResponse, error)
+
+	// CreateDowntimeScheduleWithResponse Create downtime schedule
+	//
+	// This endpoint creates a new planned maintenance / downtime schedule.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/downtime_schedules (the `CreateDowntimeSchedule` operationId).
+	CreateDowntimeScheduleWithResponse(ctx context.Context, body CreateDowntimeScheduleJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateDowntimeScheduleResponse, error)
+
+	// DeleteDowntimeScheduleByIDWithResponse Delete downtime schedule
+	//
+	// This endpoint deletes a downtime schedule by ID.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with DELETE /api/v1/downtime_schedules/{id} (the `DeleteDowntimeScheduleByID` operationId).
+	DeleteDowntimeScheduleByIDWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*DeleteDowntimeScheduleByIDResponse, error)
+
+	// GetDowntimeScheduleByIDWithResponse Get downtime schedule by ID
+	//
+	// This endpoint returns a downtime schedule by ID.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/v1/downtime_schedules/{id} (the `GetDowntimeScheduleByID` operationId).
+	GetDowntimeScheduleByIDWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*GetDowntimeScheduleByIDResponse, error)
+
+	// UpdateDowntimeScheduleByIDWithBodyWithResponse Update downtime schedule
+	//
+	// This endpoint updates a downtime schedule by ID.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PUT /api/v1/downtime_schedules/{id} (the `UpdateDowntimeScheduleByID` operationId).
+	UpdateDowntimeScheduleByIDWithBodyWithResponse(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateDowntimeScheduleByIDResponse, error)
+
+	// UpdateDowntimeScheduleByIDWithResponse Update downtime schedule
+	//
+	// This endpoint updates a downtime schedule by ID.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PUT /api/v1/downtime_schedules/{id} (the `UpdateDowntimeScheduleByID` operationId).
+	UpdateDowntimeScheduleByIDWithResponse(ctx context.Context, id string, body UpdateDowntimeScheduleByIDJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateDowntimeScheduleByIDResponse, error)
+
 	// GetFieldsKeysWithResponse Get field keys
 	//
 	// This endpoint returns field keys.
@@ -7426,6 +7906,355 @@ func (r GetAlertsResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r GetAlertsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ListDowntimeSchedulesResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *struct {
+		Data   []apitypes.AlertmanagertypesPlannedMaintenance `json:"data"`
+		Status string                                         `json:"status"`
+	}
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *apitypes.RenderErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *apitypes.RenderErrorResponse
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *apitypes.RenderErrorResponse
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListDowntimeSchedulesResponse) GetJSON200() *struct {
+	Data   []apitypes.AlertmanagertypesPlannedMaintenance `json:"data"`
+	Status string                                         `json:"status"`
+} {
+	return r.JSON200
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ListDowntimeSchedulesResponse) GetJSON401() *apitypes.RenderErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r ListDowntimeSchedulesResponse) GetJSON403() *apitypes.RenderErrorResponse {
+	return r.JSON403
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r ListDowntimeSchedulesResponse) GetJSON500() *apitypes.RenderErrorResponse {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r ListDowntimeSchedulesResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListDowntimeSchedulesResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListDowntimeSchedulesResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListDowntimeSchedulesResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type CreateDowntimeScheduleResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON201 the response for an HTTP 201 `application/json` response
+	JSON201 *struct {
+		Data   apitypes.AlertmanagertypesPlannedMaintenance `json:"data"`
+		Status string                                       `json:"status"`
+	}
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *apitypes.RenderErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *apitypes.RenderErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *apitypes.RenderErrorResponse
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *apitypes.RenderErrorResponse
+}
+
+// GetJSON201 returns the response for an HTTP 201 `application/json` response
+func (r CreateDowntimeScheduleResponse) GetJSON201() *struct {
+	Data   apitypes.AlertmanagertypesPlannedMaintenance `json:"data"`
+	Status string                                       `json:"status"`
+} {
+	return r.JSON201
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r CreateDowntimeScheduleResponse) GetJSON400() *apitypes.RenderErrorResponse {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r CreateDowntimeScheduleResponse) GetJSON401() *apitypes.RenderErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r CreateDowntimeScheduleResponse) GetJSON403() *apitypes.RenderErrorResponse {
+	return r.JSON403
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r CreateDowntimeScheduleResponse) GetJSON500() *apitypes.RenderErrorResponse {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r CreateDowntimeScheduleResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateDowntimeScheduleResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateDowntimeScheduleResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CreateDowntimeScheduleResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type DeleteDowntimeScheduleByIDResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *apitypes.RenderErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *apitypes.RenderErrorResponse
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *apitypes.RenderErrorResponse
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *apitypes.RenderErrorResponse
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r DeleteDowntimeScheduleByIDResponse) GetJSON401() *apitypes.RenderErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r DeleteDowntimeScheduleByIDResponse) GetJSON403() *apitypes.RenderErrorResponse {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r DeleteDowntimeScheduleByIDResponse) GetJSON404() *apitypes.RenderErrorResponse {
+	return r.JSON404
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r DeleteDowntimeScheduleByIDResponse) GetJSON500() *apitypes.RenderErrorResponse {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r DeleteDowntimeScheduleByIDResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteDowntimeScheduleByIDResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteDowntimeScheduleByIDResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r DeleteDowntimeScheduleByIDResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetDowntimeScheduleByIDResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *struct {
+		Data   apitypes.AlertmanagertypesPlannedMaintenance `json:"data"`
+		Status string                                       `json:"status"`
+	}
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *apitypes.RenderErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *apitypes.RenderErrorResponse
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *apitypes.RenderErrorResponse
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *apitypes.RenderErrorResponse
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetDowntimeScheduleByIDResponse) GetJSON200() *struct {
+	Data   apitypes.AlertmanagertypesPlannedMaintenance `json:"data"`
+	Status string                                       `json:"status"`
+} {
+	return r.JSON200
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r GetDowntimeScheduleByIDResponse) GetJSON401() *apitypes.RenderErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r GetDowntimeScheduleByIDResponse) GetJSON403() *apitypes.RenderErrorResponse {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r GetDowntimeScheduleByIDResponse) GetJSON404() *apitypes.RenderErrorResponse {
+	return r.JSON404
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r GetDowntimeScheduleByIDResponse) GetJSON500() *apitypes.RenderErrorResponse {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r GetDowntimeScheduleByIDResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetDowntimeScheduleByIDResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetDowntimeScheduleByIDResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetDowntimeScheduleByIDResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type UpdateDowntimeScheduleByIDResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *apitypes.RenderErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *apitypes.RenderErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *apitypes.RenderErrorResponse
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *apitypes.RenderErrorResponse
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *apitypes.RenderErrorResponse
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r UpdateDowntimeScheduleByIDResponse) GetJSON400() *apitypes.RenderErrorResponse {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r UpdateDowntimeScheduleByIDResponse) GetJSON401() *apitypes.RenderErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r UpdateDowntimeScheduleByIDResponse) GetJSON403() *apitypes.RenderErrorResponse {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r UpdateDowntimeScheduleByIDResponse) GetJSON404() *apitypes.RenderErrorResponse {
+	return r.JSON404
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r UpdateDowntimeScheduleByIDResponse) GetJSON500() *apitypes.RenderErrorResponse {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r UpdateDowntimeScheduleByIDResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r UpdateDowntimeScheduleByIDResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UpdateDowntimeScheduleByIDResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r UpdateDowntimeScheduleByIDResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -12293,6 +13122,111 @@ func (c *ClientWithResponses) GetAlertsWithResponse(ctx context.Context, reqEdit
 	return ParseGetAlertsResponse(rsp)
 }
 
+// ListDowntimeSchedulesWithResponse List downtime schedules
+//
+// This endpoint lists all planned maintenance / downtime schedules.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/v1/downtime_schedules (the `ListDowntimeSchedules` operationId).
+func (c *ClientWithResponses) ListDowntimeSchedulesWithResponse(ctx context.Context, params *ListDowntimeSchedulesParams, reqEditors ...RequestEditorFn) (*ListDowntimeSchedulesResponse, error) {
+	rsp, err := c.ListDowntimeSchedules(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListDowntimeSchedulesResponse(rsp)
+}
+
+// CreateDowntimeScheduleWithBodyWithResponse Create downtime schedule
+//
+// This endpoint creates a new planned maintenance / downtime schedule.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/downtime_schedules (the `CreateDowntimeSchedule` operationId).
+func (c *ClientWithResponses) CreateDowntimeScheduleWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateDowntimeScheduleResponse, error) {
+	rsp, err := c.CreateDowntimeScheduleWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateDowntimeScheduleResponse(rsp)
+}
+
+// CreateDowntimeScheduleWithResponse Create downtime schedule
+//
+// This endpoint creates a new planned maintenance / downtime schedule.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/downtime_schedules (the `CreateDowntimeSchedule` operationId).
+func (c *ClientWithResponses) CreateDowntimeScheduleWithResponse(ctx context.Context, body CreateDowntimeScheduleJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateDowntimeScheduleResponse, error) {
+	rsp, err := c.CreateDowntimeSchedule(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateDowntimeScheduleResponse(rsp)
+}
+
+// DeleteDowntimeScheduleByIDWithResponse Delete downtime schedule
+//
+// This endpoint deletes a downtime schedule by ID.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with DELETE /api/v1/downtime_schedules/{id} (the `DeleteDowntimeScheduleByID` operationId).
+func (c *ClientWithResponses) DeleteDowntimeScheduleByIDWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*DeleteDowntimeScheduleByIDResponse, error) {
+	rsp, err := c.DeleteDowntimeScheduleByID(ctx, id, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteDowntimeScheduleByIDResponse(rsp)
+}
+
+// GetDowntimeScheduleByIDWithResponse Get downtime schedule by ID
+//
+// This endpoint returns a downtime schedule by ID.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/v1/downtime_schedules/{id} (the `GetDowntimeScheduleByID` operationId).
+func (c *ClientWithResponses) GetDowntimeScheduleByIDWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*GetDowntimeScheduleByIDResponse, error) {
+	rsp, err := c.GetDowntimeScheduleByID(ctx, id, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetDowntimeScheduleByIDResponse(rsp)
+}
+
+// UpdateDowntimeScheduleByIDWithBodyWithResponse Update downtime schedule
+//
+// This endpoint updates a downtime schedule by ID.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PUT /api/v1/downtime_schedules/{id} (the `UpdateDowntimeScheduleByID` operationId).
+func (c *ClientWithResponses) UpdateDowntimeScheduleByIDWithBodyWithResponse(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateDowntimeScheduleByIDResponse, error) {
+	rsp, err := c.UpdateDowntimeScheduleByIDWithBody(ctx, id, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateDowntimeScheduleByIDResponse(rsp)
+}
+
+// UpdateDowntimeScheduleByIDWithResponse Update downtime schedule
+//
+// This endpoint updates a downtime schedule by ID.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PUT /api/v1/downtime_schedules/{id} (the `UpdateDowntimeScheduleByID` operationId).
+func (c *ClientWithResponses) UpdateDowntimeScheduleByIDWithResponse(ctx context.Context, id string, body UpdateDowntimeScheduleByIDJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateDowntimeScheduleByIDResponse, error) {
+	rsp, err := c.UpdateDowntimeScheduleByID(ctx, id, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateDowntimeScheduleByIDResponse(rsp)
+}
+
 // GetFieldsKeysWithResponse Get field keys
 //
 // This endpoint returns field keys.
@@ -13625,6 +14559,277 @@ func ParseGetAlertsResponse(rsp *http.Response) (*GetAlertsResponse, error) {
 			return nil, err
 		}
 		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest apitypes.RenderErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListDowntimeSchedulesResponse parses an HTTP response from a ListDowntimeSchedulesWithResponse call
+func ParseListDowntimeSchedulesResponse(rsp *http.Response) (*ListDowntimeSchedulesResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListDowntimeSchedulesResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			Data   []apitypes.AlertmanagertypesPlannedMaintenance `json:"data"`
+			Status string                                         `json:"status"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest apitypes.RenderErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest apitypes.RenderErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest apitypes.RenderErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateDowntimeScheduleResponse parses an HTTP response from a CreateDowntimeScheduleWithResponse call
+func ParseCreateDowntimeScheduleResponse(rsp *http.Response) (*CreateDowntimeScheduleResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateDowntimeScheduleResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest struct {
+			Data   apitypes.AlertmanagertypesPlannedMaintenance `json:"data"`
+			Status string                                       `json:"status"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest apitypes.RenderErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest apitypes.RenderErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest apitypes.RenderErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest apitypes.RenderErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDeleteDowntimeScheduleByIDResponse parses an HTTP response from a DeleteDowntimeScheduleByIDWithResponse call
+func ParseDeleteDowntimeScheduleByIDResponse(rsp *http.Response) (*DeleteDowntimeScheduleByIDResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteDowntimeScheduleByIDResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest apitypes.RenderErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest apitypes.RenderErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest apitypes.RenderErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest apitypes.RenderErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetDowntimeScheduleByIDResponse parses an HTTP response from a GetDowntimeScheduleByIDWithResponse call
+func ParseGetDowntimeScheduleByIDResponse(rsp *http.Response) (*GetDowntimeScheduleByIDResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetDowntimeScheduleByIDResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			Data   apitypes.AlertmanagertypesPlannedMaintenance `json:"data"`
+			Status string                                       `json:"status"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest apitypes.RenderErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest apitypes.RenderErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest apitypes.RenderErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest apitypes.RenderErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseUpdateDowntimeScheduleByIDResponse parses an HTTP response from a UpdateDowntimeScheduleByIDWithResponse call
+func ParseUpdateDowntimeScheduleByIDResponse(rsp *http.Response) (*UpdateDowntimeScheduleByIDResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UpdateDowntimeScheduleByIDResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest apitypes.RenderErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest apitypes.RenderErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest apitypes.RenderErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest apitypes.RenderErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest apitypes.RenderErrorResponse

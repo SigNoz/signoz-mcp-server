@@ -18,6 +18,7 @@ func (h *Handler) RegisterAllToolHandlers(s *mcp.Server) {
 	h.RegisterIngestionLimitHandlers(s)
 	h.RegisterFieldsHandlers(s)
 	h.RegisterAlertsHandlers(s)
+	h.RegisterDowntimeScheduleHandlers(s)
 	h.RegisterDashboardHandlers(s)
 	h.RegisterServiceHandlers(s)
 	h.RegisterQueryBuilderV5Handlers(s)

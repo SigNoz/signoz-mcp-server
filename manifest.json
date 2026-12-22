@@ -119,6 +119,26 @@
       "description": "Permanently delete a confirmed alert rule by UUIDv7; call directly once signoz_list_alert_rules has resolved the id"
     },
     {
+      "name": "signoz_list_downtime_schedules",
+      "description": "List planned maintenance windows, their status and affected rules, filtered by activity and recurrence"
+    },
+    {
+      "name": "signoz_get_downtime_schedule",
+      "description": "Read a planned downtime schedule by ID, including its time window, rule selection and label scope"
+    },
+    {
+      "name": "signoz_create_downtime_schedule",
+      "description": "Schedule one-time or recurring maintenance to mute matching alert notifications and read back the saved window"
+    },
+    {
+      "name": "signoz_update_downtime_schedule",
+      "description": "Change one downtime schedule, preserve omitted top-level fields and return the saved window"
+    },
+    {
+      "name": "signoz_delete_downtime_schedule",
+      "description": "Permanently delete one confirmed downtime schedule by ID and verify removal"
+    },
+    {
       "name": "signoz_list_dashboards",
       "description": "List paginated tenant dashboard summaries with metadata filters, including legacy summaries when v2 decoding fails"
     },
