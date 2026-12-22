@@ -38,9 +38,10 @@ func TestDowntimeFiltersAndPagesSurviveChangesInUpstreamOrder(t *testing.T) {
 	require.Equal(t, false, page["pagination"].(map[string]any)["hasMore"])
 }
 
-func TestDowntimeEditPreservesOmittedFieldsAndStripsAuditData(t *testing.T) {
+func TestDowntimeEditProtectsRecurrenceAndPreservesOmittedFields(t *testing.T) {
 	const id = "019947a7-f200-7000-8000-00000000000a"
 	const path = "/api/v1/downtime_schedules/" + id
+	const fieldsToKeep = `"alertIds":["019947a7-f200-7000-8000-000000000001"],"scope":"tier == 'api'","description":"keep","schedule":{"timezone":"UTC","startTime":"2030-01-07T02:00:00Z","endTime":"2030-03-01T00:00:00Z","recurrence":{"duration":"45m","repeatType":"daily"}}`
 	var saved atomic.Bool
 	h, requests := newAIToolsHandler(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method + " " + r.URL.Path {
@@ -49,7 +50,7 @@ func TestDowntimeEditPreservesOmittedFieldsAndStripsAuditData(t *testing.T) {
 			if saved.Load() {
 				name = "Batch"
 			}
-			_, _ = fmt.Fprintf(w, `{"status":"success","data":{"id":"%s","name":"%s","kind":"recurring","status":"upcoming","updatedBy":"operator","alertIds":["019947a7-f200-7000-8000-000000000001"],"scope":"tier == 'api'","description":"keep","schedule":{"timezone":"UTC","startTime":"2030-01-07T02:00:00Z","recurrence":{"duration":"45m","repeatType":"daily"}}}}`, id, name)
+			_, _ = fmt.Fprintf(w, `{"status":"success","data":{"id":"%s","name":"%s","kind":"recurring","status":"upcoming","updatedBy":"operator",`+fieldsToKeep+`}}`, id, name)
 		case "PUT " + path:
 			saved.Store(true)
 			w.WriteHeader(http.StatusNoContent)
@@ -59,11 +60,16 @@ func TestDowntimeEditPreservesOmittedFieldsAndStripsAuditData(t *testing.T) {
 	})
 	s := newMCPTestServer()
 	h.RegisterDowntimeScheduleHandlers(s)
-	// Moving the end date must not turn a daily 45-minute window into a continuous mute.
-	rejected := callRegisteredTool(t, s, "signoz_update_downtime_schedule", `{"id":"`+id+`","schedule":{"timezone":"UTC","startTime":"2030-01-07T02:00:00Z","endTime":"2030-06-07T02:00:00Z"}}`)
-	require.Equal(t, CodeValidationFailed, resultCode(t, rejected))
-	require.Contains(t, textContent(t, rejected), "schedule.recurrence")
-	require.False(t, saved.Load())
+	// Changing a bound must not drop the repeat pattern, or vice versa.
+	for field, edit := range map[string]string{
+		"schedule.recurrence": `"endTime":"2030-06-07T02:00:00Z"`,
+		"schedule.endTime":    `"recurrence":{"duration":"2h","repeatType":"daily"}`,
+	} {
+		rejected := callRegisteredTool(t, s, "signoz_update_downtime_schedule", `{"id":"`+id+`","schedule":{"timezone":"UTC","startTime":"2030-01-07T02:00:00Z",`+edit+`}}`)
+		require.Equal(t, CodeValidationFailed, resultCode(t, rejected))
+		require.Contains(t, textContent(t, rejected), field)
+		require.False(t, saved.Load())
+	}
 
 	result := callRegisteredTool(t, s, "signoz_update_downtime_schedule", fmt.Sprintf(`{"id":"%s","name":"Batch","updatedBy":"operator","status":"upcoming","kind":"recurring","searchContext":"rename"}`, strings.ToUpper(id)))
 	fields := resultStructuredMap(t, result)
@@ -71,7 +77,7 @@ func TestDowntimeEditPreservesOmittedFieldsAndStripsAuditData(t *testing.T) {
 	require.NotContains(t, fields, "notes")
 	for _, req := range requests() {
 		if req.Method == "PUT" {
-			require.JSONEq(t, `{"name":"Batch","alertIds":["019947a7-f200-7000-8000-000000000001"],"scope":"tier == 'api'","description":"keep","schedule":{"timezone":"UTC","startTime":"2030-01-07T02:00:00Z","recurrence":{"duration":"45m","repeatType":"daily"}}}`, req.Body)
+			require.JSONEq(t, `{"name":"Batch",`+fieldsToKeep+`}`, req.Body)
 		}
 	}
 }

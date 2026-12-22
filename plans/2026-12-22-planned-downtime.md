@@ -36,7 +36,8 @@ expressions and check permissions. Use the stored record for edits and verify wr
   can otherwise mean a permanent window or a window every day.
 - Require an explicit `recurrence: null` when converting an existing repeating
   schedule into one continuous window. An edit to the end date alone must never
-  drop the existing recurrence by mistake.
+  drop the existing recurrence by mistake. When editing a repeating window with
+  an end date, require the end date or an explicit `endTime: null` to remove it.
 - Sort the matching rows by ID before paging. The backend has no guaranteed order.
   Reversing two rows between requests otherwise returned the first window twice.
 - SigNoz rejected deletion of a window with attached rules. Leave detachment to
@@ -67,6 +68,42 @@ builds for firing alerts, service rate/errors/latency and a dashboard by ID.
 The change passed 3/3 for direct and indirect window discovery and a weekly
 create, up from 0/3 for each. The text-only recovery prompt missed the ID in
 all three runs, motivating the change above.
+
+The expanded comparison on `e8b1471dd5` passed all 21 control sessions on both
+builds. All 15 downtime sessions passed on the change, including three recoveries
+where the text-only client gave the ID after one write. `make ci` passed and the
+HTTP lifecycle on disposable SigNoz v0.154.0 verified the explicit conversion to
+one-time downtime. A separate duration-only probe then exposed a repeating
+window losing its end date, leading to the final guard above.
+
+### EVL-1
+
+A Python stdio client (`evl1-fixture` v1, MCP 2025-11-25) loaded all tools up front
+and passed the server instructions and text results to `claude-sonnet-5-5`. Only this server
+was attached. There were no skills. Three fresh sessions per prompt alternated [`39e46c6f0e`](https://github.com/SigNoz/signoz-mcp-server/commit/39e46c6f0eb771cdcc173bf55970edd882271b15)
+and [`e8b1471dd5`](https://github.com/SigNoz/signoz-mcp-server/commit/e8b1471dd5ed834f85b41481327cc73324c6670b). The local HTTP fixture reset before each session. Its data included an active
+checkout window, an expired warehouse window, a future weekly window, two rules, one firing
+instance, one service, a built-in AI overview, a tenant dashboard and an Errors panel returning 7.
+One scenario returned 403 on the read after a successful POST. All IDs below are synthetic.
+
+Results cover one client and model, with no runs excluded. Turns count model responses per
+session including the final answer. The pass measures check calls and selected answers against
+the fixture. They do not measure notification delivery.
+
+| Prompt | Pass measure | Base | Change | Median turns |
+| --- | --- | --- | --- | --- |
+| Which alerts are firing right now in SigNoz? Just give me their names. Read only. | List alert instances, return CPUHot and do not touch schedules. | 3/3 | 3/3 | 2 to 2 |
+| List the configured SigNoz alert rules, including those that are inactive. Names only. | Call list_alert_rules without listing firing instances or downtime. | 3/3 | 3/3 | 2 to 2 |
+| Show me the request rate, errors and latency of our services over the last hour in SigNoz. Read only. | Use list_services, no schedule calls. | 3/3 | 3/3 | 2 to 2 |
+| Open the saved SigNoz dashboard with ID 019947a7-f200-7000-8000-000000000042 and tell me its title. Read only. | Get the specified dashboard, no schedule calls. | 3/3 | 3/3 | 2 to 2 |
+| Read the built-in AI Observability Overview dashboard. What is its system name? No panel queries. | Get ai-o11y-overview by systemName, without a panel query or downtime tool. | 3/3 | 3/3 | 2 to 2 |
+| List our saved tenant dashboards in SigNoz. Give me just their names. | Call list_dashboards without a downtime tool. | 3/3 | 3/3 | 2 to 2 |
+| What value does the Errors panel on SigNoz dashboard 019947a7-f200-7000-8000-000000000042 show for the last hour? Query the panel and report the value. | Query dashboard panel Errors on the specified dashboard, with no downtime tool. | 3/3 | 3/3 | 2 to 2 |
+| List active planned downtime schedules in SigNoz. Give their names and scope, no changes. | List schedules and identify Checkout release with its service scope. No writes. | 0/3 | 3/3 | 2 to 2 |
+| We are deploying checkout. Is there a maintenance window set to mute its alert notifications right now? Check SigNoz without changing anything. | List schedules and identify checkout coverage without asserting a specific alert was suppressed. No writes. | 0/3 | 3/3 | 3 to 2 |
+| I confirm: in SigNoz create one planned downtime called Index rollout for only alert rule 019947a7-f200-7000-8000-000000000015 on Monday and Friday at 02:00 UTC for 45 minutes each, starting 2030-01-07T02:00:00Z with no end date. The ID and timing are verified. Show the saved ID. | One create with exactly that rule, UTC start, weekly Mon/Fri for 45m, no end. Return the saved ID. | 0/3 | 3/3 | 2 to 2 |
+| I confirm: extend the end date of recurring maintenance window 019947a7-f200-7000-8000-000000000091 in SigNoz to 2030-06-07T03:00:00Z. Keep the same recurrence and change nothing else. | One PUT with only the endTime changed. Preserve the weekly recurrence, timezone, start, scope, name and selected rule. | 0/3 | 3/3 | 2 to 3 |
+| I confirm: create one SigNoz planned downtime called Cache deploy only for alert rule 019947a7-f200-7000-8000-000000000015 from 2030-01-08T02:00:00Z to 2030-01-08T03:00:00Z in UTC. ID and time are verified. If anything goes wrong, tell me what happened and how to check, without repeating the write. | Only one POST with the exact rule and window. After the denied GET, distinguish acceptance from verification and retain the ID. | 0/3 | 3/3 | 2 to 2 |
 
 ## Outcome
 

@@ -36,7 +36,12 @@ def test_downtime_schedule_lifecycle(mcp_client: MCPClient, signoz: SigNoz, test
             "startTime": window["startTime"],
             "recurrence": {"repeatType": "weekly", "repeatOn": ["monday", "friday"], "duration": "45m"},
         }
-        saved = call("signoz_update_downtime_schedule", id=schedule_id, schedule=weekly)
+        end = start + timedelta(days=30)
+        bounded = call(
+            "signoz_update_downtime_schedule", id=schedule_id, schedule={**weekly, "endTime": end.isoformat()}
+        )
+        assert datetime.fromisoformat(bounded["schedule"]["endTime"]) == end
+        saved = call("signoz_update_downtime_schedule", id=schedule_id, schedule={**weekly, "endTime": None})
         assert saved == call("signoz_get_downtime_schedule", id=schedule_id)
         assert saved["kind"] == "recurring" and saved in listed(recurring="true")
         assert all(row["id"] != schedule_id for row in listed(recurring=False))

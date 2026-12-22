@@ -52,7 +52,7 @@ func downtimeFields(update bool) mcp.ToolOption {
 		mcp.WithArray("alertIds", mcp.WithStringItems(), mcp.Description("Rule UUIDs from signoz_list_alert_rules. Send [] only to include every rule, subject to scope."))(t)
 		mcp.WithString("scope", mcp.Description(`Further restrict the selected rules with a boolean alert-label expression such as service.name == "checkout" && severity == "critical". An empty string clears this restriction.`))(t)
 		mcp.WithObject("schedule", mcp.FromSchema(mcp.SchemaFor[apitypes.AlertmanagertypesSchedule]()),
-			mcp.Description(`Use an IANA timezone and RFC 3339 startTime and endTime with offsets. One-time downtime requires endTime. Set recurrence to null when switching from repeating to one-time. A recurring schedule repeats until endTime or indefinitely if omitted. Set recurrence.repeatType to daily, weekly or monthly with a positive duration such as 30m or 2h. Weekly needs repeatOn with lowercase weekdays. Example
+			mcp.Description(`Use an IANA timezone and RFC 3339 startTime and endTime with offsets. One-time downtime requires endTime. Set recurrence to null when switching from repeating to one-time. Repeating windows without an endTime repeat indefinitely. When editing a repeating window with an end date, include endTime or explicitly set it to null to remove the date. Set recurrence.repeatType to daily, weekly or monthly with a positive duration such as 30m or 2h. Weekly needs repeatOn with lowercase weekdays. Example
 {"timezone":"America/New_York","startTime":"2030-01-07T02:00:00-05:00","recurrence":{"repeatType":"weekly","repeatOn":["monday"],"duration":"1h"}}`))(t)
 		if !update {
 			t.InputSchema.(map[string]any)["required"] = []string{"name", "alertIds", "schedule"}
@@ -164,10 +164,13 @@ func (h *Handler) handleUpdateDowntimeSchedule(ctx context.Context, req mcp.Call
 	}
 	if input.Schedule.StartTime.IsZero() {
 		input.Schedule = current.Schedule
-	} else if current.Schedule.Recurrence != nil && input.Schedule.Recurrence == nil {
+	} else if current.Schedule.Recurrence != nil {
 		window, _ := args["schedule"].(map[string]any)
 		if _, explicit := window["recurrence"]; !explicit {
 			return validationError("schedule.recurrence", "keep the recurrence from signoz_get_downtime_schedule, or set it to null to mute continuously from startTime to endTime"), nil
+		}
+		if _, explicit := window["endTime"]; current.Schedule.EndTime != nil && !explicit {
+			return validationError("schedule.endTime", "keep the endTime from signoz_get_downtime_schedule, or set it to null to repeat indefinitely"), nil
 		}
 	}
 	if input.AlertIds == nil {

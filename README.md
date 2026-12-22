@@ -1393,7 +1393,7 @@ Send the ID and at least one field to change. The server reads the existing reco
   - `alertIds` (optional) - Replacement rule UUIDs. Use `[]` only for all rules subject to scope.
   - `scope` (optional) - Replacement label expression. An empty string removes the restriction.
   - `description` (optional) - New reason. An empty string clears it.
-  - `schedule` (optional) - Replace the entire time window. To extend a recurring window, copy its `recurrence` and change `endTime`. To switch it to one-time downtime, explicitly set `recurrence` to `null` and include `endTime`. That mutes continuously from start to end.
+  - `schedule` (optional) - Replace the entire time window. To extend a recurring window, copy its `recurrence` and change `endTime`. If it has an end date, include that date or explicitly set `endTime` to `null` to repeat indefinitely. To switch to one-time downtime, set `recurrence` to `null` and include `endTime`. That mutes continuously from start to end.
 
 To switch to a weekly window, send the schedule ID and this `schedule` value.
 
