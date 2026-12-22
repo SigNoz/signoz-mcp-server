@@ -193,13 +193,14 @@ mapContains(attributes_string, 'http.route')
 
 ### Timeseries Panel
 
-Aggregates data over time intervals for chart visualization.
+This panel counts spans per minute for a single selected `service`. For a
+dry run, bind the selection as described in Dashboard variables in SKILL.md.
 
 ```sql
 WITH __resource_filter AS (
     SELECT fingerprint
     FROM signoz_traces.distributed_traces_v3_resource
-    WHERE (simpleJSONExtractString(labels, 'service.name') = '{{service}}')
+    WHERE simpleJSONExtractString(labels, 'service.name') = $service
     AND seen_at_ts_bucket_start BETWEEN $start_timestamp - 1800 AND $end_timestamp
 )
 SELECT

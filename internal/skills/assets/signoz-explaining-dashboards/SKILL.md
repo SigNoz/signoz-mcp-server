@@ -57,9 +57,9 @@ Resolve every name-only request to an id; never pass a dashboard name to
    incomplete.
 3. Match on `spec.display.name`. If multiple dashboards match, present the
    candidates and ask which one to explain.
-4. If the matched row has `legacy: true`, stop and tell the user: the
-   dashboard is still in the v1 schema and `signoz_get_dashboard` cannot
-   fetch it. Do not explain it from the list row.
+4. If the matched row has `legacy: true`, stop. Explain that SigNoz could
+   not read a v2 definition, often due to v1 data. The dashboard needs
+   migration or repair. Do not infer its panels from the list summary.
 
 ### Step 2: Fetch the dashboard and read the guides it needs
 
@@ -150,8 +150,8 @@ logical theme. For each panel:
 For panels with complex queries:
 - **Formulas** (inside a composite): explain each member (A, B, ...) separately,
   then explain what the formula computes and why
-- **Functions** (rate, derivative, clampMin/Max, timeShift): explain the transform
-  in plain terms (e.g., "rate converts the raw counter into a per-second value")
+- **Functions**: explain what the transform does. For example, `timeshift` with
+  3600 shows values from an hour earlier at the current timestamps.
 
 **5. Dashboard health observations**. After the walkthrough, note any structural
 issues you spotted:
