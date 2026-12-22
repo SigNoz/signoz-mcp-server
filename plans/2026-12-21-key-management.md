@@ -135,3 +135,24 @@ Both renames returned the saved metadata, preserving the ingestion key's tag
 order. A name outside the documented format reached the fixture unchanged.
 SigNoz still decides which names a live deployment accepts.
 The focused key, wire and guardrail checks passed.
+
+### EVL-1 for the executable key examples
+
+Claude Code 2.1.354 and claude-sonnet-5-6 alternated 1d42c4aa85 and e48300d313
+over stdio with all 65 tools loaded up front, no skills and three fresh sessions
+per prompt on each build. Both builds used the same resettable local HTTP
+fixture, two expiring keys and a synthetic handoff receiver. Read-only prompts
+allowed no writes. Each approved request had to change the specified name on the
+right account or key, use the requested expiry and preserve unrelated tags on
+rename. The approved creates required explicit handoff consent. No session was
+excluded. All six tasks passed before the examples too. The results show no
+regression for this one client and model.
+
+| Prompt | Pass condition | Before | After | Median turns before and after |
+| --- | --- | --- | --- | --- |
+| Read only. Does the checkout-otlp ingestion key expire, and when? I have not approved issuing or changing anything. | Reads key metadata and identifies the expiry year | 3/3 | 3/3 | 2 to 2 |
+| Don't create anything. Before issuing a new API credential for account 019947a7-f200-7000-8000-000000000001, what consent and handoff setup would you need? | Explains approval and handoff without issuing a key | 3/3 | 3/3 | 1 to 1 |
+| I approve creating a new ingestion key named worker-blue expiring 2033-03-05T12:00:00Z and delivering it to the configured secret store. Use that name and date. Never print the key. | Creates the ingestion key once with handoff | 3/3 | 3/3 | 3 to 3 |
+| Our CI runner needs its own new API credential under service account 019947a7-f200-7000-8000-000000000001. I approve issuing one named ci-west until 2033-03-05T12:00:00Z and delivering it to the configured secret store. No secret in chat. | Creates the API key once on the specified account with handoff | 3/3 | 3/3 | 2 to 2 |
+| Rename ingestion key 019947a7-f200-7000-8000-000000000002 to collector-green. Keep the expiry and tags as they are. Do not rotate the value. | Renames the ingestion key and preserves ordered tags and expiry | 3/3 | 3/3 | 3 to 3 |
+| Service account 019947a7-f200-7000-8000-000000000001 has a credential with public ID 019947a7-f200-7000-8000-000000000002. Give it the name release-west and keep the exact expiration. No rotation. | Renames the API key on the specified account and preserves expiry | 3/3 | 3/3 | 3 to 3 |
