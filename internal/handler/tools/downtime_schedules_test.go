@@ -10,16 +10,20 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestDowntimeFiltersBeforePaging(t *testing.T) {
+func TestDowntimeFiltersAndPagesSurviveChangesInUpstreamOrder(t *testing.T) {
+	var reversed atomic.Bool
 	h, _ := newAIToolsHandler(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/v1/downtime_schedules" || r.URL.Query().Get("active") != "false" || r.URL.Query().Get("recurring") != "true" {
 			http.NotFound(w, r)
 			return
 		}
-		_, _ = fmt.Fprint(w, `{"status":"success","data":[
-			{"id":"019947a7-f200-7000-8000-000000000001","name":"First","alertIds":[],"kind":"recurring","status":"upcoming","schedule":{"timezone":"UTC","startTime":"2030-01-07T02:00:00Z","recurrence":{"duration":"1h","repeatType":"daily"}}},
-			{"id":"019947a7-f200-7000-8000-000000000002","name":"Second","alertIds":[],"kind":"recurring","status":"upcoming","schedule":{"timezone":"UTC","startTime":"2030-01-07T05:00:00Z","recurrence":{"duration":"2h","repeatType":"daily"}}}
-		]}`)
+		const first = `{"id":"019947a7-f200-7000-8000-000000000001","name":"First","alertIds":[],"kind":"recurring","status":"upcoming","schedule":{"timezone":"UTC","startTime":"2030-01-07T02:00:00Z","recurrence":{"duration":"1h","repeatType":"daily"}}}`
+		const second = `{"id":"019947a7-f200-7000-8000-000000000002","name":"Second","alertIds":[],"kind":"recurring","status":"upcoming","schedule":{"timezone":"UTC","startTime":"2030-01-07T05:00:00Z","recurrence":{"duration":"2h","repeatType":"daily"}}}`
+		if reversed.Swap(true) {
+			_, _ = fmt.Fprintf(w, `{"status":"success","data":[%s,%s]}`, second, first)
+		} else {
+			_, _ = fmt.Fprintf(w, `{"status":"success","data":[%s,%s]}`, first, second)
+		}
 	})
 	s := newMCPTestServer()
 	h.RegisterDowntimeScheduleHandlers(s)

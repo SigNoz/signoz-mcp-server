@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/SigNoz/signoz-mcp-server/internal/apiclient"
@@ -87,6 +88,11 @@ func (h *Handler) handleListDowntimeSchedules(ctx context.Context, req mcp.CallT
 	if err != nil {
 		return upstreamError(err), nil
 	}
+	// SigNoz returns the whole collection without a guaranteed order. An
+	// offset into the next response could otherwise repeat or skip a window.
+	slices.SortFunc(schedules, func(a, b client.DowntimeSchedule) int {
+		return strings.Compare(a.Id, b.Id)
+	})
 	total := len(schedules)
 	start := min(offset, total)
 	return listResult(ctx, h.logger, encodeJSON(map[string]any{

@@ -1342,7 +1342,7 @@ Delete an alert rule via `DELETE /api/v2/rules/{id}`. Irreversible: discover the
 
 #### `signoz_list_downtime_schedules`
 
-Find planned downtime for alert notifications. The `data` array includes each schedule's ID, name, status, kind, timing, rule selection and any label scope. An active schedule alone cannot establish whether a particular notification was suppressed. Rules keep evaluating. Use `signoz_list_alerts` for current alert instances.
+Find planned downtime for alert notifications. The `data` array is sorted by schedule ID and includes each window's name, status, kind, timing, rule selection and any label scope. An active schedule alone cannot establish whether a particular notification was suppressed. Rules keep evaluating. Use `signoz_list_alerts` for current alert instances.
 
 - **Parameters**
   - `active` (optional) - Use `true` for windows active now or `false` for inactive windows. Omit for all statuses.
