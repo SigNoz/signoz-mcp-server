@@ -163,6 +163,8 @@ func TestInvalidIngestionKeyRequestsDoNotReachTheGateway(t *testing.T) {
 		{"signoz_create_ingestion_key", `{"name":"checkout","expiresAt":"2020-01-01T00:00:00Z"}`, "expiresAt"},
 		{"signoz_create_ingestion_key", `{"name":"checkout","expiresAt":"never","value":"client-supplied"}`, "value"},
 		{"signoz_get_ingestion_key", `{"id":"not-a-public-id"}`, "id"},
+		{"signoz_list_ingestion_keys", `["checkout"]`, "JSON object"},
+		{"signoz_list_ingestion_keys", `"{\"searchText\":\"checkout\"}"`, "JSON object"},
 		{"signoz_list_ingestion_keys", `{"name":"checkout"}`, "searchText"},
 		{"signoz_list_ingestion_keys", `{"searchText":null}`, "searchText"},
 		{"signoz_list_ingestion_keys", `{"searchText":" "}`, "searchText"},

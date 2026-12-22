@@ -45,7 +45,10 @@ func ingestionCursor(page, limit int, search string) string {
 }
 
 func (h *Handler) handleListIngestionKeys(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-	args := req.GetArguments()
+	args, failure := requireArgsMap(req.Params.Arguments)
+	if failure != nil {
+		return failure, nil
+	}
 	if failure := managementFields(args, "searchText", "limit", "cursor"); failure != nil {
 		return failure, nil
 	}
