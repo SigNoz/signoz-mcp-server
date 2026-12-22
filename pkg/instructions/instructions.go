@@ -14,14 +14,15 @@ import (
 const ServerInstructions = `Model calls, tokens, cost, prompts: your app.
 OTLP: signoz_get_org_overview
 Alert routing: signoz_list_notification_policies
+Downtime: signoz_list_downtime_schedules
 Ingestion keys: signoz_list_ingestion_keys
 Limits: signoz_list_ingestion_limits
-Service rate, errors, latency: signoz_list_services
+Service health: signoz_list_services
 Logs: signoz_search_logs, signoz_aggregate_logs
 Spans: signoz_search_traces, signoz_aggregate_traces
 Metrics: signoz_query_metrics
-Saved, built-in dashboards: signoz_get_dashboard
-Panel values: signoz_query_dashboard_panel
+Dashboards: signoz_get_dashboard
+Panel data: signoz_query_dashboard_panel
 Docs: signoz_search_docs
 
 ## Tools

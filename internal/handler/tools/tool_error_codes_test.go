@@ -68,6 +68,13 @@ func TestToolHandlers_RejectInvalidArgumentsBeforeCallingSigNoz(t *testing.T) {
 		{tool: "signoz_get_alert", arguments: `{}`, wantText: `"id" is required`},
 		// A wrong-typed legacy alias counts as absent, so the canonical id error wins.
 		{tool: "signoz_get_alert", arguments: `{"ruleId":12345}`, wantText: `"id" is required`},
+		{tool: "signoz_list_downtime_schedules", arguments: `{"active":"yes"}`, wantText: `"active"`},
+		{tool: "signoz_create_downtime_schedule", arguments: `{"name":"deploy","schedule":{"timezone":"UTC","startTime":"2030-01-07T02:00:00Z","endTime":"2030-01-07T03:00:00Z"}}`, wantText: `"alertIds"`},
+		{tool: "signoz_create_downtime_schedule", arguments: `{"name":"deploy","alertIds":[],"schedule":{"timezone":"UTC","startTime":"2030-01-07T02:00:00Z"}}`, wantText: `"schedule.endTime"`},
+		{tool: "signoz_create_downtime_schedule", arguments: `{"name":"deploy","alertIds":[],"schedule":{"timezone":"UTC","startTime":"2030-01-07T02:00:00Z","recurrence":{"repeatType":"weekly","duration":"30m"}}}`, wantText: `"schedule.recurrence.repeatOn"`},
+		{tool: "signoz_update_downtime_schedule", arguments: `{"id":"019947a7-f200-7000-8000-000000000001","alertIds":null}`, wantText: `"alertIds"`},
+		{tool: "signoz_update_downtime_schedule", arguments: `{"id":"019947a7-f200-7000-8000-000000000001","schedule":{"timezone":"UTC","startTime":"2030-01-07T02:00:00Z","recurrence":{"repeatType":"daily","duration":"30m","endTime":"2030-02-07T02:00:00Z"}}}`, wantText: "schedule.endTime"},
+		{tool: "signoz_delete_downtime_schedule", arguments: `{"id":"../rules"}`, wantText: "signoz_list_downtime_schedules"},
 		{tool: "signoz_get_dashboard", arguments: `{}`, wantText: `"systemName"`},
 		{tool: "signoz_get_dashboard", arguments: `{"id":"abc","systemName":"ai-o11y-overview"}`, wantText: "exactly one"},
 		{tool: "signoz_get_dashboard", arguments: `{"systemName":"signoz---ai-o11y-overview"}`, wantText: "ai-o11y-overview"},

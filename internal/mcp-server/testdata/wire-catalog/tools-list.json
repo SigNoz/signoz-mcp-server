@@ -5568,6 +5568,99 @@
         },
         {
           "annotations": {
+            "destructiveHint": true,
+            "idempotentHint": false,
+            "openWorldHint": true,
+            "readOnlyHint": false
+          },
+          "description": "Mute alert notifications during a new maintenance window and read back the schedule. Rules keep evaluating. Confirm the time and affected rules first. Use signoz_list_alert_rules for IDs and signoz_list_downtime_schedules to check for overlaps. To extend a window use signoz_update_downtime_schedule. Example for all rules matching a label\n{\"name\":\"Checkout deploy\",\"alertIds\":[],\"scope\":\"service.name == \\\"checkout\\\"\",\"schedule\":{\"timezone\":\"UTC\",\"startTime\":\"2030-01-07T02:00:00Z\",\"endTime\":\"2030-01-07T03:00:00Z\"}}",
+          "inputSchema": {
+            "properties": {
+              "alertIds": {
+                "description": "Rule UUIDs from signoz_list_alert_rules. Send [] only to include every rule, subject to scope.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "description": {
+                "description": "Reason for the downtime. Send an empty string to clear it.",
+                "type": "string"
+              },
+              "name": {
+                "description": "Name of the maintenance window.",
+                "type": "string"
+              },
+              "schedule": {
+                "description": "Use an IANA timezone and RFC 3339 startTime and endTime with offsets. One-time downtime requires endTime. Set recurrence to null when switching from repeating to one-time. Repeating windows without an endTime repeat indefinitely. When editing a repeating window with an end date, include endTime or explicitly set it to null to remove the date. Set recurrence.repeatType to daily, weekly or monthly with a positive duration such as 30m or 2h. Weekly needs repeatOn with lowercase weekdays. Example\n{\"timezone\":\"America/New_York\",\"startTime\":\"2030-01-07T02:00:00-05:00\",\"recurrence\":{\"repeatType\":\"weekly\",\"repeatOn\":[\"monday\"],\"duration\":\"1h\"}}",
+                "properties": {
+                  "endTime": {
+                    "type": [
+                      "null",
+                      "string"
+                    ]
+                  },
+                  "recurrence": {
+                    "properties": {
+                      "duration": {
+                        "type": "string"
+                      },
+                      "repeatOn": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": [
+                          "null",
+                          "array"
+                        ]
+                      },
+                      "repeatType": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "duration",
+                      "repeatType"
+                    ],
+                    "type": [
+                      "null",
+                      "object"
+                    ]
+                  },
+                  "startTime": {
+                    "type": "string"
+                  },
+                  "timezone": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "startTime",
+                  "timezone"
+                ],
+                "type": "object"
+              },
+              "scope": {
+                "description": "Further restrict the selected rules with a boolean alert-label expression such as service.name == \"checkout\" \u0026\u0026 severity == \"critical\". An empty string clears this restriction.",
+                "type": "string"
+              },
+              "searchContext": {
+                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "alertIds",
+              "schedule"
+            ],
+            "type": "object"
+          },
+          "name": "signoz_create_downtime_schedule",
+          "title": "Schedule planned downtime"
+        },
+        {
+          "annotations": {
             "destructiveHint": false,
             "idempotentHint": false,
             "openWorldHint": true,
@@ -6020,6 +6113,33 @@
           },
           "name": "signoz_delete_dashboard",
           "title": "Delete a dashboard"
+        },
+        {
+          "annotations": {
+            "destructiveHint": true,
+            "idempotentHint": true,
+            "openWorldHint": true,
+            "readOnlyHint": false
+          },
+          "description": "Permanently delete one confirmed maintenance window from signoz_list_downtime_schedules and verify removal. Notifications may resume. If rules are attached, first use signoz_update_downtime_schedule with both alertIds: [] and scope: \"false\" in the same call. This stops the mute without extending it to all rules. Verify both fields before deleting. Leave the alert rules in place.",
+          "inputSchema": {
+            "properties": {
+              "id": {
+                "description": "Downtime schedule UUID from signoz_list_downtime_schedules.",
+                "type": "string"
+              },
+              "searchContext": {
+                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "type": "object"
+          },
+          "name": "signoz_delete_downtime_schedule",
+          "title": "Delete a downtime schedule"
         },
         {
           "annotations": {
@@ -6566,6 +6686,33 @@
           },
           "name": "signoz_get_dashboard",
           "title": "Get a dashboard"
+        },
+        {
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": true,
+            "readOnlyHint": true
+          },
+          "description": "Read one planned maintenance window by ID before editing it. Use signoz_list_downtime_schedules to find IDs. Empty alertIds covers every rule subject to scope. Use signoz_get_alert for an alert rule's definition.",
+          "inputSchema": {
+            "properties": {
+              "id": {
+                "description": "Downtime schedule UUID from signoz_list_downtime_schedules.",
+                "type": "string"
+              },
+              "searchContext": {
+                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "type": "object"
+          },
+          "name": "signoz_get_downtime_schedule",
+          "title": "Get a downtime schedule"
         },
         {
           "annotations": {
@@ -8223,7 +8370,7 @@
             "openWorldHint": true,
             "readOnlyHint": true
           },
-          "description": "Use this when the user wants current firing, silenced, or inhibited Alertmanager alert instances and their state, severity, timing, and rule IDs. Do not use it for configured rules or history: use signoz_list_alert_rules for rule summaries, signoz_get_alert for one definition, or signoz_get_alert_history for one rule's timeline. Filter by alert labels, state, or receiver before paginating.",
+          "description": "Use this when the user wants current firing, silenced, or inhibited Alertmanager alert instances and their state, severity, timing, and rule IDs. Do not use it for configured rules or history: use signoz_list_alert_rules for rule summaries, signoz_get_alert for one definition, or signoz_get_alert_history for one rule's timeline. Use signoz_list_downtime_schedules for planned maintenance windows. Filter by alert labels, state, or receiver before paginating.",
           "inputSchema": {
             "properties": {
               "active": {
@@ -8450,6 +8597,55 @@
           },
           "name": "signoz_list_dashboards",
           "title": "List dashboards"
+        },
+        {
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": true,
+            "readOnlyHint": true
+          },
+          "description": "Find planned maintenance windows that can mute alert notifications. Returns IDs, rule selection, label scope, timing, recurrence, kind and status. Empty alertIds means all rules. An active window alone does not prove a notification was suppressed. Use signoz_list_alerts for current alert instances.",
+          "inputSchema": {
+            "properties": {
+              "active": {
+                "description": "True for windows active now, false for upcoming or expired windows. Omit for all statuses.",
+                "type": [
+                  "boolean",
+                  "string"
+                ]
+              },
+              "limit": {
+                "description": "Schedules per page. Defaults to 50, capped at 1000.",
+                "type": [
+                  "integer",
+                  "string"
+                ]
+              },
+              "offset": {
+                "description": "Start at 0. Pass pagination.nextOffset with the same filters while pagination.hasMore is true.",
+                "type": [
+                  "integer",
+                  "string"
+                ]
+              },
+              "recurring": {
+                "description": "True for repeating windows, false for one-time windows. Omit for both.",
+                "type": [
+                  "boolean",
+                  "string"
+                ]
+              },
+              "searchContext": {
+                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "type": "string"
+              }
+            },
+            "required": [],
+            "type": "object"
+          },
+          "name": "signoz_list_downtime_schedules",
+          "title": "List planned downtime"
         },
         {
           "annotations": {
@@ -14935,6 +15131,101 @@
           },
           "name": "signoz_update_dashboard",
           "title": "Replace a dashboard"
+        },
+        {
+          "annotations": {
+            "destructiveHint": true,
+            "idempotentHint": true,
+            "openWorldHint": true,
+            "readOnlyHint": false
+          },
+          "description": "Change an existing maintenance window and read it back. Start from signoz_get_downtime_schedule. Send the ID and changed fields. Omitted top-level fields stay unchanged. A supplied schedule replaces the entire time window. To extend a repeating window, keep its recurrence. To switch to one-time downtime, set recurrence to null and include endTime. Confirm any wider mute first. Use signoz_list_alert_rules for rule IDs. Example\n{\"id\":\"019947a7-f200-7000-8000-000000000001\",\"name\":\"Checkout release\"}",
+          "inputSchema": {
+            "properties": {
+              "alertIds": {
+                "description": "Rule UUIDs from signoz_list_alert_rules. Send [] only to include every rule, subject to scope.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "description": {
+                "description": "Reason for the downtime. Send an empty string to clear it.",
+                "type": "string"
+              },
+              "id": {
+                "description": "Downtime schedule UUID from signoz_list_downtime_schedules.",
+                "type": "string"
+              },
+              "name": {
+                "description": "Name of the maintenance window.",
+                "type": "string"
+              },
+              "schedule": {
+                "description": "Use an IANA timezone and RFC 3339 startTime and endTime with offsets. One-time downtime requires endTime. Set recurrence to null when switching from repeating to one-time. Repeating windows without an endTime repeat indefinitely. When editing a repeating window with an end date, include endTime or explicitly set it to null to remove the date. Set recurrence.repeatType to daily, weekly or monthly with a positive duration such as 30m or 2h. Weekly needs repeatOn with lowercase weekdays. Example\n{\"timezone\":\"America/New_York\",\"startTime\":\"2030-01-07T02:00:00-05:00\",\"recurrence\":{\"repeatType\":\"weekly\",\"repeatOn\":[\"monday\"],\"duration\":\"1h\"}}",
+                "properties": {
+                  "endTime": {
+                    "type": [
+                      "null",
+                      "string"
+                    ]
+                  },
+                  "recurrence": {
+                    "properties": {
+                      "duration": {
+                        "type": "string"
+                      },
+                      "repeatOn": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": [
+                          "null",
+                          "array"
+                        ]
+                      },
+                      "repeatType": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "duration",
+                      "repeatType"
+                    ],
+                    "type": [
+                      "null",
+                      "object"
+                    ]
+                  },
+                  "startTime": {
+                    "type": "string"
+                  },
+                  "timezone": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "startTime",
+                  "timezone"
+                ],
+                "type": "object"
+              },
+              "scope": {
+                "description": "Further restrict the selected rules with a boolean alert-label expression such as service.name == \"checkout\" \u0026\u0026 severity == \"critical\". An empty string clears this restriction.",
+                "type": "string"
+              },
+              "searchContext": {
+                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "type": "object"
+          },
+          "name": "signoz_update_downtime_schedule",
+          "title": "Update a downtime schedule"
         },
         {
           "annotations": {
