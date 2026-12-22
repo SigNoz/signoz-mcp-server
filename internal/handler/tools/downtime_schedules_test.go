@@ -1,0 +1,110 @@
+package tools
+
+import (
+	"fmt"
+	"net/http"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+)
+
+func TestDowntimeFiltersBeforePaging(t *testing.T) {
+	h, _ := newAIToolsHandler(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/downtime_schedules" || r.URL.Query().Get("active") != "false" || r.URL.Query().Get("recurring") != "true" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = fmt.Fprint(w, `{"status":"success","data":[
+			{"id":"019947a7-f200-7000-8000-000000000001","name":"First","alertIds":[],"kind":"recurring","status":"upcoming","schedule":{"timezone":"UTC","startTime":"2030-01-07T02:00:00Z","recurrence":{"duration":"1h","repeatType":"daily"}}},
+			{"id":"019947a7-f200-7000-8000-000000000002","name":"Second","alertIds":[],"kind":"recurring","status":"upcoming","schedule":{"timezone":"UTC","startTime":"2030-01-07T05:00:00Z","recurrence":{"duration":"2h","repeatType":"daily"}}}
+		]}`)
+	})
+	s := newMCPTestServer()
+	h.RegisterDowntimeScheduleHandlers(s)
+	first := callRegisteredTool(t, s, "signoz_list_downtime_schedules", `{"active":"false","recurring":true,"limit":"1"}`)
+	page := successJSON(t, textContent(t, first))
+	require.Len(t, page["data"], 1)
+	require.Equal(t, "First", page["data"].([]any)[0].(map[string]any)["name"])
+	next := page["pagination"].(map[string]any)["nextOffset"]
+	second := callRegisteredTool(t, s, "signoz_list_downtime_schedules", fmt.Sprintf(`{"active":false,"recurring":"true","limit":1,"offset":"%v"}`, next))
+	page = successJSON(t, textContent(t, second))
+	require.Equal(t, "Second", page["data"].([]any)[0].(map[string]any)["name"])
+	require.Equal(t, false, page["pagination"].(map[string]any)["hasMore"])
+}
+
+func TestDowntimeEditPreservesOmittedFieldsAndStripsAuditData(t *testing.T) {
+	const id = "019947a7-f200-7000-8000-00000000000a"
+	const path = "/api/v1/downtime_schedules/" + id
+	var saved atomic.Bool
+	h, requests := newAIToolsHandler(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "GET " + path:
+			name := "Nightly"
+			if saved.Load() {
+				name = "Batch"
+			}
+			_, _ = fmt.Fprintf(w, `{"status":"success","data":{"id":"%s","name":"%s","kind":"recurring","status":"upcoming","updatedBy":"operator","alertIds":["019947a7-f200-7000-8000-000000000001"],"scope":"tier == 'api'","description":"keep","schedule":{"timezone":"UTC","startTime":"2030-01-07T02:00:00Z","recurrence":{"duration":"45m","repeatType":"daily"}}}}`, id, name)
+		case "PUT " + path:
+			saved.Store(true)
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	s := newMCPTestServer()
+	h.RegisterDowntimeScheduleHandlers(s)
+	result := callRegisteredTool(t, s, "signoz_update_downtime_schedule", fmt.Sprintf(`{"id":"%s","name":"Batch","updatedBy":"operator","status":"upcoming","kind":"recurring","searchContext":"rename"}`, strings.ToUpper(id)))
+	fields := resultStructuredMap(t, result)
+	require.Equal(t, "Batch", fields["name"])
+	require.NotContains(t, fields, "notes")
+	for _, req := range requests() {
+		if req.Method == "PUT" {
+			require.JSONEq(t, `{"name":"Batch","alertIds":["019947a7-f200-7000-8000-000000000001"],"scope":"tier == 'api'","description":"keep","schedule":{"timezone":"UTC","startTime":"2030-01-07T02:00:00Z","recurrence":{"duration":"45m","repeatType":"daily"}}}`, req.Body)
+		}
+	}
+}
+
+func TestDowntimeCreationPreservesIDWhenVerificationIsDenied(t *testing.T) {
+	const id = "019947a7-f200-7000-8000-000000000002"
+	h, requests := newAIToolsHandler(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "POST /api/v1/downtime_schedules":
+			w.WriteHeader(http.StatusCreated)
+			_, _ = fmt.Fprintf(w, `{"status":"success","data":{"id":"%s"}}`, id)
+		case "GET /api/v1/downtime_schedules/" + id:
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = fmt.Fprint(w, forbiddenBody)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	s := newMCPTestServer()
+	h.RegisterDowntimeScheduleHandlers(s)
+	result := callRegisteredTool(t, s, "signoz_create_downtime_schedule", `{"name":"deploy","alertIds":[],"scope":"service.name == 'checkout'","schedule":{"timezone":"UTC","startTime":"2030-01-07T02:00:00Z","endTime":"2030-01-07T03:00:00Z"},"searchContext":42}`)
+	fields := resultStructuredMap(t, result)
+	require.Equal(t, CodePermissionDenied, fields["code"])
+	require.Equal(t, true, fields["mutationCommitted"])
+	require.Equal(t, id, fields["id"])
+	require.Contains(t, fields["message"], "Do not repeat")
+	require.NotContains(t, fields["message"], "retry only this operation")
+	for _, req := range requests() {
+		if req.Method == "POST" {
+			require.JSONEq(t, `{"name":"deploy","alertIds":[],"scope":"service.name == 'checkout'","schedule":{"timezone":"UTC","startTime":"2030-01-07T02:00:00Z","endTime":"2030-01-07T03:00:00Z"}}`, req.Body)
+		}
+	}
+}
+
+func TestDowntimeEditStopsWhenRuleSelectionIsMissing(t *testing.T) {
+	h, requests := newAIToolsHandler(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = fmt.Fprint(w, `{"status":"success","data":{"id":"019947a7-f200-7000-8000-000000000001","name":"Deploy","kind":"fixed","status":"upcoming","schedule":{"timezone":"UTC","startTime":"2030-01-07T02:00:00Z","endTime":"2030-01-07T03:00:00Z"}}}`)
+	})
+	s := newMCPTestServer()
+	h.RegisterDowntimeScheduleHandlers(s)
+	result := callRegisteredTool(t, s, "signoz_update_downtime_schedule", `{"id":"019947a7-f200-7000-8000-000000000001","name":"renamed"}`)
+	require.Equal(t, CodeUpstreamError, resultCode(t, result))
+	for _, req := range requests() {
+		require.Equal(t, "GET", req.Method, "missing alertIds must never broaden the mute to every rule")
+	}
+}

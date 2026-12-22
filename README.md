@@ -548,6 +548,11 @@ Each tool in tools/list has a human-readable `title` for display. Use the stable
 | `signoz_create_alert` | Create a v2alpha1 threshold, PromQL, or anomaly alert with direct or policy routing |
 | `signoz_update_alert` | Fully replace an existing alert rule by `id` |
 | `signoz_delete_alert` | Permanently delete a confirmed alert rule by UUIDv7 `id` |
+| `signoz_list_downtime_schedules` | Find planned alert downtime by active status and recurrence |
+| `signoz_get_downtime_schedule` | Read a maintenance window, affected rules and label scope |
+| `signoz_create_downtime_schedule` | Mute matching alert notifications on a one-time or recurring schedule |
+| `signoz_update_downtime_schedule` | Change a maintenance window and read back the saved schedule |
+| `signoz_delete_downtime_schedule` | Remove a confirmed maintenance window and verify deletion |
 | `signoz_list_dashboards` | List tenant-dashboard summaries and discover UUIDs |
 | `signoz_get_dashboard` | Read a dashboard by id or a built-in dashboard by definition name, including layout, variables, panels, and queries |
 | `signoz_create_dashboard` | Create a custom multi-panel dashboard |
@@ -1334,6 +1339,78 @@ Delete an alert rule via `DELETE /api/v2/rules/{id}`. Irreversible: discover the
 
 - **Parameters**:
   - `id` (required) - UUIDv7 of the rule to delete. The server rejects non-UUIDv7 values with `invalid_input`.
+
+#### `signoz_list_downtime_schedules`
+
+Find planned downtime for alert notifications. The `data` array includes each schedule's ID, name, status, kind, timing, rule selection and any label scope. An active schedule alone cannot establish whether a particular notification was suppressed. Rules keep evaluating. Use `signoz_list_alerts` for current alert instances.
+
+- **Parameters**
+  - `active` (optional) - Use `true` for windows active now or `false` for inactive windows. Omit for all statuses.
+  - `recurring` (optional) - Use `true` for repeating windows or `false` for one-time windows. Omit for both.
+  - `limit` (optional) - Schedules per page, default 50, maximum 1000.
+  - `offset` (optional) - Start at 0. While `pagination.hasMore` is true, pass `pagination.nextOffset` with the same filters.
+
+#### `signoz_get_downtime_schedule`
+
+Read a schedule before changing it. Check both `alertIds` and `scope` to determine which alerts the window can affect.
+
+- **Parameters**
+  - `id` (required) - Schedule UUID from `signoz_list_downtime_schedules`.
+
+#### `signoz_create_downtime_schedule`
+
+Confirm the affected rules, label scope and timing first. This tool creates the window and returns the saved schedule. **An empty rule list with no scope can mute every rule in the workspace.**
+
+- **Parameters**
+  - `name` (required) - Name of the maintenance window.
+  - `alertIds` (required) - Array of rule UUIDs from `signoz_list_alert_rules`. Use `[]` to include every rule subject to the label scope.
+  - `scope` (optional) - Boolean expression on alert labels, such as `service.name == "checkout"`.
+  - `description` (optional) - Reason for the downtime.
+  - `schedule` (required) - Provide an IANA `timezone` and RFC 3339 `startTime` with an offset. One-time windows require `endTime`. To repeat, include `recurrence` with `repeatType` (`daily`, `weekly` or `monthly`) and a positive `duration` such as `30m` or `2h`. Weekly windows need lowercase weekdays in `repeatOn`. Recurring windows repeat indefinitely if you omit `endTime`.
+
+This one-time window covers checkout alerts for one hour.
+
+```json
+{
+  "name": "Checkout release",
+  "alertIds": [],
+  "scope": "service.name == \"checkout\"",
+  "schedule": {
+    "timezone": "UTC",
+    "startTime": "2030-01-07T02:00:00Z",
+    "endTime": "2030-01-07T03:00:00Z"
+  }
+}
+```
+
+#### `signoz_update_downtime_schedule`
+
+Send the ID and at least one field to change. The server reads the existing record, preserves omitted top-level fields, then returns the saved schedule. If SigNoz omits the existing rule selection, the tool stops before writing. If a write returns `mutationCommitted: true` with an error, SigNoz accepted the change but verification failed. Check the schedule before making another change.
+
+- **Parameters**
+  - `id` (required) - Schedule UUID from `signoz_list_downtime_schedules`.
+  - `name` (optional) - New window name.
+  - `alertIds` (optional) - Replacement rule UUIDs. Use `[]` only for all rules subject to scope.
+  - `scope` (optional) - Replacement label expression. An empty string removes the restriction.
+  - `description` (optional) - New reason. An empty string clears it.
+  - `schedule` (optional) - Replace the entire time window, including any recurrence. Use the same fields as on create.
+
+To switch to a weekly window, send the schedule ID and this `schedule` value.
+
+```json
+{
+  "timezone": "America/New_York",
+  "startTime": "2030-01-07T02:00:00-05:00",
+  "recurrence": {"repeatType": "weekly", "repeatOn": ["monday"], "duration": "45m"}
+}
+```
+
+#### `signoz_delete_downtime_schedule`
+
+Confirm the window before deleting it. Notifications may resume. If SigNoz returns `CONFLICT` because rules are attached, use `signoz_update_downtime_schedule` with **both** `"alertIds": []` and `"scope": "false"` in one call. This stops the mute while detaching the rules. Clearing only the IDs could extend the mute to every rule. Verify both saved fields before retrying deletion. Leave the alert rules intact.
+
+- **Parameters**
+  - `id` (required) - Schedule UUID to remove. The tool returns `id` and `deleted: true` once it verifies removal.
 
 #### `signoz_delete_dashboard`
 

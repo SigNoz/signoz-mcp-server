@@ -14,7 +14,7 @@ subgraph Startup["Server Initialization"]
     OTEL --> HANDLER["Handler with LRU clientCache"]
     HANDLER --> CHSCHEMA["dashboard.InitClickhouseSchema"]
     CHSCHEMA --> MCPSRV["NewMCPServer<br/>official MCP Go SDK"]
-    MCPSRV --> REGISTER["Register all tool handlers<br/>(Org Overview, Metrics, TopMetrics, MetricUsage, Alerts, Dashboards, Services,<br/>QueryBuilderV5, Logs, Docs, Traces)"]
+    MCPSRV --> REGISTER["Register all tool handlers<br/>(Org Overview, Metrics, TopMetrics, MetricUsage, Alerts, Planned Downtime, Dashboards, Services,<br/>QueryBuilderV5, Logs, Docs, Traces)"]
     REGISTER --> MODE{"TransportMode?"}
 end
 
@@ -165,10 +165,11 @@ routes in the spec. `TestGuardrail_HandWrittenUpstreamRoutesAreAllowlisted` flag
 the shared hand-written request helpers, or a raw `http.NewRequest*`, in `internal/client` whose
 route is not allowlisted. It does not check the HTTP method, method values, or other packages.
 
-Both paths return the raw response body. Tools pass it through or parse only the fields they need,
-so fields the spec doesn't model still reach clients. Request bodies go through the generated
-`WithBody` methods with the bytes the tool built, and the generated enum `Valid()` helpers are
-never called, so SigNoz stays the only validator.
+Tools that pass through raw responses preserve fields the spec doesn't model. They can send
+request bytes through the generated `WithBody` methods. Planned downtime uses the generated
+schedule types for reads and writes. Updates read the current schedule and merge top-level
+changes before a full PUT. The handler checks recurrence choices with the generated enum
+`Valid()` methods. SigNoz validates the label expression and enforces permissions.
 
 ### Ingestion credentials
 

@@ -32,6 +32,11 @@ type Client interface {
 	ListAlertRules(ctx context.Context, params *apiclient.ListRulesV3Params) (json.RawMessage, error)
 	GetAlertByRuleID(ctx context.Context, ruleID string) (json.RawMessage, error)
 	GetAlertHistory(ctx context.Context, ruleID string, params *apiclient.GetRuleHistoryTimelineParams) (json.RawMessage, error)
+	ListDowntimeSchedules(ctx context.Context, params *apiclient.ListDowntimeSchedulesParams) ([]DowntimeSchedule, error)
+	GetDowntimeSchedule(ctx context.Context, id string) (DowntimeSchedule, error)
+	CreateDowntimeSchedule(ctx context.Context, input DowntimeInput) (string, error)
+	UpdateDowntimeSchedule(ctx context.Context, id string, input DowntimeInput) error
+	DeleteDowntimeSchedule(ctx context.Context, id string) error
 	ListDashboards(ctx context.Context, limit, offset int, filter, sort, order string) (json.RawMessage, error)
 	GetDashboard(ctx context.Context, id string) (json.RawMessage, error)
 	GetSystemDashboard(ctx context.Context, name string) (json.RawMessage, error)
