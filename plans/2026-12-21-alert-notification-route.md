@@ -12,9 +12,10 @@ A rule transition cannot verify delivery. Direct thresholds, no-data instances a
 
 Read the rule and the data required for its routing mode with the caller's credentials. Explain what matches and what is unknown. Separate configured routes and observable receipts. Use only reads from the pinned specification.
 
+Reuse the policy list client merged in SigNoz/signoz-mcp-server#539.
+
 ## Files to Modify
 
-- `skaff.yml`, `internal/apiclient/`, `internal/client/` for policy reads
 - `internal/handler/tools/` for the route check and tests
 - `tests/e2e/tests/` for the published contract
 - `go.mod` and `go.sum` for the upstream Expr parser and runtime
@@ -101,5 +102,6 @@ configuration alongside them. There were no mutating requests in any session.
 ## Outcome
 
 The route tool shows known channels and incomplete matches without touching a provider.
-It guides the client to correlate actual delivery evidence only when available. Shared
-policy editing is tracked in SigNoz/nerve-pod#367. No skill migration is needed.
+It guides the client to correlate actual delivery evidence only when available. SigNoz/signoz-mcp-server#539
+shipped shared policy editing for SigNoz/nerve-pod#367. The companion alert explanation
+workflow can use the route check when available and still works with policy lookup alone.
