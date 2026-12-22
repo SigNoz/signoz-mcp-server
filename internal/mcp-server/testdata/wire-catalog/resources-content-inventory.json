@@ -202,8 +202,8 @@
         "kind": "text",
         "uri": "signoz://dashboard/widgets-instructions",
         "mimeType": "text/markdown",
-        "serializedLength": 20566,
-        "sha256": "ca728192de112f652ec49bb173c75714e37318ecedc953e125e665d66aff2dad"
+        "serializedLength": 20763,
+        "sha256": "511f50acc50d5e56ada224dfe8d8fc9ce4fabd791f22c0c40facf5e628302fa9"
       }
     ]
   },

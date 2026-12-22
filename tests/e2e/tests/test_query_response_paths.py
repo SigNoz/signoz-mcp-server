@@ -77,6 +77,39 @@ def test_execute_builder_query(mcp_client: MCPClient) -> None:
     json.loads(first_text_block(result))
 
 
+def test_clickhouse_sql_string_binding(mcp_client: MCPClient) -> None:
+    """The SQL recovery advice must produce a working query after SigNoz quotes the binding."""
+    now = int(time.time() * 1000)
+
+    def run(sql: str) -> dict:
+        query = {
+            "schemaVersion": "v1",
+            "start": now - 60_000,
+            "end": now,
+            "requestType": "scalar",
+            "variables": {"service": {"type": "text", "value": "checkout"}},
+            "compositeQuery": {"queries": [{"type": "clickhouse_sql", "spec": {"name": "A", "query": sql}}]},
+        }
+        return mcp_client.call_tool(
+            "signoz_execute_builder_query", {"searchContext": "measure the length of the service name", "query": query}
+        )
+
+    rejected = run("SELECT length('$service') AS value")
+    assert rejected.get("isError"), first_text_block(rejected)
+    fields = rejected["structuredContent"]
+    assert fields["code"] == "VALIDATION_FAILED"
+    if fields["upstreamCode"] == "clickhouse_sql_unparseable":
+        assert "query.variables" in fields["message"]
+    else:
+        # Without pre-execution validation ClickHouse itself rejects the double quoting.
+        assert fields["upstreamCode"] == "syntax_error"
+        assert "query.variables" not in fields["message"]
+
+    corrected = assert_tool_ok(run("SELECT length($service) AS value"))
+    result = json.loads(first_text_block(corrected))["data"]["data"]["results"][0]
+    assert result["data"] == [[len("checkout")]]
+
+
 def test_older_request_shape_error_names_the_queries_list(mcp_client: MCPClient) -> None:
     """SigNoz rejects builderQueries without naming compositeQuery.queries; the tool error adds it."""
     now = int(time.time() * 1000)
