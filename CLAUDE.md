@@ -12,7 +12,7 @@ contracts.
   step is also its own target. Needs Node, uv, goimports
   (`make install-goimports`), GNU `timeout` (on macOS, `brew install coreutils`), and Chrome
   (`CHROME_PATH` names another Chrome, Chromium, or chrome-headless-shell). CI uses
-  Go 1.26; run `GOTOOLCHAIN=go1.26.11 make ci` locally to use the minimum patched toolchain.
+  Go 1.26; run `GOTOOLCHAIN=go1.26.12 make ci` locally to use the minimum patched toolchain.
 - `make test`: all Go tests, verbose. One test: `go test ./internal/handler/tools -run TestName -count=1`.
 - `make fmt goimports`: rewrite formatting and imports. `make build` runs both first.
 - `make test-e2e`: e2e suite against an ephemeral SigNoz cast by foundry. `make setup-e2e-env`
