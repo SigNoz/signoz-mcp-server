@@ -226,6 +226,19 @@ type ListDashboardsV2Params struct {
 	Offset *int `form:"offset,omitempty" json:"offset,omitempty"`
 }
 
+// GetIngestionKeysParams defines parameters for GetIngestionKeys.
+type GetIngestionKeysParams struct {
+	Page    *int `form:"page,omitempty" json:"page,omitempty"`
+	PerPage *int `form:"per_page,omitempty" json:"per_page,omitempty"`
+}
+
+// SearchIngestionKeysParams defines parameters for SearchIngestionKeys.
+type SearchIngestionKeysParams struct {
+	Name    string `form:"name" json:"name"`
+	Page    *int   `form:"page,omitempty" json:"page,omitempty"`
+	PerPage *int   `form:"per_page,omitempty" json:"per_page,omitempty"`
+}
+
 // ListMetricsParams defines parameters for ListMetrics.
 type ListMetricsParams struct {
 	// Start Start of the time range as a Unix timestamp in milliseconds. Must be greater than 0; applied only when end is also set.
@@ -353,6 +366,15 @@ type PatchDashboardV2JSONRequestBody = apitypes.DashboardtypesPatchableDashboard
 
 // UpdateDashboardV2JSONRequestBody defines body for UpdateDashboardV2 for application/json ContentType.
 type UpdateDashboardV2JSONRequestBody = apitypes.DashboardtypesUpdatableDashboardV2
+
+// CreateIngestionKeyJSONRequestBody defines body for CreateIngestionKey for application/json ContentType.
+type CreateIngestionKeyJSONRequestBody = apitypes.GatewaytypesPostableIngestionKey
+
+// CreateIngestionLimitJSONRequestBody defines body for CreateIngestionLimit for application/json ContentType.
+type CreateIngestionLimitJSONRequestBody = apitypes.GatewaytypesPostableIngestionKeyLimit
+
+// UpdateIngestionLimitJSONRequestBody defines body for UpdateIngestionLimit for application/json ContentType.
+type UpdateIngestionLimitJSONRequestBody = apitypes.GatewaytypesUpdatableIngestionKeyLimit
 
 // GetMetricsTreemapJSONRequestBody defines body for GetMetricsTreemap for application/json ContentType.
 type GetMetricsTreemapJSONRequestBody = apitypes.MetricsexplorertypesTreemapRequest
@@ -751,6 +773,102 @@ type ClientInterface interface {
 	//
 	// Corresponds with GET /api/v2/features (the `GetFeatures` operationId).
 	GetFeatures(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetIngestionKeys Get ingestion keys for workspace
+	//
+	// This endpoint returns the ingestion keys for a workspace.
+	//
+	// Corresponds with GET /api/v2/gateway/ingestion_keys (the `GetIngestionKeys` operationId).
+	GetIngestionKeys(ctx context.Context, params *GetIngestionKeysParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateIngestionKeyWithBody Create ingestion key for workspace
+	//
+	// This endpoint creates an ingestion key for the workspace.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /api/v2/gateway/ingestion_keys (the `CreateIngestionKey` operationId).
+	CreateIngestionKeyWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateIngestionKey Create ingestion key for workspace
+	//
+	// This endpoint creates an ingestion key for the workspace.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /api/v2/gateway/ingestion_keys (the `CreateIngestionKey` operationId).
+	CreateIngestionKey(ctx context.Context, body CreateIngestionKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SearchIngestionKeys Search ingestion keys for workspace
+	//
+	// This endpoint returns the ingestion keys for a workspace.
+	//
+	// Corresponds with GET /api/v2/gateway/ingestion_keys/search (the `SearchIngestionKeys` operationId).
+	SearchIngestionKeys(ctx context.Context, params *SearchIngestionKeysParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetIngestionKey Get ingestion key for workspace
+	//
+	// This endpoint returns an ingestion key for the workspace.
+	//
+	// Corresponds with GET /api/v2/gateway/ingestion_keys/{keyId} (the `GetIngestionKey` operationId).
+	GetIngestionKey(ctx context.Context, keyId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetIngestionKeyLimits Get limits for the ingestion key
+	//
+	// This endpoint returns the ingestion limits for an ingestion key.
+	//
+	// Corresponds with GET /api/v2/gateway/ingestion_keys/{keyId}/limits (the `GetIngestionKeyLimits` operationId).
+	GetIngestionKeyLimits(ctx context.Context, keyId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateIngestionLimitWithBody Create ingestion limit
+	//
+	// This endpoint creates an ingestion limit for the ingestion key referenced by keyId.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /api/v2/gateway/ingestion_limits (the `CreateIngestionLimit` operationId).
+	CreateIngestionLimitWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateIngestionLimit Create ingestion limit
+	//
+	// This endpoint creates an ingestion limit for the ingestion key referenced by keyId.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /api/v2/gateway/ingestion_limits (the `CreateIngestionLimit` operationId).
+	CreateIngestionLimit(ctx context.Context, body CreateIngestionLimitJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteIngestionLimit Delete ingestion limit
+	//
+	// This endpoint deletes an ingestion limit.
+	//
+	// Corresponds with DELETE /api/v2/gateway/ingestion_limits/{limitId} (the `DeleteIngestionLimit` operationId).
+	DeleteIngestionLimit(ctx context.Context, limitId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetIngestionLimit Get ingestion limit
+	//
+	// This endpoint returns an ingestion limit.
+	//
+	// Corresponds with GET /api/v2/gateway/ingestion_limits/{limitId} (the `GetIngestionLimit` operationId).
+	GetIngestionLimit(ctx context.Context, limitId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UpdateIngestionLimitWithBody Update ingestion limit
+	//
+	// This endpoint updates an ingestion limit.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with PATCH /api/v2/gateway/ingestion_limits/{limitId} (the `UpdateIngestionLimit` operationId).
+	UpdateIngestionLimitWithBody(ctx context.Context, limitId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UpdateIngestionLimit Update ingestion limit
+	//
+	// This endpoint updates an ingestion limit.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with PATCH /api/v2/gateway/ingestion_limits/{limitId} (the `UpdateIngestionLimit` operationId).
+	UpdateIngestionLimit(ctx context.Context, limitId string, body UpdateIngestionLimitJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListMetrics List metric names
 	//
@@ -1704,6 +1822,222 @@ func (c *Client) UpdateDashboardV2(ctx context.Context, id string, body UpdateDa
 // Corresponds with GET /api/v2/features (the `GetFeatures` operationId).
 func (c *Client) GetFeatures(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetFeaturesRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetIngestionKeys Get ingestion keys for workspace
+//
+// This endpoint returns the ingestion keys for a workspace.
+//
+// Corresponds with GET /api/v2/gateway/ingestion_keys (the `GetIngestionKeys` operationId).
+func (c *Client) GetIngestionKeys(ctx context.Context, params *GetIngestionKeysParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetIngestionKeysRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateIngestionKeyWithBody Create ingestion key for workspace
+//
+// This endpoint creates an ingestion key for the workspace.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /api/v2/gateway/ingestion_keys (the `CreateIngestionKey` operationId).
+func (c *Client) CreateIngestionKeyWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateIngestionKeyRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateIngestionKey Create ingestion key for workspace
+//
+// This endpoint creates an ingestion key for the workspace.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /api/v2/gateway/ingestion_keys (the `CreateIngestionKey` operationId).
+func (c *Client) CreateIngestionKey(ctx context.Context, body CreateIngestionKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateIngestionKeyRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// SearchIngestionKeys Search ingestion keys for workspace
+//
+// This endpoint returns the ingestion keys for a workspace.
+//
+// Corresponds with GET /api/v2/gateway/ingestion_keys/search (the `SearchIngestionKeys` operationId).
+func (c *Client) SearchIngestionKeys(ctx context.Context, params *SearchIngestionKeysParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSearchIngestionKeysRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetIngestionKey Get ingestion key for workspace
+//
+// This endpoint returns an ingestion key for the workspace.
+//
+// Corresponds with GET /api/v2/gateway/ingestion_keys/{keyId} (the `GetIngestionKey` operationId).
+func (c *Client) GetIngestionKey(ctx context.Context, keyId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetIngestionKeyRequest(c.Server, keyId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetIngestionKeyLimits Get limits for the ingestion key
+//
+// This endpoint returns the ingestion limits for an ingestion key.
+//
+// Corresponds with GET /api/v2/gateway/ingestion_keys/{keyId}/limits (the `GetIngestionKeyLimits` operationId).
+func (c *Client) GetIngestionKeyLimits(ctx context.Context, keyId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetIngestionKeyLimitsRequest(c.Server, keyId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateIngestionLimitWithBody Create ingestion limit
+//
+// This endpoint creates an ingestion limit for the ingestion key referenced by keyId.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /api/v2/gateway/ingestion_limits (the `CreateIngestionLimit` operationId).
+func (c *Client) CreateIngestionLimitWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateIngestionLimitRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateIngestionLimit Create ingestion limit
+//
+// This endpoint creates an ingestion limit for the ingestion key referenced by keyId.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /api/v2/gateway/ingestion_limits (the `CreateIngestionLimit` operationId).
+func (c *Client) CreateIngestionLimit(ctx context.Context, body CreateIngestionLimitJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateIngestionLimitRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// DeleteIngestionLimit Delete ingestion limit
+//
+// This endpoint deletes an ingestion limit.
+//
+// Corresponds with DELETE /api/v2/gateway/ingestion_limits/{limitId} (the `DeleteIngestionLimit` operationId).
+func (c *Client) DeleteIngestionLimit(ctx context.Context, limitId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteIngestionLimitRequest(c.Server, limitId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetIngestionLimit Get ingestion limit
+//
+// This endpoint returns an ingestion limit.
+//
+// Corresponds with GET /api/v2/gateway/ingestion_limits/{limitId} (the `GetIngestionLimit` operationId).
+func (c *Client) GetIngestionLimit(ctx context.Context, limitId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetIngestionLimitRequest(c.Server, limitId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// UpdateIngestionLimitWithBody Update ingestion limit
+//
+// This endpoint updates an ingestion limit.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with PATCH /api/v2/gateway/ingestion_limits/{limitId} (the `UpdateIngestionLimit` operationId).
+func (c *Client) UpdateIngestionLimitWithBody(ctx context.Context, limitId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateIngestionLimitRequestWithBody(c.Server, limitId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// UpdateIngestionLimit Update ingestion limit
+//
+// This endpoint updates an ingestion limit.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with PATCH /api/v2/gateway/ingestion_limits/{limitId} (the `UpdateIngestionLimit` operationId).
+func (c *Client) UpdateIngestionLimit(ctx context.Context, limitId string, body UpdateIngestionLimitJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateIngestionLimitRequest(c.Server, limitId, body)
 	if err != nil {
 		return nil, err
 	}
@@ -4392,6 +4726,409 @@ func NewGetFeaturesRequest(server string) (*http.Request, error) {
 	return req, nil
 }
 
+// NewGetIngestionKeysRequest constructs an http.Request for the GetIngestionKeys method
+func NewGetIngestionKeysRequest(server string, params *GetIngestionKeysParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v2/gateway/ingestion_keys")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Page != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "page", *params.Page, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.PerPage != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "per_page", *params.PerPage, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCreateIngestionKeyRequest calls the generic CreateIngestionKey builder with application/json body
+func NewCreateIngestionKeyRequest(server string, body CreateIngestionKeyJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateIngestionKeyRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewCreateIngestionKeyRequestWithBody constructs an http.Request for the CreateIngestionKey method, with any body, and a specified content type
+func NewCreateIngestionKeyRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v2/gateway/ingestion_keys")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewSearchIngestionKeysRequest constructs an http.Request for the SearchIngestionKeys method
+func NewSearchIngestionKeysRequest(server string, params *SearchIngestionKeysParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v2/gateway/ingestion_keys/search")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "name", params.Name, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else {
+			for _, qp := range strings.Split(queryFrag, "&") {
+				rawQueryFragments = append(rawQueryFragments, qp)
+			}
+		}
+
+		if params.Page != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "page", *params.Page, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.PerPage != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "per_page", *params.PerPage, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetIngestionKeyRequest constructs an http.Request for the GetIngestionKey method
+func NewGetIngestionKeyRequest(server string, keyId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "keyId", keyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v2/gateway/ingestion_keys/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetIngestionKeyLimitsRequest constructs an http.Request for the GetIngestionKeyLimits method
+func NewGetIngestionKeyLimitsRequest(server string, keyId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "keyId", keyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v2/gateway/ingestion_keys/%s/limits", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCreateIngestionLimitRequest calls the generic CreateIngestionLimit builder with application/json body
+func NewCreateIngestionLimitRequest(server string, body CreateIngestionLimitJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateIngestionLimitRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewCreateIngestionLimitRequestWithBody constructs an http.Request for the CreateIngestionLimit method, with any body, and a specified content type
+func NewCreateIngestionLimitRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v2/gateway/ingestion_limits")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewDeleteIngestionLimitRequest constructs an http.Request for the DeleteIngestionLimit method
+func NewDeleteIngestionLimitRequest(server string, limitId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "limitId", limitId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v2/gateway/ingestion_limits/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetIngestionLimitRequest constructs an http.Request for the GetIngestionLimit method
+func NewGetIngestionLimitRequest(server string, limitId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "limitId", limitId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v2/gateway/ingestion_limits/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewUpdateIngestionLimitRequest calls the generic UpdateIngestionLimit builder with application/json body
+func NewUpdateIngestionLimitRequest(server string, limitId string, body UpdateIngestionLimitJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewUpdateIngestionLimitRequestWithBody(server, limitId, "application/json", bodyReader)
+}
+
+// NewUpdateIngestionLimitRequestWithBody constructs an http.Request for the UpdateIngestionLimit method, with any body, and a specified content type
+func NewUpdateIngestionLimitRequestWithBody(server string, limitId string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "limitId", limitId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v2/gateway/ingestion_limits/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPatch, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewListMetricsRequest constructs an http.Request for the ListMetrics method
 func NewListMetricsRequest(server string, params *ListMetricsParams) (*http.Request, error) {
 	var err error
@@ -6143,6 +6880,114 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with GET /api/v2/features (the `GetFeatures` operationId).
 	GetFeaturesWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetFeaturesResponse, error)
+
+	// GetIngestionKeysWithResponse Get ingestion keys for workspace
+	//
+	// This endpoint returns the ingestion keys for a workspace.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/v2/gateway/ingestion_keys (the `GetIngestionKeys` operationId).
+	GetIngestionKeysWithResponse(ctx context.Context, params *GetIngestionKeysParams, reqEditors ...RequestEditorFn) (*GetIngestionKeysResponse, error)
+
+	// CreateIngestionKeyWithBodyWithResponse Create ingestion key for workspace
+	//
+	// This endpoint creates an ingestion key for the workspace.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v2/gateway/ingestion_keys (the `CreateIngestionKey` operationId).
+	CreateIngestionKeyWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateIngestionKeyResponse, error)
+
+	// CreateIngestionKeyWithResponse Create ingestion key for workspace
+	//
+	// This endpoint creates an ingestion key for the workspace.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v2/gateway/ingestion_keys (the `CreateIngestionKey` operationId).
+	CreateIngestionKeyWithResponse(ctx context.Context, body CreateIngestionKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateIngestionKeyResponse, error)
+
+	// SearchIngestionKeysWithResponse Search ingestion keys for workspace
+	//
+	// This endpoint returns the ingestion keys for a workspace.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/v2/gateway/ingestion_keys/search (the `SearchIngestionKeys` operationId).
+	SearchIngestionKeysWithResponse(ctx context.Context, params *SearchIngestionKeysParams, reqEditors ...RequestEditorFn) (*SearchIngestionKeysResponse, error)
+
+	// GetIngestionKeyWithResponse Get ingestion key for workspace
+	//
+	// This endpoint returns an ingestion key for the workspace.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/v2/gateway/ingestion_keys/{keyId} (the `GetIngestionKey` operationId).
+	GetIngestionKeyWithResponse(ctx context.Context, keyId string, reqEditors ...RequestEditorFn) (*GetIngestionKeyResponse, error)
+
+	// GetIngestionKeyLimitsWithResponse Get limits for the ingestion key
+	//
+	// This endpoint returns the ingestion limits for an ingestion key.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/v2/gateway/ingestion_keys/{keyId}/limits (the `GetIngestionKeyLimits` operationId).
+	GetIngestionKeyLimitsWithResponse(ctx context.Context, keyId string, reqEditors ...RequestEditorFn) (*GetIngestionKeyLimitsResponse, error)
+
+	// CreateIngestionLimitWithBodyWithResponse Create ingestion limit
+	//
+	// This endpoint creates an ingestion limit for the ingestion key referenced by keyId.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v2/gateway/ingestion_limits (the `CreateIngestionLimit` operationId).
+	CreateIngestionLimitWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateIngestionLimitResponse, error)
+
+	// CreateIngestionLimitWithResponse Create ingestion limit
+	//
+	// This endpoint creates an ingestion limit for the ingestion key referenced by keyId.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v2/gateway/ingestion_limits (the `CreateIngestionLimit` operationId).
+	CreateIngestionLimitWithResponse(ctx context.Context, body CreateIngestionLimitJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateIngestionLimitResponse, error)
+
+	// DeleteIngestionLimitWithResponse Delete ingestion limit
+	//
+	// This endpoint deletes an ingestion limit.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with DELETE /api/v2/gateway/ingestion_limits/{limitId} (the `DeleteIngestionLimit` operationId).
+	DeleteIngestionLimitWithResponse(ctx context.Context, limitId string, reqEditors ...RequestEditorFn) (*DeleteIngestionLimitResponse, error)
+
+	// GetIngestionLimitWithResponse Get ingestion limit
+	//
+	// This endpoint returns an ingestion limit.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/v2/gateway/ingestion_limits/{limitId} (the `GetIngestionLimit` operationId).
+	GetIngestionLimitWithResponse(ctx context.Context, limitId string, reqEditors ...RequestEditorFn) (*GetIngestionLimitResponse, error)
+
+	// UpdateIngestionLimitWithBodyWithResponse Update ingestion limit
+	//
+	// This endpoint updates an ingestion limit.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PATCH /api/v2/gateway/ingestion_limits/{limitId} (the `UpdateIngestionLimit` operationId).
+	UpdateIngestionLimitWithBodyWithResponse(ctx context.Context, limitId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateIngestionLimitResponse, error)
+
+	// UpdateIngestionLimitWithResponse Update ingestion limit
+	//
+	// This endpoint updates an ingestion limit.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PATCH /api/v2/gateway/ingestion_limits/{limitId} (the `UpdateIngestionLimit` operationId).
+	UpdateIngestionLimitWithResponse(ctx context.Context, limitId string, body UpdateIngestionLimitJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateIngestionLimitResponse, error)
 
 	// ListMetricsWithResponse List metric names
 	//
@@ -8914,6 +9759,620 @@ func (r GetFeaturesResponse) ContentType() string {
 	return ""
 }
 
+type GetIngestionKeysResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *struct {
+		Data   apitypes.GatewaytypesGettableIngestionKeys `json:"data"`
+		Status string                                     `json:"status"`
+	}
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *apitypes.RenderErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *apitypes.RenderErrorResponse
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *apitypes.RenderErrorResponse
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetIngestionKeysResponse) GetJSON200() *struct {
+	Data   apitypes.GatewaytypesGettableIngestionKeys `json:"data"`
+	Status string                                     `json:"status"`
+} {
+	return r.JSON200
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r GetIngestionKeysResponse) GetJSON401() *apitypes.RenderErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r GetIngestionKeysResponse) GetJSON403() *apitypes.RenderErrorResponse {
+	return r.JSON403
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r GetIngestionKeysResponse) GetJSON500() *apitypes.RenderErrorResponse {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r GetIngestionKeysResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetIngestionKeysResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetIngestionKeysResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetIngestionKeysResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type CreateIngestionKeyResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON201 the response for an HTTP 201 `application/json` response
+	JSON201 *struct {
+		Data   apitypes.GatewaytypesGettableCreatedIngestionKey `json:"data"`
+		Status string                                           `json:"status"`
+	}
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *apitypes.RenderErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *apitypes.RenderErrorResponse
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *apitypes.RenderErrorResponse
+}
+
+// GetJSON201 returns the response for an HTTP 201 `application/json` response
+func (r CreateIngestionKeyResponse) GetJSON201() *struct {
+	Data   apitypes.GatewaytypesGettableCreatedIngestionKey `json:"data"`
+	Status string                                           `json:"status"`
+} {
+	return r.JSON201
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r CreateIngestionKeyResponse) GetJSON401() *apitypes.RenderErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r CreateIngestionKeyResponse) GetJSON403() *apitypes.RenderErrorResponse {
+	return r.JSON403
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r CreateIngestionKeyResponse) GetJSON500() *apitypes.RenderErrorResponse {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r CreateIngestionKeyResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateIngestionKeyResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateIngestionKeyResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CreateIngestionKeyResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type SearchIngestionKeysResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *struct {
+		Data   apitypes.GatewaytypesGettableIngestionKeys `json:"data"`
+		Status string                                     `json:"status"`
+	}
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *apitypes.RenderErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *apitypes.RenderErrorResponse
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *apitypes.RenderErrorResponse
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r SearchIngestionKeysResponse) GetJSON200() *struct {
+	Data   apitypes.GatewaytypesGettableIngestionKeys `json:"data"`
+	Status string                                     `json:"status"`
+} {
+	return r.JSON200
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r SearchIngestionKeysResponse) GetJSON401() *apitypes.RenderErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r SearchIngestionKeysResponse) GetJSON403() *apitypes.RenderErrorResponse {
+	return r.JSON403
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r SearchIngestionKeysResponse) GetJSON500() *apitypes.RenderErrorResponse {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r SearchIngestionKeysResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r SearchIngestionKeysResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r SearchIngestionKeysResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r SearchIngestionKeysResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetIngestionKeyResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *struct {
+		Data   apitypes.GatewaytypesIngestionKey `json:"data"`
+		Status string                            `json:"status"`
+	}
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *apitypes.RenderErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *apitypes.RenderErrorResponse
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *apitypes.RenderErrorResponse
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *apitypes.RenderErrorResponse
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetIngestionKeyResponse) GetJSON200() *struct {
+	Data   apitypes.GatewaytypesIngestionKey `json:"data"`
+	Status string                            `json:"status"`
+} {
+	return r.JSON200
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r GetIngestionKeyResponse) GetJSON401() *apitypes.RenderErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r GetIngestionKeyResponse) GetJSON403() *apitypes.RenderErrorResponse {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r GetIngestionKeyResponse) GetJSON404() *apitypes.RenderErrorResponse {
+	return r.JSON404
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r GetIngestionKeyResponse) GetJSON500() *apitypes.RenderErrorResponse {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r GetIngestionKeyResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetIngestionKeyResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetIngestionKeyResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetIngestionKeyResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetIngestionKeyLimitsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *struct {
+		Data   *[]apitypes.GatewaytypesLimit `json:"data"`
+		Status string                        `json:"status"`
+	}
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *apitypes.RenderErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *apitypes.RenderErrorResponse
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *apitypes.RenderErrorResponse
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *apitypes.RenderErrorResponse
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetIngestionKeyLimitsResponse) GetJSON200() *struct {
+	Data   *[]apitypes.GatewaytypesLimit `json:"data"`
+	Status string                        `json:"status"`
+} {
+	return r.JSON200
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r GetIngestionKeyLimitsResponse) GetJSON401() *apitypes.RenderErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r GetIngestionKeyLimitsResponse) GetJSON403() *apitypes.RenderErrorResponse {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r GetIngestionKeyLimitsResponse) GetJSON404() *apitypes.RenderErrorResponse {
+	return r.JSON404
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r GetIngestionKeyLimitsResponse) GetJSON500() *apitypes.RenderErrorResponse {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r GetIngestionKeyLimitsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetIngestionKeyLimitsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetIngestionKeyLimitsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetIngestionKeyLimitsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type CreateIngestionLimitResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON201 the response for an HTTP 201 `application/json` response
+	JSON201 *struct {
+		Data   apitypes.TypesIdentifiable `json:"data"`
+		Status string                     `json:"status"`
+	}
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *apitypes.RenderErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *apitypes.RenderErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *apitypes.RenderErrorResponse
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *apitypes.RenderErrorResponse
+}
+
+// GetJSON201 returns the response for an HTTP 201 `application/json` response
+func (r CreateIngestionLimitResponse) GetJSON201() *struct {
+	Data   apitypes.TypesIdentifiable `json:"data"`
+	Status string                     `json:"status"`
+} {
+	return r.JSON201
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r CreateIngestionLimitResponse) GetJSON400() *apitypes.RenderErrorResponse {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r CreateIngestionLimitResponse) GetJSON401() *apitypes.RenderErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r CreateIngestionLimitResponse) GetJSON403() *apitypes.RenderErrorResponse {
+	return r.JSON403
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r CreateIngestionLimitResponse) GetJSON500() *apitypes.RenderErrorResponse {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r CreateIngestionLimitResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateIngestionLimitResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateIngestionLimitResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CreateIngestionLimitResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type DeleteIngestionLimitResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *apitypes.RenderErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *apitypes.RenderErrorResponse
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *apitypes.RenderErrorResponse
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r DeleteIngestionLimitResponse) GetJSON401() *apitypes.RenderErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r DeleteIngestionLimitResponse) GetJSON403() *apitypes.RenderErrorResponse {
+	return r.JSON403
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r DeleteIngestionLimitResponse) GetJSON500() *apitypes.RenderErrorResponse {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r DeleteIngestionLimitResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteIngestionLimitResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteIngestionLimitResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r DeleteIngestionLimitResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetIngestionLimitResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *struct {
+		Data   apitypes.GatewaytypesLimit `json:"data"`
+		Status string                     `json:"status"`
+	}
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *apitypes.RenderErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *apitypes.RenderErrorResponse
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *apitypes.RenderErrorResponse
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *apitypes.RenderErrorResponse
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetIngestionLimitResponse) GetJSON200() *struct {
+	Data   apitypes.GatewaytypesLimit `json:"data"`
+	Status string                     `json:"status"`
+} {
+	return r.JSON200
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r GetIngestionLimitResponse) GetJSON401() *apitypes.RenderErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r GetIngestionLimitResponse) GetJSON403() *apitypes.RenderErrorResponse {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r GetIngestionLimitResponse) GetJSON404() *apitypes.RenderErrorResponse {
+	return r.JSON404
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r GetIngestionLimitResponse) GetJSON500() *apitypes.RenderErrorResponse {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r GetIngestionLimitResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetIngestionLimitResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetIngestionLimitResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetIngestionLimitResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type UpdateIngestionLimitResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *apitypes.RenderErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *apitypes.RenderErrorResponse
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *apitypes.RenderErrorResponse
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r UpdateIngestionLimitResponse) GetJSON401() *apitypes.RenderErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r UpdateIngestionLimitResponse) GetJSON403() *apitypes.RenderErrorResponse {
+	return r.JSON403
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r UpdateIngestionLimitResponse) GetJSON500() *apitypes.RenderErrorResponse {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r UpdateIngestionLimitResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r UpdateIngestionLimitResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UpdateIngestionLimitResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r UpdateIngestionLimitResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type ListMetricsResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -11389,6 +12848,186 @@ func (c *ClientWithResponses) GetFeaturesWithResponse(ctx context.Context, reqEd
 	return ParseGetFeaturesResponse(rsp)
 }
 
+// GetIngestionKeysWithResponse Get ingestion keys for workspace
+//
+// This endpoint returns the ingestion keys for a workspace.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/v2/gateway/ingestion_keys (the `GetIngestionKeys` operationId).
+func (c *ClientWithResponses) GetIngestionKeysWithResponse(ctx context.Context, params *GetIngestionKeysParams, reqEditors ...RequestEditorFn) (*GetIngestionKeysResponse, error) {
+	rsp, err := c.GetIngestionKeys(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetIngestionKeysResponse(rsp)
+}
+
+// CreateIngestionKeyWithBodyWithResponse Create ingestion key for workspace
+//
+// This endpoint creates an ingestion key for the workspace.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v2/gateway/ingestion_keys (the `CreateIngestionKey` operationId).
+func (c *ClientWithResponses) CreateIngestionKeyWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateIngestionKeyResponse, error) {
+	rsp, err := c.CreateIngestionKeyWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateIngestionKeyResponse(rsp)
+}
+
+// CreateIngestionKeyWithResponse Create ingestion key for workspace
+//
+// This endpoint creates an ingestion key for the workspace.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v2/gateway/ingestion_keys (the `CreateIngestionKey` operationId).
+func (c *ClientWithResponses) CreateIngestionKeyWithResponse(ctx context.Context, body CreateIngestionKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateIngestionKeyResponse, error) {
+	rsp, err := c.CreateIngestionKey(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateIngestionKeyResponse(rsp)
+}
+
+// SearchIngestionKeysWithResponse Search ingestion keys for workspace
+//
+// This endpoint returns the ingestion keys for a workspace.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/v2/gateway/ingestion_keys/search (the `SearchIngestionKeys` operationId).
+func (c *ClientWithResponses) SearchIngestionKeysWithResponse(ctx context.Context, params *SearchIngestionKeysParams, reqEditors ...RequestEditorFn) (*SearchIngestionKeysResponse, error) {
+	rsp, err := c.SearchIngestionKeys(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSearchIngestionKeysResponse(rsp)
+}
+
+// GetIngestionKeyWithResponse Get ingestion key for workspace
+//
+// This endpoint returns an ingestion key for the workspace.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/v2/gateway/ingestion_keys/{keyId} (the `GetIngestionKey` operationId).
+func (c *ClientWithResponses) GetIngestionKeyWithResponse(ctx context.Context, keyId string, reqEditors ...RequestEditorFn) (*GetIngestionKeyResponse, error) {
+	rsp, err := c.GetIngestionKey(ctx, keyId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetIngestionKeyResponse(rsp)
+}
+
+// GetIngestionKeyLimitsWithResponse Get limits for the ingestion key
+//
+// This endpoint returns the ingestion limits for an ingestion key.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/v2/gateway/ingestion_keys/{keyId}/limits (the `GetIngestionKeyLimits` operationId).
+func (c *ClientWithResponses) GetIngestionKeyLimitsWithResponse(ctx context.Context, keyId string, reqEditors ...RequestEditorFn) (*GetIngestionKeyLimitsResponse, error) {
+	rsp, err := c.GetIngestionKeyLimits(ctx, keyId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetIngestionKeyLimitsResponse(rsp)
+}
+
+// CreateIngestionLimitWithBodyWithResponse Create ingestion limit
+//
+// This endpoint creates an ingestion limit for the ingestion key referenced by keyId.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v2/gateway/ingestion_limits (the `CreateIngestionLimit` operationId).
+func (c *ClientWithResponses) CreateIngestionLimitWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateIngestionLimitResponse, error) {
+	rsp, err := c.CreateIngestionLimitWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateIngestionLimitResponse(rsp)
+}
+
+// CreateIngestionLimitWithResponse Create ingestion limit
+//
+// This endpoint creates an ingestion limit for the ingestion key referenced by keyId.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v2/gateway/ingestion_limits (the `CreateIngestionLimit` operationId).
+func (c *ClientWithResponses) CreateIngestionLimitWithResponse(ctx context.Context, body CreateIngestionLimitJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateIngestionLimitResponse, error) {
+	rsp, err := c.CreateIngestionLimit(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateIngestionLimitResponse(rsp)
+}
+
+// DeleteIngestionLimitWithResponse Delete ingestion limit
+//
+// This endpoint deletes an ingestion limit.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with DELETE /api/v2/gateway/ingestion_limits/{limitId} (the `DeleteIngestionLimit` operationId).
+func (c *ClientWithResponses) DeleteIngestionLimitWithResponse(ctx context.Context, limitId string, reqEditors ...RequestEditorFn) (*DeleteIngestionLimitResponse, error) {
+	rsp, err := c.DeleteIngestionLimit(ctx, limitId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteIngestionLimitResponse(rsp)
+}
+
+// GetIngestionLimitWithResponse Get ingestion limit
+//
+// This endpoint returns an ingestion limit.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/v2/gateway/ingestion_limits/{limitId} (the `GetIngestionLimit` operationId).
+func (c *ClientWithResponses) GetIngestionLimitWithResponse(ctx context.Context, limitId string, reqEditors ...RequestEditorFn) (*GetIngestionLimitResponse, error) {
+	rsp, err := c.GetIngestionLimit(ctx, limitId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetIngestionLimitResponse(rsp)
+}
+
+// UpdateIngestionLimitWithBodyWithResponse Update ingestion limit
+//
+// This endpoint updates an ingestion limit.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PATCH /api/v2/gateway/ingestion_limits/{limitId} (the `UpdateIngestionLimit` operationId).
+func (c *ClientWithResponses) UpdateIngestionLimitWithBodyWithResponse(ctx context.Context, limitId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateIngestionLimitResponse, error) {
+	rsp, err := c.UpdateIngestionLimitWithBody(ctx, limitId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateIngestionLimitResponse(rsp)
+}
+
+// UpdateIngestionLimitWithResponse Update ingestion limit
+//
+// This endpoint updates an ingestion limit.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PATCH /api/v2/gateway/ingestion_limits/{limitId} (the `UpdateIngestionLimit` operationId).
+func (c *ClientWithResponses) UpdateIngestionLimitWithResponse(ctx context.Context, limitId string, body UpdateIngestionLimitJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateIngestionLimitResponse, error) {
+	rsp, err := c.UpdateIngestionLimit(ctx, limitId, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateIngestionLimitResponse(rsp)
+}
+
 // ListMetricsWithResponse List metric names
 //
 // This endpoint returns a list of distinct metric names within the specified time range.
@@ -13753,6 +15392,470 @@ func ParseGetFeaturesResponse(rsp *http.Response) (*GetFeaturesResponse, error) 
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest apitypes.RenderErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest apitypes.RenderErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest apitypes.RenderErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetIngestionKeysResponse parses an HTTP response from a GetIngestionKeysWithResponse call
+func ParseGetIngestionKeysResponse(rsp *http.Response) (*GetIngestionKeysResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetIngestionKeysResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			Data   apitypes.GatewaytypesGettableIngestionKeys `json:"data"`
+			Status string                                     `json:"status"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest apitypes.RenderErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest apitypes.RenderErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest apitypes.RenderErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateIngestionKeyResponse parses an HTTP response from a CreateIngestionKeyWithResponse call
+func ParseCreateIngestionKeyResponse(rsp *http.Response) (*CreateIngestionKeyResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateIngestionKeyResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest struct {
+			Data   apitypes.GatewaytypesGettableCreatedIngestionKey `json:"data"`
+			Status string                                           `json:"status"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest apitypes.RenderErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest apitypes.RenderErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest apitypes.RenderErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseSearchIngestionKeysResponse parses an HTTP response from a SearchIngestionKeysWithResponse call
+func ParseSearchIngestionKeysResponse(rsp *http.Response) (*SearchIngestionKeysResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &SearchIngestionKeysResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			Data   apitypes.GatewaytypesGettableIngestionKeys `json:"data"`
+			Status string                                     `json:"status"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest apitypes.RenderErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest apitypes.RenderErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest apitypes.RenderErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetIngestionKeyResponse parses an HTTP response from a GetIngestionKeyWithResponse call
+func ParseGetIngestionKeyResponse(rsp *http.Response) (*GetIngestionKeyResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetIngestionKeyResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			Data   apitypes.GatewaytypesIngestionKey `json:"data"`
+			Status string                            `json:"status"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest apitypes.RenderErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest apitypes.RenderErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest apitypes.RenderErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest apitypes.RenderErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetIngestionKeyLimitsResponse parses an HTTP response from a GetIngestionKeyLimitsWithResponse call
+func ParseGetIngestionKeyLimitsResponse(rsp *http.Response) (*GetIngestionKeyLimitsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetIngestionKeyLimitsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			Data   *[]apitypes.GatewaytypesLimit `json:"data"`
+			Status string                        `json:"status"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest apitypes.RenderErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest apitypes.RenderErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest apitypes.RenderErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest apitypes.RenderErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateIngestionLimitResponse parses an HTTP response from a CreateIngestionLimitWithResponse call
+func ParseCreateIngestionLimitResponse(rsp *http.Response) (*CreateIngestionLimitResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateIngestionLimitResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest struct {
+			Data   apitypes.TypesIdentifiable `json:"data"`
+			Status string                     `json:"status"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest apitypes.RenderErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest apitypes.RenderErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest apitypes.RenderErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest apitypes.RenderErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDeleteIngestionLimitResponse parses an HTTP response from a DeleteIngestionLimitWithResponse call
+func ParseDeleteIngestionLimitResponse(rsp *http.Response) (*DeleteIngestionLimitResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteIngestionLimitResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest apitypes.RenderErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest apitypes.RenderErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest apitypes.RenderErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetIngestionLimitResponse parses an HTTP response from a GetIngestionLimitWithResponse call
+func ParseGetIngestionLimitResponse(rsp *http.Response) (*GetIngestionLimitResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetIngestionLimitResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			Data   apitypes.GatewaytypesLimit `json:"data"`
+			Status string                     `json:"status"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest apitypes.RenderErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest apitypes.RenderErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest apitypes.RenderErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest apitypes.RenderErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseUpdateIngestionLimitResponse parses an HTTP response from a UpdateIngestionLimitWithResponse call
+func ParseUpdateIngestionLimitResponse(rsp *http.Response) (*UpdateIngestionLimitResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UpdateIngestionLimitResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		break // No content-type
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
 		var dest apitypes.RenderErrorResponse

@@ -56,6 +56,24 @@ var (
 type HTTPStatusError struct {
 	StatusCode int
 	Body       string
+	authCode   string
+}
+
+// AssistantAuthCode keeps the assistant's 401 classifier usable even when
+// a credential-bearing endpoint needs to discard the entire error body.
+func (e *HTTPStatusError) AssistantAuthCode() string {
+	if e.StatusCode != http.StatusUnauthorized {
+		return ""
+	}
+	if e.authCode != "" {
+		return e.authCode
+	}
+	code := ParseUpstreamErrorBody(e.Body).Code
+	switch code {
+	case "forbidden", "token_expired", "unauthenticated":
+		return code
+	}
+	return ""
 }
 
 func (e *HTTPStatusError) Error() string {
@@ -145,6 +163,7 @@ func NewClient(log *slog.Logger, baseURL, apiKey, authHeaderName string, customH
 			// All clients share sharedTransport so connections to a SigNoz host
 			// are pooled/reused process-wide regardless of how many clients exist.
 			Transport: otelhttp.NewTransport(sharedTransport,
+				otelhttp.WithFilter(func(req *http.Request) bool { return !hasPrivateQuery(req) }),
 				otelhttp.WithSpanOptions(trace.WithAttributes(otelpkg.MCPTenantURLKey.String(baseURL))),
 			),
 			// The SigNoz API never redirects. Following one would carry the

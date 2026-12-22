@@ -492,9 +492,12 @@ func TestTelemetryMetricsExcludeHighCardinalityCorrelation(t *testing.T) {
 	}
 }
 
-func TestSecretBearingToolTelemetryScrubsSearchContextAndErrorText(t *testing.T) {
+func TestSecretBearingToolTelemetryExcludesCredentials(t *testing.T) {
 	const secret = "https://hooks.example.test/credential-url-canary"
-	for _, toolName := range []string{"signoz_create_notification_channel", "signoz_update_notification_channel"} {
+	for _, toolName := range []string{
+		"signoz_create_notification_channel", "signoz_update_notification_channel", "signoz_list_ingestion_limits",
+		"signoz_list_ingestion_keys", "signoz_get_ingestion_key", "signoz_create_ingestion_key",
+	} {
 		t.Run(toolName, func(t *testing.T) {
 			identity := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				_, _ = w.Write([]byte(`{"status":"success","data":{"id":"sa-1","orgId":"org-1"}}`))
@@ -515,7 +518,13 @@ func TestSecretBearingToolTelemetryScrubsSearchContextAndErrorText(t *testing.T)
 				Content:           []mcp.Content{&mcp.TextContent{Text: "upstream rejected " + secret}},
 				StructuredContent: map[string]any{"code": tools.CodeValidationFailed, "status": http.StatusBadRequest},
 			}
-			request := toolRequest(toolName, `{"searchContext":"`+secret+`","config":{"kind":"webhook","spec":{"url":"`+secret+`"}}}`)
+			if strings.HasSuffix(toolName, "_ingestion_key") || toolName == "signoz_list_ingestion_keys" {
+				result = &mcp.CallToolResult{
+					Content:           []mcp.Content{&mcp.TextContent{Text: `{"value":"` + secret + `"}`}},
+					StructuredContent: map[string]any{"value": secret},
+				}
+			}
+			request := toolRequest(toolName, `{"searchContext":"`+secret+`","searchText":"`+secret+`","keyId":"`+secret+`","config":{"kind":"webhook","spec":{"url":"`+secret+`"}}}`)
 			got, err := server.receivingMiddleware(func(name string) bool { return name == toolName }, nil)(func(context.Context, string, mcp.Request) (mcp.Result, error) {
 				return result, nil
 			})(ctx, "tools/call", request)
@@ -538,7 +547,7 @@ func TestSecretBearingToolTelemetryScrubsSearchContextAndErrorText(t *testing.T)
 				t.Fatal("secret-bearing tool span retained mcp.search_context")
 			}
 			if strings.Contains(fmt.Sprintf("%#v", spans[0]), secret) {
-				t.Fatal("span events or status leaked secret-bearing error text")
+				t.Fatal("span events or status leaked credential-bearing content")
 			}
 
 			_, tracked := spy.snapshot()
