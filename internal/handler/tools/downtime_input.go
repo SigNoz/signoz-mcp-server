@@ -37,7 +37,7 @@ func downtimeInput(ctx context.Context, args map[string]any, update bool) (clien
 		return input, validationError("id", "send a schedule UUID and at least one field to change, such as name or schedule")
 	}
 	if err := decodeNotificationArgs(fields, &input); err != nil {
-		if _, ok := errors.AsType[*time.ParseError](err); ok {
+		if _, ok := errors.AsType[*time.ParseError](err); ok || strings.Contains(err.Error(), "Time.UnmarshalJSON") {
 			return input, validationError("schedule", "use RFC 3339 timestamps with offsets for startTime and endTime, such as 2030-01-07T02:00:00Z")
 		}
 		if mismatch, ok := errors.AsType[*json.UnmarshalTypeError](err); ok {
@@ -52,10 +52,7 @@ func downtimeInput(ctx context.Context, args map[string]any, update bool) (clien
 				return input, validationErrorf(mismatch.Field, "provide a string instead of %s", mismatch.Value)
 			}
 		}
-		if strings.Contains(err.Error(), "Time.UnmarshalJSON") {
-			return input, validationError("schedule", "provide startTime and endTime as RFC 3339 strings with offsets")
-		}
-		return input, notificationValidationError(err)
+		return input, validationError("schedule", "use schedule.timezone, schedule.startTime and schedule.endTime. Only repeatType, repeatOn and duration belong inside schedule.recurrence")
 	}
 	if (!update || fields["name"] != nil) && strings.TrimSpace(input.Name) == "" {
 		return input, validationError("name", "provide a maintenance window name")

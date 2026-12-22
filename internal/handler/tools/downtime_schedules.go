@@ -36,7 +36,7 @@ func (h *Handler) RegisterDowntimeScheduleHandlers(s *mcp.Server) {
 	), h.handleCreateDowntimeSchedule)
 	h.addTool(s, mcp.NewTool("signoz_update_downtime_schedule", "Update a downtime schedule",
 		withUpdateToolAnnotations(), downtimeFields(true), search, id,
-		mcp.WithDescription(`Change an existing maintenance window and read it back. Start from signoz_get_downtime_schedule. Send the ID and changed fields. Omitted top-level fields stay unchanged. A supplied schedule replaces the entire time window, including recurrence. Confirm any wider mute first. Use signoz_list_alert_rules for rule IDs. Example
+		mcp.WithDescription(`Change an existing maintenance window and read it back. Start from signoz_get_downtime_schedule. Send the ID and changed fields. Omitted top-level fields stay unchanged. A supplied schedule replaces the entire time window. To extend a repeating window, keep its recurrence. To switch to one-time downtime, set recurrence to null and include endTime. Confirm any wider mute first. Use signoz_list_alert_rules for rule IDs. Example
 {"id":"019947a7-f200-7000-8000-000000000001","name":"Checkout release"}`),
 	), h.handleUpdateDowntimeSchedule)
 	h.addTool(s, mcp.NewTool("signoz_delete_downtime_schedule", "Delete a downtime schedule",
@@ -52,7 +52,7 @@ func downtimeFields(update bool) mcp.ToolOption {
 		mcp.WithArray("alertIds", mcp.WithStringItems(), mcp.Description("Rule UUIDs from signoz_list_alert_rules. Send [] only to include every rule, subject to scope."))(t)
 		mcp.WithString("scope", mcp.Description(`Further restrict the selected rules with a boolean alert-label expression such as service.name == "checkout" && severity == "critical". An empty string clears this restriction.`))(t)
 		mcp.WithObject("schedule", mcp.FromSchema(mcp.SchemaFor[apitypes.AlertmanagertypesSchedule]()),
-			mcp.Description(`Use an IANA timezone and RFC 3339 startTime and endTime with offsets. For one-time downtime include endTime and omit recurrence. A recurring schedule repeats until endTime or indefinitely if omitted. Set recurrence.repeatType to daily, weekly or monthly with a positive duration such as 30m or 2h. Weekly needs repeatOn with lowercase weekdays. Example
+			mcp.Description(`Use an IANA timezone and RFC 3339 startTime and endTime with offsets. One-time downtime requires endTime. Set recurrence to null when switching from repeating to one-time. A recurring schedule repeats until endTime or indefinitely if omitted. Set recurrence.repeatType to daily, weekly or monthly with a positive duration such as 30m or 2h. Weekly needs repeatOn with lowercase weekdays. Example
 {"timezone":"America/New_York","startTime":"2030-01-07T02:00:00-05:00","recurrence":{"repeatType":"weekly","repeatOn":["monday"],"duration":"1h"}}`))(t)
 		if !update {
 			t.InputSchema.(map[string]any)["required"] = []string{"name", "alertIds", "schedule"}
@@ -73,11 +73,11 @@ func (h *Handler) handleListDowntimeSchedules(ctx context.Context, req mcp.CallT
 		return failure, nil
 	}
 	active, err := parseTriStateBool(args, "active")
-	if _, given := args["active"]; err != nil || given && active == nil {
+	if err != nil {
 		return validationError("active", "use true or false, or omit this filter"), nil
 	}
 	recurring, err := parseTriStateBool(args, "recurring")
-	if _, given := args["recurring"]; err != nil || given && recurring == nil {
+	if err != nil {
 		return validationError("recurring", "use true or false, or omit this filter"), nil
 	}
 	upstream, err := h.GetClient(ctx)
@@ -164,6 +164,11 @@ func (h *Handler) handleUpdateDowntimeSchedule(ctx context.Context, req mcp.Call
 	}
 	if input.Schedule.StartTime.IsZero() {
 		input.Schedule = current.Schedule
+	} else if current.Schedule.Recurrence != nil && input.Schedule.Recurrence == nil {
+		window, _ := args["schedule"].(map[string]any)
+		if _, explicit := window["recurrence"]; !explicit {
+			return validationError("schedule.recurrence", "keep the recurrence from signoz_get_downtime_schedule, or set it to null to mute continuously from startTime to endTime"), nil
+		}
 	}
 	if input.AlertIds == nil {
 		input.AlertIds = current.AlertIds
@@ -183,9 +188,13 @@ func (h *Handler) handleUpdateDowntimeSchedule(ctx context.Context, req mcp.Call
 func readBackDowntime(ctx context.Context, upstream client.Client, id string) *mcp.CallToolResult {
 	saved, err := upstream.GetDowntimeSchedule(ctx, id)
 	if err != nil {
-		return managementReadbackError(upstreamError(err), id, downtimeRecovery)
+		return downtimeReadbackError(id, err)
 	}
 	return managementResult(saved)
+}
+
+func downtimeReadbackError(id string, err error) *mcp.CallToolResult {
+	return managementReadbackError(upstreamError(err), id, "Check schedule "+id+" with signoz_get_downtime_schedule before another change.")
 }
 
 func (h *Handler) handleDeleteDowntimeSchedule(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -213,5 +222,5 @@ func (h *Handler) handleDeleteDowntimeSchedule(ctx context.Context, req mcp.Call
 	if err == nil {
 		err = errors.New("the downtime schedule still exists")
 	}
-	return managementReadbackError(upstreamError(err), current.Id, downtimeRecovery), nil
+	return downtimeReadbackError(current.Id, err), nil
 }

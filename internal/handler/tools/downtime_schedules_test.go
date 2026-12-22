@@ -59,6 +59,12 @@ func TestDowntimeEditPreservesOmittedFieldsAndStripsAuditData(t *testing.T) {
 	})
 	s := newMCPTestServer()
 	h.RegisterDowntimeScheduleHandlers(s)
+	// Moving the end date must not turn a daily 45-minute window into a continuous mute.
+	rejected := callRegisteredTool(t, s, "signoz_update_downtime_schedule", `{"id":"`+id+`","schedule":{"timezone":"UTC","startTime":"2030-01-07T02:00:00Z","endTime":"2030-06-07T02:00:00Z"}}`)
+	require.Equal(t, CodeValidationFailed, resultCode(t, rejected))
+	require.Contains(t, textContent(t, rejected), "schedule.recurrence")
+	require.False(t, saved.Load())
+
 	result := callRegisteredTool(t, s, "signoz_update_downtime_schedule", fmt.Sprintf(`{"id":"%s","name":"Batch","updatedBy":"operator","status":"upcoming","kind":"recurring","searchContext":"rename"}`, strings.ToUpper(id)))
 	fields := resultStructuredMap(t, result)
 	require.Equal(t, "Batch", fields["name"])
@@ -91,6 +97,7 @@ func TestDowntimeCreationPreservesIDWhenVerificationIsDenied(t *testing.T) {
 	require.Equal(t, CodePermissionDenied, fields["code"])
 	require.Equal(t, true, fields["mutationCommitted"])
 	require.Equal(t, id, fields["id"])
+	require.Contains(t, fields["message"], id)
 	require.Contains(t, fields["message"], "Do not repeat")
 	require.NotContains(t, fields["message"], "retry only this operation")
 	for _, req := range requests() {

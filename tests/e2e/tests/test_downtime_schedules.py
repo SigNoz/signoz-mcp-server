@@ -53,6 +53,9 @@ def test_downtime_schedule_lifecycle(mcp_client: MCPClient, signoz: SigNoz, test
         assert rejected["isError"] and rejected["structuredContent"]["code"] == "VALIDATION_FAILED"
         assert call("signoz_get_downtime_schedule", id=schedule_id)["scope"] == selection["scope"]
 
+        fixed = call("signoz_update_downtime_schedule", id=schedule_id, schedule={**window, "recurrence": None})
+        assert fixed["kind"] == "fixed" and fixed["schedule"] == window
+
         blocked = mcp_client.call_tool("signoz_delete_downtime_schedule", {"id": schedule_id})["structuredContent"]
         assert blocked["code"] == "CONFLICT" and 'scope: "false"' in blocked["message"]
         detached = call("signoz_update_downtime_schedule", id=schedule_id, alertIds=[], scope="false")

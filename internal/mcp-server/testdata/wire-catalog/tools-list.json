@@ -5592,7 +5592,7 @@
                 "type": "string"
               },
               "schedule": {
-                "description": "Use an IANA timezone and RFC 3339 startTime and endTime with offsets. For one-time downtime include endTime and omit recurrence. A recurring schedule repeats until endTime or indefinitely if omitted. Set recurrence.repeatType to daily, weekly or monthly with a positive duration such as 30m or 2h. Weekly needs repeatOn with lowercase weekdays. Example\n{\"timezone\":\"America/New_York\",\"startTime\":\"2030-01-07T02:00:00-05:00\",\"recurrence\":{\"repeatType\":\"weekly\",\"repeatOn\":[\"monday\"],\"duration\":\"1h\"}}",
+                "description": "Use an IANA timezone and RFC 3339 startTime and endTime with offsets. One-time downtime requires endTime. Set recurrence to null when switching from repeating to one-time. A recurring schedule repeats until endTime or indefinitely if omitted. Set recurrence.repeatType to daily, weekly or monthly with a positive duration such as 30m or 2h. Weekly needs repeatOn with lowercase weekdays. Example\n{\"timezone\":\"America/New_York\",\"startTime\":\"2030-01-07T02:00:00-05:00\",\"recurrence\":{\"repeatType\":\"weekly\",\"repeatOn\":[\"monday\"],\"duration\":\"1h\"}}",
                 "properties": {
                   "endTime": {
                     "type": [
@@ -8370,7 +8370,7 @@
             "openWorldHint": true,
             "readOnlyHint": true
           },
-          "description": "Use this when the user wants current firing, silenced, or inhibited Alertmanager alert instances and their state, severity, timing, and rule IDs. Use signoz_list_downtime_schedules for planned maintenance windows, signoz_list_alert_rules for rule summaries, signoz_get_alert for one definition, or signoz_get_alert_history for one rule's timeline. Filter by alert labels, state, or receiver before paginating.",
+          "description": "Use this when the user wants current firing, silenced, or inhibited Alertmanager alert instances and their state, severity, timing, and rule IDs. Do not use it for configured rules or history: use signoz_list_alert_rules for rule summaries, signoz_get_alert for one definition, or signoz_get_alert_history for one rule's timeline. Use signoz_list_downtime_schedules for planned maintenance windows. Filter by alert labels, state, or receiver before paginating.",
           "inputSchema": {
             "properties": {
               "active": {
@@ -15139,7 +15139,7 @@
             "openWorldHint": true,
             "readOnlyHint": false
           },
-          "description": "Change an existing maintenance window and read it back. Start from signoz_get_downtime_schedule. Send the ID and changed fields. Omitted top-level fields stay unchanged. A supplied schedule replaces the entire time window, including recurrence. Confirm any wider mute first. Use signoz_list_alert_rules for rule IDs. Example\n{\"id\":\"019947a7-f200-7000-8000-000000000001\",\"name\":\"Checkout release\"}",
+          "description": "Change an existing maintenance window and read it back. Start from signoz_get_downtime_schedule. Send the ID and changed fields. Omitted top-level fields stay unchanged. A supplied schedule replaces the entire time window. To extend a repeating window, keep its recurrence. To switch to one-time downtime, set recurrence to null and include endTime. Confirm any wider mute first. Use signoz_list_alert_rules for rule IDs. Example\n{\"id\":\"019947a7-f200-7000-8000-000000000001\",\"name\":\"Checkout release\"}",
           "inputSchema": {
             "properties": {
               "alertIds": {
@@ -15162,7 +15162,7 @@
                 "type": "string"
               },
               "schedule": {
-                "description": "Use an IANA timezone and RFC 3339 startTime and endTime with offsets. For one-time downtime include endTime and omit recurrence. A recurring schedule repeats until endTime or indefinitely if omitted. Set recurrence.repeatType to daily, weekly or monthly with a positive duration such as 30m or 2h. Weekly needs repeatOn with lowercase weekdays. Example\n{\"timezone\":\"America/New_York\",\"startTime\":\"2030-01-07T02:00:00-05:00\",\"recurrence\":{\"repeatType\":\"weekly\",\"repeatOn\":[\"monday\"],\"duration\":\"1h\"}}",
+                "description": "Use an IANA timezone and RFC 3339 startTime and endTime with offsets. One-time downtime requires endTime. Set recurrence to null when switching from repeating to one-time. A recurring schedule repeats until endTime or indefinitely if omitted. Set recurrence.repeatType to daily, weekly or monthly with a positive duration such as 30m or 2h. Weekly needs repeatOn with lowercase weekdays. Example\n{\"timezone\":\"America/New_York\",\"startTime\":\"2030-01-07T02:00:00-05:00\",\"recurrence\":{\"repeatType\":\"weekly\",\"repeatOn\":[\"monday\"],\"duration\":\"1h\"}}",
                 "properties": {
                   "endTime": {
                     "type": [
