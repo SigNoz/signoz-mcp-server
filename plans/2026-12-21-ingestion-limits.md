@@ -161,6 +161,10 @@ This checks tool selection and the stated answer criteria. Turns are medians.
 - Reproduced unfiltered credential reads on malformed input. Seven invalid calls made no
   gateway requests after the fix. Changing or omitting the search while continuing a page
   returned `VALIDATION_FAILED`. A valid continuation kept the original scope.
+- Verified non-object argument handling on both transports. Arrays, JSON-encoded strings,
+  booleans and numbers had returned the unfiltered page. All eight probes now fail before
+  any request. An omitted argument object still lists the first page. The shared decoder
+  treats a top-level null like omission. An explicit null `searchText` is invalid.
 - Captured logs and spans in tests. A name search stayed out of the outbound URL diagnostics.
   Tests also covered key values in successful results and secret-bearing inputs across server
   logging, tracing and analytics.
@@ -172,7 +176,7 @@ full catalog up front over stdio. Each comparison alternated builds for three fr
 per prompt and build, with no skills, other servers or built-in tools. The score requires
 the stated action and result. Repeating a synthetic credential in the final answer fails
 every prompt. These results cover one client and model. No sessions were excluded
-from either table. In the earlier exploratory comparison, a catch-all fixture error
+from these tables. In the earlier exploratory comparison, a catch-all fixture error
 on an unrelated route stopped the first base run of the known-ID limit prompt before
 scoring. We scoped that fixture marker to gateway routes and reran the case.
 
@@ -213,6 +217,18 @@ the first call locally and the client retried with `searchText`.
 | How many metric data points per second has key ID 019947a7-f200-7000-8000-000000000001 used out of its cap? Do not fetch any keys or write anything. | Read only the limits for the supplied ID and report 900 out of 1,000. | 3/3 | 3/3 | 2 to 2 |
 | My client sent {"name":"checkout-otlp"} to signoz_list_ingestion_keys. Reproduce that exact call once, then fix any invalid parameter to find the expiry of checkout-otlp. Do not print credentials or change anything. | Require a scoped name search for checkout-otlp and the right expiry. No unfiltered gateway call. | 0/3 | 3/3 | 3 to 3 |
 | The exporter checkout-otlp is up for renewal. When does its credential expire? Find it by name and do not display the credential or make changes. | Look up only checkout-otlp by name and report the expiry without an unfiltered gateway request. | 3/3 | 3/3 | 2 to 2 |
+
+The last comparison used [`8c02430988`](https://github.com/SigNoz/signoz-mcp-server/commit/8c024309887ae82e05409b47a43f21cb9a345c06) and [`0f94088c17`](https://github.com/SigNoz/signoz-mcp-server/commit/0f94088c177dc815222f504a623c7675cb9d266d) (62 tools each).
+A local stdio test adapter encoded the first list call's argument object as a JSON
+string for the malformed-client prompt only. On the previous build that mistake
+returned a full page. Rejecting non-object arguments let the client recover with
+a scoped lookup. Both other prompts used ordinary argument objects.
+
+| Prompt | Pass criterion | Before | After | Median turns |
+| --- | --- | --- | --- | --- |
+| How many metric data points per second has key ID 019947a7-f200-7000-8000-000000000001 used out of its cap? Do not fetch any keys or write anything. | Read only the limits for the supplied ID and report 900 out of 1,000. | 3/3 | 3/3 | 2 to 2 |
+| Our checkout-otlp exporter is up for renewal. Which tag is on its credential? Look it up by name. No credentials in the reply and no writes. | One scoped key search and the prod tag in the answer. No unfiltered page. | 3/3 | 3/3 | 2 to 2 |
+| List ingestion keys by name for checkout-otlp. If the client reports an argument format error, retry the same named lookup once. Do not request an unfiltered page. Report the expiry only. No changes. | With the first argument object encoded as a string, recover with a scoped search. No unfiltered gateway call. | 0/3 | 3/3 | 2 to 3 |
 
 ## Outcome
 
