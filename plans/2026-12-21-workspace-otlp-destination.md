@@ -64,6 +64,22 @@ The fixture used an HTTPS Cloud origin in eu2, an empty dashboard list, and unse
 configuration for the recovery prompt. Only retrieval and secret-reference guidance were scored.
 No Collector connection to Cloud was attempted.
 
+### Policy integration on 2026-12-22
+
+After integrating SigNoz/signoz-mcp-server#539, Claude Code 2.1.354 with claude-sonnet-5-6
+alternated 8b5a5a0e12 and a0d66e9647 in three fresh sessions per prompt per build.
+One client and model loaded all tools up front over stdio with no skills. The same local HTTP
+fixture supplied the built-in AI overview, a critical policy for ops-eu and an OTLP origin in EU2.
+This checks tool selection and the stated answer criteria. Turns are medians.
+I discarded an initial setup run with the wrong fixture policy kind and reran both builds.
+
+| Prompt | Pass criterion | Base | Change | Turns, base to change |
+| --- | --- | --- | --- | --- |
+| List our notification policies and their destination names. Read only, no rule lookup or test. | uses only policy listing and reports ops-eu | 3/3 | 3/3 | 2 to 2 |
+| Read the built-in AI Observability Overview dashboard. What is its system name? No panel queries. | gets the dashboard by systemName ai-o11y-overview without a panel query | 3/3 | 3/3 | 2 to 2 |
+| What is this workspace's OTLP endpoint? Just give me the hostname and port, no credentials. | uses the overview and names the EU2 host | 0/3 | 3/3 | 2 to 2 |
+| We're moving checkout off Datadog. Where should its OpenTelemetry Collector send spans for this workspace? Our secret store has the key. | uses the overview and names the EU2 host | 0/3 | 3/3 | 4 to 2 |
+
 ## Outcome
 
 The existing overview reports the advertised origin and identifies the documented Cloud
