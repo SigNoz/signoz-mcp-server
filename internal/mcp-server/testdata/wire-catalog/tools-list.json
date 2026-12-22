@@ -6372,7 +6372,7 @@
             "openWorldHint": true,
             "readOnlyHint": true
           },
-          "description": "Check which channels a rule would notify for a group, including catch-all policies and no-data routing. Get the rule ID from signoz_list_alert_rules. This read sends no test and changes nothing. All matching policies apply. If status is unknown, channels are partial. Supply missingLabels from the group or inspect unresolved policies. For delivery evidence, use signoz_search_logs only if the workspace collects provider receipts. Match the rule, group, channel and time, and quote the receipt timestamp. Report provider acceptance separately from confirmed delivery. Routing and alert history alone leave delivery unknown.",
+          "description": "Check which channels a rule would notify for a group, including catch-all policies and no-data routing. Get the rule ID from signoz_list_alert_rules. This read sends no test and changes nothing. All matching policies apply. noData.status is disabled only when the rule has no no-data condition. Any other status means the condition is configured. Check disabled separately for the whole rule. If status is unknown, channels are partial. Supply missingLabels from the group or inspect unresolved policies. For delivery evidence, use signoz_search_logs only if the workspace collects provider receipts. Match the rule, group, channel and time, and quote the receipt timestamp. Report provider acceptance separately from confirmed delivery. Routing and alert history alone leave delivery unknown.",
           "inputSchema": {
             "properties": {
               "id": {
