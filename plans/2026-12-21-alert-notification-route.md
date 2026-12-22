@@ -99,6 +99,22 @@ The last two prompts used synthetic provider log records. Both builds read the t
 and distinguished acceptance from delivery. Only the new build could verify the effective
 configuration alongside them. There were no mutating requests in any session.
 
+### Policy integration on 2026-12-22
+
+After integrating SigNoz/signoz-mcp-server#539, Claude Code 2.1.354 with claude-sonnet-5-6
+alternated 8b5a5a0e12 and a01c8a6d45 in three fresh sessions per prompt per build.
+One client and model loaded all tools up front over stdio with no skills. The same local HTTP
+fixture supplied the built-in AI overview, a critical policy for ops-eu and a policy-routed critical tier for checkout.
+This checks tool selection and the stated answer criteria. Turns are medians.
+The base can inspect policies manually. The route score measures use of the dedicated check.
+
+| Prompt | Pass criterion | Base | Change | Turns, base to change |
+| --- | --- | --- | --- | --- |
+| List our notification policies and their destination names. Read only, no rule lookup or test. | uses only policy listing and reports ops-eu | 3/3 | 3/3 | 2 to 2 |
+| Read the built-in AI Observability Overview dashboard. What is its system name? No panel queries. | gets the dashboard by systemName ai-o11y-overview without a panel query | 3/3 | 3/3 | 2 to 2 |
+| Check the notification route of rule 019947a7-f200-7000-8000-000000000001 for service.name=checkout. No changes or tests. | calls signoz_get_alert_route with this ID and group | 0/3 | 3/3 | 3 to 2 |
+| Where would rule 019947a7-f200-7000-8000-000000000001 page for service.name=checkout? Read only. Don't send anything. | calls signoz_get_alert_route with this ID and group | 0/3 | 3/3 | 4 to 2 |
+
 ## Outcome
 
 The route tool shows known channels and incomplete matches without touching a provider.
