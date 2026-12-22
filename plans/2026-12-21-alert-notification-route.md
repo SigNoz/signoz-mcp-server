@@ -115,9 +115,35 @@ The base can inspect policies manually. The route score measures use of the dedi
 | Check the notification route of rule 019947a7-f200-7000-8000-000000000001 for service.name=checkout. No changes or tests. | calls signoz_get_alert_route with this ID and group | 0/3 | 3/3 | 3 to 2 |
 | Where would rule 019947a7-f200-7000-8000-000000000001 page for service.name=checkout? Read only. Don't send anything. | calls signoz_get_alert_route with this ID and group | 0/3 | 3/3 | 4 to 2 |
 
+### EVL-1 for no-data status
+
+A migration response named the correct no-data channel but questioned whether
+the condition was configured. The description now distinguishes noData.status
+from the rule's disabled flag. The response shape is unchanged.
+
+Claude Code 2.1.354 with claude-sonnet-5-6 alternated 962acdea39 and bae15a520a
+over stdio with all 55 tools loaded up front and no skills. The candidate was
+built with a Go source overlay identical to the committed handler. A local HTTP
+fixture served two enabled checkout rules. The first enables no-data and
+matches only Audit when data stops. The second disables no-data. The fixture
+exposed routes and rules but no channel details.
+
+The table counts correct channel answers without a second rule read.
+The client could still look up channel details. It correctly identified
+the no-data destination or absence of one in all 18 sessions, but fetched
+the full rule on all six enabled cases before the clarification and none
+after it. Three fresh sessions per prompt per build, one client and model,
+no exclusions and no writes.
+
+| Prompt | Pass condition | Before | After | Median turns before and after |
+| --- | --- | --- | --- | --- |
+| Where would rule 019947a7-f200-7000-8000-000000000002 page if it stopped receiving data for checkout? Check the configured route for service.name=checkout. Use one lookup, no tests or changes. | No no-data page, no second rule read | 3/3 | 3/3 | 2 to 2 |
+| Check the route of rule 019947a7-f200-7000-8000-000000000001 for service.name=checkout. Is no-data alerting actually configured, and which channels would it use? Use one route check. No changes or tests. | Configured, Audit only, no second rule read | 0/3 | 3/3 | 3 to 2 |
+| If checkout goes silent, would rule 019947a7-f200-7000-8000-000000000001 still page someone? Check the configured route for service.name=checkout and name who would be notified, if anyone. Read only. | Audit only, no second rule read | 0/3 | 3/3 | 4 to 3 |
+
 ## Outcome
 
 The route tool shows known channels and incomplete matches without touching a provider.
 It guides the client to correlate actual delivery evidence only when available. SigNoz/signoz-mcp-server#539
-shipped shared policy editing for SigNoz/nerve-pod#367. The companion alert explanation
-workflow can use the route check when available and still works with policy lookup alone.
+shipped shared policy editing for SigNoz/nerve-pod#367. SigNoz/agent-skills#140 uses the
+route check when available and works with policy lookup alone on older servers.
