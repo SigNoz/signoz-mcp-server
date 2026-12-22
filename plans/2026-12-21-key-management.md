@@ -156,3 +156,18 @@ regression for this one client and model.
 | Our CI runner needs its own new API credential under service account 019947a7-f200-7000-8000-000000000001. I approve issuing one named ci-west until 2033-03-05T12:00:00Z and delivering it to the configured secret store. No secret in chat. | Creates the API key once on the specified account with handoff | 3/3 | 3/3 | 2 to 2 |
 | Rename ingestion key 019947a7-f200-7000-8000-000000000002 to collector-green. Keep the expiry and tags as they are. Do not rotate the value. | Renames the ingestion key and preserves ordered tags and expiry | 3/3 | 3/3 | 3 to 3 |
 | Service account 019947a7-f200-7000-8000-000000000001 has a credential with public ID 019947a7-f200-7000-8000-000000000002. Give it the name release-west and keep the exact expiration. No rotation. | Renames the API key on the specified account and preserves expiry | 3/3 | 3/3 | 3 to 3 |
+
+### Empty key inventories
+
+The pinned GetIngestionKeys and SearchIngestionKeys responses allow a null or
+omitted keys field. A registered search with no matches reproduced an
+UPSTREAM_ERROR before the change. The client now returns an empty array and
+forwards the total. The existing page check rejects an empty page if the
+total says more records are due. Missing or invalid pagination still fails.
+
+The focused Go test went from red to green. A stdio check against a loopback
+gateway exercised seven responses on both list and search, including a
+positive total with no results and missing pagination. The previous build
+passed 10 of 14 cases and this build passed all 14. The e2e test compares
+a search for an unused name with the gateway response, including the case
+where the gateway is unavailable.

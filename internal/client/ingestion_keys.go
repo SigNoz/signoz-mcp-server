@@ -50,9 +50,14 @@ func (s *SigNoz) ListIngestionKeys(ctx context.Context, search string, page, lim
 		return nil, 0, err
 	}
 	p := data.UnderscorePagination
-	if p == nil || p.Total == nil || *p.Total < 0 || p.Page == nil || *p.Page != page || p.PerPage == nil || *p.PerPage != limit || data.Keys == nil {
+	if p == nil || p.Total == nil || *p.Total < 0 || p.Page == nil || *p.Page != page || p.PerPage == nil || *p.PerPage != limit {
 		s.logger.WarnContext(ctx, "Invalid ingestion key pagination from SigNoz")
 		return nil, 0, errors.New("SigNoz returned an invalid ingestion key page")
+	}
+	// The gateway allows null keys. Keep the total so the caller can reject
+	// an empty page when more results should be available.
+	if data.Keys == nil {
+		return []IngestionKey{}, *p.Total, nil
 	}
 	keys := make([]IngestionKey, 0, len(*data.Keys))
 	for _, key := range *data.Keys {

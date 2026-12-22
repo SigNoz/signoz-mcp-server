@@ -58,6 +58,30 @@ func TestIngestionKeySearchUsesGatewayPagesAndDiscardsSecrets(t *testing.T) {
 	}
 }
 
+func TestIngestionKeySearchDistinguishesNoMatchesFromMissingResults(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		total int
+	}{
+		{"no matches", 0},
+		{"missing results", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, _ := newAIToolsHandler(t, func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = fmt.Fprintf(w, `{"status":"success","data":{"keys":null,"_pagination":{"page":1,"per_page":10,"total":%d}}}`, tc.total)
+			})
+			s := newMCPTestServer()
+			h.RegisterKeyHandlers(s)
+			result := callRegisteredTool(t, s, "signoz_list_ingestion_keys", `{"searchText":"new-exporter","limit":10}`)
+			if tc.total == 0 {
+				require.Equal(t, []any{}, resultStructuredMap(t, result)["keys"])
+			} else {
+				require.Equal(t, CodeUpstreamError, resultCode(t, result))
+			}
+		})
+	}
+}
+
 func TestKeyCreationRequiresConsentAndAnOperatorDestination(t *testing.T) {
 	h, requests := newAIToolsHandler(t, func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unexpected upstream call", http.StatusBadRequest)

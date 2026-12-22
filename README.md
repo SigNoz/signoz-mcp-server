@@ -845,7 +845,7 @@ Applies an RFC 6902 JSON Patch to a dashboard: a partial update without re-sendi
 
 #### `signoz_list_ingestion_keys`
 
-List gateway key metadata. For another page, keep the search and page size unchanged. Use an approved secret reference to configure an exporter.
+List gateway key metadata. A search with no matches returns `keys: []`. For another page, keep the search and page size unchanged. Use an approved secret reference to configure an exporter.
 
 - **Parameters**
   - `searchText` (optional) - Match key names.
