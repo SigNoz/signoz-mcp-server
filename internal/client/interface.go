@@ -51,6 +51,10 @@ type Client interface {
 	DeleteAlertRule(ctx context.Context, ruleID string) error
 	CheckMetricUsage(ctx context.Context, names []string) (map[string]MetricUsage, error)
 	ListNotificationPolicies(ctx context.Context) ([]NotificationPolicy, error)
+	GetNotificationPolicy(ctx context.Context, id string) (NotificationPolicy, error)
+	CreateNotificationPolicy(ctx context.Context, input NotificationPolicyInput) (string, error)
+	UpdateNotificationPolicy(ctx context.Context, id string, input NotificationPolicyInput) error
+	DeleteNotificationPolicy(ctx context.Context, id string) error
 	ListNotificationChannelsV2(ctx context.Context, params types.NotificationChannelListParams) (types.NotificationChannelList, error)
 	GetNotificationChannel(ctx context.Context, id string) (json.RawMessage, error)
 	CreateNotificationChannel(ctx context.Context, receiverJSON []byte) (json.RawMessage, error)

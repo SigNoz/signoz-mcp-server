@@ -22,6 +22,11 @@ resources:
     read: {path: "/api/v2/saved_views/{id}", method: GET}
     update: {path: "/api/v2/saved_views/{id}", method: PUT}
     delete: {path: "/api/v2/saved_views/{id}", method: DELETE}
+  notification_policy:
+    create: {path: /api/v1/route_policies, method: POST}
+    read: {path: "/api/v1/route_policies/{id}", method: GET}
+    update: {path: "/api/v1/route_policies/{id}", method: PUT}
+    delete: {path: "/api/v1/route_policies/{id}", method: DELETE}
   notification_channel:
     create: {path: /api/v2/notification_channels, method: POST}
     read: {path: "/api/v2/notification_channels/{id}", method: GET}
