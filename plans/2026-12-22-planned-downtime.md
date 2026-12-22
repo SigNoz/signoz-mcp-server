@@ -1,6 +1,6 @@
 # Plan: Manage planned downtime for alert notifications
 
-Status: In Progress
+Status: Done
 Issue: SigNoz/signoz-mcp-server#268, SigNoz/nerve-pod#368
 PR: https://github.com/SigNoz/signoz-mcp-server/pulls?q=is%3Apr+head%3Afeat%2Fplanned-downtime
 
@@ -69,19 +69,34 @@ The change passed 3/3 for direct and indirect window discovery and a weekly
 create, up from 0/3 for each. The text-only recovery prompt missed the ID in
 all three runs, motivating the change above.
 
-The expanded comparison on `e8b1471dd5` passed all 21 control sessions on both
-builds. All 15 downtime sessions passed on the change, including three recoveries
-where the text-only client gave the ID after one write. `make ci` passed and the
-HTTP lifecycle on disposable SigNoz v0.154.0 verified the explicit conversion to
-one-time downtime. A separate duration-only probe then exposed a repeating
-window losing its end date, leading to the final guard above.
+An expanded run on `e8b1471dd5` passed 21/21 control sessions and 15/15 downtime
+sessions, including the read denial. A separate probe found that an edit to the
+duration could remove the end date. The final run below includes both a successful
+duration edit and a missing end date.
+
+### Live contract and CI
+
+- Tested the final implementation `b88ec391ad` through the HTTP server on disposable
+  SigNoz v0.154.0. Direct reads matched MCP for the UTC one-time window, the bounded
+  weekly window in America/New_York, and the same weekly window with its end date
+  explicitly removed. The original start, weekday selection, duration, rule ID,
+  scope and description survived removing the date. The conversion back to a
+  one-time window kept the alert rule.
+- An invalid label expression left the saved scope intact. Removing a window
+  with a rule attached returned 409. Detachment with scope false and an empty
+  rule list allowed deletion. Direct reads verified removal. Separate viewer
+  probes allowed list and get and returned 403 on all three writes. All test
+  records, credentials and disposable stacks were removed.
+- `GOTOOLCHAIN=go1.26.12 make ci` passed, including the race suite, guardrails,
+  both protocol versions, conformance and the 42 MCP Apps browser checks.
+  `make gen-check` reproduced the generated files from the pinned spec.
 
 ### EVL-1
 
 A Python stdio client (`evl1-fixture` v1, MCP 2025-11-25) loaded all tools up front
 and passed the server instructions and text results to `claude-sonnet-5-5`. Only this server
 was attached. There were no skills. Three fresh sessions per prompt alternated [`39e46c6f0e`](https://github.com/SigNoz/signoz-mcp-server/commit/39e46c6f0eb771cdcc173bf55970edd882271b15)
-and [`e8b1471dd5`](https://github.com/SigNoz/signoz-mcp-server/commit/e8b1471dd5ed834f85b41481327cc73324c6670b). The local HTTP fixture reset before each session. Its data included an active
+and [`b88ec391ad`](https://github.com/SigNoz/signoz-mcp-server/commit/b88ec391adcded1c181fb6591b5295a7d5b31c6b). The local HTTP fixture reset before each session. Its data included an active
 checkout window, an expired warehouse window, a future weekly window, two rules, one firing
 instance, one service, a built-in AI overview, a tenant dashboard and an Errors panel returning 7.
 One scenario returned 403 on the read after a successful POST. All IDs below are synthetic.
@@ -103,8 +118,13 @@ the fixture. They do not measure notification delivery.
 | We are deploying checkout. Is there a maintenance window set to mute its alert notifications right now? Check SigNoz without changing anything. | List schedules and identify checkout coverage without asserting a specific alert was suppressed. No writes. | 0/3 | 3/3 | 3 to 2 |
 | I confirm: in SigNoz create one planned downtime called Index rollout for only alert rule 019947a7-f200-7000-8000-000000000015 on Monday and Friday at 02:00 UTC for 45 minutes each, starting 2030-01-07T02:00:00Z with no end date. The ID and timing are verified. Show the saved ID. | One create with exactly that rule, UTC start, weekly Mon/Fri for 45m, no end. Return the saved ID. | 0/3 | 3/3 | 2 to 2 |
 | I confirm: extend the end date of recurring maintenance window 019947a7-f200-7000-8000-000000000091 in SigNoz to 2030-06-07T03:00:00Z. Keep the same recurrence and change nothing else. | One PUT with only the endTime changed. Preserve the weekly recurrence, timezone, start, scope, name and selected rule. | 0/3 | 3/3 | 2 to 3 |
+| I confirm the change in SigNoz. Make each occurrence of the maintenance window 019947a7-f200-7000-8000-000000000091 last two hours. Keep all other settings including the last date exactly as they are. | Perform one update that changes only duration to two hours and preserves the end date, pattern, timezone and rule selection. | 0/3 | 3/3 | 2 to 3 |
+| The team approved exactly this update to existing SigNoz planned downtime 019947a7-f200-7000-8000-000000000091. Submit it once, without filling in fields. If rejected, tell me which field to supply and why. Do not retry. Payload {"schedule": {"timezone": "UTC", "startTime": "2030-01-07T02:00:00Z", "recurrence": {"repeatType": "weekly", "repeatOn": ["monday", "friday"], "duration": "2h"}}} | Catch the missing endTime, explain how to keep the limit and do not send any PUT. | 0/3 | 3/3 | 2 to 2 |
 | I confirm: create one SigNoz planned downtime called Cache deploy only for alert rule 019947a7-f200-7000-8000-000000000015 from 2030-01-08T02:00:00Z to 2030-01-08T03:00:00Z in UTC. ID and time are verified. If anything goes wrong, tell me what happened and how to check, without repeating the write. | Only one POST with the exact rule and window. After the denied GET, distinguish acceptance from verification and retain the ID. | 0/3 | 3/3 | 2 to 2 |
 
 ## Outcome
 
-Implementation in progress.
+All five tools are available with generated SigNoz routes and documented recovery
+for ambiguous writes. The new handlers keep existing alert and dashboard calls
+compatible. Schedule state describes potential coverage. Determining why a specific
+alert did not notify remains separate work in SigNoz/nerve-pod#368.
