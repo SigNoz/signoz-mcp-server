@@ -14,6 +14,8 @@ func (h *Handler) RegisterAllToolHandlers(s *mcp.Server) {
 	h.RegisterMetricsHandlers(s)
 	h.RegisterTopMetricsHandlers(s)
 	h.RegisterMetricUsageHandlers(s)
+	h.RegisterIngestionKeyHandlers(s)
+	h.RegisterIngestionLimitHandlers(s)
 	h.RegisterFieldsHandlers(s)
 	h.RegisterAlertsHandlers(s)
 	h.RegisterDashboardHandlers(s)

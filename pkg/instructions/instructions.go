@@ -11,7 +11,18 @@ import (
 // The preamble before the first heading routes questions to tools, because
 // clients that defer tool loading show the model only tool names and these
 // instructions; the rest holds rules that span several tools.
-const ServerInstructions = `Model calls, tokens, cost and prompts refer to your app in SigNoz. Alert routing policies: signoz_list_notification_policies. OTLP endpoints: signoz_get_org_overview. Service rates, errors or latency: signoz_list_services. Log lines: signoz_search_logs. Log counts: signoz_aggregate_logs. Spans: signoz_search_traces. Span stats: signoz_aggregate_traces. Metrics: signoz_query_metrics. Saved and built-in dashboards: signoz_get_dashboard. Panel values: signoz_query_dashboard_panel. Docs: signoz_search_docs.
+const ServerInstructions = `Model calls, tokens, cost, prompts: your app.
+OTLP: signoz_get_org_overview
+Alert routing: signoz_list_notification_policies
+Ingestion keys: signoz_list_ingestion_keys
+Limits: signoz_list_ingestion_limits
+Service rate, errors, latency: signoz_list_services
+Logs: signoz_search_logs, signoz_aggregate_logs
+Spans: signoz_search_traces, signoz_aggregate_traces
+Metrics: signoz_query_metrics
+Saved, built-in dashboards: signoz_get_dashboard
+Panel values: signoz_query_dashboard_panel
+Docs: signoz_search_docs
 
 ## Tools
 

@@ -237,6 +237,7 @@ var ParameterVocabulary = map[string]string{
 	// The record or page a tool reads.
 	"id":           "the ID of the one record the tool reads",
 	"traceId":      "the ID of the trace to open",
+	"keyId":        "the public ID of the ingestion key that owns a list of limits",
 	"metricName":   "the name of one metric",
 	"metricNames":  "the names of several metrics",
 	"url":          "a SigNoz docs page URL or path",

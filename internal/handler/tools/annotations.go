@@ -42,11 +42,9 @@ func withUpdateToolAnnotations() mcp.ToolOption {
 	}
 }
 
-// withNonIdempotentUpdateToolAnnotations marks an update tool whose handler
-// performs an external side effect on every call beyond the PUT itself —
-// signoz_update_notification_channel sends a live test notification after
-// each successful update — so a repeat call re-notifies and is not free.
-func withNonIdempotentUpdateToolAnnotations() mcp.ToolOption {
+// Each channel update sends a live notification. Creating a limit
+// can discard incoming telemetry and repeating the call can add another cap.
+func withDestructiveNonIdempotentToolAnnotations() mcp.ToolOption {
 	return func(t *mcp.Tool) {
 		mcp.WithReadOnlyHintAnnotation(false)(t)
 		mcp.WithDestructiveHintAnnotation(true)(t)

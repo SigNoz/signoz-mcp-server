@@ -1174,7 +1174,7 @@ func toolOTelErrorType(err error, result *mcp.CallToolResult) string {
 	return ""
 }
 
-var errSecretBearingToolTelemetry = errors.New("notification channel tool failed")
+var errSecretBearingToolTelemetry = errors.New("secret-bearing tool failed")
 
 func observableToolError(toolName string, err error) error {
 	if err != nil && logpkg.IsSecretBearingTool(toolName) {

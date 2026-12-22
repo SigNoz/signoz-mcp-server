@@ -28,7 +28,7 @@ func (h *Handler) RegisterNotificationChannelHandlers(server *mcp.Server) {
 		boolOrStringProperties("test"),
 	), h.handleCreateNotificationChannel)
 	h.addTool(server, mcp.NewTool("signoz_update_notification_channel", "Replace a notification channel configuration",
-		withNonIdempotentUpdateToolAnnotations(),
+		withDestructiveNonIdempotentToolAnnotations(),
 		mcp.WithDescription("Use this when the user wants to replace one notification channel's complete config: {kind, spec}; it is a full replacement and may change the provider kind. First call signoz_get_notification_channel and preserve every setting the user did not ask to change; send only id and config, because name and displayName are immutable. A fetched config is writable as-is; to unset an optional field, omit it, because SigNoz rejects an empty string for template-backed fields such as titles and messages. SigNoz also rejects an unknown kind and an unknown or missing spec field with the exact requirement; signoz://notification-channel/examples lists every kind's spec fields. Set test=true only when the user wants one live test notification after the update; the default is false and the update remains committed if the test fails."),
 		mcp.WithInputSchema[types.UpdateNotificationChannelInput](),
 		boolOrStringProperties("test"),

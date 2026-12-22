@@ -31,6 +31,38 @@
       "description": "Find the workspace OTLP ingestion endpoint, per-signal freshness, deployment status, feature flags and all reported stats. Reuse a secret reference without reading the key."
     },
     {
+      "name": "signoz_list_ingestion_keys",
+      "description": "List or search ingestion keys with their public IDs, credential values and expiry"
+    },
+    {
+      "name": "signoz_get_ingestion_key",
+      "description": "Read one ingestion key and its value by public ID"
+    },
+    {
+      "name": "signoz_create_ingestion_key",
+      "description": "Issue a telemetry ingestion key and return its ID and credential value"
+    },
+    {
+      "name": "signoz_list_ingestion_limits",
+      "description": "List a key's ingestion thresholds and reported usage by signal and window"
+    },
+    {
+      "name": "signoz_get_ingestion_limit",
+      "description": "Inspect one ingestion limit and its available counters"
+    },
+    {
+      "name": "signoz_create_ingestion_limit",
+      "description": "Set an ingestion limit and return the stored thresholds"
+    },
+    {
+      "name": "signoz_update_ingestion_limit",
+      "description": "Change thresholds on one limit and read back its configuration"
+    },
+    {
+      "name": "signoz_delete_ingestion_limit",
+      "description": "Remove a confirmed limit and verify deletion"
+    },
+    {
       "name": "signoz_list_metrics",
       "description": "Discover active metric names and catalog metadata such as type, temporality, and monotonicity; use signoz_query_metrics for values or trends. Set source=\"meter\" for Cost Meter metrics"
     },

@@ -212,6 +212,14 @@ func committedNotificationChannelError(operation string, response []byte, parseE
 }
 
 func successResponseData(response []byte, label string) (json.RawMessage, error) {
+	data, err := nullableSuccessResponseData(response, label)
+	if err == nil && rawJSONNull(data) {
+		return nil, fmt.Errorf("parse %s response: data is required", label)
+	}
+	return data, err
+}
+
+func nullableSuccessResponseData(response []byte, label string) (json.RawMessage, error) {
 	var envelope struct {
 		Status string          `json:"status"`
 		Data   json.RawMessage `json:"data"`
@@ -222,7 +230,7 @@ func successResponseData(response []byte, label string) (json.RawMessage, error)
 	if envelope.Status != "success" {
 		return nil, fmt.Errorf("parse %s response: status must be success", label)
 	}
-	if len(envelope.Data) == 0 || bytes.Equal(bytes.TrimSpace(envelope.Data), []byte("null")) {
+	if len(envelope.Data) == 0 {
 		return nil, fmt.Errorf("parse %s response: data is required", label)
 	}
 	return envelope.Data, nil
