@@ -192,7 +192,7 @@
     },
     {
       "name": "signoz_execute_builder_query",
-      "description": "Run raw Query Builder v5 requests for formulas, PromQL, or ClickHouse SQL beyond the dedicated signal tools"
+      "description": "Run Query Builder v5 for formulas, PromQL, or a single ClickHouse SELECT beyond the dedicated signal tools. Discover fields with signoz_get_field_keys."
     },
     {
       "name": "signoz_render_chart",
