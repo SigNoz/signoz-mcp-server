@@ -231,6 +231,26 @@
       "description": "Show the conversation of one known AI agent trace as its LLM calls, tool calls, and messages in time order, with token and cost totals; clients that support MCP Apps also draw it as a conversation"
     },
     {
+      "name": "signoz_list_notification_policies",
+      "description": "List all notification policies with their expressions and channel display names"
+    },
+    {
+      "name": "signoz_get_notification_policy",
+      "description": "Read one notification policy by ID"
+    },
+    {
+      "name": "signoz_create_notification_policy",
+      "description": "Create an alert notification policy and read it back"
+    },
+    {
+      "name": "signoz_update_notification_policy",
+      "description": "Change a policy and return its saved routing configuration"
+    },
+    {
+      "name": "signoz_delete_notification_policy",
+      "description": "Permanently delete a confirmed policy and verify its removal"
+    },
+    {
       "name": "signoz_list_notification_channels",
       "description": "List paginated v2 channel summaries; use displayName for alert routing and get for provider settings"
     },
