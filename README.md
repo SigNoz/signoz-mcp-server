@@ -571,6 +571,11 @@ Each tool in tools/list has a human-readable `title` for display. Use the stable
 | `signoz_query_dashboard_panel` | Run a panel of a tenant or built-in dashboard. MCP Apps clients draw it using the saved panel type |
 | `signoz_render_trace` | Show one known trace; MCP Apps clients draw it as a waterfall of its spans |
 | `signoz_render_thread` | Show the conversation of one known AI agent trace; MCP Apps clients draw its messages and tool calls by turn |
+| `signoz_list_notification_policies` | List all notification policies with their expressions and channel display names |
+| `signoz_get_notification_policy` | Read one notification policy by ID |
+| `signoz_create_notification_policy` | Create an alert notification policy and read it back |
+| `signoz_update_notification_policy` | Change a policy and return its saved routing configuration |
+| `signoz_delete_notification_policy` | Permanently delete a confirmed policy and verify its removal |
 | `signoz_list_notification_channels` | List channel IDs, names, and display names without provider settings |
 | `signoz_get_notification_channel` | Get all provider-specific settings for one channel by ID |
 | `signoz_create_notification_channel` | Create a notification channel |
@@ -1256,6 +1261,44 @@ Delete an alert rule via `DELETE /api/v2/rules/{id}`. Irreversible: discover the
 Permanently delete a confirmed tenant dashboard by ID. The deletion is irreversible; use `signoz_list_dashboards` to discover the UUID. Use `signoz_delete_view` for a saved Explorer view.
 
 - **Parameters**: `id` (required) - Dashboard UUID to delete
+
+#### `signoz_list_notification_policies`
+
+List notification policies in SigNoz order. Each entry in `policies` includes the policy ID, name, expression and ordered channel references. All matching policies apply to alerts using policy routing. Direct channels live on the rule. These settings describe routing and cannot establish delivery.
+
+#### `signoz_get_notification_policy`
+
+Read the current policy before making changes. The result includes its writable fields and audit metadata.
+
+- **Parameters**
+  - `id` (required) - Policy UUID from `signoz_list_notification_policies`.
+
+#### `signoz_create_notification_policy`
+
+Create a policy and return the stored record. A policy with the expression `true` matches all alerts using policies, including alerts that match other policies.
+
+- **Parameters**
+  - `name` (required) - Policy name.
+  - `expression` (required) - SigNoz label expression such as `service.name == "checkout" && severity == "critical"`.
+  - `channels` (required) - One or more exact `displayName` values from `signoz_list_notification_channels`, in order.
+  - `description` (optional) - Policy description.
+  - `tags` (optional) - Ordered list of strings.
+
+#### `signoz_update_notification_policy`
+
+Read the policy with `signoz_get_notification_policy`, preserve unchanged fields and send the complete routing definition. Omitted metadata stays unchanged. SigNoz checks channel access on writes. If verification fails after a write, check the policy list before trying any further change.
+
+- **Parameters**
+  - `id` (required) - Policy UUID.
+  - `name`, `expression`, `channels` (required) - Same inputs as `signoz_create_notification_policy`.
+  - `description`, `tags` (optional) - Use an empty string or `[]` respectively to clear them.
+
+#### `signoz_delete_notification_policy`
+
+Delete a policy after the user confirms the exact target. The server checks the current policy before deleting and verifies its absence afterward. Deleting the last match can leave alerts without a route. Channels remain intact.
+
+- **Parameters**
+  - `id` (required) - Policy UUID from `signoz_list_notification_policies`.
 
 #### `signoz_list_notification_channels`
 

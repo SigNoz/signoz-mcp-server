@@ -24,6 +24,7 @@ func (h *Handler) RegisterAllToolHandlers(s *mcp.Server) {
 	h.RegisterDocsHandlers(s)
 	h.RegisterTracesHandlers(s)
 	h.RegisterNotificationChannelHandlers(s)
+	h.RegisterNotificationPolicyHandlers(s)
 	h.RegisterMetricCardinalityHandlers(s)
 	h.RegisterAIPricingHandlers(s)
 	h.RegisterAIAttributeMappingHandlers(s)
