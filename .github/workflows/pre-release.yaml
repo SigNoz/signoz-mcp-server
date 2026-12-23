@@ -258,5 +258,7 @@ jobs:
             - Embedded docs corpus and manifest when the refreshed snapshot passes verification
             - Portable MCP skills from [SigNoz/agent-skills](https://github.com/SigNoz/agent-skills/commit/${{ steps.skills.outputs.sha }}) pinned in `.versions/agent-skills`
 
+            Review the diff and select **Approve workflows to run** in the merge box when prompted. Wait for `e2e` to pass on the latest commit.
+
             Merge this PR **before** creating the GitHub release so the tag lands on the bumped commit and artifacts carry the correct version.
           labels: automated

@@ -46,6 +46,11 @@ Keep the collector on its independent release cycle. Review changes to the
 generated API client separately from the automated E2E refresh because they
 can change the MCP contract.
 
+The release guide and generated PR tell maintainers how to approve checks
+on a bot-authored PR. On the last pre-release, the [first e2e attempt](https://github.com/SigNoz/signoz-mcp-server/actions/runs/51143956371/attempts/1)
+required approval and [the second](https://github.com/SigNoz/signoz-mcp-server/actions/runs/51143956371/attempts/2)
+passed on the same commit. Keep the existing token and approval step.
+
 ### 2026-12-23 — Distinguish service own time from estimated local work
 
 Give the 250 ms server span a 100 ms outbound client span in the same service.

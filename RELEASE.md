@@ -11,7 +11,7 @@
 ## Steps
 
 1. Run the [pre-release](.github/workflows/pre-release.yaml) workflow with the version, e.g. `0.20.0` or `0.20.0-rc.0`. It opens a `chore: pre-release v<version>` PR that sets the version in `manifest.json` and `server.json` and adds the `CHANGELOG.md` entry.
-2. Review the [SigNoz test target](#signoz-test-target), skills and docs changes. Wait for the e2e check on that PR to pass before merging.
+2. Review the [SigNoz test target](#signoz-test-target), skills and docs changes. Select **Approve workflows to run** in the PR merge box when prompted. Wait for `e2e` to pass on the latest commit before merging.
 3. [Create the release](https://github.com/SigNoz/signoz-mcp-server/releases/new) in the GitHub UI: tag `v<version>` on the merge commit, title `v<version>`, generated release notes, and "Set as a pre-release" for a pre-release version. Publish it.
 4. The tag runs two workflows:
    - [dockerbuildci](.github/workflows/dockerbuildci.yaml) pushes the image to Docker Hub and GCP, then publishes the committed `server.json` to the MCP Registry and runs [`scripts/chart.sh`](scripts/chart.sh), which opens a `chore(signoz-mcp-server): bump SigNoz MCP Server to v<version>` PR on SigNoz/charts. To redo either, re-run the workflow on the tag; both skip what is already done.
@@ -26,6 +26,11 @@ resolves the [latest stable SigNoz release](https://github.com/SigNoz/signoz/rel
 and pins that version and its Docker Hub image digest for Linux amd64 and
 arm64 in [the casting file](tests/casting.yaml). The PR lists both values.
 Ordinary test runs use the committed digest.
+
+The workflow opens or updates the PR with `GITHUB_TOKEN`. [GitHub holds
+the PR checks for approval](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow)
+until someone with write access approves them. Check again after a refresh
+pushes a new commit.
 
 If the tag or multi-platform image is unavailable, pre-release stops before
 opening a PR. Retry once both are published. If the new backend breaks a
