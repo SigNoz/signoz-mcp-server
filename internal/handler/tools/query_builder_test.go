@@ -148,3 +148,68 @@ func TestExecuteBuilderQuery_RejectsMissingStartBeforeCallingSigNoz(t *testing.T
 	}
 	require.Zero(t, upstreamCalls.Load(), "the guard must stop the request before it reaches SigNoz")
 }
+
+func TestExecuteBuilderQuery_RejectsTraceScopeSelectorsInGroupByAndSelectFields(t *testing.T) {
+	var upstreamCalls atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		upstreamCalls.Add(1)
+		_, _ = w.Write([]byte(`{"status":"success","data":{"resultType":"scalar","result":[]}}`))
+	}))
+	defer upstream.Close()
+	h := newTestHandler(signozclient.NewClient(logpkg.New("error"), upstream.URL, "k", "SIGNOZ-API-KEY", nil))
+	server := newMCPTestServer()
+	h.RegisterQueryBuilderV5Handlers(server)
+
+	for _, tc := range []struct {
+		name      string
+		query     string
+		wantField string
+	}{
+		{
+			name:      "trace groupBy isEntryPoint",
+			query:     `{"schemaVersion":"v1","start":1700000000000,"end":1700003600000,"requestType":"scalar","compositeQuery":{"queries":[{"type":"builder_query","spec":{"name":"A","signal":"traces","aggregations":[{"expression":"count()"}],"groupBy":[{"name":"isEntryPoint","fieldContext":"span"}]}}]}}`,
+			wantField: `"query.compositeQuery.queries[0].spec.groupBy"`,
+		},
+		{
+			name:      "trace selectFields isRoot without fieldContext",
+			query:     `{"schemaVersion":"v1","start":1700000000000,"end":1700003600000,"requestType":"raw","compositeQuery":{"queries":[{"type":"builder_query","spec":{"name":"A","signal":"traces","selectFields":[{"name":"isRoot"}]}}]}}`,
+			wantField: `"query.compositeQuery.queries[0].spec.selectFields"`,
+		},
+		{
+			name:      "builder_ai_query groupBy isRoot with omitted signal",
+			query:     `{"schemaVersion":"v1","start":1700000000000,"end":1700003600000,"requestType":"scalar","compositeQuery":{"queries":[{"type":"builder_ai_query","spec":{"name":"A","aggregations":[{"expression":"count()"}],"groupBy":[{"name":"span.isRoot"}]}}]}}`,
+			wantField: `"query.compositeQuery.queries[0].spec.groupBy"`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			result := callRegisteredTool(t, server, "signoz_execute_builder_query", `{"query":`+tc.query+`}`)
+			require.True(t, result.IsError)
+			require.Equal(t, CodeValidationFailed, resultCode(t, result))
+			msg := resultText(t, result)
+			require.Contains(t, msg, tc.wantField)
+			require.Contains(t, msg, "filter-only trace scope selectors")
+		})
+	}
+	require.Zero(t, upstreamCalls.Load(), "rejected builder queries must not reach SigNoz")
+
+	// Non-trace signals and explicit attribute context remain allowed.
+	for _, tc := range []struct {
+		name  string
+		query string
+	}{
+		{
+			name:  "logs groupBy isRoot allowed",
+			query: `{"schemaVersion":"v1","start":1700000000000,"end":1700003600000,"requestType":"scalar","compositeQuery":{"queries":[{"type":"builder_query","spec":{"name":"A","signal":"logs","aggregations":[{"expression":"count()"}],"groupBy":[{"name":"isRoot"}]}}]}}`,
+		},
+		{
+			name:  "trace attribute context isEntryPoint allowed",
+			query: `{"schemaVersion":"v1","start":1700000000000,"end":1700003600000,"requestType":"scalar","compositeQuery":{"queries":[{"type":"builder_query","spec":{"name":"A","signal":"traces","aggregations":[{"expression":"count()"}],"groupBy":[{"name":"isEntryPoint","fieldContext":"attribute"}]}}]}}`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			result := callRegisteredTool(t, server, "signoz_execute_builder_query", `{"query":`+tc.query+`}`)
+			require.False(t, result.IsError, "unexpected error: %s", textContent(t, result))
+		})
+	}
+	require.Equal(t, int32(2), upstreamCalls.Load())
+}

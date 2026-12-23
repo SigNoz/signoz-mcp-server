@@ -37,7 +37,8 @@ Examples:
   isRoot = true         — root spans, the first span of each trace
   isEntryPoint = true   — spans where a request enters a service, other than the trace root
 
-Both fields accept only "= true" in filters. Keep them out of groupBy and selectFields.
+Both fields accept only "= true" in filters. Keep them out of groupBy and selectFields;
+the server rejects them there.
 To compare roots with non-root service entries for checkout, run the same aggregation over
 the same time range with each filter separately.
   service.name = 'checkout' AND isRoot = true
@@ -52,6 +53,11 @@ A service's requests are its entry spans. For a request count, rate, or latency,
 ` + EntrySpanFilter + `, as signoz_list_services does. Without it, count(), rate(),
 and duration percentiles cover every span the service records, and a request with a server
 span nested inside another counts twice.
+
+Because isRoot = true matches any trace root regardless of span kind (including Internal,
+Consumer, and Client roots), ` + EntrySpanFilter + ` counts all service entry spans, not
+only incoming server requests. When counting incoming server or HTTP endpoint requests, add
+kind_string = 'Server': (` + EntrySpanFilter + `) AND kind_string = 'Server'.
 
 == FIELD DISCOVERY ==
 
