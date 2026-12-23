@@ -2,7 +2,7 @@
 
 Status: Done
 Issue: https://github.com/SigNoz/growth-pod/issues/1942
-PR: https://github.com/SigNoz/signoz-mcp-server/pulls?q=is%3Apr+head%3Afeat%2Fmcp-connection-pages
+PR: https://github.com/SigNoz/signoz-mcp-server/pull/555
 
 ## Context
 
@@ -19,8 +19,9 @@ Render SigNoz Periscope components to static Go templates during the existing
 frontend build. Use the same typography, header and light and dark themes for
 both pages. Keep region choices and instructions usable without scripts. Make
 the server URL and commands easy to copy. Give the authorization form a
-recognizable client, a return destination and visible guidance on the access
-the key grants. Keep all OAuth validation, callbacks and token handling intact.
+recognizable client, a return destination and visible instructions for creating
+a key. Keep the read-only role guidance in the setup guide. Keep all OAuth
+validation, callbacks and token handling intact.
 
 ## Files to Modify
 
@@ -75,7 +76,8 @@ links are ordinary anchors so each app can handle its own protocol.
 - Built Storybook, exercised the controls across all 36 region and client
   combinations and checked the form and error state for three callback types.
 - Axe reported no violations for the six clients and both authorization states
-  in light and dark themes.
+  in light and dark themes. Switching the system theme with JavaScript off kept
+  the entered workspace and key in both the initial form and the retry form.
 - `make ci READY=1 BASE=origin/main` passed, including 45 Chrome tests and all
   12 protocol conformance scenarios. `actionlint` and `npm audit` passed.
 

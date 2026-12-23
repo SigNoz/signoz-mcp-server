@@ -1,4 +1,4 @@
-import { KeyRound, Link2, LockKeyhole, TriangleAlert } from "@signozhq/icons";
+import { KeyRound, Link2, TriangleAlert } from "@signozhq/icons";
 import { Button } from "@signozhq/ui/button";
 import { Callout } from "@signozhq/ui/callout";
 import { Card } from "@signozhq/ui/card";
@@ -79,12 +79,6 @@ export function Authorize() {
 					<input type="hidden" name="code_challenge_method" value="{{.CodeChallengeMethod}}" />
 					<input type="hidden" name="scope" value="{{.Scope}}" />
 					<input type="hidden" name="csrf_token" value="{{.CSRFToken}}" />
-					<div className="permissions">
-						<LockKeyhole aria-hidden="true" size={16} />
-						<p>
-							This client gets the permissions of your service account. Use <code>signoz-viewer</code> for read-only access.
-						</p>
-					</div>
 					<div className="action">
 						<Button testId="authorize" type="submit" size="md" variant="solid" color="primary" width="100%">
 							Authorize access

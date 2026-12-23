@@ -156,8 +156,6 @@ dd { font-weight: 550; overflow-wrap: anywhere; }
 form { display: grid; grid-template-columns: minmax(0, 1fr); padding: 4px var(--space) var(--space); gap: 20px; }
 form strong { white-space: nowrap; }
 .credential, .action, .copy { border-radius: 4px; }
-.permissions { display: flex; gap: 8px; font-size: 13px; line-height: 20px; }
-.permissions svg { flex: none; margin-top: 2px; color: var(--l2-foreground); }
 .help { text-align: center; font-size: 13px; padding-top: 18px; }
 
 @media (max-width: 750px) {
