@@ -7,7 +7,8 @@ assertions can fail: builder_ai_query keeps only AI traces, per-trace filters
 and order keys pick between the two AI traces, per-trace order keys are rejected
 on span rows, a timestamp order on AI trace rows sorts by latest activity, plain
 trace rows come back slowest first, per-trace aggregates agree with the trace
-rows, and a builder_ai_query runs through
+rows, an aggregation takes one field and a conditional takes filter syntax on
+span fields, and a builder_ai_query runs through
 signoz_execute_builder_query and round-trips in an alert and a dashboard panel.
 """
 
@@ -279,6 +280,53 @@ def test_ai_aggregate_rejects_mixing_trace_and_span_aggregations(mcp_client: MCP
     )
     assert result.get("isError", False), f"mixed aggregations accepted: {first_text_block(result)[:300]}"
     assert result_code(result) == "VALIDATION_FAILED"
+
+
+def rejected_aggregation(client: MCPClient, seeded: Seeded, expression: str) -> str:
+    """The error text of a builder_ai_query aggregation SigNoz must reject."""
+    result = client.call_tool(
+        "signoz_aggregate_traces",
+        {
+            "searchContext": "AI trace statistics",
+            "service": seeded.service,
+            "timeRange": "1h",
+            "queryType": "builder_ai_query",
+            "aggregations": expression,
+        },
+    )
+    assert result.get("isError", False), f"{expression} accepted: {first_text_block(result)[:300]}"
+    assert result_code(result) == "VALIDATION_FAILED"
+    return first_text_block(result)
+
+
+def test_ai_aggregate_takes_arithmetic_between_aggregations_not_inside_one(
+    mcp_client: MCPClient, seeded: Seeded
+) -> None:
+    """The guide says a function takes one field and arithmetic goes between two aggregations."""
+    inside = "trace.tool_call_count / trace.llm_call_count"
+    error = rejected_aggregation(mcp_client, seeded, f"avg({inside})")
+    assert inside in error, f"the error must name the argument SigNoz rejected: {error[:400]}"
+
+    between = aggregate(
+        mcp_client,
+        seeded,
+        queryType="builder_ai_query",
+        aggregations="sum(trace.tool_call_count) / sum(trace.llm_call_count)",
+    )
+    # 12 + 2 tool calls over 2 + 1 LLM calls, which SigNoz returns as 4.667. The average of the two
+    # per-trace ratios would be 4.
+    assert float(only_value(between)) == pytest.approx(14 / 3, abs=0.001), between
+
+
+def test_ai_aggregate_conditions_take_filter_syntax_on_span_fields_only(mcp_client: MCPClient, seeded: Seeded) -> None:
+    """The guide says a countIf-style condition is filter syntax on span fields and rejects trace. keys."""
+    tool_spans = aggregate(
+        mcp_client, seeded, queryType="builder_ai_query", aggregations="countIf(gen_ai.tool.name EXISTS)"
+    )
+    assert float(only_value(tool_spans)) == 12 + 2, tool_spans
+
+    error = rejected_aggregation(mcp_client, seeded, "countIf(trace.tool_call_count > 10)")
+    assert "filter" in error, f"the error must send the condition to filter: {error[:400]}"
 
 
 def test_ai_tokens_per_call_by_model_match_per_trace_tokens(mcp_client: MCPClient, seeded: Seeded) -> None:

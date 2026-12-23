@@ -32,6 +32,9 @@ the exact version and multi-platform image digest in the version PR.
   scalar row reader and check which groups sort first.
 - `internal/handler/tools/query_param_descriptions.go`, `pkg/querybuilder/`,
   `README.md` and the wire catalog — explain the supported sort keys.
+- `pkg/querybuilder/ai_guide.go`, its two wire catalog entries and
+  `tests/e2e/tests/test_ai_traces.py` — say what an AI aggregation takes as
+  an argument and as a condition.
 - `tests/signoz_release.py`, its offline tests, the Foundry and SigNoz
   fixtures, pre-release and e2e workflows, and release docs — refresh the
   backend pin and check the version reported by new and reused stacks.
@@ -75,6 +78,21 @@ Allow the four placeholder hostnames in unsent fixtures and upstream examples,
 plus one Docker network alias for the opt-in local webhook test. Keep the
 default deny list. No production configuration changes.
 
+### 2026-12-23 — Say what an AI aggregation takes
+
+SigNoz now reads each argument of an AI aggregation as one field. It returns
+400 for `avg(trace.tool_call_count / trace.llm_call_count)`, and the error
+names the argument without saying what to write. The guide gives the form
+that works, `sum(trace.tool_call_count) / sum(trace.llm_call_count)`.
+
+A `countIf` condition now accepts filter syntax, so
+`countIf(gen_ai.tool.name EXISTS)` counts tool spans. The guide said only
+that `sumIf` conditions on `trace.` keys fail. It now gives both halves in
+one rule.
+
+The `queryType` description is unchanged. It does not mention arguments or
+conditions, and the mixing rule it states still holds.
+
 ## Reference Links
 
 - [SigNoz v0.157.0](https://github.com/SigNoz/signoz/releases/tag/v0.157.0)
@@ -82,6 +100,7 @@ default deny list. No production configuration changes.
 - [Trace own time](2026-12-15-trace-own-time.md)
 - [SigNoz/signoz#13861](https://github.com/SigNoz/signoz/pull/13861) added result column sorting.
 - [SigNoz/signoz#13954](https://github.com/SigNoz/signoz/pull/13954) added channel destination checks.
+- [SigNoz/signoz#13959](https://github.com/SigNoz/signoz/pull/13959) changed AI aggregation arguments and conditions.
 
 ## Verification
 
@@ -112,6 +131,15 @@ default deny list. No production configuration changes.
   v0.154.0 made reuse fail with both versions. `make cleanup-test-e2e` removed
   the stale stack and cleared the cache without needing to log in again.
 - `make check-repo-docs READY=1 BASE=origin/main` passed.
+- The AI aggregation rules ran through `signoz_aggregate_traces` on a local
+  v0.157.0 stack. Two AI traces had 12 and 2 tool calls over 2 and 1 LLM
+  calls. Dividing the two sums returned 4.667, where an average of the
+  per-trace ratios would be 4. `countIf(gen_ai.tool.name EXISTS)` returned 14.
+  The division inside `avg` and `countIf(trace.tool_call_count > 10)` each
+  returned `VALIDATION_FAILED`. All 21 tests in `test_ai_traces.py` passed.
+  Every `make ci` target passed with `GOTOOLCHAIN=go1.26.12` except
+  `check-apps-browser`, which did not run because the machine has no Chrome.
+  No EVL-1 run covers these two guide rules.
 
 ### EVL-1
 
@@ -152,6 +180,8 @@ The API client and the end-to-end suite now target the same SigNoz release.
 Regeneration changed only the internal resource kind `pipeline` to
 `log-pipeline`. Dashboard schemas and examples stayed unchanged. The catalog
 diff covers two `orderBy` descriptions and the logs, traces and AI guides.
+The AI guide also says that an aggregation takes one field and that a
+`countIf` condition is filter syntax on span fields.
 The primary aggregation expressions taught by SigNoz/agent-skills still work.
 Each pre-release now records the latest stable SigNoz version and its
 multi-platform image digest in the version PR. Ordinary test runs use the

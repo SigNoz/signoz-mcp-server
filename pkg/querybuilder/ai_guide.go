@@ -77,7 +77,12 @@ Where they work:
   then aggregates across traces. Rules SigNoz enforces:
   - one call is all trace-level (trace.) or all span-level aggregations, never both;
     avg(trace.estimated_total_cost) with p99(duration_nano) is rejected, so make two calls;
-  - no sumIf-style conditions on trace. keys; put the condition in filter.
+  - a function's argument is one field, not arithmetic: SigNoz rejects
+    avg(trace.tool_call_count / trace.llm_call_count), so divide two aggregations instead, e.g.
+    sum(trace.tool_call_count) / sum(trace.llm_call_count) for tool calls per LLM call;
+  - a countIf-style condition is filter syntax on span fields, e.g.
+    countIf(gen_ai.tool.name EXISTS); SigNoz rejects trace. keys there, so put those conditions
+    in filter.
   count() counts spans and count_distinct(trace_id) counts AI traces; both are span-level, so
   never put them in the same call as a trace. key.
 - Filters: with span rows and trace rows (signoz_search_traces) and with aggregations. Combine them
