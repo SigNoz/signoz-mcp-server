@@ -11,13 +11,31 @@
 ## Steps
 
 1. Run the [pre-release](.github/workflows/pre-release.yaml) workflow with the version, e.g. `0.20.0` or `0.20.0-rc.0`. It opens a `chore: pre-release v<version>` PR that sets the version in `manifest.json` and `server.json` and adds the `CHANGELOG.md` entry.
-2. Review and merge that PR.
+2. Review the [SigNoz test target](#signoz-test-target), skills and docs changes. Wait for the e2e check on that PR to pass before merging.
 3. [Create the release](https://github.com/SigNoz/signoz-mcp-server/releases/new) in the GitHub UI: tag `v<version>` on the merge commit, title `v<version>`, generated release notes, and "Set as a pre-release" for a pre-release version. Publish it.
 4. The tag runs two workflows:
    - [dockerbuildci](.github/workflows/dockerbuildci.yaml) pushes the image to Docker Hub and GCP, then publishes the committed `server.json` to the MCP Registry and runs [`scripts/chart.sh`](scripts/chart.sh), which opens a `chore(signoz-mcp-server): bump SigNoz MCP Server to v<version>` PR on SigNoz/charts. To redo either, re-run the workflow on the tag; both skip what is already done.
    - [binarybuildci](.github/workflows/binarybuildci.yaml) builds the linux and darwin binaries with GoReleaser and attaches their `tar.gz` archives and a checksums file to the release.
 5. Review and merge the chart PR on SigNoz/charts.
 6. The [post-release](.github/workflows/post-release.yaml) workflow runs on the published release. If `manifest.json`, `server.json` or `CHANGELOG.md` on `main` do not match the tag, it opens a `chore: post-release v<version>` PR to fix them; otherwise it does nothing.
+
+## SigNoz test target
+
+Every pre-release runs `make e2e-update`, including release candidates. It
+resolves the [latest stable SigNoz release](https://github.com/SigNoz/signoz/releases/latest)
+and pins that version and its Docker Hub image digest for Linux amd64 and
+arm64 in [the casting file](tests/casting.yaml). The PR lists both values.
+Ordinary test runs use the committed digest.
+
+If the tag or multi-platform image is unavailable, pre-release stops before
+opening a PR. Retry once both are published. If the new backend breaks a
+test, reproduce it with `make e2e-update` and `make test-e2e` and fix the
+incompatibility before releasing.
+
+The collector has its own version. Review it against SigNoz integration CI
+when a release changes ingestion or migrations. Changes to the generated
+API client need a separate review. To refresh it, set `SIGNOZ_SPEC_REF`
+in the Makefile to the SigNoz release commit and run `make gen`.
 
 ## Skills
 

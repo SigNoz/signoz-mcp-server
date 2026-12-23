@@ -10,8 +10,8 @@ spec:
     kind: sqlite
   signoz:
     spec:
-      # Foundry defaults both images to latest. Pin the multi-platform digests
-      # so the cast runs the same release as SIGNOZ_SPEC_REF in the Makefile.
+      # Foundry defaults to latest. Pre-release runs make e2e-update to pin
+      # the stable release and its multi-platform image together.
       image: signoz/signoz@sha256:512cdff80b135beddf601d2a2af2c2b094351a10e6493d096d401919848122ef
       version: v0.157.0
       # Provision a root admin user on first boot so the e2e tests can log in

@@ -1,8 +1,8 @@
-# Plan: Target SigNoz v0.157.0
+# Plan: Keep e2e on the latest stable SigNoz release
 
 Status: Done
 Issue:
-PR: https://github.com/SigNoz/signoz-mcp-server/pulls?q=is%3Apr+head%3Achore%2Ftarget-signoz-v0.157.0
+PR: https://github.com/SigNoz/signoz-mcp-server/pull/547
 
 ## Context
 
@@ -12,11 +12,16 @@ which the trace tool already explains. The first run on v0.157.0 exposed two
 more differences. SigNoz now accepts result columns as aggregation sort keys
 and validates notification hosts when it saves a channel.
 
+The pre-release workflow had no step to advance that test target. A release
+could pass the entire suite on an older backend.
+
 ## Approach
 
 Generate the client, dashboard schemas and examples from the release commit.
 Cast the matching image by digest. Check the documented trace timing and
 ordering behavior through MCP and keep test notifications inside the cast.
+Resolve the latest stable SigNoz release during each pre-release and record
+the exact version and multi-platform image digest in the version PR.
 
 ## Files to Modify
 
@@ -27,8 +32,19 @@ ordering behavior through MCP and keep test notifications inside the cast.
   scalar row reader and check which groups sort first.
 - `internal/handler/tools/query_param_descriptions.go`, `pkg/querybuilder/`,
   `README.md` and the wire catalog — explain the supported sort keys.
+- `tests/signoz_release.py`, its offline tests, the Foundry and SigNoz
+  fixtures, pre-release and e2e workflows, and release docs — refresh the
+  backend pin and check the version reported by new and reused stacks.
 
 ## Key Decisions
+
+### 2026-12-23 — Resolve the release once during pre-release
+
+Keep ordinary test runs reproducible. Refresh the backend version and digest
+together, reject incomplete images and check what the running backend reports.
+Keep the collector on its independent release cycle. Review changes to the
+generated API client separately from the automated E2E refresh because they
+can change the MCP contract.
 
 ### 2026-12-23 — Distinguish service own time from estimated local work
 
@@ -70,13 +86,26 @@ default deny list. No production configuration changes.
   alone produced identical binaries to `f04f2f79` on all four release targets
   with build paths, VCS metadata and build IDs removed.
 - `GOTOOLCHAIN=go1.26.12 make ci` passed, including 12 protocol conformance
-  scenarios and 42 browser tests. An earlier run saw zero ruler marks in the
-  unchanged waterfall test. It passed alone and in subsequent full runs.
+  scenarios, 42 browser tests and seven offline release-update cases. An
+  earlier run saw zero ruler marks in the unchanged waterfall test. It
+  passed alone and in subsequent full runs.
+- Both workflows passed `actionlint`. The changelog step produced the same
+  bytes before and after replacing the seven `grep -q` pipelines flagged
+  by ShellCheck.
+- A local run of the version, backend, manifest, changelog and change
+  detection steps started from the old v0.154.0 casting. Only the backend
+  version and digest changed in that file. Both appeared in the PR template.
+  A second update produced no diff. A missing image, invalid digest, wrong
+  tag or incomplete platform set left the original file intact.
 - `make test-e2e` on a fresh SigNoz v0.157.0 passed 145 tests. The existing
   log-body fallback test skipped because Foundry sets `allow_simdjson=0`.
   All 11 notification providers round-tripped. The opt-in test sent exactly
   one request to the local sink. Both ordering tests passed on a fresh stack
   after choosing directions that would catch a dropped sort key.
+- `make setup-e2e-env` and `make test-e2e-reuse` on v0.157.0 passed with the
+  same 145 passes and one skip. Temporarily changing the expected version to
+  v0.154.0 made reuse fail with both versions. `make cleanup-test-e2e` removed
+  the stale stack and cleared the cache without needing to log in again.
 - `make check-repo-docs READY=1 BASE=origin/main` passed.
 
 ### EVL-1
@@ -119,3 +148,6 @@ Regeneration changed only the internal resource kind `pipeline` to
 `log-pipeline`. Dashboard schemas and examples stayed unchanged. The catalog
 diff covers two `orderBy` descriptions and the logs, traces and AI guides.
 The primary aggregation expressions taught by SigNoz/agent-skills still work.
+Each pre-release now records the latest stable SigNoz version and its
+multi-platform image digest in the version PR. Ordinary test runs use the
+committed snapshot and reject a backend that reports another version.

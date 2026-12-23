@@ -45,6 +45,10 @@ uv run pytest --basetemp=./tmp/ e2e/tests/test_logs.py::test_seeded_logs_are_sea
 
 - `casting.yaml` describes the SigNoz installation foundry renders (Docker
   Compose, sqlite metastore, a throwaway root admin, stats reporting disabled).
+  [Pre-release](../RELEASE.md#signoz-test-target) runs `make e2e-update` to
+  pin the latest stable SigNoz version and multi-platform digest. The suite
+  checks the running backend against that version, including with `--reuse`.
+  After a pin change, run `make cleanup-test-e2e` before recreating a cached stack.
 - The session-scoped `signoz` fixture casts the stack, logs in as root,
   optionally applies a license (`--license-key`), and mints a service-account
   API key. Session teardown runs `docker compose down -v`.
