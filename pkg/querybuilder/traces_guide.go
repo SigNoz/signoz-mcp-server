@@ -49,15 +49,21 @@ For a breakdown by isEntryPoint, run count() with and without isEntryPoint = tru
 Subtract the filtered count from the total to count the remaining spans. Keep the same
 time range and other filters.
 
-A service's requests are its entry spans. For a request count, rate, or latency, filter
-` + EntrySpanFilter + `, as signoz_list_services does. Without it, count(), rate(),
-and duration percentiles cover every span the service records, and a request with a server
-span nested inside another counts twice.
+For request counts, rates and latency, use the same entry filter as signoz_list_services.
+Without it, nested server spans can count one request twice. Keep the same request scope
+on both sides of an error rate. isRoot = true matches roots of any kind, including Internal,
+Consumer and Client.
 
-Because isRoot = true matches any trace root regardless of span kind (including Internal,
-Consumer, and Client roots), ` + EntrySpanFilter + ` counts all service entry spans, not
-only incoming server requests. When counting incoming server or HTTP endpoint requests, add
-kind_string = 'Server': (` + EntrySpanFilter + `) AND kind_string = 'Server'.
+All service entries
+  ` + EntrySpanFilter + `
+Incoming server requests, including gRPC
+  (` + EntrySpanFilter + `) AND kind_string = 'Server'
+HTTP requests when the method distinguishes HTTP from RPC
+  (` + EntrySpanFilter + `) AND kind_string = 'Server' AND http_method != ''
+
+SigNoz derives http_method from http.request.method or the older http.method. Check
+server spans for the service and time range first. If methods are missing or gRPC spans
+carry them too, use another verified HTTP filter or explain that you cannot isolate HTTP.
 
 == FIELD DISCOVERY ==
 

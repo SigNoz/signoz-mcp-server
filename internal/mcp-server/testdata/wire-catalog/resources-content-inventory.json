@@ -293,8 +293,8 @@
         "kind": "text",
         "uri": "signoz://traces/query-builder-guide",
         "mimeType": "text/markdown",
-        "serializedLength": 13634,
-        "sha256": "43bd4b48e9cbe5073234086f3cd82fd239ba86e282eb363e793dcc7ea00d71df"
+        "serializedLength": 13820,
+        "sha256": "b350baabad3f4d1a7fc5296bc901883e9ee781f0693426ed26f3e99d3a647f38"
       }
     ]
   },

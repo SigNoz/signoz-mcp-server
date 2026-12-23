@@ -21,12 +21,11 @@ func (h *Handler) RegisterQueryBuilderV5Handlers(s *mcp.Server) {
 	executeQuery := mcp.NewTool("signoz_execute_builder_query", "Run a Query Builder query",
 		withReadOnlyToolAnnotations(),
 		mcp.WithDescription(
-			"Use only when dedicated tools cannot express the request, such as PromQL or ClickHouse SQL (one SELECT). "+
-				"Use signoz_query_metrics for metrics and formulas, signoz_search_logs/signoz_search_traces for rows, and signoz_aggregate_logs/signoz_aggregate_traces for grouped/top-N stats. Discover fields with signoz_get_field_keys. "+
-				"A trace count, rate, or latency for one service covers every matching span unless the filter has "+querybuilder.EntrySpanFilter+" (add kind_string = 'Server' for incoming server requests). "+
-				"Scalar metric queries reduce one value per step: reduceTo avg of a percentile is not the window's percentile, and reduceTo sum of a rate is not a count. "+
-				"Leave limit unset on formula input queries; SigNoz applies it before the formula runs and drops other series. "+
-				"signoz://query-builder/examples has full requests; signoz://traces/query-builder-guide, signoz://logs/query-builder-guide, signoz://ai/query-builder-guide, signoz://metrics-aggregation-guide, and signoz://promql/instructions have the grammar.",
+			"Use only for queries dedicated tools cannot express, such as PromQL or ClickHouse SQL (one SELECT). "+
+				"Use signoz_query_metrics for metrics and formulas, signoz_search_logs/signoz_search_traces for rows, signoz_aggregate_logs/signoz_aggregate_traces for grouped/top-N stats. Discover fields with signoz_get_field_keys. "+
+				traceRequestScopeGuidance+" Scalar metrics reduce per step. reduceTo avg of a percentile is not the window percentile, and reduceTo sum of a rate is not a count. "+
+				"Omit limit on formula inputs. SigNoz applies it before the formula and drops other series. "+
+				"See signoz://query-builder/examples for requests and signoz://traces/query-builder-guide, signoz://logs/query-builder-guide, signoz://ai/query-builder-guide, signoz://metrics-aggregation-guide, signoz://promql/instructions for syntax.",
 		),
 		mcp.WithInputSchema[types.ExecuteBuilderQueryInput](),
 	)

@@ -21,6 +21,10 @@ const (
 	requestTypeTrace = string(apitypes.Querybuildertypesv5RequestTypeTrace)
 )
 
+const traceRequestScopeGuidance = "For service requests, filter spans on (" + querybuilder.EntrySpanFilter + "). " +
+	"For incoming server calls, add kind_string = 'Server' (includes gRPC). " +
+	"For HTTP only, also add http_method != '' after checking it separates HTTP from RPC."
+
 func (h *Handler) RegisterTracesHandlers(s *mcp.Server) {
 	h.logger.Debug("Registering traces handlers")
 
@@ -28,7 +32,13 @@ func (h *Handler) RegisterTracesHandlers(s *mcp.Server) {
 	aggregateTracesTool := mcp.NewTool("signoz_aggregate_traces", "Aggregate trace spans",
 		withReadOnlyToolAnnotations(),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
-		mcp.WithDescription("Use this when the user wants request counts, rates, latency percentiles, error counts, grouped or top-N breakdowns, or time series over spans, not raw spans or a trace tree. SigNoz aggregates every span the filter matches: for a service's requests, filter on "+querybuilder.EntrySpanFilter+", as signoz_list_services does; add kind_string = 'Server' for incoming server or HTTP requests. For one traced service's built-in operation table ranked by p99, use signoz_get_service_top_operations. Use signoz_search_traces for raw spans, trace-ID discovery, or one row per trace (such as the most expensive AI traces), and signoz_get_trace_details for one known trace ID. Discover workspace fields with signoz_get_field_keys; signoz://traces/query-builder-guide has the grammar and span fields. For LLM, AI agent, token, cost, model, tool-call, or prompt questions (AI observability), set queryType to builder_ai_query; signoz://ai/query-builder-guide has its fields. Defaults to the last 1 hour."),
+		mcp.WithDescription(
+			"Use this for request counts, rates, latency percentiles, error counts, grouped or top-N breakdowns, or time series over spans. Each matching span counts. "+
+				traceRequestScopeGuidance+" For one traced service's built-in p99-ranked operation table, use signoz_get_service_top_operations. "+
+				"Use signoz_search_traces for raw spans, trace IDs or one row per trace (such as the most expensive AI traces), and signoz_get_trace_details for one known trace ID. "+
+				"Discover fields with signoz_get_field_keys. See signoz://traces/query-builder-guide for syntax. "+
+				"For LLM, AI agent, token, cost, model, tool-call, or prompt questions (AI observability), set queryType to builder_ai_query. See signoz://ai/query-builder-guide for fields. Defaults to the last 1 hour.",
+		),
 		mcp.WithString("aggregations", mcp.Required(), stringOrStringArrayType(), mcp.Description(tracesAggregationsParamDescription)),
 		mcp.WithString("groupBy", stringOrStringArrayType(), mcp.Description(tracesGroupByParamDescription)),
 		mcp.WithString("having", mcp.Description(havingParamDescription)),
