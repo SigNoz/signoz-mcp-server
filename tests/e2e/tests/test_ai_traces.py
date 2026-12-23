@@ -12,6 +12,7 @@ signoz_execute_builder_query and round-trips in an alert and a dashboard panel.
 """
 
 import time
+import uuid
 from datetime import datetime
 from typing import NamedTuple
 
@@ -48,7 +49,7 @@ class Seeded(NamedTuple):
 
 @pytest.fixture(scope="module")
 def seeded(mcp_client: MCPClient, telemetry: None) -> Seeded:
-    service = f"mcp-e2e-ai-{int(time.time())}"
+    service = f"mcp-e2e-ai-{uuid.uuid4().hex[:8]}"
     looping = seed_ai_trace(service)
     cheap = seed_ai_trace(service, llm_calls=1, tool_calls=2)
     (plain,) = seed_traces(service)

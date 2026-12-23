@@ -172,7 +172,8 @@ def test_query_metrics_applies_functions_before_reduce_to(mcp_client: MCPClient,
     """On a scalar request, functions run on the series before reduceTo turns it into one value."""
     metric = f"mcp_e2e_{test_id.replace('-', '_')}_gauge"
     service = f"mcp-e2e-{test_id}"
-    seed_metrics(service, metric, value=40.0, count=2)
+    # Behind the current minute, whose bucket SigNoz leaves out until the minute ends.
+    seed_metrics(service, metric, value=40.0, count=2, age_seconds=120)
     notes: list[str] = []
 
     def value(**arguments) -> float:
@@ -266,8 +267,8 @@ def test_query_metrics_limit_order_having_and_typed_formula_queries(
     """limit and orderBy bound the series, having filters them, and typed formulaQueries run."""
     metric = f"mcp_e2e_{test_id.replace('-', '_')}_gauge"
     low, high = f"mcp-e2e-low-{test_id}", f"mcp-e2e-high-{test_id}"
-    seed_metrics(low, metric, value=10.0, count=2)
-    seed_metrics(high, metric, value=1000.0, count=2)
+    seed_metrics(low, metric, value=10.0, count=2, age_seconds=120)
+    seed_metrics(high, metric, value=1000.0, count=2, age_seconds=120)
 
     def query(**arguments) -> dict:
         return mcp_client.call_tool(

@@ -35,7 +35,9 @@ class WebhookSink:
 
 
 def _signoz_network(client) -> str:
-    containers = client.containers.list(filters={"label": "com.docker.compose.service=signoz-signoz-0"})
+    # The project label keeps another SigNoz on this machine out of the match.
+    labels = ["com.docker.compose.project=signoz", "com.docker.compose.service=signoz-signoz-0"]
+    containers = client.containers.list(filters={"label": labels})
     if len(containers) != 1:
         names = [container.name for container in containers]
         raise RuntimeError(f"expected one running foundry SigNoz container, found {names!r}")
