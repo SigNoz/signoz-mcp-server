@@ -475,11 +475,9 @@ func clickHouseSQLGuidance(code string) string {
 	}
 }
 
-// SigNoz rejects isRoot and isEntryPoint with HTTP 400 using two messages:
-// "`<field>` can be filtered but not selected or grouped" from column
-// resolution (groupBy) and
-// "isRoot and isEntryPoint fields are not supported in selectFields" from
-// request validation (raw/trace selectFields).
+// Match both HTTP 400 messages: groupBy column resolution reports
+// "`<field>` can be filtered but not selected or grouped"; raw/trace
+// validation reports "isRoot and isEntryPoint fields are not supported in selectFields".
 var traceScopeFilterOnlyPattern = regexp.MustCompile("(?i)(`(isRoot|isEntryPoint)` can be filtered but not selected or grouped|isRoot and isEntryPoint fields are not supported in selectFields)")
 
 const traceScopeFilterOnlyGuidance = `isRoot and isEntryPoint are filter-only trace scope selectors, not columns. Remove them from groupBy or selectFields; compare roots and non-root service entries in separate queries over the same time range with filters "isRoot = true" and "isEntryPoint = true", or use "parent_span_id != ''" for all non-root spans.`
