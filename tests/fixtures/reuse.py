@@ -50,10 +50,10 @@ def wrap(
             # Rewrite legacy cache entries through the resource's current
             # serializer. This removes credentials previously cached by the
             # SigNoz fixture as soon as an existing environment is restored.
-            pytestconfig.cache.set(
-                key,
-                resource.__cache__() if hasattr(resource, "__cache__") else resource,
-            )
+            # Skip an unchanged entry: parallel workers read this file while others start.
+            entry = resource.__cache__() if hasattr(resource, "__cache__") else resource
+            if entry != existing_resource:
+                pytestconfig.cache.set(key, entry)
             request.addfinalizer(lambda: _release(resource))
             return resource
 

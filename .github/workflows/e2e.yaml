@@ -62,7 +62,8 @@ jobs:
       - name: self-checkout
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.ref || github.ref }}
+          # The commit that triggered the run: a branch name could move before checkout.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
       - name: python-install
         uses: actions/setup-python@v5

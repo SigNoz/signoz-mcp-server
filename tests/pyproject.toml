@@ -7,6 +7,7 @@ dependencies = [
     "docker>=7.0",
     "mcp>=2.1.1",
     "pytest>=8.0",
+    "pytest-xdist>=3.6",
     "requests>=2.32",
 ]
 
@@ -27,6 +28,9 @@ testpaths = ["e2e/tests"]
 # test_*.py for the suites, plus setup.py for the bootstrap entrypoints.
 python_files = ["test_*.py", "setup.py"]
 addopts = "-ra -p no:warnings --import-mode=importlib"
+markers = [
+    "serial: runs alone after the parallel pass, because it restarts SigNoz or compares workspace-wide state",
+]
 log_cli = true
 log_format = "%(asctime)s [%(levelname)s] (%(filename)s:%(lineno)s) %(message)s"
 log_date_format = "%Y-%m-%d %H:%M:%S"

@@ -271,6 +271,7 @@ def test_system_dashboard_is_hidden_but_gettable_and_source_is_not_a_list_filter
     assert urlsplit(dashboard["webUrl"]).path.endswith("/ai-observability/overview")
 
 
+@pytest.mark.serial  # Restarts SigNoz.
 @pytest.mark.parametrize(
     "signoz_global_external_url",
     [None, "https://mcp-e2e-web.invalid/signoz/", "http://localhost:3301"],
