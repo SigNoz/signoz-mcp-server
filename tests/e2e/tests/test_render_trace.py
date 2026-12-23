@@ -24,7 +24,7 @@ def test_a_rendered_trace_carries_the_tree_and_span_fields_the_waterfall_reads(
     mcp_client: MCPClient, test_id: str, telemetry: None
 ) -> None:
     service = f"mcp-e2e-{test_id}-waterfall"
-    (trace_id,) = seed_traces(service, count=1, with_child=True)
+    (trace_id,) = seed_traces(service, child_kind="internal")
 
     def both_spans() -> dict | None:
         result = _render(mcp_client, trace_id)

@@ -77,7 +77,12 @@ Where they work:
   then aggregates across traces. Rules SigNoz enforces:
   - one call is all trace-level (trace.) or all span-level aggregations, never both;
     avg(trace.estimated_total_cost) with p99(duration_nano) is rejected, so make two calls;
-  - no sumIf-style conditions on trace. keys; put the condition in filter.
+  - a function's argument is one field, not arithmetic: SigNoz rejects
+    avg(trace.tool_call_count / trace.llm_call_count), so divide two aggregations instead, e.g.
+    sum(trace.tool_call_count) / sum(trace.llm_call_count) for tool calls per LLM call;
+  - a countIf-style condition is filter syntax on span fields, e.g.
+    countIf(gen_ai.tool.name EXISTS); SigNoz rejects trace. keys there, so put those conditions
+    in filter.
   count() counts spans and count_distinct(trace_id) counts AI traces; both are span-level, so
   never put them in the same call as a trace. key.
 - Filters: with span rows and trace rows (signoz_search_traces) and with aggregations. Combine them
@@ -87,8 +92,8 @@ Where they work:
 - orderBy: only trace rows (signoz_search_traces, requestType=trace) order by a per-trace key, any
   of the eight or trace.last_activity_time, e.g. trace.input_tokens desc; they default to
   last_activity_time descending. Span rows (requestType=raw) order by span fields such as timestamp
-  or duration_nano, as with builder_query. Aggregations order by one of the expressions in
-  aggregations or a groupBy key, e.g. avg(trace.input_tokens) desc.
+  or duration_nano, as with builder_query. Aggregations use the same order keys as builder_query,
+  e.g. avg(trace.input_tokens) desc or __result_0 desc for the first aggregation.
 - Group by: never. Group by span attributes such as gen_ai.request.model or service.name. Each
   trace's values are then split by that attribute: a group counts only the trace's spans with its
   value, spans without the attribute fall in a null group, and one trace can appear in several groups.

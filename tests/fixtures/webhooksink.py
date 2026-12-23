@@ -17,6 +17,7 @@ logger = setup_logger(__name__)
 
 SINK_DIR = Path(__file__).resolve().parent.parent / "e2e" / "webhook_sink"
 IMAGE = "signoz-mcp-webhook-sink:e2e"
+SINK_HOST = "signoz-mcp-webhook-sink"
 CONTAINER_PORT = 8080
 READY_TIMEOUT = 30.0
 
@@ -35,7 +36,9 @@ class WebhookSink:
 
 
 def _signoz_network(client) -> str:
-    containers = client.containers.list(filters={"label": "com.docker.compose.service=signoz-signoz-0"})
+    # The project label keeps another SigNoz on this machine out of the match.
+    labels = ["com.docker.compose.project=signoz", "com.docker.compose.service=signoz-signoz-0"]
+    containers = client.containers.list(filters={"label": labels})
     if len(containers) != 1:
         names = [container.name for container in containers]
         raise RuntimeError(f"expected one running foundry SigNoz container, found {names!r}")
@@ -79,12 +82,12 @@ def local_webhook_sink(signoz: SigNoz, webhook_sink_image: str) -> Iterator[Webh
     del signoz  # Ensure the foundry stack is running before its network is inspected.
     client = docker.from_env()
     network = _signoz_network(client)
-    name = f"signoz-mcp-webhook-sink-{uuid4().hex[:12]}"
     container = client.containers.run(
         webhook_sink_image,
         detach=True,
-        name=name,
+        name=f"{SINK_HOST}-{uuid4().hex[:12]}",
         network=network,
+        networking_config={network: client.api.create_endpoint_config(aliases=[SINK_HOST])},
         ports={f"{CONTAINER_PORT}/tcp": ("127.0.0.1", None)},
     )
 
@@ -105,6 +108,6 @@ def local_webhook_sink(signoz: SigNoz, webhook_sink_image: str) -> Iterator[Webh
         host_port = int(binding[0]["HostPort"])
         control_url = f"http://127.0.0.1:{host_port}"
         _wait_ready(control_url, container)
-        yield WebhookSink(url=f"http://{name}:{CONTAINER_PORT}/e2e", control_url=control_url)
+        yield WebhookSink(url=f"http://{SINK_HOST}:{CONTAINER_PORT}/e2e", control_url=control_url)
     finally:
         remove()

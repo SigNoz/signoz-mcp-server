@@ -4,65 +4,37 @@ on:
   pull_request:
     branches:
       - main
-    types:
-      - opened
-      - synchronize
-      - reopened
-      - labeled
-  pull_request_target:
+  merge_group:
     branches:
       - main
     types:
-      - labeled
+      - checks_requested
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 defaults:
   run:
     shell: bash
 
 jobs:
-  py-fmt:
-    if: |
-      (github.event_name == 'pull_request' && ! github.event.pull_request.head.repo.fork && github.event.pull_request.user.login != 'dependabot[bot]' && ! contains(github.event.pull_request.labels.*.name, 'safe-to-test')) ||
-      (github.event_name == 'pull_request_target' && contains(github.event.pull_request.labels.*.name, 'safe-to-test'))
-    uses: signoz/primus.workflows/.github/workflows/py-fmt.yaml@main
-    secrets: inherit
-    with:
-      PRIMUS_REF: main
-      PYTHON_VERSION: "3.13"
-      PY_SRC: tests
-  py-lint:
-    if: |
-      (github.event_name == 'pull_request' && ! github.event.pull_request.head.repo.fork && github.event.pull_request.user.login != 'dependabot[bot]' && ! contains(github.event.pull_request.labels.*.name, 'safe-to-test')) ||
-      (github.event_name == 'pull_request_target' && contains(github.event.pull_request.labels.*.name, 'safe-to-test'))
-    uses: signoz/primus.workflows/.github/workflows/py-lint.yaml@main
-    secrets: inherit
-    with:
-      PRIMUS_REF: main
-      PYTHON_VERSION: "3.13"
-      PY_SRC: tests
   e2e:
-    # The suite casts an ephemeral SigNoz and needs no secrets to run, so it
-    # runs on every non-fork pull request. Fork PRs run only through the
-    # privileged pull_request_target path once a maintainer applies
-    # safe-to-test. The license key is optional: empty means community-only.
-    if: |
-      github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'pull_request' && ! github.event.pull_request.head.repo.fork && github.event.pull_request.user.login != 'dependabot[bot]' && ! contains(github.event.pull_request.labels.*.name, 'safe-to-test')) ||
-      (github.event_name == 'pull_request_target' && contains(github.event.pull_request.labels.*.name, 'safe-to-test'))
+    # The suite casts an ephemeral SigNoz and needs no secrets, so it runs on every pull request,
+    # forks and Dependabot included, with a read-only token. Keep it free of `if` and
+    # pull_request_target: a skipped job satisfies a required check. The license key is optional
+    # and empty where secrets are unavailable, which means community-only.
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    permissions:
-      contents: 'read'
     env:
-      # A Foundry release carries the SigNoz version its castings render, so
-      # this pins what the suite installs.
+      # Pin the provisioner here. tests/casting.yaml pins the SigNoz images.
       FOUNDRY_VERSION: v0.2.17
     steps:
       - name: self-checkout
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.ref || github.ref }}
+          # The commit that triggered the run: a branch name could move before checkout.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
       - name: python-install
         uses: actions/setup-python@v5
@@ -70,6 +42,8 @@ jobs:
           python-version: "3.13"
       - name: uv-install
         uses: astral-sh/setup-uv@v6
+      - name: test the pre-release backend update
+        run: make check-e2e-update
       - name: foundryctl-install
         run: |
           curl -fsSL https://signoz.io/foundry.sh | bash

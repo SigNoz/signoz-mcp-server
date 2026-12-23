@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -9,6 +10,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -185,10 +187,34 @@ func outputSchemaJSON(tool mcp.Tool) json.RawMessage {
 	return b
 }
 
+type compiledSchemaKey struct {
+	toolName  string
+	direction string
+	schema    [sha256.Size]byte
+}
+
+// compiledSchemas shares compiled schemas between handlers in one process. Compiling the full
+// catalog dominates registration, and tests register it hundreds of times. Entries are read-only
+// after compilation, and the schema digest in the key keeps a changed schema from reusing one.
+var compiledSchemas sync.Map // compiledSchemaKey -> *compiledToolSchema
+
 func compileToolSchema(toolName, direction string, raw json.RawMessage) (*compiledToolSchema, error) {
 	if len(raw) == 0 {
 		return nil, nil
 	}
+	key := compiledSchemaKey{toolName: toolName, direction: direction, schema: sha256.Sum256(raw)}
+	if cached, ok := compiledSchemas.Load(key); ok {
+		return cached.(*compiledToolSchema), nil
+	}
+	compiled, err := compileToolSchemaUncached(toolName, direction, raw)
+	if err != nil {
+		return nil, err
+	}
+	shared, _ := compiledSchemas.LoadOrStore(key, compiled)
+	return shared.(*compiledToolSchema), nil
+}
+
+func compileToolSchemaUncached(toolName, direction string, raw json.RawMessage) (*compiledToolSchema, error) {
 	var schema jsonschema.Schema
 	if err := json.Unmarshal(raw, &schema); err != nil {
 		return nil, fmt.Errorf("decode schema: %w", err)

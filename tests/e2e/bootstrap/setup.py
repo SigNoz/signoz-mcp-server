@@ -10,8 +10,8 @@ from fixtures.signoz import SigNoz
 logger = setup_logger(__name__)
 
 
-def test_setup(signoz: SigNoz, mcp_server: MCPServer) -> None:
-    """Create (or reuse) the environment and confirm both ends are reachable."""
+def test_setup(signoz: SigNoz, mcp_server: MCPServer, telemetry: None) -> None:
+    """Create (or reuse) the environment and confirm both ends are reachable and telemetry is accepted."""
     version = requests.get(f"{signoz.endpoint}/api/v1/version", timeout=5)
     logger.info("signoz version response: %s", version.status_code)
     assert version.status_code == HTTPStatus.OK

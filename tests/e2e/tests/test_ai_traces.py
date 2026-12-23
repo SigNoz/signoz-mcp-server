@@ -7,18 +7,20 @@ assertions can fail: builder_ai_query keeps only AI traces, per-trace filters
 and order keys pick between the two AI traces, per-trace order keys are rejected
 on span rows, a timestamp order on AI trace rows sorts by latest activity, plain
 trace rows come back slowest first, per-trace aggregates agree with the trace
-rows, and a builder_ai_query runs through
+rows, an aggregation takes one field and a conditional takes filter syntax on
+span fields, and a builder_ai_query runs through
 signoz_execute_builder_query and round-trips in an alert and a dashboard panel.
 """
 
 import time
+import uuid
 from datetime import datetime
 from typing import NamedTuple
 
 import pytest
 
 from fixtures.mcpclient import MCPClient, assert_tool_ok, first_json
-from fixtures.results import first_block_json, first_text_block, note_blocks, query_range_rows, result_code
+from fixtures.results import first_block_json, first_text_block, note_blocks, query_range_rows, result_code, scalar_rows
 from fixtures.telemetry import PLAIN_AI_CHILD_SPAN, seed_ai_trace, seed_traces, wait_for
 
 # gen_ai spans of seed_ai_trace: an agent root span plus the LLM and tool calls.
@@ -48,7 +50,7 @@ class Seeded(NamedTuple):
 
 @pytest.fixture(scope="module")
 def seeded(mcp_client: MCPClient, telemetry: None) -> Seeded:
-    service = f"mcp-e2e-ai-{int(time.time())}"
+    service = f"mcp-e2e-ai-{uuid.uuid4().hex[:8]}"
     looping = seed_ai_trace(service)
     cheap = seed_ai_trace(service, llm_calls=1, tool_calls=2)
     (plain,) = seed_traces(service)
@@ -229,16 +231,6 @@ def test_plain_trace_rows_come_back_slowest_first(mcp_client: MCPClient, seeded:
 VALUE = "__result_0"
 
 
-def scalar_rows(result: dict) -> list[dict]:
-    """Rows of a scalar query_range result, keyed by column name."""
-    payload = first_block_json(result)
-    rows = []
-    for table in payload["data"]["data"]["results"]:
-        names = [column["name"] for column in table.get("columns") or []]
-        rows.extend(dict(zip(names, values, strict=True)) for values in table.get("data") or [])
-    return rows
-
-
 def aggregate(client: MCPClient, seeded: Seeded, **arguments: str) -> list[dict]:
     result = client.call_tool(
         "signoz_aggregate_traces",
@@ -265,7 +257,13 @@ def test_ai_aggregate_counts_only_ai_traces(mcp_client: MCPClient, seeded: Seede
 
 
 def test_ai_aggregate_per_trace_tokens_match_trace_rows(mcp_client: MCPClient, seeded: Seeded) -> None:
-    total = aggregate(mcp_client, seeded, queryType="builder_ai_query", aggregations="sum(trace.total_tokens)")
+    total = aggregate(
+        mcp_client,
+        seeded,
+        queryType="builder_ai_query",
+        aggregations="sum(trace.total_tokens)",
+        orderBy="__result_0 desc",
+    )
     assert float(only_value(total)) == trace_row_total(mcp_client, seeded, "total_tokens")
 
 
@@ -283,6 +281,53 @@ def test_ai_aggregate_rejects_mixing_trace_and_span_aggregations(mcp_client: MCP
     )
     assert result.get("isError", False), f"mixed aggregations accepted: {first_text_block(result)[:300]}"
     assert result_code(result) == "VALIDATION_FAILED"
+
+
+def rejected_aggregation(client: MCPClient, seeded: Seeded, expression: str) -> str:
+    """The error text of a builder_ai_query aggregation SigNoz must reject."""
+    result = client.call_tool(
+        "signoz_aggregate_traces",
+        {
+            "searchContext": "AI trace statistics",
+            "service": seeded.service,
+            "timeRange": "1h",
+            "queryType": "builder_ai_query",
+            "aggregations": expression,
+        },
+    )
+    assert result.get("isError", False), f"{expression} accepted: {first_text_block(result)[:300]}"
+    assert result_code(result) == "VALIDATION_FAILED"
+    return first_text_block(result)
+
+
+def test_ai_aggregate_takes_arithmetic_between_aggregations_not_inside_one(
+    mcp_client: MCPClient, seeded: Seeded
+) -> None:
+    """The guide says a function takes one field and arithmetic goes between two aggregations."""
+    inside = "trace.tool_call_count / trace.llm_call_count"
+    error = rejected_aggregation(mcp_client, seeded, f"avg({inside})")
+    assert inside in error, f"the error must name the argument SigNoz rejected: {error[:400]}"
+
+    between = aggregate(
+        mcp_client,
+        seeded,
+        queryType="builder_ai_query",
+        aggregations="sum(trace.tool_call_count) / sum(trace.llm_call_count)",
+    )
+    # 12 + 2 tool calls over 2 + 1 LLM calls, which SigNoz returns as 4.667. The average of the two
+    # per-trace ratios would be 4.
+    assert float(only_value(between)) == pytest.approx(14 / 3, abs=0.001), between
+
+
+def test_ai_aggregate_conditions_take_filter_syntax_on_span_fields_only(mcp_client: MCPClient, seeded: Seeded) -> None:
+    """The guide says a countIf-style condition is filter syntax on span fields and rejects trace. keys."""
+    tool_spans = aggregate(
+        mcp_client, seeded, queryType="builder_ai_query", aggregations="countIf(gen_ai.tool.name EXISTS)"
+    )
+    assert float(only_value(tool_spans)) == 12 + 2, tool_spans
+
+    error = rejected_aggregation(mcp_client, seeded, "countIf(trace.tool_call_count > 10)")
+    assert "filter" in error, f"the error must send the condition to filter: {error[:400]}"
 
 
 def test_ai_tokens_per_call_by_model_match_per_trace_tokens(mcp_client: MCPClient, seeded: Seeded) -> None:
