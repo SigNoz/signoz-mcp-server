@@ -152,13 +152,15 @@ test-e2e: ## Runs the e2e suite against a freshly cast SigNoz, tearing it down a
 	@cd tests && uv sync && uv run pytest --basetemp=./tmp/ e2e/tests $(E2E_FLAGS)
 
 # Tests marked serial run alone afterwards. Both passes always run, and either one can fail the target.
+# pytest exits 5 when E2E_FLAGS leaves a pass without tests, which fails only if both passes are empty.
 test-e2e-reuse: export E2E_SKIP_IMAGE_BUILD := 1
 test-e2e-reuse: ## Runs the e2e suite in parallel, reusing the cached SigNoz environment.
 	@echo "🧪 Running e2e suite (--reuse)..."
 	@$(E2E_IMAGE_BUILD)
 	@cd tests && uv sync && { \
 		uv run pytest --basetemp=./tmp/ --reuse -n $(E2E_WORKERS) -m "not serial" --durations=10 e2e/tests $(E2E_FLAGS); parallel=$$?; \
-		uv run pytest --basetemp=./tmp/ --reuse -m serial e2e/tests $(E2E_FLAGS) && exit $$parallel; }
+		uv run pytest --basetemp=./tmp/ --reuse -m serial e2e/tests $(E2E_FLAGS); serial=$$?; \
+		case $$parallel in 5) exit $$serial;; 0) [ $$serial -eq 5 ] || exit $$serial;; *) exit $$parallel;; esac; }
 
 setup-e2e-env: ## Brings the e2e environment up and keeps it for --reuse runs.
 	@echo "🚀 Setting up the e2e environment..."
