@@ -30,7 +30,8 @@ validation, callbacks and token handling intact.
 - `internal/connectui/` shares the embedded templates and local styles.
 - `internal/mcp-server/setup.go` and `internal/oauth/handlers.go` supply the page data.
 - The existing HTTP and OAuth tests exercise the rendered pages.
-- `README.md` and `docs/architecture.md` describe the user flow and rendering boundary.
+- `README.md` updates the authentication steps and keeps the existing install links.
+- `docs/architecture.md` describes the rendering boundary.
 
 ## Key Decisions
 
@@ -70,6 +71,10 @@ links are ordinary anchors so each app can handle its own protocol.
 
 - The OAuth handler tests submit the rendered form, complete the code exchange
   and retry after a rejected key with the original workspace and state.
+- A local client connected to the SigNoz demo through the dark authorization
+  form. An unauthenticated tools list returned 401. The client checked the
+  callback state, exchanged the code with PKCE and listed 70 tools using the
+  issued token. No workspace resources changed.
 - Chrome exercised all six regions and clients, both installer formats, 36
   clipboard writes, clipboard denial, setup without scripts and a local callback.
   Checked 15 widths from 320 to 1440 pixels in both themes.

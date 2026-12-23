@@ -43,10 +43,8 @@ Compatible clients can load [skills over MCP](#skills-over-mcp) as soon as you c
 ## Connect to SigNoz Cloud
 
 Open the [SigNoz Cloud setup page](https://mcp.us2.signoz.cloud/mcp) in a browser.
-It starts in US2. Choose your workspace region, then select ChatGPT, Codex CLI,
-Claude Code, Claude Desktop, VS Code or Grok Build. The guide gives you the MCP
-server URL, client-specific steps and a prompt to verify the connection.
-No server installation is required.
+It starts in US2. Choose your workspace region to get the URL and setup steps
+for your client. No server installation is required.
 
 You can also enter the regional URL directly in your client.
 
@@ -60,10 +58,14 @@ https://mcp.<region>.signoz.cloud/mcp
 
 ### One-Click Install Links
 
-Open the [setup guide](https://mcp.us2.signoz.cloud/mcp), choose your region,
-then select **VS Code** or **Grok Build**. The install link opens your editor
-with the regional URL filled in. Review the configuration before you install it.
-If your browser blocks app links, follow the manual steps for your client below.
+GitHub does not reliably make custom-protocol links like `cursor://` and `vscode:` clickable in README rendering.
+
+Use the documentation page for one-click install buttons:
+
+- [Open one-click install links for VS Code](https://signoz.io/docs/ai/signoz-mcp-server/#install-in-one-click)
+- [Open one-click install links for Grok Build](https://signoz.io/docs/ai/signoz-mcp-server/#install-in-one-click-1)
+
+If you prefer, use the manual configuration examples below in this README.
 
 ### Claude Code
 
