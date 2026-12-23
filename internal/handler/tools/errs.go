@@ -426,6 +426,8 @@ func upstreamQueryError(err error, signal string) *mcp.CallToolResult {
 	case len(keys) > 0:
 		guidance = missingKeyGuidance(keys, signal)
 		fields["missingKeys"] = keys
+	case (signal == "traces" || signal == "") && isTraceScopeFilterOnlyError(err):
+		guidance = traceScopeFilterOnlyGuidance
 	case strings.Contains(err.Error(), promQLMatcherParseError):
 		guidance = promQLMatcherGuidance
 	case strings.Contains(err.Error(), noQueriesError):
@@ -471,6 +473,37 @@ func clickHouseSQLGuidance(code string) string {
 	default:
 		return ""
 	}
+}
+
+// SigNoz rejects isRoot and isEntryPoint with HTTP 400 using two messages:
+// "`<field>` can be filtered but not selected or grouped" from column
+// resolution (groupBy) and
+// "isRoot and isEntryPoint fields are not supported in selectFields" from
+// request validation (raw/trace selectFields).
+var traceScopeFilterOnlyPattern = regexp.MustCompile("(?i)(`(isRoot|isEntryPoint)` can be filtered but not selected or grouped|isRoot and isEntryPoint fields are not supported in selectFields)")
+
+const traceScopeFilterOnlyGuidance = `isRoot and isEntryPoint are filter-only trace scope selectors, not columns. Remove them from groupBy or selectFields; compare roots and non-root service entries in separate queries over the same time range with filters "isRoot = true" and "isEntryPoint = true", or use "parent_span_id != ''" for all non-root spans.`
+
+func isTraceScopeFilterOnlyError(err error) bool {
+	var statusErr *signozclient.HTTPStatusError
+	if !errors.As(err, &statusErr) || statusErr.StatusCode != http.StatusBadRequest {
+		return false
+	}
+	parsed := signozclient.ParseUpstreamErrorBody(statusErr.Body)
+	if !parsed.Recognized {
+		return false
+	}
+	var candidate strings.Builder
+	candidate.WriteString(parsed.Message)
+	for _, detail := range parsed.Details {
+		candidate.WriteByte('\n')
+		candidate.WriteString(detail.Message)
+	}
+	body := candidate.String()
+	if len(body) > missingFilterKeyScanBytes {
+		body = body[:missingFilterKeyScanBytes]
+	}
+	return traceScopeFilterOnlyPattern.MatchString(body)
 }
 
 // SigNoz's filter parser stops at the "~" of a PromQL =~ or !~ matcher; its error

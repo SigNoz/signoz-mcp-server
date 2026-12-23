@@ -172,7 +172,7 @@
     },
     {
       "name": "signoz_list_services",
-      "description": "Get a traced service's request rate, error rate, or latency, counted at its entry spans, or list paginated APM services with trace activity in a time window; check signoz_list_metrics for metrics-only services"
+      "description": "Get a traced service's request rate, error rate, or latency, counted at its entry spans, or list paginated APM services with trace entry/root spans in a time window; check signoz_list_metrics + signoz_query_metrics or signoz_aggregate_logs for non-traced services"
     },
     {
       "name": "signoz_get_service_top_operations",

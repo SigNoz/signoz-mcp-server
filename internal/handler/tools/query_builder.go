@@ -25,7 +25,7 @@ func (h *Handler) RegisterQueryBuilderV5Handlers(s *mcp.Server) {
 				"Use signoz_query_metrics for metrics and formulas, signoz_search_logs/signoz_search_traces for rows, and signoz_aggregate_logs/signoz_aggregate_traces for grouped/top-N stats. Discover fields with signoz_get_field_keys. "+
 				"A trace count, rate, or latency for one service covers every matching span unless the filter has "+querybuilder.EntrySpanFilter+" (add kind_string = 'Server' for incoming server requests). "+
 				"Scalar metric queries reduce one value per step: reduceTo avg of a percentile is not the window's percentile, and reduceTo sum of a rate is not a count. "+
-				"Leave limit unset on formula input queries; SigNoz applies it before the formula runs. "+
+				"Leave limit unset on formula input queries; SigNoz applies it before the formula runs and drops other series. "+
 				"signoz://query-builder/examples has full requests; signoz://traces/query-builder-guide, signoz://logs/query-builder-guide, signoz://ai/query-builder-guide, signoz://metrics-aggregation-guide, and signoz://promql/instructions have the grammar.",
 		),
 		mcp.WithInputSchema[types.ExecuteBuilderQueryInput](),
@@ -125,9 +125,6 @@ func (h *Handler) handleExecuteBuilderQuery(ctx context.Context, req mcp.CallToo
 	if start, isNumber := queryObj["start"].(float64); queryObj["start"] == nil || isNumber && start == 0 {
 		return validationError("query.start", `is required: set start and end to Unix milliseconds, for example "start": 1697385600000`), nil
 	}
-	if errResult := validateBuilderTraceScopeFields(queryObj); errResult != nil {
-		return errResult, nil
-	}
 
 	if _, misplaced := queryObj["searchContext"]; misplaced {
 		delete(queryObj, "searchContext")
@@ -184,50 +181,4 @@ func queryBoundsDecisionsNote(applied []querybuilder.AppliedBounds, requestType 
 		b.WriteString("  NOTE: time_series limits select top groups using the ordering across the entire time range; a short-lived spike can fall outside the selected groups.\n")
 	}
 	return strings.TrimRight(b.String(), "\n")
-}
-
-// validateBuilderTraceScopeFields rejects isRoot and isEntryPoint in trace
-// spec.groupBy and spec.selectFields before SigNoz fails with an upstream 500.
-func validateBuilderTraceScopeFields(queryObj map[string]any) *mcp.CallToolResult {
-	composite, _ := queryObj["compositeQuery"].(map[string]any)
-	queries, _ := composite["queries"].([]any)
-	for i, raw := range queries {
-		envelope, _ := raw.(map[string]any)
-		queryType, _ := envelope["type"].(string)
-		if queryType != querybuilder.QueryTypeBuilder && queryType != querybuilder.QueryTypeBuilderAI {
-			continue
-		}
-		spec, _ := envelope["spec"].(map[string]any)
-		isTraceSignal := queryType == querybuilder.QueryTypeBuilderAI
-		if signal, _ := spec["signal"].(string); signal != "" {
-			isTraceSignal = strings.EqualFold(signal, "traces")
-		}
-		if !isTraceSignal {
-			continue
-		}
-		for _, check := range []struct {
-			key      string
-			grouping bool
-		}{
-			{"groupBy", true},
-			{"selectFields", false},
-		} {
-			items, _ := spec[check.key].([]any)
-			for _, item := range items {
-				var name, fieldContext string
-				switch v := item.(type) {
-				case map[string]any:
-					name, _ = v["name"].(string)
-					fieldContext, _ = v["fieldContext"].(string)
-				case string:
-					name = v
-				}
-				if isTraceScopeSelector(name, fieldContext) {
-					path := fmt.Sprintf("query.compositeQuery.queries[%d].spec.%s", i, check.key)
-					return errorWithCode(CodeValidationFailed, traceScopeFieldError(path, name, check.grouping).Error())
-				}
-			}
-		}
-	}
-	return nil
 }

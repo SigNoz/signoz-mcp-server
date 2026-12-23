@@ -25,7 +25,7 @@ func (h *Handler) RegisterServiceHandlers(s *mcp.Server) {
 	listTool := mcp.NewTool("signoz_list_services", "List services",
 		withReadOnlyToolAnnotations(),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
-		mcp.WithDescription("Use this when the user wants a traced service's request rate, error rate, or latency, or the services with trace activity in a time window. It counts each service's requests at its entry spans, so numCalls is the request count and callRate is requests per second: numCalls divided by the whole requested window. It returns traced-service records sorted by name and paginated; absence means no trace activity in that window, not that a service sends no metrics or logs. p99 and avgDuration are latencies in nanoseconds, and errorRate and fourXXRate are percentages (0.5 means 0.5%). Check metrics-only services with signoz_list_metrics and log values with signoz_get_field_values (signal=\"logs\", name=\"service.name\") before concluding a service or workspace has no traffic; for one service's operations use signoz_get_service_top_operations. Follow pagination.nextOffset until hasMore=false before concluding a traced service is absent."),
+		mcp.WithDescription("Use this when the user wants a traced service's request rate, error rate, or latency, or the services with trace entry/root spans in a time window. It counts requests at each service's entry spans, so numCalls is the request count and callRate is requests per second (numCalls divided by the whole window). Records are sorted by name and paginated; p99 and avgDuration are nanoseconds, and errorRate and fourXXRate are percentages (0.5 means 0.5%). Absence means no matching traced service entries in that window, not that a service sends no metrics or logs: to check metrics-only or log-only traffic over the same window, call signoz_list_metrics and group a request metric by service.name with signoz_query_metrics, or group logs by service.name with signoz_aggregate_logs. Follow pagination.nextOffset until hasMore=false before concluding a traced service is absent; use signoz_get_service_top_operations for one service's operations."),
 		mcp.WithString("timeRange", mcp.DefaultString("6h"), mcp.Description(timeRangeParamDescription("Defaults to last 6 hours if not provided."))),
 		mcp.WithString("start", intOrStringType(), mcp.Description(startParamDescription)),
 		mcp.WithString("end", intOrStringType(), mcp.Description(endParamDescription)),
@@ -73,7 +73,7 @@ const (
 	serviceMapEmptyGraphNote = "note: the graph has no edges for this time range and filters. Edges come from per-minute rollups of traced calls; widen the time range or drop environment, cluster, and namespace before concluding there are no dependencies."
 	// The requested name is not echoed back, so a long argument cannot grow the result.
 	serviceMapNoSuchServiceNote = "note: no edge in this window has the requested service as parent or child. Service names are exact and case-sensitive; check the name with signoz_get_field_values with signal=\"traces\", fieldContext=\"resource\", and name=\"service.name\", or widen the time range."
-	listServicesEmptyNote       = "note: no traced services were active in this window. signoz_list_services covers traces only; check metrics-only services with signoz_list_metrics and log services with signoz_get_field_values (signal=\"logs\", name=\"service.name\") before concluding the workspace has no traffic."
+	listServicesEmptyNote       = "note: no traced service entries were active in this window. signoz_list_services covers trace entry/root spans only; to check metrics-only or log-only traffic over the same window, list request metrics with signoz_list_metrics and group a candidate metric by service.name with signoz_query_metrics, or aggregate logs by service.name with signoz_aggregate_logs."
 )
 
 // SigNoz builds the dependency graph from a rollup that keeps only these
@@ -318,7 +318,7 @@ func (h *Handler) handleListServices(ctx context.Context, req mcp.CallToolReques
 	}
 
 	var notes []string
-	if total == 0 && offset == 0 {
+	if total == 0 {
 		notes = append(notes, listServicesEmptyNote)
 	}
 	return listResult(ctx, h.logger, resultJSON, limitClamped, notes...), nil

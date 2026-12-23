@@ -38,7 +38,7 @@ Examples:
   isEntryPoint = true   — spans where a request enters a service, other than the trace root
 
 Both fields accept only "= true" in filters. Keep them out of groupBy and selectFields;
-the server rejects them there.
+SigNoz rejects them there.
 To compare roots with non-root service entries for checkout, run the same aggregation over
 the same time range with each filter separately.
   service.name = 'checkout' AND isRoot = true

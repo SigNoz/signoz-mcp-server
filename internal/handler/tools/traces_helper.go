@@ -114,11 +114,6 @@ func parseAggregateTracesArgs(args map[string]any) (*AggregateRequest, error) {
 	if err != nil {
 		return nil, err
 	}
-	for _, field := range request.GroupBy {
-		if isTraceScopeSelector(field.Name, querybuilder.FieldContextOf(field)) {
-			return nil, traceScopeFieldError("groupBy", field.Name, true)
-		}
-	}
 	request.QueryType, _ = args["queryType"].(string)
 	return request, nil
 }
@@ -190,9 +185,6 @@ func parseTraceSelectFields(raw any) ([]querybuilder.FieldKey, error) {
 			continue
 		}
 		context := querybuilder.FieldContextOf(field)
-		if isTraceScopeSelector(field.Name, context) {
-			return nil, traceScopeFieldError("selectFields", name, false)
-		}
 		if held, ok := seen[field.Name]; ok {
 			if err := selectFieldCollision(name, field.Name, held, context); err != nil {
 				return nil, err
@@ -230,36 +222,4 @@ func traceSelectField(name string) (querybuilder.FieldKey, bool) {
 		}
 	}
 	return aggregateGroupByField("traces", name), true
-}
-
-// isTraceScopeSelector reports whether a trace field targets SigNoz's
-// filter-only span search-scope selectors (isRoot, isEntryPoint), which are
-// not columns and fail in groupBy or selectFields. Explicit resource or
-// attribute contexts refer to workspace attributes and stay allowed.
-func isTraceScopeSelector(name, fieldContext string) bool {
-	if ctx := strings.ToLower(strings.TrimSpace(fieldContext)); ctx != "" && ctx != "span" && ctx != "spanfield" {
-		return false
-	}
-	bare := strings.TrimSpace(name)
-	lower := strings.ToLower(bare)
-	switch {
-	case strings.HasPrefix(lower, "span."):
-		bare = bare[len("span."):]
-	case strings.HasPrefix(lower, "spanfield."):
-		bare = bare[len("spanfield."):]
-	case strings.Contains(bare, "."):
-		return false
-	}
-	return strings.EqualFold(bare, "isRoot") || strings.EqualFold(bare, "isEntryPoint")
-}
-
-func traceScopeFieldError(param, name string, grouping bool) error {
-	if grouping {
-		return fmt.Errorf(
-			`%s %q cannot include %q because isRoot and isEntryPoint are filter-only trace scope selectors, not columns. Remove %q from %s; compare roots and non-root service entries in separate queries over the same time range with filters "isRoot = true" and "isEntryPoint = true", or use "parent_span_id != ''" for all non-root spans`,
-			validationErrorPrefix, param, name, name, param)
-	}
-	return fmt.Errorf(
-		`%s %q cannot include %q because isRoot and isEntryPoint are filter-only trace scope selectors, not columns. Remove %q from %s and filter on "isRoot = true" or "isEntryPoint = true" instead`,
-		validationErrorPrefix, param, name, name, param)
 }

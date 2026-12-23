@@ -38,10 +38,14 @@ func TestListServicesEmptyResultNotesMetricsAndLogs(t *testing.T) {
 
 	pagedEmpty := callRegisteredTool(t, server, "signoz_list_services", `{"timeRange":"1h","offset":50}`)
 	require.False(t, pagedEmpty.IsError)
-	require.NotContains(t, structuredNotes(t, pagedEmpty), listServicesEmptyNote)
+	require.Contains(t, structuredNotes(t, pagedEmpty), listServicesEmptyNote)
 
 	body = `{"status":"success","data":[{"serviceName":"checkout","numCalls":10,"callRate":0.1}]}`
 	nonEmpty := callRegisteredTool(t, server, "signoz_list_services", `{"timeRange":"1h"}`)
 	require.False(t, nonEmpty.IsError)
 	require.NotContains(t, structuredNotes(t, nonEmpty), listServicesEmptyNote)
+
+	pastLastPage := callRegisteredTool(t, server, "signoz_list_services", `{"timeRange":"1h","offset":50}`)
+	require.False(t, pastLastPage.IsError)
+	require.NotContains(t, structuredNotes(t, pastLastPage), listServicesEmptyNote)
 }

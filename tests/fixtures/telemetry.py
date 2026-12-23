@@ -103,6 +103,7 @@ def seed_traces(
     *,
     span_name: str = "e2e-operation",
     count: int = 1,
+    root_kind: Literal["server", "internal"] = "server",
     child_kind: Literal["internal", "client"] | None = None,
 ) -> list[str]:
     """Push spans to the cast SigNoz via OTLP/HTTP; return the trace ids (hex).
@@ -113,6 +114,7 @@ def seed_traces(
     now = time.time_ns()
     trace_ids: list[str] = []
     spans = []
+    root_span_kind = {"internal": 1, "server": 2}[root_kind]
     for i in range(count):
         trace_id = uuid.uuid4().hex
         span_id = uuid.uuid4().hex[:16]
@@ -123,7 +125,7 @@ def seed_traces(
                 "traceId": trace_id,
                 "spanId": span_id,
                 "name": span_name,
-                "kind": 2,  # SPAN_KIND_SERVER
+                "kind": root_span_kind,
                 "startTimeUnixNano": str(start),
                 "endTimeUnixNano": str(start + 250_000_000),
                 "attributes": [{"key": "e2e.marker", "value": {"stringValue": service_name}}],
