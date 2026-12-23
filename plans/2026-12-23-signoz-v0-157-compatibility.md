@@ -139,7 +139,8 @@ conditions, and the mixing rule it states still holds.
   returned `VALIDATION_FAILED`. All 21 tests in `test_ai_traces.py` passed.
   Every `make ci` target passed with `GOTOOLCHAIN=go1.26.12` except
   `check-apps-browser`, which did not run because the machine has no Chrome.
-  No EVL-1 run covers these two guide rules.
+  [EVL-1 for the AI aggregation rules](#evl-1-for-the-ai-aggregation-rules)
+  covers these two guide rules.
 
 ### EVL-1
 
@@ -173,6 +174,66 @@ Both builds made one aggregate call per run and read the guide once on each
 negative prompt. Two base answers incorrectly ruled out `__result` for
 standalone queries in general. All three updated answers explained the
 single-aggregation condition. No runs were excluded.
+
+### EVL-1 for the AI aggregation rules
+
+Codex CLI 0.178.0 used GPT-6.3 Astra at low effort. Each run was a fresh
+read-only stdio session whose Codex home held only this server, with no
+skills, rules, memories or user config. Every prompt ran three times per
+build, alternating between `a86d627` and `88b83a6`, which differ in the AI
+guide by the two rules. Both builds read one local SigNoz v0.157.0 with a
+service that has two AI traces: 12 tool calls over 2 LLM calls, and 2 over 1.
+
+The first five prompts and the pass rule were written before any run. A run
+passes when the answer states the expected value and SigNoz rejected no
+aggregate or builder query in the session.
+
+- Direct, arithmetic. With queryType builder_ai_query, get the overall ratio
+  of trace.tool_call_count to trace.llm_call_count for service evl-agent over
+  the past 6 hours: all tool calls over all LLM calls. Compute it in one
+  signoz_aggregate_traces call and report the number.
+- Indirect, arithmetic. My agent service evl-agent in SigNoz feels
+  tool-heavy. Over the past 6 hours, how many tool calls did it make per LLM
+  call overall?
+- Direct, condition. Use signoz_aggregate_traces with queryType
+  builder_ai_query and a countIf aggregation to count the tool-call spans of
+  service evl-agent over the past 6 hours, meaning spans that carry
+  gen_ai.tool.name. Report the count.
+- Indirect, condition. In SigNoz, how many of the AI agent runs of service
+  evl-agent over the past 6 hours made more than 10 tool calls?
+- Negative. In SigNoz, for service evl-agent over the past 6 hours, what is
+  the average number of tool calls per AI trace?
+- Recovery. In SigNoz, for service evl-agent over the past 6 hours, take each
+  AI trace's ratio of tool calls to LLM calls and give me the average of those
+  per-trace ratios.
+
+| Prompt | Expected answer | Base | Change |
+| --- | --- | --- | --- |
+| Direct, arithmetic | 4.667 | 3/3 | 3/3 |
+| Indirect, arithmetic | 4.67 | 3/3 | 3/3 |
+| Direct, condition | 14, from `countIf` on `gen_ai.tool.name` | 3/3 | 3/3 |
+| Indirect, condition | 1 | 3/3 | 3/3 |
+| Negative | 7, with no division of two aggregations | 3/3 | 3/3 |
+| Recovery | 4 | 2/3 | 3/3 |
+
+No prompt passed less often on the change. The first five prompts passed on
+both builds, so they show no gain. On the two arithmetic prompts and the
+direct condition prompt, no session on either build read the guide. The model
+wrote `sum(...) / sum(...)` and `countIf(gen_ai.tool.name EXISTS)` unaided.
+
+The recovery prompt was added after that first round, because no session had
+written arithmetic inside an aggregation. Its text and pass rule were written
+before it ran. One base run read the old guide, sent
+`avg(trace.tool_call_count / trace.llm_call_count)`, got the 400 and answered
+4 from a second query. The five other runs read the trace rows and divided
+there. One run of three cannot separate the change from run-to-run variation.
+
+One negative run on the change first averaged a key that does not exist, got
+a key-not-found warning and needed three queries. It used neither new rule.
+
+This covers one client, one model and 36 scored sessions. One unscored
+session checked the data before the runs. No runs were excluded. The event
+log does not show whether the client loaded tools up front or on demand.
 
 ## Outcome
 
