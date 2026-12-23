@@ -9,6 +9,8 @@ calls (seeded telemetry keeps arriving), which must never go backwards.
 
 import json
 
+import pytest
+
 from fixtures.mcpclient import MCPClient, assert_tool_ok
 from fixtures.results import first_text_block
 from fixtures.signoz import SigNoz
@@ -28,6 +30,7 @@ def _volatile(key: str) -> bool:
     return key.startswith(VOLATILE_PREFIXES) or key in VOLATILE_KEYS
 
 
+@pytest.mark.serial  # Compares two live snapshots of workspace-wide counts.
 def test_org_overview(mcp_client: MCPClient, signoz: SigNoz) -> None:
     upstream_resp = signoz.api("GET", "/api/v1/stats")
     assert upstream_resp.status_code == 200, f"/api/v1/stats: {upstream_resp.status_code} {upstream_resp.text[:200]}"

@@ -10,6 +10,11 @@ on:
       - edited
       - synchronize
       - reopened
+  merge_group:
+    branches:
+      - main
+    types:
+      - checks_requested
 
 permissions: {}
 
@@ -18,6 +23,8 @@ jobs:
   # group CHANGELOG.md entries by its type and list `!` titles under breaking changes.
   pr-title:
     name: pr-title
+    # A merge group has no title of its own. The skipped job still satisfies a required check there.
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - name: Check conventional commit title

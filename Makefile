@@ -143,18 +143,31 @@ skills-update:
 ##@ E2E
 
 E2E_FLAGS ?=
+# Most e2e tests sleep until seeded telemetry is queryable, so this can exceed the CPU count.
+E2E_WORKERS ?= 8
+E2E_IMAGE_BUILD = docker build --quiet --file Dockerfile.e2e --tag signoz-mcp-server:e2e .
 
 test-e2e: ## Runs the e2e suite against a freshly cast SigNoz, tearing it down afterwards.
 	@echo "🧪 Running e2e suite..."
 	@cd tests && uv sync && uv run pytest --basetemp=./tmp/ e2e/tests $(E2E_FLAGS)
 
-test-e2e-reuse: ## Runs the e2e suite reusing the cached SigNoz environment.
+# Tests marked serial run alone afterwards. Both passes always run, and either one can fail the target.
+# pytest exits 5 when E2E_FLAGS leaves a pass without tests, which fails only if both passes are empty.
+test-e2e-reuse: export E2E_SKIP_IMAGE_BUILD := 1
+test-e2e-reuse: ## Runs the e2e suite in parallel, reusing the cached SigNoz environment.
 	@echo "🧪 Running e2e suite (--reuse)..."
-	@cd tests && uv sync && uv run pytest --basetemp=./tmp/ --reuse e2e/tests $(E2E_FLAGS)
+	@$(E2E_IMAGE_BUILD)
+	@cd tests && uv sync && { \
+		uv run pytest --basetemp=./tmp/ --reuse -n $(E2E_WORKERS) -m "not serial" --durations=10 e2e/tests $(E2E_FLAGS); parallel=$$?; \
+		uv run pytest --basetemp=./tmp/ --reuse -m serial e2e/tests $(E2E_FLAGS); serial=$$?; \
+		case $$parallel in 5) exit $$serial;; 0) [ $$serial -eq 5 ] || exit $$serial;; *) exit $$parallel;; esac; }
 
 setup-e2e-env: ## Brings the e2e environment up and keeps it for --reuse runs.
 	@echo "🚀 Setting up the e2e environment..."
-	@cd tests && uv sync && uv run pytest --basetemp=./tmp/ --reuse e2e/bootstrap/setup.py::test_setup $(E2E_FLAGS)
+	@# Build the server image while SigNoz starts; the fixture's own build then reuses it and reports any failure.
+	@$(E2E_IMAGE_BUILD) >/dev/null 2>&1 & \
+	(cd tests && uv sync && uv run pytest --basetemp=./tmp/ --reuse e2e/bootstrap/setup.py::test_setup $(E2E_FLAGS)); \
+	status=$$?; wait; exit $$status
 
 cleanup-test-e2e: ## Tears down the cached e2e environment.
 	@echo "🧹 Tearing down the e2e environment..."

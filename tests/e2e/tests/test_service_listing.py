@@ -30,6 +30,7 @@ def list_services(mcp_client: MCPClient, limit: int, offset: int = 0) -> dict:
     )
 
 
+@pytest.mark.serial  # Pages through every service, so no test may add one meanwhile.
 def test_services_sorted_by_name_and_paged_without_gaps(mcp_client: MCPClient, test_id: str, telemetry: None) -> None:
     at_sign = f"mcp-e2e-{test_id}-b@stg"
     plain = f"mcp-e2e-{test_id}-a"

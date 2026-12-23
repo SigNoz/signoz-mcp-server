@@ -249,7 +249,7 @@ def test_threshold_unit_converts_only_with_a_query_unit(mcp_client: MCPClient, t
         wait_for(lambda: state(unconverted) == "firing", "2 ns above an unconverted target of 1", timeout=300)
 
 
-def test_rule_on_a_missing_metric_saves(mcp_client: MCPClient, test_id: str) -> None:
+def test_rule_on_a_missing_metric_saves(mcp_client: MCPClient, test_id: str, telemetry: None) -> None:
     """Pins why the alert tools say to dry-run the query: SigNoz saves a rule whose query has no data."""
     rule = threshold_rule(f"mcp-e2e-{test_id}-missing")
     aggregation = rule["condition"]["compositeQuery"]["queries"][0]["spec"]["aggregations"][0]

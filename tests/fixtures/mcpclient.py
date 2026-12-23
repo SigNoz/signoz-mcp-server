@@ -1,7 +1,11 @@
 import asyncio
+import fcntl
+import re
+import tempfile
 import threading
-from collections.abc import Coroutine
-from contextlib import AsyncExitStack
+from collections.abc import Coroutine, Iterator
+from contextlib import AsyncExitStack, contextmanager, nullcontext
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -14,6 +18,20 @@ from fixtures.mcpserver import MCPServer
 logger = setup_logger(__name__)
 
 CALL_TIMEOUT = 90.0
+
+ALERTING_WRITE = re.compile(r"signoz_(create|update|delete)_(alert|notification_channel|notification_policy)")
+
+
+@contextmanager
+def _alerting_write_lock() -> Iterator[None]:
+    """Let one parallel worker at a time change alerting.
+
+    SigNoz reads and rewrites one Alertmanager config on each of these changes without a lock, so
+    overlapping calls succeed yet drop each other's channels.
+    """
+    with (Path(tempfile.gettempdir()) / "signoz-mcp-e2e-alerting.lock").open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
 
 
 class MCPClient:
@@ -74,7 +92,8 @@ class MCPClient:
         if self._session is None:
             self.initialize()
         logger.info("mcp -> tools/call %s", name)
-        result = self._run(self._session.call_tool(name, arguments or {}))
+        with _alerting_write_lock() if ALERTING_WRITE.fullmatch(name) else nullcontext():
+            result = self._run(self._session.call_tool(name, arguments or {}))
         return self._dump(result)
 
     def read_resource(self, uri: str) -> str:
