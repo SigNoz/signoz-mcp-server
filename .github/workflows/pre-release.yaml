@@ -58,6 +58,12 @@ jobs:
             | head -1 || true)
           echo "prev_tag=${PREV_TAG:-}" >> "$GITHUB_OUTPUT"
 
+      - name: pin the latest stable SigNoz release for e2e
+        id: signoz
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: make e2e-update
+
       - name: update manifest.json
         run: |
           set -euo pipefail
@@ -122,29 +128,29 @@ jobs:
             MSG=$(echo "$line" | sed 's/^[a-f0-9]* //' | sed -E 's/( *\(#[0-9]+\))+$//')
 
             # A "!" after the type or scope (feat!:, fix(api)!:) marks a breaking change.
-            if echo "$MSG" | grep -qiP '^[a-z]+(\([^)]+\))?!:'; then
+            if grep -qiP '^[a-z]+(\([^)]+\))?!:' <<< "$MSG"; then
               CLEAN=$(echo "$MSG" | sed -E 's/^[a-zA-Z]+(\([^)]+\))?!: //')
               SECTIONS["breaking"]+="- ${CLEAN}${PR_LINK}\n"
               continue
             fi
 
             # Categorize by conventional commit prefix
-            if echo "$MSG" | grep -qiP '^feat(\(.+\))?:'; then
+            if grep -qiP '^feat(\(.+\))?:' <<< "$MSG"; then
               CLEAN=$(echo "$MSG" | sed -E 's/^feat(\([^)]+\))?: //i')
               SECTIONS["feat"]+="- ${CLEAN}${PR_LINK}\n"
-            elif echo "$MSG" | grep -qiP '^fix(\(.+\))?:'; then
+            elif grep -qiP '^fix(\(.+\))?:' <<< "$MSG"; then
               CLEAN=$(echo "$MSG" | sed -E 's/^fix(\([^)]+\))?: //i')
               SECTIONS["fix"]+="- ${CLEAN}${PR_LINK}\n"
-            elif echo "$MSG" | grep -qiP '^refactor(\(.+\))?:'; then
+            elif grep -qiP '^refactor(\(.+\))?:' <<< "$MSG"; then
               CLEAN=$(echo "$MSG" | sed -E 's/^refactor(\([^)]+\))?: //i')
               SECTIONS["refactor"]+="- ${CLEAN}${PR_LINK}\n"
-            elif echo "$MSG" | grep -qiP '^docs(\(.+\))?:'; then
+            elif grep -qiP '^docs(\(.+\))?:' <<< "$MSG"; then
               CLEAN=$(echo "$MSG" | sed -E 's/^docs(\([^)]+\))?: //i')
               SECTIONS["docs"]+="- ${CLEAN}${PR_LINK}\n"
-            elif echo "$MSG" | grep -qiP '^ci(\(.+\))?:'; then
+            elif grep -qiP '^ci(\(.+\))?:' <<< "$MSG"; then
               CLEAN=$(echo "$MSG" | sed -E 's/^ci(\([^)]+\))?: //i')
               SECTIONS["ci"]+="- ${CLEAN}${PR_LINK}\n"
-            elif echo "$MSG" | grep -qiP '^(chore|test|build)(\(.+\))?:'; then
+            elif grep -qiP '^(chore|test|build)(\(.+\))?:' <<< "$MSG"; then
               CLEAN=$(echo "$MSG" | sed -E 's/^(chore|test|build)(\([^)]+\))?: //i')
               SECTIONS["other"]+="- ${CLEAN}${PR_LINK}\n"
             else
@@ -248,8 +254,11 @@ jobs:
             - `manifest.json` version → `${{ steps.version.outputs.version }}`
             - `server.json` version → `${{ steps.version.outputs.version }}`
             - `CHANGELOG.md` — adds `[${{ steps.version.outputs.version }}]` entry generated from commit history
+            - E2E target [SigNoz ${{ steps.signoz.outputs.version }}](https://github.com/SigNoz/signoz/releases/tag/${{ steps.signoz.outputs.version }}) pinned to `signoz/signoz@${{ steps.signoz.outputs.digest }}` in `tests/casting.yaml`
             - Embedded docs corpus and manifest when the refreshed snapshot passes verification
             - Portable MCP skills from [SigNoz/agent-skills](https://github.com/SigNoz/agent-skills/commit/${{ steps.skills.outputs.sha }}) pinned in `.versions/agent-skills`
+
+            Review the diff and select **Approve workflows to run** in the merge box when prompted. Wait for `e2e` to pass on the latest commit.
 
             Merge this PR **before** creating the GitHub release so the tag lands on the bumped commit and artifacts carry the correct version.
           labels: automated

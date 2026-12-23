@@ -7,7 +7,7 @@ both request types against the backend, and the top-operations tag filter.
 import json
 
 from fixtures.mcpclient import MCPClient, assert_tool_ok
-from fixtures.results import first_block_json, first_text_block, result_code
+from fixtures.results import first_block_json, first_text_block, result_code, scalar_rows
 from fixtures.telemetry import seed_traces, wait_for
 
 # Aggregation expressions the tool descriptions use as examples; each must run
@@ -111,10 +111,12 @@ def test_promql_matcher_error_names_regexp(mcp_client: MCPClient) -> None:
     assert "Query Builder filters use REGEXP and NOT REGEXP instead" in body
 
 
-def test_order_keys_the_guides_teach(mcp_client: MCPClient, test_id: str) -> None:
-    """An aggregation written as in aggregations, a groupBy key, and an aggregation index all order results."""
+def test_order_keys_the_guides_teach(mcp_client: MCPClient, test_id: str, telemetry: None) -> None:
+    """The 250 ms root and 100 ms child sort in opposite orders by name and duration."""
     service = f"mcp-e2e-{test_id}"
-    seed_traces(service, count=2)
+    root = "e2e-operation"
+    child = f"{root}-child"
+    seed_traces(service, span_name=root, child_kind="internal")
 
     def ordered(order_by: str) -> dict:
         return mcp_client.call_tool(
@@ -129,11 +131,19 @@ def test_order_keys_the_guides_teach(mcp_client: MCPClient, test_id: str) -> Non
             },
         )
 
-    wait_for(lambda: "e2e-operation" in first_text_block(ordered("p99(duration_nano) desc")), f"{service} aggregated")
-    for order_by in ("p99(duration_nano) desc", "name asc", "0 desc"):
-        body = first_text_block(assert_tool_ok(ordered(order_by)))
-        assert "e2e-operation" in body, f"orderBy {order_by!r} returned no groups: {body[:300]}"
-    # A query name is not an order key; SigNoz's error lists the keys that are, so it states its fix.
+    def operations(order_by: str) -> list[str]:
+        return [row["name"] for row in scalar_rows(assert_tool_ok(ordered(order_by)))]
+
+    wait_for(lambda: len(operations("p99(duration_nano) desc")) == 2, f"both operations for {service} aggregated")
+    assert operations("p99(duration_nano) desc") == [root, child]
+    assert operations("name desc") == [child, root]
+    assert operations("0 asc") == [child, root]
+    assert operations("__result asc") == [child, root]
+    assert operations("__result_0 asc") == [child, root]
+
     wrong = ordered("A desc")
     assert wrong.get("isError", False), first_text_block(wrong)[:300]
-    assert "Valid keys are: 0, name, p99(duration_nano)" in first_text_block(wrong), first_text_block(wrong)[:400]
+    assert result_code(wrong) == "VALIDATION_FAILED"
+    # The error should suggest the query's own keys even if SigNoz adds more alternatives.
+    _, _, keys = first_text_block(wrong).partition("Valid keys are: ")
+    assert "p99(duration_nano)" in keys and "name" in keys, first_text_block(wrong)[:500]
