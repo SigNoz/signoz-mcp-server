@@ -104,6 +104,6 @@ variables: `--reuse`, `--teardown`, `--foundry-binary-path`, `--license-key`.
 
 ## CI
 
-`.github/workflows/e2e.yaml` runs this suite on every non-fork pull request
-(fork PRs run only after a maintainer applies `safe-to-test`) and on
-`workflow_dispatch`, calling the same `make test-e2e` entrypoint.
+`.github/workflows/e2e.yaml` runs this suite on every pull request, in the merge queue, and on
+`workflow_dispatch`, through `make setup-e2e-env` and `make test-e2e-reuse`. Fork and Dependabot
+pull requests run it too, with a read-only token and no secrets.
