@@ -20,7 +20,7 @@
           "description": "Read this before AI observability queries: LLM cost, tokens, models, or tool calls, per call or per trace. It covers queryType builder_ai_query on signoz_search_traces and signoz_aggregate_traces, the trace-level fields and where they work, how cost and token totals are computed (including cache tokens), examples for both tools, and saving a builder_ai_query as an alert. Full requests are in signoz://query-builder/examples.",
           "mimeType": "text/markdown",
           "name": "AI Query Builder Guide",
-          "size": 9258,
+          "size": 9638,
           "uri": "signoz://ai/query-builder-guide"
         },
         {
@@ -125,7 +125,7 @@
           "description": "Read this before writing Query Builder v5 JSON for logs or filtering on unfamiliar log fields. It explains filter syntax, field discovery, body, JSON-path, and cross-field search(), row and aggregate queries, stable pagination, limits, ordering, timestamps, and examples for rows, single values, and time series. It also lists the SigNoz audit event fields and values for source=\"audit\".",
           "mimeType": "text/markdown",
           "name": "Logs Query Builder Guide",
-          "size": 19817,
+          "size": 19884,
           "uri": "signoz://logs/query-builder-guide"
         },
         {
@@ -238,7 +238,7 @@
           "description": "Read this before writing Query Builder v5 JSON for traces or filtering on unfamiliar trace fields. It explains filter syntax, field discovery, built-in span fields, row and aggregate queries, limits, ordering, timestamps, and examples for rows, single values, and time series.",
           "mimeType": "text/markdown",
           "name": "Traces Query Builder Guide",
-          "size": 12213,
+          "size": 12280,
           "uri": "signoz://traces/query-builder-guide"
         }
       ],

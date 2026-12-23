@@ -48,7 +48,7 @@ test:
 ##@ CI
 
 # Everything the PR gate runs except the live e2e suite. Needs Node, uv, goimports, and Chrome.
-ci: check-fmt lint check-deps check-build test-race check-guardrails check-protocol check-conformance check-apps check-apps-browser check-e2e-style check-repo-docs
+ci: check-fmt lint check-deps check-build test-race check-guardrails check-protocol check-conformance check-apps check-apps-browser check-e2e-style check-e2e-update check-repo-docs
 	@echo "✅ All PR-gate checks passed."
 
 # Read-only: lists files that fmt or goimports would rewrite.
@@ -147,6 +147,13 @@ E2E_FLAGS ?=
 E2E_WORKERS ?= 8
 E2E_IMAGE_BUILD = docker build --quiet --file Dockerfile.e2e --tag signoz-mcp-server:e2e .
 
+.PHONY: e2e-update check-e2e-update
+e2e-update: ## Pin the latest stable SigNoz backend for the e2e suite.
+	@python3 tests/signoz_release.py
+
+check-e2e-update: ## Exercise pre-release pinning without a registry or test stack.
+	@cd tests && uv run pytest --noconftest -q test_signoz_release.py
+
 test-e2e: ## Runs the e2e suite against a freshly cast SigNoz, tearing it down afterwards.
 	@echo "🧪 Running e2e suite..."
 	@cd tests && uv sync && uv run pytest --basetemp=./tmp/ e2e/tests $(E2E_FLAGS)
@@ -193,11 +200,10 @@ apps: apps-install
 
 ##@ Generated SigNoz API client
 
-# Bump SIGNOZ_SPEC_REF with each SigNoz release, then run `make gen` and commit the result.
-# Pin the merge of SigNoz/signoz#14045 for its query and alert examples.
-# The runtime compatibility target stays on the release in tests/casting.yaml.
+# To refresh the generated client, pin the release commit and run `make gen`.
+# Pre-release refreshes the e2e backend separately with `make e2e-update`.
 SKAFF_VERSION ?= v0.0.9
-SIGNOZ_SPEC_REF ?= a4f5c3bbdd00f60ee5f6b7f4d586956b593fd23b
+SIGNOZ_SPEC_REF ?= ad015a7246f14d888c83111fb81097e2b22359a4
 SIGNOZ_SPEC_URL := https://raw.githubusercontent.com/SigNoz/signoz/$(SIGNOZ_SPEC_REF)/docs/api/openapi.yml
 SKAFF := bin/skaff-$(SKAFF_VERSION)
 APICLIENT_DIR := internal/apiclient

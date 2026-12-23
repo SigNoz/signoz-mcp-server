@@ -93,6 +93,16 @@ def query_range_rows(body: str) -> list[dict]:
     return rows
 
 
+def scalar_rows(result: dict) -> list[dict]:
+    """Rows of a scalar query_range result, keyed by column name."""
+    payload = first_block_json(result)
+    rows = []
+    for table in payload["data"]["data"]["results"]:
+        names = [column["name"] for column in table.get("columns") or []]
+        rows.extend(dict(zip(names, values, strict=True)) for values in table.get("data") or [])
+    return rows
+
+
 def aggregate_columns_and_row_count(body: str) -> tuple[list[str], int]:
     """Column names and total row count of an aggregate query_range body."""
     payload = json.loads(body)

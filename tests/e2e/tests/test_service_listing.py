@@ -79,7 +79,7 @@ def top_operations(mcp_client: MCPClient, service: str, limit: str | None = None
 
 def test_top_operations_keep_the_slowest_within_limit(mcp_client: MCPClient, test_id: str, telemetry: None) -> None:
     service = f"mcp-e2e-{test_id}"
-    seed_traces(service, count=2, with_child=True)
+    seed_traces(service, count=2, child_kind="internal")
 
     # Top operations come from a table SigNoz fills after the spans are queryable.
     def both_operations() -> list[dict]:

@@ -27,8 +27,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      # A Foundry release carries the SigNoz version its castings render, so
-      # this pins what the suite installs.
+      # Pin the provisioner here. tests/casting.yaml pins the SigNoz images.
       FOUNDRY_VERSION: v0.2.17
     steps:
       - name: self-checkout
@@ -43,6 +42,8 @@ jobs:
           python-version: "3.13"
       - name: uv-install
         uses: astral-sh/setup-uv@v6
+      - name: test the pre-release backend update
+        run: make check-e2e-update
       - name: foundryctl-install
         run: |
           curl -fsSL https://signoz.io/foundry.sh | bash

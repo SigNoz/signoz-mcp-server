@@ -7,13 +7,13 @@ import pytest
 import requests
 
 from fixtures.logger import setup_logger
+from signoz_release import CASTING
 
 logger = setup_logger(__name__)
 
 ENDPOINT = "http://localhost:8080"
 
 TESTS_DIR = Path(__file__).resolve().parent.parent
-CASTING = TESTS_DIR / "casting.yaml"
 POURS = TESTS_DIR / "pours"
 # Foundry's container name for the ClickHouse schema migrator job.
 MIGRATOR = "signoz-telemetrystore-migrator"
