@@ -3,12 +3,10 @@ package oauth
 import (
 	"context"
 	"crypto/rand"
-	"embed"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"html/template"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -17,6 +15,7 @@ import (
 
 	"github.com/SigNoz/signoz-mcp-server/internal/client"
 	"github.com/SigNoz/signoz-mcp-server/internal/config"
+	"github.com/SigNoz/signoz-mcp-server/internal/connectui"
 	"github.com/SigNoz/signoz-mcp-server/pkg/analytics"
 	logpkg "github.com/SigNoz/signoz-mcp-server/pkg/log"
 	otelpkg "github.com/SigNoz/signoz-mcp-server/pkg/otel"
@@ -32,18 +31,12 @@ const csrfCookieName = "signoz_mcp_oauth_csrf"
 // (orgId) for the event. Nil disables OAuth analytics.
 type AnalyticsEmitter func(ctx context.Context, event, apiKey, signozURL string, props map[string]any)
 
-//go:embed static/authorize.html
-var authorizeTemplateFS embed.FS
-
-var authorizePageTemplate = template.Must(template.ParseFS(authorizeTemplateFS, "static/authorize.html"))
-
 type Handler struct {
-	logger            *slog.Logger
-	config            *config.Config
-	tokenSecret       []byte
-	authorizeTemplate *template.Template
-	emitEvent         AnalyticsEmitter
-	meters            *otelpkg.Meters
+	logger      *slog.Logger
+	config      *config.Config
+	tokenSecret []byte
+	emitEvent   AnalyticsEmitter
+	meters      *otelpkg.Meters
 }
 
 type registerClientRequest struct {
@@ -93,6 +86,18 @@ type authorizeTemplateData struct {
 	FailureReason string
 }
 
+// Show the destination without exposing callback parameters or user info.
+func (d authorizeTemplateData) ReturnTo() string {
+	u, err := url.Parse(d.RedirectURI)
+	if err != nil {
+		return ""
+	}
+	if u.Scheme == "https" || u.Scheme == "http" {
+		return u.Scheme + "://" + u.Host
+	}
+	return u.Scheme + ":"
+}
+
 type tokenResponse struct {
 	AccessToken  string `json:"access_token"`
 	TokenType    string `json:"token_type"`
@@ -102,12 +107,11 @@ type tokenResponse struct {
 
 func NewHandler(logger *slog.Logger, cfg *config.Config, emitEvent AnalyticsEmitter, meters *otelpkg.Meters) *Handler {
 	return &Handler{
-		logger:            logger,
-		config:            cfg,
-		tokenSecret:       []byte(cfg.OAuthTokenSecret),
-		authorizeTemplate: authorizePageTemplate,
-		emitEvent:         emitEvent,
-		meters:            meters,
+		logger:      logger,
+		config:      cfg,
+		tokenSecret: []byte(cfg.OAuthTokenSecret),
+		emitEvent:   emitEvent,
+		meters:      meters,
 	}
 }
 
@@ -413,9 +417,7 @@ func (h *Handler) renderAuthorizePage(w http.ResponseWriter, r *http.Request, st
 		h.recordOAuthFailure(ctx, r, status, data.ErrorCode, data.ErrorMessage, extraAttrs...)
 	}
 
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.WriteHeader(status)
-	if err := h.authorizeTemplate.Execute(w, data); err != nil {
+	if err := connectui.Authorize(w, status, data); err != nil {
 		h.logger.ErrorContext(ctx, "failed to render authorization page", logpkg.ErrAttr(err))
 	}
 }

@@ -43,8 +43,10 @@ Compatible clients can load [skills over MCP](#skills-over-mcp) as soon as you c
 ## Connect to SigNoz Cloud
 
 Open the [SigNoz Cloud setup page](https://mcp.us2.signoz.cloud/mcp) in a browser.
-It starts in US2. Choose your workspace region to get the URL and setup steps
-for your client. No server installation is required.
+It starts in US2. Choose your workspace region, then select ChatGPT, Codex CLI,
+Claude Code, Claude Desktop, VS Code or Grok Build. The guide gives you the MCP
+server URL, client-specific steps and a prompt to verify the connection.
+No server installation is required.
 
 You can also enter the regional URL directly in your client.
 
@@ -58,14 +60,10 @@ https://mcp.<region>.signoz.cloud/mcp
 
 ### One-Click Install Links
 
-GitHub does not reliably make custom-protocol links like `cursor://` and `vscode:` clickable in README rendering.
-
-Use the documentation page for one-click install buttons:
-
-- [Open one-click install links for VS Code](https://signoz.io/docs/ai/signoz-mcp-server/#install-in-one-click)
-- [Open one-click install links for Grok Build](https://signoz.io/docs/ai/signoz-mcp-server/#install-in-one-click-1)
-
-If you prefer, use the manual configuration examples below in this README.
+Open the [setup guide](https://mcp.us2.signoz.cloud/mcp), choose your region,
+then select **VS Code** or **Grok Build**. The install link opens your editor
+with the regional URL filled in. Review the configuration before you install it.
+If your browser blocks app links, follow the manual steps for your client below.
 
 ### Claude Code
 
@@ -195,10 +193,15 @@ grok mcp doctor
 
 ### SigNoz Cloud Authentication
 
-When you add the hosted MCP URL to your client, the client initiates an authentication flow. You will be prompted to enter:
+Your client opens the SigNoz authorization page. Check the requesting client
+and return destination. Continue only if you started the connection.
 
-1. Your SigNoz instance URL (for example, `your-instance.signoz.cloud`). Protocol-less URLs are accepted; paths, query parameters, and fragments are ignored.
-2. Your API key
+1. Enter your **workspace URL**, the address you use to open SigNoz in your
+   browser (for example, `your-instance.signoz.cloud`). The form accepts
+   addresses without a scheme and ignores paths, query parameters and fragments.
+   The regional MCP server URL belongs in your client.
+2. Enter a **service account API key** and choose **Authorize access**. The client
+   gets the permissions of that account. Keep the key out of chat.
 
 Create an API key in **Settings → Service Accounts** in SigNoz: create a service account, give it a role in its **Overview** tab (**signoz-viewer** for read-only access, or **signoz-editor** so agents can also create dashboards and alerts) and click **Save**, then open its **Keys** tab, and click **Add Key**. By default, only **Admin** users can create keys; an admin can [let viewers create their own read-only keys](https://signoz.io/docs/manage/administrator-guide/iam/user-guides/self-service-api-keys-for-viewers/).
 
