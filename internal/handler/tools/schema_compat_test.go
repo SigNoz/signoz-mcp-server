@@ -107,6 +107,22 @@ func TestValidationDiagnosisUsesOnlyAdvertisedTopLevelParameters(t *testing.T) {
 	}
 }
 
+// Compiled schemas are shared across handlers, so a tool whose schema changed must not be
+// validated against the one compiled earlier under the same name.
+func TestValidationFollowsTheSchemaTheServerRegistered(t *testing.T) {
+	call := func(limitType string) *mcp.CallToolResult {
+		server := newMCPTestServer()
+		tool := mcp.Tool{Name: "schema_probe", InputSchema: json.RawMessage(`{"type":"object","properties":{"limit":{"type":"` + limitType + `"}}}`)}
+		newTestHandler(nil).addTool(server, tool, func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			return mcp.NewToolResultText("ok"), nil
+		})
+		return callRegisteredTool(t, server, "schema_probe", `{"limit":"ten"}`)
+	}
+
+	require.NotContains(t, allTextBlocks(call("string")), inputValidationNoticePrefix)
+	require.Contains(t, allTextBlocks(call("integer")), `Input validation notice: parameter "limit" did not fully match its advertised schema.`)
+}
+
 func TestNormalizeRawSchemaReplacesSchemaTrueWithEmptyObject(t *testing.T) {
 	raw := json.RawMessage(`{
 		"type": "object",
