@@ -213,6 +213,100 @@ func TestUpstreamQueryError_NoMissingKeyIsPlainUpstreamError(t *testing.T) {
 	}
 }
 
+// SigNoz rejects isRoot and isEntryPoint with HTTP 400 using two messages:
+// "`<field>` can be filtered but not selected or grouped" (groupBy) and
+// "isRoot and isEntryPoint fields are not supported in selectFields" (selectFields).
+func TestUpstreamQueryError_TraceScopeFilterOnlyGuidance(t *testing.T) {
+	tests := []struct {
+		name         string
+		signal       string
+		err          error
+		wantGuidance bool
+		wantUpstream string
+	}{
+		{
+			name:         "traces new envelope isRoot groupBy",
+			signal:       "traces",
+			err:          keyNotFound400(`{"status":"error","error":{"type":"invalid-input","code":"invalid_input","message":"` + "`isRoot` can be filtered but not selected or grouped" + `","errors":[],"suggestions":[]}}`),
+			wantGuidance: true,
+			wantUpstream: "can be filtered but not selected or grouped",
+		},
+		{
+			name:         "traces selectFields validation message",
+			signal:       "traces",
+			err:          keyNotFound400(`{"status":"error","error":{"type":"invalid-input","code":"invalid_input","message":"invalid query 'A': isRoot and isEntryPoint fields are not supported in selectFields","errors":[],"suggestions":[]}}`),
+			wantGuidance: true,
+			wantUpstream: "isRoot and isEntryPoint fields are not supported in selectFields",
+		},
+		{
+			name:         "builder errors[] detail isEntryPoint",
+			signal:       "",
+			err:          keyNotFound400(`{"status":"error","error":{"type":"invalid-input","code":"invalid_input","message":"invalid query","errors":[{"message":"` + "`isEntryPoint` can be filtered but not selected or grouped" + `"}],"suggestions":[]}}`),
+			wantGuidance: true,
+			wantUpstream: "can be filtered but not selected or grouped",
+		},
+		{
+			name:         "traces legacy inline envelope",
+			signal:       "traces",
+			err:          keyNotFound400(legacyErrorBody("invalid_input", "`isRoot` can be filtered but not selected or grouped")),
+			wantGuidance: true,
+			wantUpstream: "can be filtered but not selected or grouped",
+		},
+		{
+			name:         "non-scope filter-only key stays plain upstream error",
+			signal:       "",
+			err:          keyNotFound400(`{"status":"error","error":{"type":"invalid-input","code":"invalid_input","message":"` + "`body.foo` can be filtered but not selected or grouped" + `","errors":[],"suggestions":[]}}`),
+			wantGuidance: false,
+		},
+		{
+			name:         "logs signal ignores trace scope guidance",
+			signal:       "logs",
+			err:          keyNotFound400(`{"status":"error","error":{"type":"invalid-input","code":"invalid_input","message":"` + "`isRoot` can be filtered but not selected or grouped" + `","errors":[],"suggestions":[]}}`),
+			wantGuidance: false,
+		},
+		{
+			name:         "unrecognized 400 ignored",
+			signal:       "traces",
+			err:          keyNotFound400("`isRoot` can be filtered but not selected or grouped"),
+			wantGuidance: false,
+		},
+		{
+			name:         "HTTP 500 ignored",
+			signal:       "traces",
+			err:          &signozclient.HTTPStatusError{StatusCode: http.StatusInternalServerError, Body: `{"status":"error","error":{"code":"internal","message":"` + "`isRoot` can be filtered but not selected or grouped" + `"}}`},
+			wantGuidance: false,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			res := upstreamQueryError(tc.err, tc.signal)
+			text := resultText(t, res)
+			if tc.wantGuidance {
+				if got := resultCode(t, res); got != CodeValidationFailed {
+					t.Fatalf("code = %q, want %q", got, CodeValidationFailed)
+				}
+				for _, want := range []string{
+					tc.wantUpstream,
+					"filter-only trace scope selectors",
+					`"isRoot = true"`,
+					`"isEntryPoint = true"`,
+					`"parent_span_id != ''"`,
+				} {
+					if !strings.Contains(text, want) {
+						t.Fatalf("guidance missing %q in %q", want, text)
+					}
+				}
+				return
+			}
+			want := resultText(t, upstreamError(tc.err))
+			if text != want {
+				t.Fatalf("unexpected guidance added: got %q, want %q", text, want)
+			}
+		})
+	}
+}
+
 // telemetryDenied403 is the 403 SigNoz's authz middleware renders when a role does
 // not cover a telemetry query (pkg/http/middleware/authz.go checkResource). Its
 // querierauthz integration tests pin the `builder_query/...` selector in the message.
