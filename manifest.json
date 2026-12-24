@@ -2,7 +2,7 @@
   "manifest_version": "0.2",
   "name": "signoz",
   "display_name": "SigNoz MCP Server",
-  "version": "1.13.0",
+  "version": "1.3.0",
   "description": "Query SigNoz metrics, traces, and logs. Manage dashboards, alerts, and saved views.",
   "author": {
     "name": "SigNoz Team"
