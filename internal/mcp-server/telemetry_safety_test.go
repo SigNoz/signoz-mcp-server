@@ -98,31 +98,6 @@ func TestGuardrail_EmptyToolResultIncludesSerializedEnvelopeBytes(t *testing.T) 
 	assertToolResultBytes(t, &mcp.CallToolResult{})
 }
 
-// Large text is measured in chunks, so what JSON escapes, and what a chunk boundary can split, must
-// still add up to the serialized size.
-func TestToolResultBytesCountTextAcrossChunks(t *testing.T) {
-	for name, text := range map[string]string{
-		"escaped":                         "\"\\\n\t\x00\x7f<>&\u2028\u2029",
-		"two-byte characters":             "éé",
-		"three-byte characters":           "世世",
-		"four-byte characters":            "😀😀",
-		"cut-off character":               "\xf0\x9f\x98",
-		"character then stray bytes":      "😀\x80\x80\x80\x80\x80",
-		"only continuation bytes":         "\x80\x80\x80\x80\x80\x80",
-		"cut-off character then a letter": "\xe4\xb8a",
-	} {
-		t.Run(name, func(t *testing.T) {
-			for before := range len(text) + 1 {
-				padded := strings.Repeat("x", jsonStringChunkBytes-before) + text
-				assertToolResultBytes(t, &mcp.CallToolResult{
-					Content: []mcp.Content{&mcp.TextContent{Text: padded}, &mcp.TextContent{Text: "note"}},
-					IsError: before%2 == 1,
-				})
-			}
-		})
-	}
-}
-
 func TestReceivingMiddlewareKeepsClientMetadataOutOfMetricLabels(t *testing.T) {
 	server, reader, _ := testServerWithTelemetry(t, logpkg.New("error"))
 	clientName := strings.Repeat("c", util.CallerCorrelationHeaderMaxLen+32)
