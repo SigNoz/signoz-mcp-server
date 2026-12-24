@@ -13,6 +13,7 @@ import requests
 
 from fixtures import foundry, reuse
 from fixtures.logger import setup_logger
+from signoz_release import pinned_version
 
 logger = setup_logger(__name__)
 
@@ -107,13 +108,8 @@ def _login_as_root(endpoint: str, email: str, password: str, *, ready_timeout: f
 
 
 def assert_backend_version(endpoint: str) -> None:
-    """Fail unless the cast backend identifies itself as SigNoz v0.144.0+.
-
-    Image digests pin the artifact, while this check catches a Foundry casting
-    bug that renders a different service onto the published backend port. The
-    floor is the first release with GET /api/v3/rules, which
-    signoz_list_alert_rules reads.
-    """
+    """Catch a stale reused stack or a different service on the published port."""
+    expected = pinned_version(foundry.CASTING.read_text())
     deadline = time.time() + 240
     response = None
     version = ""
@@ -130,6 +126,10 @@ def assert_backend_version(endpoint: str) -> None:
         time.sleep(3)
     assert response is not None, "backend version endpoint never responded"
     assert response.status_code == 200, f"backend version endpoint returned HTTP {response.status_code}"
+    assert version in (expected, expected.removeprefix("v")), (
+        f"tests/casting.yaml pins SigNoz {expected}, but {endpoint} reported {version!r}. "
+        "Run make cleanup-test-e2e and make setup-e2e-env to replace a cached stack."
+    )
     match = re.fullmatch(r"v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)", version)
     assert match, f"backend returned a non-semantic version ({version!r})"
     major, minor, patch = (int(part) for part in match.groups())
@@ -347,6 +347,9 @@ def signoz(request: pytest.FixtureRequest, pytestconfig: pytest.Config) -> SigNo
         foundry.teardown()
 
     def restore(cache: dict) -> SigNoz:
+        # Teardown needs only the compose file and must work after a pin change.
+        if reuse.teardown(request):
+            return empty()
         endpoint = cache["endpoint"]
         assert_backend_version(endpoint)
         # Accept the old shape once so the next --reuse run migrates it to the

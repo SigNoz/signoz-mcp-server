@@ -16,9 +16,9 @@ import (
 // ErrNonJSONResponse means SigNoz answered a 2xx with a web page instead of an
 // API payload. Self-hosted SigNoz serves its web app for API routes it doesn't
 // have, and an auth proxy in front of SigNoz serves its login page.
-var ErrNonJSONResponse = errors.New("SigNoz returned an HTML page instead of a JSON API response. " +
-	"This SigNoz version may not support this operation, or a proxy in front of SigNoz (such as a login page) intercepted the request. " +
-	"Check that SigNoz is on the latest release and that the URL points at the SigNoz API")
+var ErrNonJSONResponse = errors.New("SigNoz returned HTML instead of JSON. This SigNoz version may lack the requested API endpoint. " +
+	"Check the SigNoz API URL and whether a proxy returned a login page. " +
+	"If the endpoint is missing, upgrade SigNoz or use an older compatible version of signoz-mcp-server")
 
 // jsonContentType is the request content type for every raw-passthrough body.
 const jsonContentType = "application/json"
@@ -49,20 +49,27 @@ func (s *SigNoz) callAPI(ctx context.Context, timeout time.Duration, call apiCal
 	if err != nil {
 		return nil, err
 	}
-	contentType := resp.Header.Get(ContentType)
 	body, err := readResponse(resp)
 	if err != nil {
 		return nil, err
 	}
-	if strings.Contains(strings.ToLower(contentType), "html") || isHTMLBody(body) {
-		s.logger.WarnContext(ctx, "SigNoz returned a web page instead of JSON",
-			slog.String("url", diagnosticURL(resp.Request)),
-			slog.Int("status", resp.StatusCode),
-			slog.String("content_type", contentType),
-			slog.Int("response.body.size_bytes", len(body)))
-		return nil, ErrNonJSONResponse
+	if err := s.rejectHTML(ctx, resp, body); err != nil {
+		return nil, err
 	}
 	return body, nil
+}
+
+func (s *SigNoz) rejectHTML(ctx context.Context, resp *http.Response, body []byte) error {
+	contentType := resp.Header.Get(ContentType)
+	if !strings.Contains(strings.ToLower(contentType), "html") && !isHTMLBody(body) {
+		return nil
+	}
+	s.logger.WarnContext(ctx, "SigNoz returned a web page instead of JSON",
+		slog.String("url", diagnosticURL(resp.Request)),
+		slog.Int("status", resp.StatusCode),
+		slog.String("content_type", contentType),
+		slog.Int("response.body.size_bytes", len(body)))
+	return ErrNonJSONResponse
 }
 
 // withRawQuery appends query parameters the pinned spec does not document for

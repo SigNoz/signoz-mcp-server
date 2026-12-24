@@ -15,6 +15,8 @@ from fixtures.results import (
     first_text_block,
     note_blocks,
     query_range_rows,
+    result_code,
+    scalar_rows,
 )
 from fixtures.telemetry import seed_logs, seed_metrics, seed_traces, wait_for
 
@@ -30,10 +32,10 @@ def _aggregate_logs(mcp_client: MCPClient, **arguments) -> dict:
 
 
 def test_aggregate_logs_several_aggregations_and_having(mcp_client: MCPClient, test_id: str, telemetry: None) -> None:
-    """Two expressions come back as __result_0 and __result_1; having drops the small group."""
+    """Sort by the second result column, reject an ambiguous key, and filter the small group with having."""
     big, small = f"mcp-e2e-big-{test_id}", f"mcp-e2e-small-{test_id}"
     seed_logs(big, f"marker-{test_id}", count=3)
-    seed_logs(small, f"marker-{test_id}", count=1)
+    seed_logs(small, f"marker-{test_id}", severity="ERROR", count=1)
     scope = f"service.name IN ('{big}', '{small}')"
 
     def both_visible() -> bool:
@@ -44,6 +46,19 @@ def test_aggregate_logs_several_aggregations_and_having(mcp_client: MCPClient, t
         return rows == 2
 
     wait_for(both_visible, "both seeded services visible through aggregate_logs")
+
+    # Sorting by the first aggregation (the default) would select the smaller service.
+    grouped = {
+        "aggregations": ["countIf(severity_text = 'ERROR')", "count()"],
+        "groupBy": "service.name",
+        "filter": scope,
+    }
+    ranked = _aggregate_logs(mcp_client, **grouped, orderBy="__result_1 desc", limit=1)
+    assert [row["service.name"] for row in scalar_rows(assert_tool_ok(ranked))] == [big]
+    ambiguous = _aggregate_logs(mcp_client, **grouped, orderBy="__result desc")
+    assert ambiguous.get("isError", False), first_text_block(ambiguous)[:300]
+    assert result_code(ambiguous) == "VALIDATION_FAILED"
+    assert "__result_1" in first_text_block(ambiguous)
 
     result = assert_tool_ok(
         _aggregate_logs(

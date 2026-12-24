@@ -48,7 +48,7 @@ test:
 ##@ CI
 
 # Everything the PR gate runs except the live e2e suite. Needs Node, uv, goimports, and Chrome.
-ci: check-fmt lint check-deps check-build test-race check-guardrails check-protocol check-conformance check-apps check-apps-browser check-e2e-style check-repo-docs
+ci: check-fmt lint check-deps check-build test-race check-guardrails check-protocol check-conformance check-apps check-apps-browser check-e2e-style check-e2e-update check-repo-docs
 	@echo "✅ All PR-gate checks passed."
 
 # Read-only: lists files that fmt or goimports would rewrite.
@@ -102,9 +102,9 @@ check-conformance: mcp-ci-install
 apps-install:
 	@npm ci --ignore-scripts --no-audit --no-fund --prefix $(APPS_DIR) >/dev/null
 
-# Type-checks and tests the MCP Apps views, then fails when the committed build differs from a fresh one.
+# Type-checks and tests frontend code, then compares the embedded files with a fresh build.
 check-apps: apps-install
-	@echo "🖼️  Checking MCP Apps views..."
+	@echo "🖼️  Checking MCP Apps views and connection pages..."
 	@npm --prefix $(APPS_DIR) run --silent typecheck
 	@npm --prefix $(APPS_DIR) run --silent test >/dev/null || npm --prefix $(APPS_DIR) run --silent test
 	@npm --prefix $(APPS_DIR) run --silent build >/dev/null
@@ -115,10 +115,10 @@ check-apps: apps-install
 		exit 1; \
 	fi
 
-# Draws the committed views in headless Chrome, as an MCP Apps host shows them, and checks what they draw.
+# Checks the committed MCP Apps views and the hosted connection pages in headless Chrome.
 # Uses the Chrome installed on the machine, or the one CHROME_PATH names; it downloads none.
 check-apps-browser: apps-install
-	@echo "🖥️  Drawing MCP Apps views in Chrome..."
+	@echo "🖥️  Checking MCP Apps views and hosted pages in Chrome..."
 	@npm --prefix $(APPS_DIR) run --silent test:browser
 
 check-e2e-style:
@@ -146,6 +146,13 @@ E2E_FLAGS ?=
 # Most e2e tests sleep until seeded telemetry is queryable, so this can exceed the CPU count.
 E2E_WORKERS ?= 8
 E2E_IMAGE_BUILD = docker build --quiet --file Dockerfile.e2e --tag signoz-mcp-server:e2e .
+
+.PHONY: e2e-update check-e2e-update
+e2e-update: ## Pin the latest stable SigNoz backend for the e2e suite.
+	@python3 tests/signoz_release.py
+
+check-e2e-update: ## Exercise pre-release pinning without a registry or test stack.
+	@cd tests && uv run pytest --noconftest -q test_signoz_release.py
 
 test-e2e: ## Runs the e2e suite against a freshly cast SigNoz, tearing it down afterwards.
 	@echo "🧪 Running e2e suite..."
@@ -178,26 +185,25 @@ docs-index:
 	@go run ./cmd/build-docs-index
 	@echo "✅ corpus.gob.gz + corpus.manifest.json regenerated. Diff the manifest and commit both files."
 
-##@ MCP Apps views
+##@ MCP Apps views and hosted pages
 
-# The HTML views in $(APPS_ASSETS) are built from $(APPS_DIR) and embedded in the server binary.
+# The assets in $(APPS_ASSETS) are built from $(APPS_DIR) and embedded in the server binary.
 APPS_DIR := mcp-apps
-APPS_ASSETS := internal/mcpapps/assets
+APPS_ASSETS := internal/mcpapps/assets internal/connectui/assets
 
 .PHONY: apps apps-install check-apps check-apps-browser
 
 # Rebuilds the views. Run after changing anything under $(APPS_DIR), and commit the result with it.
 apps: apps-install
 	@npm --prefix $(APPS_DIR) run --silent build
-	@echo "✅ Views rebuilt in $(APPS_ASSETS). Commit them with the source change."
+	@echo "✅ Pages rebuilt in $(APPS_ASSETS). Commit them with the source change."
 
 ##@ Generated SigNoz API client
 
-# Bump SIGNOZ_SPEC_REF with each SigNoz release, then run `make gen` and commit the result.
-# Pin the merge of SigNoz/signoz#14045 for its query and alert examples.
-# The runtime compatibility target stays on the release in tests/casting.yaml.
+# To refresh the generated client, pin the release commit and run `make gen`.
+# Pre-release refreshes the e2e backend separately with `make e2e-update`.
 SKAFF_VERSION ?= v0.0.9
-SIGNOZ_SPEC_REF ?= a4f5c3bbdd00f60ee5f6b7f4d586956b593fd23b
+SIGNOZ_SPEC_REF ?= ad015a7246f14d888c83111fb81097e2b22359a4
 SIGNOZ_SPEC_URL := https://raw.githubusercontent.com/SigNoz/signoz/$(SIGNOZ_SPEC_REF)/docs/api/openapi.yml
 SKAFF := bin/skaff-$(SKAFF_VERSION)
 APICLIENT_DIR := internal/apiclient

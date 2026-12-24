@@ -7,8 +7,8 @@
         "kind": "text",
         "uri": "signoz://ai/query-builder-guide",
         "mimeType": "text/markdown",
-        "serializedLength": 9598,
-        "sha256": "f1da2b91ed75ef9d5122f5519b54994cfac7ae0a0da51a19804a17fc99485641"
+        "serializedLength": 9983,
+        "sha256": "cc4ea326efb7fb9d49f9915fca212e2176cc0dad2e9203e22a1bd2aea7e74fcf"
       }
     ]
   },
@@ -228,8 +228,8 @@
         "kind": "text",
         "uri": "signoz://logs/query-builder-guide",
         "mimeType": "text/markdown",
-        "serializedLength": 21248,
-        "sha256": "e13a614eb4051f77c8560780f5e2d371499d9b5d47feaa8cd12d0c79cbe1d6e9"
+        "serializedLength": 21316,
+        "sha256": "d0a0e5beb40d23515c33e31f98825c6e216d51f142d95915b92de761a3d3f585"
       }
     ]
   },
@@ -293,8 +293,8 @@
         "kind": "text",
         "uri": "signoz://traces/query-builder-guide",
         "mimeType": "text/markdown",
-        "serializedLength": 13157,
-        "sha256": "dc72b1ca24fe409805aee0ace3f6d7f77267ab797dde557db8a1af497202cca5"
+        "serializedLength": 13820,
+        "sha256": "b350baabad3f4d1a7fc5296bc901883e9ee781f0693426ed26f3e99d3a647f38"
       }
     ]
   },

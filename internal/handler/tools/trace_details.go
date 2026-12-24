@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -675,6 +676,9 @@ func (h *Handler) fetchTrace(ctx context.Context, traceID, route string, require
 	body, err := call()
 	if err != nil {
 		h.logUpstreamFailure(ctx, "Failed to get trace details", err, slog.String("traceId", traceID), slog.String("route", route))
+		if errors.Is(err, signozclient.ErrNonJSONResponse) {
+			err = fmt.Errorf("could not fetch trace %s. %w", route, err)
+		}
 		return nil, upstreamError(err)
 	}
 	var envelope struct {

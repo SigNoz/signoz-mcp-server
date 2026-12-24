@@ -10,12 +10,10 @@ spec:
     kind: sqlite
   signoz:
     spec:
-      # Pinned to the v0.154.0 release artifacts (upstream source commit
-      # 9a3653e19e7acd6c6ed9a2281560e078f86a2ea7). Foundry defaults both
-      # images to latest, so the digests below are required to prevent drift.
-      # The collector is versioned separately; see the ingester pin below.
-      image: signoz/signoz@sha256:333974a33999298691a598aec35721a8a231a62030dc97f9cbb5424626c2d6c8
-      version: v0.154.0
+      # Foundry defaults to latest. Pre-release runs make e2e-update to pin
+      # the stable release and its multi-platform image together.
+      image: signoz/signoz@sha256:512cdff80b135beddf601d2a2af2c2b094351a10e6493d096d401919848122ef
+      version: v0.157.0
       # Provision a root admin user on first boot so the e2e tests can log in
       # without the interactive /api/v1/register flow. These must match
       # ROOT_EMAIL / ROOT_PASSWORD in fixtures/signoz.py.
@@ -31,13 +29,16 @@ spec:
         # (statsreporter.enabled defaults to true → the "analytics" provider;
         # false selects the noop provider).
         SIGNOZ_STATSREPORTER_ENABLED: "false"
+        # SigNoz validates hosts even for unsent channels. Allow the placeholder
+        # hosts in the fixtures and spec examples, plus the network alias of the
+        # one local sink that receives a test notification.
+        SIGNOZ_ALERTMANAGER_SIGNOZ_EGRESS_ALLOW__LIST: >-
+          example.invalid,jira.example.com,alerts.example.com,
+          example.webhook.office.com,signoz-mcp-webhook-sink
   ingester:
     spec:
-      # Pinned to v0.144.17, the collector SigNoz v0.154.0's own integration CI
-      # runs (its dev setup still runs v0.144.15). v0.144.16 is the first release
-      # whose migrations create the signoz_audit database that audit queries
-      # read; foundry runs the telemetry-store migrations with this image. SigNoz
-      # pushes an OpAMP config with the signozspanmapper and signozllmpricing
-      # processors; older collectors reject it and never open the OTLP ports.
+      # Match SigNoz integration CI. Foundry uses this image for audit database
+      # migrations, and older collectors reject the span mapper and LLM pricing
+      # processors in the OpAMP config and leave the OTLP ports closed.
       image: signoz/signoz-otel-collector@sha256:e5ccade95ecb4c4f503f9899d82a46cb85f7819cb4c52680bd3ced1868af3104
       version: v0.144.17

@@ -3,7 +3,7 @@ import subprocess
 import time
 import uuid
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 import pytest
 import requests
@@ -99,16 +99,23 @@ def seed_field_tokens(
 
 
 def seed_traces(
-    service_name: str, *, span_name: str = "e2e-operation", count: int = 1, with_child: bool = False
+    service_name: str,
+    *,
+    span_name: str = "e2e-operation",
+    count: int = 1,
+    root_kind: Literal["server", "internal"] = "server",
+    root_attributes: dict[str, str] | None = None,
+    child_kind: Literal["internal", "client"] | None = None,
 ) -> list[str]:
     """Push spans to the cast SigNoz via OTLP/HTTP; return the trace ids (hex).
 
     The last span is marked ERROR so error=true/false searches both have data.
-    `with_child` gives each trace a child span named `<span_name>-child` under its root.
+    `child_kind` adds a 100 ms child of that kind under each 250 ms root.
     """
     now = time.time_ns()
     trace_ids: list[str] = []
     spans = []
+    root_span_kind = {"internal": 1, "server": 2}[root_kind]
     for i in range(count):
         trace_id = uuid.uuid4().hex
         span_id = uuid.uuid4().hex[:16]
@@ -119,21 +126,24 @@ def seed_traces(
                 "traceId": trace_id,
                 "spanId": span_id,
                 "name": span_name,
-                "kind": 2,  # SPAN_KIND_SERVER
+                "kind": root_span_kind,
                 "startTimeUnixNano": str(start),
                 "endTimeUnixNano": str(start + 250_000_000),
-                "attributes": [{"key": "e2e.marker", "value": {"stringValue": service_name}}],
+                "attributes": [
+                    _attr("e2e.marker", service_name),
+                    *[_attr(key, value) for key, value in (root_attributes or {}).items()],
+                ],
                 "status": {"code": 2 if is_error else 1},  # STATUS_CODE_ERROR / OK
             }
         )
-        if with_child:
+        if child_kind is not None:
             spans.append(
                 {
                     "traceId": trace_id,
                     "spanId": uuid.uuid4().hex[:16],
                     "parentSpanId": span_id,
                     "name": f"{span_name}-child",
-                    "kind": 1,  # SPAN_KIND_INTERNAL
+                    "kind": {"internal": 1, "client": 3}[child_kind],
                     "startTimeUnixNano": str(start + 50_000_000),
                     "endTimeUnixNano": str(start + 150_000_000),
                     "attributes": [{"key": "e2e.marker", "value": {"stringValue": service_name}}],

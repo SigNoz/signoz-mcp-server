@@ -29,11 +29,11 @@ contracts.
   `signoz://*/examples` resources (`tools/specgen/specgen.py`). Takes several minutes and needs a
   `gh` login that can read SigNoz/skaff; `make gen-spec` regenerates only the schemas and
   examples and needs neither. `make gen-check` fails when any committed generated file is stale.
-- `make apps`: rebuild the MCP Apps views in `internal/mcpapps/assets/` from `mcp-apps/`. They are
-  embedded in the binary; never hand-edit them. Commit the rebuilt file with the source change, and
-  update its `size`, `serializedLength`, and `sha256` in the wire catalog (`mcp-apps/README.md`).
-  `make check-apps` type-checks and tests the views and fails when the committed build is stale;
-  `make check-apps-browser` draws the committed views in headless Chrome and checks what they show.
+- `make apps`: rebuild the MCP Apps views in `internal/mcpapps/assets/` and the hosted connection
+  pages in `internal/connectui/assets/` from `mcp-apps/`. Never hand-edit embedded assets. Commit
+  the rebuilt files with the source. For MCP Apps views only, update `size`, `serializedLength`
+  and `sha256` in the wire catalog. `make check-apps` checks the sources and committed builds.
+  `make check-apps-browser` tests the pages in Chrome. See `mcp-apps/README.md` for Storybook.
 - `make check-repo-docs READY=1`: the plan rules CI applies once a PR leaves draft.
 
 ## Tests

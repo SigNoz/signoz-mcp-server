@@ -2,7 +2,7 @@
   "manifest_version": "0.2",
   "name": "signoz",
   "display_name": "SigNoz MCP Server",
-  "version": "1.13.0",
+  "version": "1.3.0",
   "description": "Query SigNoz metrics, traces, and logs. Manage dashboards, alerts, and saved views.",
   "author": {
     "name": "SigNoz Team"
@@ -172,7 +172,7 @@
     },
     {
       "name": "signoz_list_services",
-      "description": "Get a service's request rate, error rate, or latency, counted at its entry spans, or list paginated APM services with trace activity in a time window"
+      "description": "Get a traced service's request rate, error rate, or latency, counted at its entry spans, or list paginated APM services with trace entry/root spans in a time window; check signoz_list_metrics + signoz_query_metrics or signoz_aggregate_logs for non-traced services"
     },
     {
       "name": "signoz_get_service_top_operations",
@@ -220,7 +220,7 @@
     },
     {
       "name": "signoz_aggregate_traces",
-      "description": "Return request counts, rates, latency percentiles, groups, or time series over spans or AI traces; filter a service's entry spans for its requests; use signoz_get_service_top_operations for one service's built-in p99-ranked operation table"
+      "description": "Return counts, rates, latency percentiles, groups or time series over spans or AI traces. Filter service requests to entry spans. Add kind_string = 'Server' for incoming calls, including gRPC. For HTTP only, also require a verified HTTP field. Use signoz_get_service_top_operations for one service's built-in p99-ranked operation table."
     },
     {
       "name": "signoz_search_traces",
@@ -244,7 +244,7 @@
     },
     {
       "name": "signoz_execute_builder_query",
-      "description": "Use Query Builder v5 only when dedicated tools cannot express the request, such as PromQL or a single ClickHouse SELECT. Use signoz_query_metrics for supported metric formulas and signoz_get_field_keys for field names."
+      "description": "Use Query Builder v5 only when dedicated tools cannot express the request, such as PromQL or a single ClickHouse SELECT. Use signoz_query_metrics for supported metric formulas and signoz_get_field_keys for field names. Server spans include gRPC. For HTTP only, filter server entries by a verified HTTP field."
     },
     {
       "name": "signoz_render_chart",

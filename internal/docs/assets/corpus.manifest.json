@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
-  "built_at": "2026-12-22T19:03:49.349601707Z",
-  "sitemap_hash": "455d40ac7a0f9f8b385c9f0f001219b37e63275561a0742aa8fd014d0c12c552",
+  "built_at": "2026-12-23T09:07:47.567462048Z",
+  "sitemap_hash": "883e17a6696b0b09bd5c6e4ffb7cf41af6228fdd2180db780a1e4231133f862d",
   "pages": [
     {
       "url": "https://signoz.io/docs/introduction.md",
@@ -24,8 +24,8 @@
     {
       "url": "https://signoz.io/docs/glossary.md",
       "title": "Glossary of Observability and OpenTelemetry Terms",
-      "sha256": "6d7c888c5c8ba6883e30595bd8107d6121de07e9596b5768beab32273453813e",
-      "fetched_at": "2026-12-22T19:03:47.522754692Z"
+      "sha256": "1ad205665585730cc47422594b4518a528e25e639db69bc55170c6147dcaf3ca",
+      "fetched_at": "2026-12-23T09:07:47.462215569Z"
     },
     {
       "url": "https://signoz.io/docs/roadmap.md",
@@ -1391,9 +1391,9 @@
     },
     {
       "url": "https://signoz.io/docs/userguide/span-details.md",
-      "title": "Trace Details",
-      "sha256": "01933644d31ffb2d547000716bfcde4d3e27c4ffb23d8c1084ea86f2adc98100",
-      "fetched_at": "2026-12-16T11:19:36.135213629Z"
+      "title": "Trace Details - Flame Graph, Waterfall, and Span Panel",
+      "sha256": "5b63cea9a28044e75350c5c1f545e666f164b3b31ef9860472666e1797db562c",
+      "fetched_at": "2026-12-23T09:07:47.465324291Z"
     },
     {
       "url": "https://signoz.io/docs/trace-funnels/overview.md",
@@ -3894,8 +3894,8 @@
     {
       "url": "https://signoz.io/docs/ai-observability.md",
       "title": "AI Observability - Monitor LLM Cost, Tokens, Latency",
-      "sha256": "c64e496fb99c94be979ff9493c75c41731d861cc8c15ed8c982cf32676d3510f",
-      "fetched_at": "2026-12-22T19:03:48.577247994Z"
+      "sha256": "08462fb4d8baa2a1400db3c732dbaef574063617eb640becb48c1f2b887f3c36",
+      "fetched_at": "2026-12-23T09:07:47.457734622Z"
     },
     {
       "url": "https://signoz.io/docs/llm-observability.md",
@@ -4110,8 +4110,8 @@
     {
       "url": "https://signoz.io/docs/langchain-observability.md",
       "title": "LangChain \u0026 LangGraph Observability with OpenTelemetry",
-      "sha256": "2b7c59093c9108e939d06537c86c58893dfdaa9fc9980c838b63bafc9a011cba",
-      "fetched_at": "2026-11-19T15:53:25.309267+05:30"
+      "sha256": "9d51547de782e083808023a367701f2d56b74582d7532907d0135a81669a49be",
+      "fetched_at": "2026-12-23T09:07:47.467743985Z"
     },
     {
       "url": "https://signoz.io/docs/langflow-observability.md",
@@ -4302,8 +4302,8 @@
     {
       "url": "https://signoz.io/docs/ai-observability-telemetry-requirements.md",
       "title": "AI Observability Telemetry Requirements - GenAI Attributes",
-      "sha256": "9f6ebd9e441708bc77e8d5d707d4c54fef21108628b03b35cbec8d4e65e25518",
-      "fetched_at": "2026-12-22T19:03:49.200126943Z"
+      "sha256": "179f61107be477af1448ed60353dc76e0b9bb38c3e62b5428e00230e431ea281",
+      "fetched_at": "2026-12-23T09:07:47.45843558Z"
     },
     {
       "url": "https://signoz.io/docs/ai-observability-attribute-mapping.md",
@@ -4314,8 +4314,14 @@
     {
       "url": "https://signoz.io/docs/ai-observability-explorer.md",
       "title": "AI Observability Explorer - Query LLM \u0026 AI Trace Data",
-      "sha256": "6caf7028c584e66546d042ac55443958d89de123837704b73166e94699458f8f",
-      "fetched_at": "2026-12-22T19:03:47.659503018Z"
+      "sha256": "d296ea33404a94e49079b5aae1ee46c77e851a92a5ddad8fce27c8dd63ac7aee",
+      "fetched_at": "2026-12-23T09:07:47.497452019Z"
+    },
+    {
+      "url": "https://signoz.io/docs/ai-observability-thread-view.md",
+      "title": "AI Observability Thread View - Read LLM Conversations",
+      "sha256": "09e37b1f5a0c6e96a65ac95ec0f9ba9988842cb5e7e8d9b8618904cc47e7622c",
+      "fetched_at": "2026-12-23T09:07:47.455738756Z"
     },
     {
       "url": "https://signoz.io/docs/ai-observability-model-pricing.md",
