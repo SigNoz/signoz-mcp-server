@@ -247,6 +247,16 @@ func TestAuthorizeSubmitInstanceFailureGuidance(t *testing.T) {
 			wantProbes:           1,
 		},
 		{
+			name:        "login page instead of credential validation",
+			status:      http.StatusOK,
+			contentType: "text/html; charset=utf-8",
+			body:        "page-canary",
+			wantStatus:  http.StatusBadGateway,
+			wantBody:    "upgrade SigNoz",
+			rejectBody:  "page-canary",
+			wantProbes:  1,
+		},
+		{
 			name:        "expired workspace HTML 404",
 			status:      http.StatusNotFound,
 			contentType: "text/html",

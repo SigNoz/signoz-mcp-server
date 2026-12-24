@@ -288,6 +288,13 @@ To check which build you have, run `./bin/signoz-mcp-server --version`.
 - A SigNoz API key (Settings → Service Accounts in the SigNoz UI)
 - The `signoz-mcp-server` binary (see [Self-Hosted Installation](#self-hosted-installation))
 
+If a tool or the OAuth sign-in page reports HTML instead of JSON, check the SigNoz URL
+and whether a proxy is serving a login page. An older SigNoz release can serve its web app
+for a missing API endpoint even when other tools work. For example, trace search can
+succeed while trace details fail. If the endpoint is missing,
+upgrade SigNoz or pin an [older signoz-mcp-server release](https://github.com/SigNoz/signoz-mcp-server/releases)
+that works with your SigNoz version.
+
 ### Stdio Mode (Claude Desktop / Grok Build / Any MCP Client)
 
 Add this to your MCP client config (`claude_desktop_config.json`, `.cursor/mcp.json`, etc.). Replace the `command` path with the absolute path to your `signoz-mcp-server` binary:
@@ -361,6 +368,8 @@ Client config needs just the URL, no keys:
 ```
 
 The client discovers OAuth endpoints automatically, opens a browser for credentials, and handles token exchange.
+If the credential check returns a web page with HTTP 200, the sign-in form shows the
+compatibility guidance and the server issues no authorization code.
 
 #### Without OAuth (Simple Setup)
 
