@@ -128,17 +128,16 @@ function Clients() {
 						</p>
 					</Client>
 					<Client id="desktop">
-						<ol>
-							<li>
-								In Claude Desktop or claude.ai, open <strong>Customize → Connectors</strong>.
-							</li>
-							<li>
-								Select <strong>+ Add → Add custom connector</strong> and paste the MCP server URL above.
-							</li>
-							<li>
-								Choose <strong>Continue → Add</strong>, then <strong>Connect</strong>.
-							</li>
-						</ol>
+						<p>In Claude Desktop or on claude.ai, open <strong>Customize → Connectors</strong>.</p>
+						<p>
+							<strong>Team and Enterprise members</strong> can select <strong>Connect</strong> next to <strong>SigNoz</strong>.
+							If SigNoz is missing, ask an organization owner to open{" "}
+							<strong>Organization settings → Connectors → Add → Custom → Web</strong> and add SigNoz using the MCP server URL above.
+						</p>
+						<p>
+							<strong>On an individual plan</strong>, select <strong>+ Add → Add custom connector</strong> and paste the MCP
+							server URL above. Choose <strong>Continue → Add</strong>, then <strong>Connect</strong>.
+						</p>
 					</Client>
 					<Client id="vscode">
 						<p>
