@@ -195,10 +195,15 @@ grok mcp doctor
 
 ### SigNoz Cloud Authentication
 
-When you add the hosted MCP URL to your client, the client initiates an authentication flow. You will be prompted to enter:
+Your client opens the SigNoz authorization page. Check the requesting client
+and return destination. Continue only if you started the connection.
 
-1. Your SigNoz instance URL (for example, `your-instance.signoz.cloud`). Protocol-less URLs are accepted; paths, query parameters, and fragments are ignored.
-2. Your API key
+1. Enter your **workspace URL**, the address you use to open SigNoz in your
+   browser (for example, `your-instance.signoz.cloud`). The form accepts
+   addresses without a scheme and ignores paths, query parameters and fragments.
+   The regional MCP server URL belongs in your client.
+2. Enter a **service account API key** and choose **Authorize access**. The client
+   gets the permissions of that account. Keep the key out of chat.
 
 Create an API key in **Settings → Service Accounts** in SigNoz: create a service account, give it a role in its **Overview** tab (**signoz-viewer** for read-only access, or **signoz-editor** so agents can also create dashboards and alerts) and click **Save**, then open its **Keys** tab, and click **Add Key**. By default, only **Admin** users can create keys; an admin can [let viewers create their own read-only keys](https://signoz.io/docs/manage/administrator-guide/iam/user-guides/self-service-api-keys-for-viewers/).
 

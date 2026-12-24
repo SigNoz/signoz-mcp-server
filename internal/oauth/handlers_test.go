@@ -8,16 +8,63 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"regexp"
 	"strings"
 	"testing"
 	"time"
 
-	logpkg "github.com/SigNoz/signoz-mcp-server/pkg/log"
-
 	"github.com/SigNoz/signoz-mcp-server/internal/config"
+	logpkg "github.com/SigNoz/signoz-mcp-server/pkg/log"
 	"github.com/SigNoz/signoz-mcp-server/pkg/util"
+	"golang.org/x/net/html"
+	"golang.org/x/net/html/atom"
 )
+
+// Submit the form the client actually received. Only the workspace and key
+// come from the user. The page must carry the OAuth request through every retry.
+func authorizationPost(t *testing.T, page *httptest.ResponseRecorder, workspace, key string) *http.Request {
+	t.Helper()
+	doc, err := html.Parse(bytes.NewReader(page.Body.Bytes()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	attr := func(node *html.Node, name string) string {
+		for _, a := range node.Attr {
+			if a.Key == name {
+				return a.Val
+			}
+		}
+		return ""
+	}
+	for form := range doc.Descendants() {
+		if form.DataAtom != atom.Form {
+			continue
+		}
+		if !strings.EqualFold(attr(form, "method"), "post") {
+			t.Fatal("authorization must POST the key in the body")
+		}
+		fields := url.Values{}
+		for input := range form.Descendants() {
+			if input.DataAtom == atom.Input {
+				fields.Add(attr(input, "name"), attr(input, "value"))
+			}
+		}
+		if !fields.Has("signoz_url") || !fields.Has("api_key") {
+			t.Fatal("authorization needs named workspace and API key inputs")
+		}
+		if workspace != "" {
+			fields.Set("signoz_url", workspace)
+		}
+		fields.Set("api_key", key)
+		req := httptest.NewRequest(http.MethodPost, attr(form, "action"), strings.NewReader(fields.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		for _, cookie := range page.Result().Cookies() {
+			req.AddCookie(cookie)
+		}
+		return req
+	}
+	t.Fatal("authorization response missing form")
+	return nil
+}
 
 func TestOAuthAuthorizationFlow(t *testing.T) {
 	signozServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -59,7 +106,7 @@ func TestOAuthAuthorizationFlow(t *testing.T) {
 	mux.HandleFunc("POST /oauth/authorize", handler.HandleAuthorizeSubmit)
 	mux.HandleFunc("POST /oauth/token", handler.HandleToken)
 
-	registerReq := httptest.NewRequest(http.MethodPost, "/oauth/register", bytes.NewBufferString(`{"client_name":"Claude","redirect_uris":["http://127.0.0.1:4567/callback"]}`))
+	registerReq := httptest.NewRequest(http.MethodPost, "/oauth/register", bytes.NewBufferString(`{"client_name":"Claude <em>Desktop</em>","redirect_uris":["http://127.0.0.1:4567/callback"]}`))
 	registerReq.Header.Set("Content-Type", "application/json")
 	registerRR := httptest.NewRecorder()
 	mux.ServeHTTP(registerRR, registerReq)
@@ -76,8 +123,8 @@ func TestOAuthAuthorizationFlow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DecryptClientID() error = %v", err)
 	}
-	if clientName != "Claude" {
-		t.Fatalf("client name = %q, want %q", clientName, "Claude")
+	if clientName != registered.ClientName {
+		t.Fatalf("client name = %q, want %q", clientName, registered.ClientName)
 	}
 	if len(redirectURIs) != 1 || redirectURIs[0] != "http://127.0.0.1:4567/callback" {
 		t.Fatalf("redirect URIs = %v", redirectURIs)
@@ -90,9 +137,10 @@ func TestOAuthAuthorizationFlow(t *testing.T) {
 	sum := sha256.Sum256([]byte(verifier))
 	challenge := base64.RawURLEncoding.EncodeToString(sum[:])
 
+	const state = `request-1&client="desktop"+new`
 	authorizeURL := "/oauth/authorize?response_type=code&client_id=" + url.QueryEscape(registered.ClientID) +
 		"&redirect_uri=" + url.QueryEscape("http://127.0.0.1:4567/callback") +
-		"&state=" + url.QueryEscape("state-123") +
+		"&state=" + url.QueryEscape(state) +
 		"&code_challenge=" + url.QueryEscape(challenge) +
 		"&code_challenge_method=S256&scope=" + url.QueryEscape("openid profile")
 
@@ -104,34 +152,16 @@ func TestOAuthAuthorizationFlow(t *testing.T) {
 		t.Fatalf("authorize GET status = %d, body = %s", authorizeRR.Code, authorizeRR.Body.String())
 	}
 
-	re := regexp.MustCompile(`name="csrf_token" value="([^"]+)"`)
-	matches := re.FindStringSubmatch(authorizeRR.Body.String())
-	if len(matches) != 2 {
-		t.Fatalf("csrf token not found in authorize page: %s", authorizeRR.Body.String())
+	if !strings.Contains(authorizeRR.Body.String(), "Claude &lt;em&gt;Desktop&lt;/em&gt;") {
+		t.Error("the registered client name must be displayed as plain text")
 	}
-	csrfToken := matches[1]
-
-	authorizeResult := authorizeRR.Result()
-	if len(authorizeResult.Cookies()) == 0 {
-		t.Fatalf("expected CSRF cookie to be set")
+	if authorizeRR.Header().Get("Referrer-Policy") != "no-referrer" || authorizeRR.Header().Get("Cache-Control") != "no-store" {
+		t.Error("a page containing OAuth state must prevent caching and referrer disclosure")
 	}
-	csrfCookie := authorizeResult.Cookies()[0]
-
-	form := url.Values{
-		"client_id":             {registered.ClientID},
-		"redirect_uri":          {"http://127.0.0.1:4567/callback"},
-		"state":                 {"state-123"},
-		"code_challenge":        {challenge},
-		"code_challenge_method": {"S256"},
-		"scope":                 {"openid profile"},
-		"csrf_token":            {csrfToken},
-		"signoz_url":            {signozServer.URL},
-		"api_key":               {"snz-api-key"},
+	submitReq := authorizationPost(t, authorizeRR, signozServer.URL, "snz-api-key")
+	if submitReq.PostFormValue("scope") != "openid profile" {
+		t.Error("authorization form dropped the requested scope")
 	}
-
-	submitReq := httptest.NewRequest(http.MethodPost, "/oauth/authorize", bytes.NewBufferString(form.Encode()))
-	submitReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	submitReq.AddCookie(csrfCookie)
 	submitRR := httptest.NewRecorder()
 	mux.ServeHTTP(submitRR, submitReq)
 
@@ -144,8 +174,8 @@ func TestOAuthAuthorizationFlow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse redirect location: %v", err)
 	}
-	if redirected.Query().Get("state") != "state-123" {
-		t.Fatalf("state = %q, want %q", redirected.Query().Get("state"), "state-123")
+	if redirected.Query().Get("state") != state {
+		t.Fatalf("state = %q, want %q", redirected.Query().Get("state"), state)
 	}
 	code := redirected.Query().Get("code")
 	if code == "" {
@@ -324,26 +354,7 @@ func TestAuthorizeSubmitInstanceFailureGuidance(t *testing.T) {
 			authorizeRR := httptest.NewRecorder()
 			handler.HandleAuthorizePage(authorizeRR, authorizeReq)
 
-			re := regexp.MustCompile(`name="csrf_token" value="([^"]+)"`)
-			matches := re.FindStringSubmatch(authorizeRR.Body.String())
-			if len(matches) != 2 {
-				t.Fatalf("csrf token not found in authorize page: %s", authorizeRR.Body.String())
-			}
-
-			form := url.Values{
-				"client_id":             {clientID},
-				"redirect_uri":          {"http://127.0.0.1:4567/callback"},
-				"state":                 {"state-123"},
-				"code_challenge":        {"challenge"},
-				"code_challenge_method": {"S256"},
-				"csrf_token":            {matches[1]},
-				"signoz_url":            {signozServer.URL},
-				"api_key":               {"some-api-key"},
-			}
-
-			submitReq := httptest.NewRequest(http.MethodPost, "/oauth/authorize", bytes.NewBufferString(form.Encode()))
-			submitReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-			submitReq.AddCookie(authorizeRR.Result().Cookies()[0])
+			submitReq := authorizationPost(t, authorizeRR, signozServer.URL, "some-api-key")
 			submitRR := httptest.NewRecorder()
 			handler.HandleAuthorizeSubmit(submitRR, submitReq)
 
@@ -377,6 +388,10 @@ func TestAuthorizeSubmitRejectsInvalidSigNozCredentials(t *testing.T) {
 			return
 		}
 
+		if r.Header.Get("SIGNOZ-API-KEY") == "replacement-key" {
+			_, _ = w.Write([]byte(`{"status":"success","data":[]}`))
+			return
+		}
 		w.WriteHeader(http.StatusUnauthorized)
 		_, _ = w.Write([]byte(`{"status":"error","message":"Unauthorized"}`))
 	}))
@@ -406,32 +421,7 @@ func TestAuthorizeSubmitRejectsInvalidSigNozCredentials(t *testing.T) {
 	authorizeRR := httptest.NewRecorder()
 	handler.HandleAuthorizePage(authorizeRR, authorizeReq)
 
-	re := regexp.MustCompile(`name="csrf_token" value="([^"]+)"`)
-	matches := re.FindStringSubmatch(authorizeRR.Body.String())
-	if len(matches) != 2 {
-		t.Fatalf("csrf token not found in authorize page: %s", authorizeRR.Body.String())
-	}
-	csrfToken := matches[1]
-
-	authorizeResult := authorizeRR.Result()
-	if len(authorizeResult.Cookies()) == 0 {
-		t.Fatalf("expected CSRF cookie to be set")
-	}
-
-	form := url.Values{
-		"client_id":             {clientID},
-		"redirect_uri":          {"http://127.0.0.1:4567/callback"},
-		"state":                 {"state-123"},
-		"code_challenge":        {"challenge"},
-		"code_challenge_method": {"S256"},
-		"csrf_token":            {csrfToken},
-		"signoz_url":            {signozServer.URL},
-		"api_key":               {"bad-api-key"},
-	}
-
-	submitReq := httptest.NewRequest(http.MethodPost, "/oauth/authorize", bytes.NewBufferString(form.Encode()))
-	submitReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	submitReq.AddCookie(authorizeResult.Cookies()[0])
+	submitReq := authorizationPost(t, authorizeRR, signozServer.URL, "bad-api-key")
 	submitRR := httptest.NewRecorder()
 
 	handler.HandleAuthorizeSubmit(submitRR, submitReq)
@@ -448,11 +438,17 @@ func TestAuthorizeSubmitRejectsInvalidSigNozCredentials(t *testing.T) {
 	if !strings.Contains(submitRR.Body.String(), "We couldn&#39;t sign in to that SigNoz instance. Check the URL and API key, then try again.") {
 		t.Fatalf("authorize POST body = %s", submitRR.Body.String())
 	}
-	if !strings.Contains(submitRR.Body.String(), `value="`+signozServer.URL+`"`) {
-		t.Fatalf("authorize POST should preserve signoz_url, body = %s", submitRR.Body.String())
+	if strings.Contains(submitRR.Body.String(), "bad-api-key") {
+		t.Error("the error page echoed the rejected API key")
 	}
-	if strings.Contains(submitRR.Body.String(), `value="bad-api-key"`) {
-		t.Fatalf("authorize POST should not echo the api key, body = %s", submitRR.Body.String())
+	retry := authorizationPost(t, submitRR, "", "replacement-key")
+	if retry.PostFormValue("signoz_url") != signozServer.URL {
+		t.Fatal("the error page dropped the workspace URL")
+	}
+	retryRR := httptest.NewRecorder()
+	handler.HandleAuthorizeSubmit(retryRR, retry)
+	if retryRR.Code != http.StatusFound || !strings.Contains(retryRR.Header().Get("Location"), "state=state-123") {
+		t.Errorf("retry with just the replacement key did not complete the original authorization, status %d", retryRR.Code)
 	}
 }
 
@@ -496,30 +492,7 @@ func TestAuthorizeSubmitStripsSigNozURLPathQueryFragment(t *testing.T) {
 	authorizeRR := httptest.NewRecorder()
 	handler.HandleAuthorizePage(authorizeRR, authorizeReq)
 
-	re := regexp.MustCompile(`name="csrf_token" value="([^"]+)"`)
-	matches := re.FindStringSubmatch(authorizeRR.Body.String())
-	if len(matches) != 2 {
-		t.Fatalf("csrf token not found in authorize page: %s", authorizeRR.Body.String())
-	}
-	authorizeResult := authorizeRR.Result()
-	if len(authorizeResult.Cookies()) == 0 {
-		t.Fatalf("expected CSRF cookie to be set")
-	}
-
-	form := url.Values{
-		"client_id":             {clientID},
-		"redirect_uri":          {"http://127.0.0.1:4567/callback"},
-		"state":                 {"state-123"},
-		"code_challenge":        {"challenge"},
-		"code_challenge_method": {"S256"},
-		"csrf_token":            {matches[1]},
-		"signoz_url":            {signozServer.URL + "/home?orgId=123#logs"},
-		"api_key":               {"snz-api-key"},
-	}
-
-	submitReq := httptest.NewRequest(http.MethodPost, "/oauth/authorize", bytes.NewBufferString(form.Encode()))
-	submitReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	submitReq.AddCookie(authorizeResult.Cookies()[0])
+	submitReq := authorizationPost(t, authorizeRR, signozServer.URL+"/home?orgId=123#logs", "snz-api-key")
 	submitRR := httptest.NewRecorder()
 	handler.HandleAuthorizeSubmit(submitRR, submitReq)
 
@@ -635,10 +608,6 @@ func TestAuthorizePageUsesIssuerPathPrefixForFormAndCSRFCookie(t *testing.T) {
 	if authorizeRR.Code != http.StatusOK {
 		t.Fatalf("authorize GET status = %d, body = %s", authorizeRR.Code, authorizeRR.Body.String())
 	}
-	if !strings.Contains(authorizeRR.Body.String(), `action="/signoz-mcp/oauth/authorize"`) {
-		t.Fatalf("authorize page action missing issuer path prefix: %s", authorizeRR.Body.String())
-	}
-
 	authorizeResult := authorizeRR.Result()
 	if len(authorizeResult.Cookies()) == 0 {
 		t.Fatalf("expected CSRF cookie to be set")
@@ -648,25 +617,10 @@ func TestAuthorizePageUsesIssuerPathPrefixForFormAndCSRFCookie(t *testing.T) {
 		t.Fatalf("csrf cookie path = %q, want %q", csrfCookie.Path, "/signoz-mcp/oauth/authorize")
 	}
 
-	re := regexp.MustCompile(`name="csrf_token" value="([^"]+)"`)
-	matches := re.FindStringSubmatch(authorizeRR.Body.String())
-	if len(matches) != 2 {
-		t.Fatalf("csrf token not found in authorize page: %s", authorizeRR.Body.String())
+	submitReq := authorizationPost(t, authorizeRR, signozServer.URL, "snz-api-key")
+	if submitReq.URL.Path != "/signoz-mcp/oauth/authorize" {
+		t.Errorf("form action lost the issuer path prefix: %q", submitReq.URL.Path)
 	}
-
-	form := url.Values{
-		"client_id":             {clientID},
-		"redirect_uri":          {"http://127.0.0.1:4567/callback"},
-		"code_challenge":        {"challenge"},
-		"code_challenge_method": {"S256"},
-		"csrf_token":            {matches[1]},
-		"signoz_url":            {signozServer.URL},
-		"api_key":               {"snz-api-key"},
-	}
-
-	submitReq := httptest.NewRequest(http.MethodPost, "/oauth/authorize", bytes.NewBufferString(form.Encode()))
-	submitReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	submitReq.AddCookie(csrfCookie)
 	submitRR := httptest.NewRecorder()
 	handler.HandleAuthorizeSubmit(submitRR, submitReq)
 
@@ -767,26 +721,7 @@ func TestAuthorizeSubmitRejectsDisallowedInstanceURL(t *testing.T) {
 	authorizeRR := httptest.NewRecorder()
 	handler.HandleAuthorizePage(authorizeRR, authorizeReq)
 
-	re := regexp.MustCompile(`name="csrf_token" value="([^"]+)"`)
-	matches := re.FindStringSubmatch(authorizeRR.Body.String())
-	if len(matches) != 2 {
-		t.Fatalf("csrf token not found in authorize page: %s", authorizeRR.Body.String())
-	}
-
-	form := url.Values{
-		"client_id":             {clientID},
-		"redirect_uri":          {"http://127.0.0.1:4567/callback"},
-		"state":                 {"state-123"},
-		"code_challenge":        {"challenge"},
-		"code_challenge_method": {"S256"},
-		"csrf_token":            {matches[1]},
-		"signoz_url":            {"https://selfhosted.example.com"}, // disallowed; rejected before any credential probe
-		"api_key":               {"some-api-key"},
-	}
-
-	submitReq := httptest.NewRequest(http.MethodPost, "/oauth/authorize", bytes.NewBufferString(form.Encode()))
-	submitReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	submitReq.AddCookie(authorizeRR.Result().Cookies()[0])
+	submitReq := authorizationPost(t, authorizeRR, "https://selfhosted.example.com", "some-api-key")
 	submitRR := httptest.NewRecorder()
 	handler.HandleAuthorizeSubmit(submitRR, submitReq)
 

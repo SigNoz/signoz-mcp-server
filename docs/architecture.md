@@ -236,7 +236,21 @@ the configured issuer matches a regional endpoint in [server.json](../server.jso
 After the origin and size checks, only anonymous `GET /mcp` requests explicitly
 accepting HTML can receive the guide. Credentials, instance or protocol headers,
 JSON and event-stream requests all follow the usual authentication path. The
-guide uses no request or tenant data and cannot invoke tools.
+guide uses no request or tenant data and cannot invoke tools. Regional links open
+the selected Cloud endpoint. Its commands and editor install links always use
+that endpoint, even when the request supplies a different host.
+
+The guide and OAuth form share [SigNoz UI components](../mcp-apps/src/connect/pages.tsx).
+`make apps` renders them to HTML templates with local fonts and theme tokens.
+[connectui](../internal/connectui/pages.go) embeds them and uses Go's
+`html/template` to escape dynamic fields. Both pages work without JavaScript.
+Only the guide permits a script, matched by its SHA-256 hash, to copy the
+visible URL, commands and test prompt. The authorization form uses a native
+POST, forbids scripts and framing, and sends no referrer. The user sees the
+registered client name and the callback's origin or app scheme. The full
+redirect URI travels in the hidden fields alongside the PKCE challenge and
+CSRF token. A failed submission keeps the workspace address, clears the key and
+issues a fresh CSRF token.
 
 The migration intentionally accepts the official SDK's protocol-owned behavior:
 no advertised logging capability, no discovery-order guarantee, standard
