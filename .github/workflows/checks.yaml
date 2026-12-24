@@ -48,6 +48,12 @@ jobs:
       - name: Checkout pull request
         uses: actions/checkout@v4
 
+      - name: Set up Go for the hosted page fixtures
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+          cache: true
+
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
@@ -55,11 +61,11 @@ jobs:
           cache: npm
           cache-dependency-path: mcp-apps/package-lock.json
 
-      - name: Check MCP Apps views
+      - name: Check MCP Apps views and hosted pages
         run: make check-apps
 
       # Drives the runner image's Google Chrome (CHROME_BIN, else /usr/bin/google-chrome); the tests download no browser.
-      - name: Draw MCP Apps views in Chrome
+      - name: Check MCP Apps views and hosted pages in Chrome
         run: make check-apps-browser
 
   repo-docs:

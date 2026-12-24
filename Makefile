@@ -102,9 +102,9 @@ check-conformance: mcp-ci-install
 apps-install:
 	@npm ci --ignore-scripts --no-audit --no-fund --prefix $(APPS_DIR) >/dev/null
 
-# Type-checks and tests the MCP Apps views, then fails when the committed build differs from a fresh one.
+# Type-checks and tests frontend code, then compares the embedded files with a fresh build.
 check-apps: apps-install
-	@echo "🖼️  Checking MCP Apps views..."
+	@echo "🖼️  Checking MCP Apps views and connection pages..."
 	@npm --prefix $(APPS_DIR) run --silent typecheck
 	@npm --prefix $(APPS_DIR) run --silent test >/dev/null || npm --prefix $(APPS_DIR) run --silent test
 	@npm --prefix $(APPS_DIR) run --silent build >/dev/null
@@ -115,10 +115,10 @@ check-apps: apps-install
 		exit 1; \
 	fi
 
-# Draws the committed views in headless Chrome, as an MCP Apps host shows them, and checks what they draw.
+# Checks the committed MCP Apps views and the hosted connection pages in headless Chrome.
 # Uses the Chrome installed on the machine, or the one CHROME_PATH names; it downloads none.
 check-apps-browser: apps-install
-	@echo "🖥️  Drawing MCP Apps views in Chrome..."
+	@echo "🖥️  Checking MCP Apps views and hosted pages in Chrome..."
 	@npm --prefix $(APPS_DIR) run --silent test:browser
 
 check-e2e-style:
@@ -185,18 +185,18 @@ docs-index:
 	@go run ./cmd/build-docs-index
 	@echo "✅ corpus.gob.gz + corpus.manifest.json regenerated. Diff the manifest and commit both files."
 
-##@ MCP Apps views
+##@ MCP Apps views and hosted pages
 
-# The HTML views in $(APPS_ASSETS) are built from $(APPS_DIR) and embedded in the server binary.
+# The assets in $(APPS_ASSETS) are built from $(APPS_DIR) and embedded in the server binary.
 APPS_DIR := mcp-apps
-APPS_ASSETS := internal/mcpapps/assets
+APPS_ASSETS := internal/mcpapps/assets internal/connectui/assets
 
 .PHONY: apps apps-install check-apps check-apps-browser
 
 # Rebuilds the views. Run after changing anything under $(APPS_DIR), and commit the result with it.
 apps: apps-install
 	@npm --prefix $(APPS_DIR) run --silent build
-	@echo "✅ Views rebuilt in $(APPS_ASSETS). Commit them with the source change."
+	@echo "✅ Pages rebuilt in $(APPS_ASSETS). Commit them with the source change."
 
 ##@ Generated SigNoz API client
 

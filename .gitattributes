@@ -1,2 +1,5 @@
 # Preserve the portable package's line endings in embedded files on every OS.
 internal/skills/assets/** text eol=lf linguist-generated=true
+# The browser normalizes CRLF before computing the script’s CSP hash.
+internal/connectui/copy.js text eol=lf
+internal/connectui/assets/** text eol=lf linguist-generated=true
