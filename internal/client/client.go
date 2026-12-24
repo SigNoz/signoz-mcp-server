@@ -228,9 +228,7 @@ func (s *SigNoz) ValidateCredentials(ctx context.Context) error {
 	}
 	status, body, err := s.doValidationRequest(ctx, req)
 	if err != nil {
-		s.logger.ErrorContext(ctx, "SigNoz credential validation request failed",
-			slog.String("url", req.URL.String()), logpkg.ErrAttr(err))
-		return fmt.Errorf("failed to reach SigNoz API: %w", err)
+		return err
 	}
 
 	return s.evaluateValidationResponse(ctx, status, body)
@@ -289,9 +287,7 @@ func (s *SigNoz) fetchAnalyticsIdentity(ctx context.Context) (*AnalyticsIdentity
 	}
 	status, body, err := s.doValidationRequest(ctx, req)
 	if err != nil {
-		s.logger.ErrorContext(ctx, "SigNoz analytics identity request failed",
-			slog.String("url", req.URL.String()), logpkg.ErrAttr(err))
-		return nil, fmt.Errorf("failed to reach SigNoz API: %w", err)
+		return nil, err
 	}
 	if status != http.StatusOK {
 		if status == http.StatusNotFound && isHTMLBody(body) {
@@ -346,17 +342,17 @@ func parseAnalyticsIdentity(body []byte, principal string) (*AnalyticsIdentity, 
 	}, nil
 }
 
-// doValidationRequest sends a generated identity request with auth headers and
-// returns the HTTP status code, response body, and any transport error. It stays
-// off the shared transport on purpose: credential checks must not retry, and
-// their status handling is evaluateValidationResponse's.
+// Credential checks must not retry. Both identity callers reject a web page
+// on success but handle error statuses differently.
 func (s *SigNoz) doValidationRequest(ctx context.Context, req *http.Request) (int, []byte, error) {
 	req = req.WithContext(ctx)
 	s.setRequestHeaders(ctx, req, false)
 
 	resp, err := s.httpClient.Do(req)
 	if err != nil {
-		return 0, nil, err
+		s.logger.ErrorContext(ctx, "SigNoz identity request failed",
+			slog.String("url", req.URL.String()), logpkg.ErrAttr(err))
+		return 0, nil, fmt.Errorf("failed to reach SigNoz API: %w", err)
 	}
 	defer func() {
 		_ = resp.Body.Close()
@@ -366,7 +362,14 @@ func (s *SigNoz) doValidationRequest(ctx context.Context, req *http.Request) (in
 	// org metadata); anything smaller risks truncating valid JSON.
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
 	if err != nil {
+		s.logger.ErrorContext(ctx, "Failed to read SigNoz identity response",
+			slog.String("url", req.URL.String()), logpkg.ErrAttr(err))
 		return 0, nil, fmt.Errorf("failed to read validation response: %w", err)
+	}
+	if resp.StatusCode == http.StatusOK {
+		if err := s.rejectHTML(ctx, resp, body); err != nil {
+			return 0, nil, err
+		}
 	}
 
 	return resp.StatusCode, body, nil

@@ -82,7 +82,7 @@ subgraph OAuthFlow["OAuth 2.1 Flow (Stateless)"]
     AUTHPAGE --> SUBMIT["POST /oauth/authorize<br/>User submits SigNoz URL + API key"]
     SUBMIT --> VALIDATE["Normalize SigNoz URL and validate<br/>credentials against SigNoz API"]
     VALIDATE -->|success| ENCCODE["auth_code = encrypt(api_key, signoz_url,<br/>client_id, redirect_uri, code_challenge)"]
-    VALIDATE -->|invalid URL / rejected creds / unreachable instance| AUTHPAGEERR["Re-render authorize page<br/>with inline error"]
+    VALIDATE -->|invalid URL / rejected creds / unreachable API / HTML response| AUTHPAGEERR["Re-render authorize page<br/>with inline error"]
     ENCCODE --> REDIRECT["302 Redirect to client<br/>with ?code=encrypted"]
     REDIRECT --> EXCHANGE["POST /oauth/token<br/>{code, code_verifier}"]
     EXCHANGE --> VERIFY["Decrypt code, verify PKCE,<br/>verify client_id + redirect_uri match"]
@@ -132,9 +132,10 @@ LOOKUP -.->|read/write| LRU_C
 ### SigNoz API client layers
 
 `internal/client` is the only package that calls SigNoz. Every API call except credential
-validation goes through one transport, the `doer` in `internal/client/doer.go`, which stamps the auth and custom headers, retries
-replay-safe requests on transport errors and 429/502/503/504, and buffers each response under a
-size cap (`maxResponseBytes`). Requests reach the `doer` in one of two ways:
+validation and identity lookup goes through the `doer` in `internal/client/doer.go`. It adds
+auth and custom headers, retries replay-safe requests on transport errors and 429/502/503/504,
+and buffers each response under a size cap (`maxResponseBytes`). Requests reach the `doer`
+in one of two ways:
 
 - **Generated client** (`internal/apiclient`): built by `make gen` with
   [skaff](https://github.com/SigNoz/skaff) from the operations in `skaff.yml` and the SigNoz OpenAPI
@@ -156,9 +157,12 @@ size cap (`maxResponseBytes`). Requests reach the `doer` in one of two ways:
   spec, allowlisted in `HandWrittenUpstreamRoutes` in `guardrails/policy.go`. It shares `callAPI`'s response path, so it rejects a 2xx
   HTML page too.
   Query parameters the spec omits for a documented route, such as the Alertmanager filters of
-  `GET /api/v1/alerts`, are appended to the generated request with a request editor. Credential
-  validation builds its requests with the generated constructors but sends them outside the
-  `doer`, because a credential check must not retry.
+  `GET /api/v1/alerts`, are appended to the generated request with a request editor.
+
+Credential checks and identity lookups use generated requests outside the `doer` to avoid
+retries. They share `callAPI`'s HTML check. A 200 web page cannot verify a key or identify
+an organization. OAuth shows the error on the sign-in form and records `unexpected_html`
+as the failure reason. An HTML 404 still indicates a missing instance.
 
 The hand-written path is legacy, not a route for new tools: `CLAUDE.md` asks for new tools to use
 routes in the spec. `TestGuardrail_HandWrittenUpstreamRoutesAreAllowlisted` flags a direct call to
