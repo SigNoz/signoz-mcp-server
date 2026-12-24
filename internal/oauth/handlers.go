@@ -63,6 +63,7 @@ const authFailureDisallowedSignozURL = "disallowed_signoz_url"
 const (
 	authFailureInstanceNotFound    = "instance_not_found"
 	authFailureInstanceUnreachable = "instance_unreachable"
+	authFailureUnexpectedHTML      = "unexpected_html"
 	// authFailureMCPServerURL marks a form submission whose instance URL is
 	// this MCP server's own address rather than a SigNoz workspace.
 	authFailureMCPServerURL = "mcp_server_url"
@@ -316,6 +317,12 @@ func (h *Handler) HandleAuthorizeSubmit(w http.ResponseWriter, r *http.Request) 
 				FailureReason:       authFailureInstanceNotFound,
 			})
 		default:
+			message := "We couldn't reach that SigNoz instance. Check the URL and try again."
+			reason := authFailureInstanceUnreachable
+			if errors.Is(err, client.ErrNonJSONResponse) {
+				message = client.ErrNonJSONResponse.Error() + "."
+				reason = authFailureUnexpectedHTML
+			}
 			h.renderAuthorizePage(w, r, http.StatusBadGateway, authorizeTemplateData{
 				ClientID:            params.ClientID,
 				ClientName:          params.ClientName,
@@ -325,9 +332,9 @@ func (h *Handler) HandleAuthorizeSubmit(w http.ResponseWriter, r *http.Request) 
 				CodeChallengeMethod: params.CodeChallengeMethod,
 				Scope:               params.Scope,
 				SignozURL:           normalizedURL,
-				ErrorMessage:        "We couldn't reach that SigNoz instance. Check the URL and try again.",
+				ErrorMessage:        message,
 				ErrorCode:           "temporarily_unavailable",
-				FailureReason:       authFailureInstanceUnreachable,
+				FailureReason:       reason,
 			})
 		}
 		return

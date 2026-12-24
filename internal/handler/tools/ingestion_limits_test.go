@@ -135,6 +135,10 @@ func TestIngestionLimitCreateDistinguishesAnInterruptedWriteFromARejection(t *te
 				require.Contains(t, textContent(t, result), "Do not repeat")
 				require.Contains(t, textContent(t, result), "signoz_list_ingestion_limits")
 			}
+			if tc.status == http.StatusOK {
+				require.Contains(t, fields["message"], "ingestion gateway")
+				require.Contains(t, fields["message"], "signoz-mcp-server")
+			}
 		})
 	}
 }

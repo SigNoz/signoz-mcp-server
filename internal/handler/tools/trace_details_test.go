@@ -407,10 +407,14 @@ func TestGetTraceDetails_SigNozErrorsReachTheAgent(t *testing.T) {
 	invalid.status = http.StatusBadRequest
 	changed := "/api/v1/traces/" + strings.Repeat("0", 32)
 	retyped := "/api/v1/traces/" + strings.Repeat("1", 32)
+	// SigNoz/signoz#12621 captured this abbreviated response for an unknown API route.
+	const webApp = `<!doctype html><html lang="en"><head>…<title>Open source Observability platform | SigNoz</title>…`
 	h, requests := traceUpstream(t, map[string]traceRoute{
-		testTraceBase + "/spans": invalid,
-		changed + "/spans":       traceJSON(map[string]any{"total": 3}),
-		retyped + "/spans":       traceJSON(map[string]any{"total": 3, "items": map[string]any{}}),
+		testTraceBase + "/summary":    traceFixture(t, "summary.json"),
+		testTraceBase + "/highlights": {http.StatusOK, webApp},
+		testTraceBase + "/spans":      invalid,
+		changed + "/spans":            traceJSON(map[string]any{"total": 3}),
+		retyped + "/spans":            traceJSON(map[string]any{"total": 3, "items": map[string]any{}}),
 	})
 
 	// SigNoz, not this tool, knows the views.
@@ -424,6 +428,18 @@ func TestGetTraceDetails_SigNozErrorsReachTheAgent(t *testing.T) {
 	assert.Equal(t, []string{"/api/v1/traces/" + strings.Repeat("a", 32) + "/summary?"}, *requests)
 	assert.Equal(t, CodeNotFound, traceErrorCode(t, res))
 	assert.Contains(t, out.text, "trace not found")
+	assert.NotContains(t, out.text, "upgrade SigNoz")
+
+	// Older deployments can have the summary route but serve the web app for highlights.
+	res, out = callTraceDetails(t, h, map[string]any{"traceId": testTraceID})
+	assert.Equal(t, CodeUpstreamError, traceErrorCode(t, res))
+	assert.Contains(t, out.text, "highlights")
+	assert.Contains(t, out.text, "endpoint")
+	assert.Contains(t, out.text, "upgrade SigNoz")
+	assert.Contains(t, out.text, "older")
+	assert.Contains(t, out.text, "signoz-mcp-server")
+	assert.Contains(t, out.text, "proxy")
+	assert.NotContains(t, out.text, "Open source Observability platform")
 
 	// A list without its items, or with items of another type, is a changed contract, not an empty trace.
 	for _, traceID := range []string{strings.Repeat("0", 32), strings.Repeat("1", 32)} {
