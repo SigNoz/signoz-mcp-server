@@ -1,8 +1,8 @@
 # Plan: Explain missing SigNoz API endpoints to MCP clients
 
-Status: In Progress
+Status: Done
 Issue: https://github.com/SigNoz/nerve-pod/issues/441
-PR:
+PR: https://github.com/SigNoz/signoz-mcp-server/pull/557
 
 ## Context
 
@@ -78,7 +78,6 @@ Agents receive both recovery options. OAuth rejects HTML before redirecting, and
 feedback stays unsent without an identity. No manifest, wire catalog or
 SigNoz/agent-skills change is needed.
 
-Targeted regressions and `GOTOOLCHAIN=go1.26.12 make ci` passed in a clean local
-checkout with Node 24 and Chromium 143, including all 42 browser tests. Implementation
-and verification are complete locally. The plan stays In Progress until there is a PR
-to link. The broader compatibility policy remains with SigNoz/nerve-pod#441.
+Targeted regressions and `GOTOOLCHAIN=go1.26.12 make ci READY=1` passed in a clean
+checkout with Node 24 and Chromium 143, including all 42 browser tests. The broader
+compatibility policy remains with SigNoz/nerve-pod#441.
