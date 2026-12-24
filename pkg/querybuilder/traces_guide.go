@@ -37,7 +37,8 @@ Examples:
   isRoot = true         — root spans, the first span of each trace
   isEntryPoint = true   — spans where a request enters a service, other than the trace root
 
-Both fields accept only "= true" in filters. Keep them out of groupBy and selectFields.
+Both fields accept only "= true" in filters. Keep them out of groupBy and selectFields;
+SigNoz rejects them there.
 To compare roots with non-root service entries for checkout, run the same aggregation over
 the same time range with each filter separately.
   service.name = 'checkout' AND isRoot = true
@@ -48,10 +49,21 @@ For a breakdown by isEntryPoint, run count() with and without isEntryPoint = tru
 Subtract the filtered count from the total to count the remaining spans. Keep the same
 time range and other filters.
 
-A service's requests are its entry spans. For a request count, rate, or latency, filter
-` + EntrySpanFilter + `, as signoz_list_services does. Without it, count(), rate(),
-and duration percentiles cover every span the service records, and a request with a server
-span nested inside another counts twice.
+For request counts, rates and latency, use the same entry filter as signoz_list_services.
+Without it, nested server spans can count one request twice. Keep the same request scope
+on both sides of an error rate. isRoot = true matches roots of any kind, including Internal,
+Consumer and Client.
+
+All service entries
+  ` + EntrySpanFilter + `
+Incoming server requests, including gRPC
+  (` + EntrySpanFilter + `) AND kind_string = 'Server'
+HTTP requests when the method distinguishes HTTP from RPC
+  (` + EntrySpanFilter + `) AND kind_string = 'Server' AND http_method != ''
+
+SigNoz derives http_method from http.request.method or the older http.method. Check
+server spans for the service and time range first. If methods are missing or gRPC spans
+carry them too, use another verified HTTP filter or explain that you cannot isolate HTTP.
 
 == FIELD DISCOVERY ==
 
