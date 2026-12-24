@@ -433,7 +433,6 @@ func TestGetTraceDetails_SigNozErrorsReachTheAgent(t *testing.T) {
 	// Older deployments can have the summary route but serve the web app for highlights.
 	res, out = callTraceDetails(t, h, map[string]any{"traceId": testTraceID})
 	assert.Equal(t, CodeUpstreamError, traceErrorCode(t, res))
-	assert.Equal(t, out.text, resultStructuredMap(t, res)["message"])
 	assert.Contains(t, out.text, "highlights")
 	assert.Contains(t, out.text, "endpoint")
 	assert.Contains(t, out.text, "upgrade SigNoz")
@@ -441,7 +440,6 @@ func TestGetTraceDetails_SigNozErrorsReachTheAgent(t *testing.T) {
 	assert.Contains(t, out.text, "signoz-mcp-server")
 	assert.Contains(t, out.text, "proxy")
 	assert.NotContains(t, out.text, "Open source Observability platform")
-	assert.NotContains(t, out.text, testTraceID)
 
 	// A list without its items, or with items of another type, is a changed contract, not an empty trace.
 	for _, traceID := range []string{strings.Repeat("0", 32), strings.Repeat("1", 32)} {

@@ -228,8 +228,6 @@ func (s *SigNoz) ValidateCredentials(ctx context.Context) error {
 	}
 	status, body, err := s.doValidationRequest(ctx, req)
 	if err != nil {
-		s.logger.ErrorContext(ctx, "SigNoz credential validation request failed",
-			slog.String("url", req.URL.String()), logpkg.ErrAttr(err))
 		return err
 	}
 
@@ -289,8 +287,6 @@ func (s *SigNoz) fetchAnalyticsIdentity(ctx context.Context) (*AnalyticsIdentity
 	}
 	status, body, err := s.doValidationRequest(ctx, req)
 	if err != nil {
-		s.logger.ErrorContext(ctx, "SigNoz analytics identity request failed",
-			slog.String("url", req.URL.String()), logpkg.ErrAttr(err))
 		return nil, err
 	}
 	if status != http.StatusOK {
@@ -354,6 +350,8 @@ func (s *SigNoz) doValidationRequest(ctx context.Context, req *http.Request) (in
 
 	resp, err := s.httpClient.Do(req)
 	if err != nil {
+		s.logger.ErrorContext(ctx, "SigNoz identity request failed",
+			slog.String("url", req.URL.String()), logpkg.ErrAttr(err))
 		return 0, nil, fmt.Errorf("failed to reach SigNoz API: %w", err)
 	}
 	defer func() {
@@ -364,6 +362,8 @@ func (s *SigNoz) doValidationRequest(ctx context.Context, req *http.Request) (in
 	// org metadata); anything smaller risks truncating valid JSON.
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
 	if err != nil {
+		s.logger.ErrorContext(ctx, "Failed to read SigNoz identity response",
+			slog.String("url", req.URL.String()), logpkg.ErrAttr(err))
 		return 0, nil, fmt.Errorf("failed to read validation response: %w", err)
 	}
 	if resp.StatusCode == http.StatusOK {

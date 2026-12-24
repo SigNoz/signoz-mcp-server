@@ -7,18 +7,13 @@ PR:
 ## Context
 
 Trace search can work while a trace overview returns the SigNoz web app with HTTP 200.
-Older deployments can lack an endpoint that a newer MCP server calls. A wrong base URL
-or a proxy login page can produce the same response. The tool client already rejected
-HTML but gave no option for an operator who cannot upgrade SigNoz. The separate identity
-client accepted the page as a valid credential check or tried to parse it as an identity.
+The tool client rejected HTML but gave no option for operators who cannot upgrade.
+The identity client accepted the same page as a successful credential check.
 
 ## Approach
 
-Explain the possible missing endpoint and both version choices in the shared error.
-Keep the API URL and login proxy checks. Put the guidance in both the text block and
-`structuredContent.message`. Name the failed trace operation and keep the ingestion
-gateway's own error mapping. Run the same HTML check on successful identity responses
-before issuing an OAuth code or resolving the organization for feedback.
+Explain the possible missing endpoint and both version choices in the text block and
+`structuredContent.message`. Reuse the HTML check for OAuth and feedback identity.
 
 ## Files to Modify
 
@@ -29,20 +24,13 @@ before issuing an OAuth code or resolving the organization for feedback.
 
 ## Key Decisions
 
-### 2026-12-24 — Keep the failure specific to the response
+### 2026-12-24 — Keep the diagnosis conditional
 
-Keep `UPSTREAM_ERROR` and the gateway's `UNSUPPORTED`. HTML alone cannot establish
-a version mismatch. A successful lookup on one route says nothing about the next.
-Use the trace operation name already known to the handler, without copying a URL, ID
-or HTML from the response. Do not probe the deployment, retry a write or recommend a
-specific pair of versions. HTTP failures retain their status-based handling.
-
-### 2026-12-24 — Reject web pages during identity checks
-
-Keep the single-request credential path. An HTML 200 cannot verify a key. OAuth
-redisplays the form with HTTP 502 and records `unexpected_html`. The existing warning
-contains response metadata and omits the page. An HTML 404 still indicates a missing
-instance. A 401 or 403 still goes through the authentication or permission handler.
+A wrong URL or a proxy can also return a web page. Name the trace operation without
+exposing the page, probing the deployment or retrying a write. Keep `UPSTREAM_ERROR`
+and the gateway's `UNSUPPORTED`. Preserve HTTP errors, including 401, 403 and 404.
+An HTML 200 cannot verify a key, so OAuth redisplays the form with HTTP 502 and
+records `unexpected_html` after one request.
 
 ## Reference Links
 
@@ -53,18 +41,21 @@ instance. A 401 or 403 still goes through the authentication or permission handl
 
 ## Verification
 
-The trace test serves a recorded summary followed by the abbreviated HTML captured
-in SigNoz/signoz#12621. It checks both error representations, the failing route and
-redaction. Handler tests cover gateway writes, feedback delivery and OAuth redirects.
-The pinned SigNoz release implements the route, so the missing-route case uses a
-fixture. No live deployment or user credentials were involved.
+The pinned SigNoz release implements highlights. To simulate the missing route,
+the trace test serves a recorded summary followed by the abbreviated HTML from
+SigNoz/signoz#12621. Handler tests cover gateway writes, feedback and OAuth.
 
-Claude Code 2.1.358 loaded only this server's tools up front. A loopback model stub
-requested one call and captured the resulting `tool_result`. The client was signed
-out, so the live-model EVL-1 evaluation was skipped. These checks measure the guidance
-available to the model, not tool selection or the model's final answer.
+With the compiled server, both HTTP protocol versions returned the same guidance in
+the text block and structured message. In a browser at 360 and 880 pixels wide, an HTML
+credential response produced the inline error without a redirect. Resubmitting with a
+valid JSON response succeeded. A temporary check confirmed one client warning per
+HTML identity response without a duplicate request error or page contents.
 
-The runs alternated base `1d4eea2e` and this change against the same local SigNoz fixtures.
+Claude Code 2.1.358 loaded only this server's tools up front. The client was signed
+out, so a loopback model stub requested one call and captured the resulting
+`tool_result`. This verifies delivery. Live-model EVL-1 was skipped.
+
+The runs alternated base `1d4eea2e` and build `2c806872` against local SigNoz fixtures.
 Each entry below gives passes out of three fresh sessions per build. Stdio and
 streamable HTTP gave identical results. A pass on HTML requires the missing endpoint,
 both version options and the proxy check. For traces it also requires the failing
@@ -83,10 +74,9 @@ operation. The control cases must give the expected result without upgrade advic
 
 ## Outcome
 
-Agents receive both recovery options without a change to tool names, schemas, error
-codes or result fields. The trace error identifies the failed operation even if another
-route worked. OAuth rejects HTML before redirecting, and feedback stays unsent without
-an identity. No manifest, wire catalog or SigNoz/agent-skills change is needed.
+Agents receive both recovery options. OAuth rejects HTML before redirecting, and
+feedback stays unsent without an identity. No manifest, wire catalog or
+SigNoz/agent-skills change is needed.
 
 Targeted regressions and `GOTOOLCHAIN=go1.26.12 make ci` passed in a clean local
 checkout with Node 24 and Chromium 143, including all 42 browser tests. Implementation
