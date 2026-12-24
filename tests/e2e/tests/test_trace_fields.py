@@ -16,6 +16,7 @@ from fixtures.results import (
     note_blocks,
     query_range_rows,
     result_code,
+    scalar_rows,
 )
 from fixtures.telemetry import seed_service_calls, seed_traces, wait_for
 
@@ -301,13 +302,16 @@ def test_is_root_selects_root_spans(mcp_client: MCPClient, test_id: str, telemet
 
 
 ENTRY_SPANS = "isEntryPoint = true OR isRoot = true"
+SERVER_ENTRIES = f"({ENTRY_SPANS}) AND kind_string = 'Server'"
 
 
 def test_entry_spans_count_each_request_once(mcp_client: MCPClient, test_id: str, telemetry: None) -> None:
-    """Pins the request-rate rule the aggregate_traces aggregations parameter and its note teach.
+    """Pins the request-rate, Server-scope, and filter-only scope-selector rules the trace tools teach.
 
     Each request reaches the caller as a root server span with a second server span
-    inside it, and reaches the callee as one server span under a remote parent.
+    inside it, and reaches the callee as one server span under a remote parent. One
+    extra Internal root span on the caller pins why incoming server counts add
+    kind_string = 'Server' to the entry-span filter.
     """
     caller, callee = f"mcp-e2e-{test_id}-web", f"mcp-e2e-{test_id}-api"
     calls = 3
@@ -319,6 +323,7 @@ def test_entry_spans_count_each_request_once(mcp_client: MCPClient, test_id: str
         environment=f"mcp-e2e-{test_id}",
         inner_server_span=True,
     )
+    seed_traces(caller, span_name="e2e-internal-job", count=1, root_kind="internal")
 
     def count(service: str, filter_expr: str | None = None) -> int | None:
         args = {"searchContext": f"request count of {service}", "service": service, "aggregations": "count()"}
@@ -331,13 +336,16 @@ def test_entry_spans_count_each_request_once(mcp_client: MCPClient, test_id: str
         rows = [row for r in payload["data"]["data"]["results"] for row in r.get("data") or []]
         return int(rows[0][-1]) if rows else 0
 
-    # Wait for every span, then for the entry-point index, so both counts below can fail.
-    wait_for(lambda: count(caller) == 3 * calls, f"root, inner server and client spans for {caller}")
+    # Wait for every span, then for the entry-point index, so every count below can fail.
+    wait_for(lambda: count(caller) == 3 * calls + 1, f"root, inner server, client, and internal spans for {caller}")
     wait_for(lambda: count(callee, ENTRY_SPANS) == calls, f"entry spans for {callee}")
 
-    assert count(caller, ENTRY_SPANS) == calls, "the caller's root span is its entry span"
-    assert count(caller, "kind_string = 'Server'") == 2 * calls, "server spans count each request twice"
-    assert count(caller, "isRoot = true") == calls, "each trace starts at the caller"
+    assert count(caller, ENTRY_SPANS) == calls + 1, "entry spans include the Internal root as well as server roots"
+    assert count(caller, SERVER_ENTRIES) == calls, (
+        "adding kind_string = 'Server' keeps only incoming server requests, excluding nested server and Internal roots"
+    )
+    assert count(caller, "kind_string = 'Server'") == 2 * calls, "server spans alone count each request twice"
+    assert count(caller, "isRoot = true") == calls + 1, "isRoot = true matches roots of any span kind"
     assert count(caller, "isEntryPoint = true") == 0, "the caller's root and nested work must stay out of this count"
     assert count(callee, "isRoot = true") == 0, "a span under a remote parent is an entry point, not a root"
     assert count(callee, "isEntryPoint = true") == calls, "each call enters the callee under a remote parent"
@@ -346,6 +354,67 @@ def test_entry_spans_count_each_request_once(mcp_client: MCPClient, test_id: str
     args = {"searchContext": "request count", "service": caller, "aggregations": "count()", "timeRange": "1h"}
     all_spans_notes = note_blocks(assert_tool_ok(mcp_client.call_tool("signoz_aggregate_traces", args)))
     assert ENTRY_SPANS in all_spans_notes, all_spans_notes
+
+    # SigNoz rejects filter-only span scope selectors in groupBy and selectFields,
+    # and MCP adds recovery guidance pointing callers to separate filtered queries.
+    for tool_name, tool_args, want_upstream in (
+        (
+            "signoz_aggregate_traces",
+            {
+                "searchContext": "group by isRoot",
+                "service": caller,
+                "aggregations": "count()",
+                "groupBy": "isRoot",
+                "timeRange": "1h",
+            },
+            "can be filtered but not selected or grouped",
+        ),
+        (
+            "signoz_search_traces",
+            {
+                "searchContext": "select isEntryPoint",
+                "service": caller,
+                "selectFields": ["isEntryPoint"],
+                "timeRange": "1h",
+            },
+            "isRoot and isEntryPoint fields are not supported in selectFields",
+        ),
+    ):
+        rejected = mcp_client.call_tool(tool_name, tool_args)
+        assert rejected.get("isError", False), f"{tool_name} should reject filter-only scope selector: {rejected}"
+        assert result_code(rejected) == "VALIDATION_FAILED", rejected
+        text = first_text_block(rejected)
+        assert want_upstream in text, text
+        assert '"isRoot = true"' in text and '"isEntryPoint = true"' in text, text
+
+
+def test_http_requests_exclude_grpc_server_entries(mcp_client: MCPClient, test_id: str, telemetry: None) -> None:
+    """SigNoz derives http_method from both generations of HTTP instrumentation."""
+    service = f"mcp-e2e-{test_id}"
+    seed_traces(service, span_name="GET /cart", root_attributes={"http.request.method": "GET"})
+    seed_traces(service, span_name="POST /cart", root_attributes={"http.method": "POST"})
+    seed_traces(service, span_name="cart.Cart/Get", root_attributes={"rpc.system.name": "grpc"})
+
+    def aggregate(expression: str) -> dict:
+        return mcp_client.call_tool(
+            "signoz_aggregate_traces",
+            {
+                "searchContext": "request count by operation",
+                "service": service,
+                "aggregations": "count()",
+                "groupBy": ["name", "http_method"],
+                "filter": expression,
+                "timeRange": "1h",
+            },
+        )
+
+    def all_visible() -> bool:
+        result = aggregate(SERVER_ENTRIES)
+        return not result.get("isError") and len(scalar_rows(result)) == 3
+
+    wait_for(all_visible, f"HTTP and gRPC operations for {service} visible")
+    rows = scalar_rows(assert_tool_ok(aggregate(f"{SERVER_ENTRIES} AND http_method != ''")))
+    assert {(row["name"], row["http_method"]) for row in rows} == {("GET /cart", "GET"), ("POST /cart", "POST")}
 
 
 def test_span_metrics_count_every_span_and_say_so(mcp_client: MCPClient, test_id: str, telemetry: None) -> None:
