@@ -82,11 +82,13 @@ check-guardrails:
 	@echo "🛡️  Checking guardrail inventory..."
 	@LC_ALL=C sort -u guardrails/tests.txt | diff -u guardrails/tests.txt - || { \
 		echo "$${GITHUB_ACTIONS:+::error::}guardrails/tests.txt must be sorted and contain no duplicates."; exit 1; }
-	@actual=$$(go test -list '^TestGuardrail_' ./... | sed -n '/^TestGuardrail_/p' | LC_ALL=C sort); \
+	@# One verbose run executes the tests and names them, so each test binary links once.
+	@output=$$(go test -count=1 -v -run '^TestGuardrail_' ./... 2>&1) || { printf '%s\n' "$$output"; exit 1; }; \
+	printf '%s\n' "$$output" | grep '^ok'; \
+	actual=$$(printf '%s\n' "$$output" | sed -n 's/^=== RUN   \(TestGuardrail_[^/]*\)$$/\1/p' | LC_ALL=C sort); \
 	printf '%s\n' "$$actual" | diff -u guardrails/tests.txt - || { \
 		echo "$${GITHUB_ACTIONS:+::error::}Guardrail test inventory changed. Review the change and update guardrails/tests.txt."; exit 1; }; \
-	printf 'Discovered %s guarded tests.\n' "$$(printf '%s\n' "$$actual" | wc -l | tr -d ' ')"
-	@go test -count=1 -run '^TestGuardrail_' ./...
+	printf 'Ran %s guarded tests.\n' "$$(printf '%s\n' "$$actual" | wc -l | tr -d ' ')"
 
 mcp-ci-install:
 	@npm ci --ignore-scripts --no-audit --no-fund --prefix tools/mcp-ci >/dev/null
