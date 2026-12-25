@@ -454,10 +454,16 @@ func (s *SigNoz) doRequestWithReplayPolicy(ctx context.Context, method, reqURL s
 // readResponse returns a buffered response's body on 2xx and an HTTPStatusError
 // otherwise.
 func readResponse(resp *http.Response) (json.RawMessage, error) {
-	body, err := io.ReadAll(resp.Body)
-	_ = resp.Body.Close()
-	if err != nil {
-		return nil, fmt.Errorf("failed to read response body: %w", err)
+	var body []byte
+	if buffered, ok := resp.Body.(*bufferedBody); ok {
+		body = buffered.data
+	} else {
+		var err error
+		body, err = io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if err != nil {
+			return nil, fmt.Errorf("failed to read response body: %w", err)
+		}
 	}
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 		return body, nil

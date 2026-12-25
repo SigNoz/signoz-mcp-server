@@ -11,7 +11,7 @@
     "build": "node build.mjs && node build-connect.mjs",
     "test": "node --test \"src/**/*.test.ts\"",
     "typecheck": "tsc --noEmit",
-    "test:browser": "node browser/chrome.ts && go run .storybook/render.go && node --test \"browser/*.test.ts\"",
+    "test:browser": "node browser/chrome.ts && go run .storybook/render.go && node --test --test-concurrency=2 \"browser/*.test.ts\"",
     "storybook:pages": "node build-connect.mjs && go run .storybook/render.go",
     "storybook": "npm run storybook:pages && storybook dev -p 6006 --no-open",
     "storybook:build": "npm run storybook:pages && storybook build --disable-telemetry"

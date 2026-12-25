@@ -2,7 +2,6 @@ package mcp_server
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -991,13 +990,13 @@ func (m *MCPServer) completeToolObservation(ctx context.Context, request mcp.Req
 	var resultBytes int64
 	if err == nil && result != nil {
 		var marshalErr error
-		resultBytes, marshalErr = serializedResultBytes(result)
+		resultBytes, marshalErr = mcpcontract.SerializedResultBytes(result)
 		if marshalErr != nil {
 			m.logger.ErrorContext(ctx, "tool result is not JSON serializable",
 				slog.String("tool", toolName),
 				logpkg.ErrAttr(marshalErr))
 			*result = *tools.InternalErrorResult("Internal server error: tool result could not be serialized. Retry once; if it persists, report this as a server bug.")
-			resultBytes, _ = serializedResultBytes(result)
+			resultBytes, _ = mcpcontract.SerializedResultBytes(result)
 		}
 	}
 
@@ -1208,17 +1207,6 @@ func toolAnalyticsErrorType(errorType, errorCode string) string {
 		return strings.ToLower(errorCode)
 	}
 	return errorType
-}
-
-func serializedResultBytes(result *mcp.CallToolResult) (int64, error) {
-	if result == nil {
-		return 0, nil
-	}
-	encoded, err := json.Marshal(result)
-	if err != nil {
-		return 0, err
-	}
-	return int64(len(encoded)), nil
 }
 
 func (m *MCPServer) runStdio(ctx context.Context, s *mcp.Server) error {
