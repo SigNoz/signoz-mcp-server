@@ -150,6 +150,44 @@ func TestDocsHandlers(t *testing.T) {
 	})
 }
 
+func TestFetchDocSectionIncludesWholeCodeBlock(t *testing.T) {
+	body := "# Install\n\n## Linux\n\n```bash\n# Download the binary\ncurl -LO https://example.com/signoz\n```\n\nStart the service.\n\n## Verify\n\nOpen the UI.\n"
+
+	fetched := fetchDocSection(t, body, "linux")
+
+	require.Equal(t, "## Linux\n\n```bash\n# Download the binary\ncurl -LO https://example.com/signoz\n```\n\nStart the service.", fetched.Content)
+	require.Equal(t, []docsindex.Heading{
+		{ID: "install", Text: "Install", Level: 1},
+		{ID: "linux", Text: "Linux", Level: 2},
+		{ID: "verify", Text: "Verify", Level: 2},
+	}, fetched.AvailableHeadings, "a shell comment is not a heading")
+}
+
+func TestFetchDocReturnsRepeatedHeadingAtAnotherLevel(t *testing.T) {
+	body := "# Guide\n\n## Prerequisites\n\nFor the agent.\n\n## Kubernetes\n\n### Prerequisites\n\nFor the cluster.\n"
+
+	fetched := fetchDocSection(t, body, "prerequisites-2")
+
+	require.Equal(t, "### Prerequisites\n\nFor the cluster.", fetched.Content)
+}
+
+func fetchDocSection(t *testing.T, body, heading string) docsindex.FetchResult {
+	t.Helper()
+	reg, err := docsindex.NewIndexRegistry(testCtx(), docsindex.CorpusSnapshot{
+		SchemaVersion: docsindex.CorpusSchemaVersion,
+		Pages:         []docsindex.PageRecord{docsHandlerPage("https://signoz.io/docs/page/", "Page", "test", "Test > Page", body, time.Now())},
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { reg.Close(context.Background()) })
+	h := newTestHandler(nil)
+	h.SetDocsIndex(reg)
+
+	result, err := h.handleFetchDoc(testCtx(), makeToolRequest("signoz_fetch_doc", map[string]any{"url": "/docs/page/", "heading": heading}))
+	require.NoError(t, err)
+	require.False(t, result.IsError, "listed heading %q was not found: %v", heading, result.StructuredContent)
+	return result.StructuredContent.(docsindex.FetchResult)
+}
+
 func newDocsTestHandler(t *testing.T) (*Handler, func()) {
 	t.Helper()
 	h := newTestHandler(nil)

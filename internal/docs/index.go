@@ -14,7 +14,6 @@ import (
 	"io"
 	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -484,7 +483,7 @@ func (r *IndexRegistry) FetchDoc(ctx context.Context, rawURL, heading string) (F
 	term := bleve.NewTermQuery(canonical)
 	term.SetField("url")
 	req := bleve.NewSearchRequestOptions(term, 1, 0, false)
-	req.Fields = []string{"title", "url", "section_slug", "section_breadcrumb", "body_markdown", "available_headings", "last_fetched_at"}
+	req.Fields = []string{"title", "url", "section_slug", "section_breadcrumb", "body_markdown", "last_fetched_at"}
 	res, err := entry.idx.SearchInContext(ctx, req)
 	if err != nil {
 		return FetchResult{}, "", err
@@ -500,16 +499,11 @@ func (r *IndexRegistry) FetchDoc(ctx context.Context, rawURL, heading string) (F
 		return FetchResult{}, CodeDocNotFound, nil
 	}
 	fields := res.Hits[0].Fields
-	// The schema requires an array even when heading metadata is missing or invalid.
-	headings := []Heading{}
-	_ = json.Unmarshal([]byte(stringField(fields, "available_headings")), &headings)
-	if headings == nil {
-		headings = []Heading{}
-	}
 	body := stringField(fields, "body_markdown")
+	headings := ExtractHeadings(body)
 	selectedHeading := ""
 	if heading != "" {
-		selected, id, found := extractHeadingSection(body, heading, headings)
+		selected, id, found := extractHeadingSection(body, heading)
 		if !found {
 			return FetchResult{AvailableHeadings: headings}, CodeHeadingMissing, nil
 		}
@@ -662,7 +656,6 @@ func indexDocument(page PageRecord) (string, map[string]any, bool) {
 		"section_map":             mustJSON(sectionMap),
 		"url":                     canonical,
 		"body_markdown":           body,
-		"available_headings":      headingsJSON,
 		"last_fetched_at":         page.FetchedAt.UTC().Format(time.RFC3339),
 	}, true
 }
@@ -851,7 +844,6 @@ func newIndexMapping() *mapping.IndexMappingImpl {
 	docMapping.AddFieldMappingsAt("section_breadcrumb", storedText())
 	docMapping.AddFieldMappingsAt("section_map", storedText())
 	docMapping.AddFieldMappingsAt("body_markdown", storedText())
-	docMapping.AddFieldMappingsAt("available_headings", storedText())
 	docMapping.AddFieldMappingsAt("last_fetched_at", storedText())
 	idxMapping.DefaultMapping = docMapping
 	return idxMapping
@@ -1044,60 +1036,22 @@ func caseInsensitiveByteIndex(s, term string) int {
 	return loc[0]
 }
 
-func extractHeadingSection(body, requested string, headings []Heading) (string, string, bool) {
+func extractHeadingSection(body, requested string) (section, id string, found bool) {
 	target := NormalizeHeadingID(requested)
-	for _, h := range headings {
-		if h.ID == requested || h.ID == target || NormalizeHeadingID(h.Text) == target {
-			section, ok := sectionByHeading(body, h)
-			return section, h.ID, ok
-		}
-	}
-	return "", "", false
-}
-
-func sectionByHeading(body string, heading Heading) (string, bool) {
 	lines := strings.Split(body, "\n")
-	start := -1
-	seen := map[string]int{}
-	for i, line := range lines {
-		trimmed := strings.TrimSpace(line)
-		if !strings.HasPrefix(trimmed, strings.Repeat("#", heading.Level)+" ") {
+	headings := scanHeadings(lines)
+	for i, h := range headings {
+		if h.ID != requested && h.ID != target && NormalizeHeadingID(h.Text) != target {
 			continue
 		}
-		text := strings.TrimSpace(trimmed[heading.Level:])
-		id := SlugifyHeading(text)
-		if id == "" {
-			continue
-		}
-		seen[id]++
-		if seen[id] > 1 {
-			id = id + "-" + strconv.Itoa(seen[id])
-		}
-		if id == heading.ID {
-			start = i
-			break
-		}
-	}
-	if start < 0 {
-		return "", false
-	}
-	end := len(lines)
-	for i := start + 1; i < len(lines); i++ {
-		trimmed := strings.TrimSpace(lines[i])
-		if !strings.HasPrefix(trimmed, "#") {
-			continue
-		}
-		level := 0
-		for _, r := range trimmed {
-			if r != '#' {
+		end := len(lines)
+		for _, next := range headings[i+1:] {
+			if next.Level <= h.Level {
+				end = next.line
 				break
 			}
-			level++
 		}
-		if level > 0 && level <= heading.Level && len(trimmed) > level && trimmed[level] == ' ' {
-			end = i
-			break
-		}
+		return strings.TrimSpace(strings.Join(lines[h.line:end], "\n")), h.ID, true
 	}
-	return strings.TrimSpace(strings.Join(lines[start:end], "\n")), true
+	return "", "", false
 }

@@ -77,12 +77,32 @@ func SlugifyHeading(text string) string {
 }
 
 func ExtractHeadings(markdown string) []Heading {
-	lines := strings.Split(markdown, "\n")
+	found := scanHeadings(strings.Split(markdown, "\n"))
+	// The fetch result schema requires an array even when a page has no headings.
+	headings := make([]Heading, 0, len(found))
+	for _, h := range found {
+		headings = append(headings, h.Heading)
+	}
+	return headings
+}
+
+type headingLine struct {
+	Heading
+	line int
+}
+
+// scanHeadings is the only heading parser, so every ID that ExtractHeadings
+// lists can be fetched. It skips ``` blocks, where "# text" is a code comment.
+func scanHeadings(lines []string) []headingLine {
 	seen := map[string]int{}
-	headings := make([]Heading, 0)
-	for _, line := range lines {
+	var found []headingLine
+	inFence := false
+	for i, line := range lines {
 		trimmed := strings.TrimSpace(line)
-		if !strings.HasPrefix(trimmed, "#") || strings.HasPrefix(trimmed, "#######") {
+		if strings.HasPrefix(trimmed, "```") {
+			inFence = !inFence
+		}
+		if inFence || !strings.HasPrefix(trimmed, "#") || strings.HasPrefix(trimmed, "#######") {
 			continue
 		}
 		level := 0
@@ -104,9 +124,9 @@ func ExtractHeadings(markdown string) []Heading {
 		if seen[id] > 1 {
 			id = id + "-" + strconv.Itoa(seen[id])
 		}
-		headings = append(headings, Heading{ID: id, Text: text, Level: level})
+		found = append(found, headingLine{Heading: Heading{ID: id, Text: text, Level: level}, line: i})
 	}
-	return headings
+	return found
 }
 
 func NormalizeHeadingID(input string) string {
