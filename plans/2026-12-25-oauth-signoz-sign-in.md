@@ -18,7 +18,8 @@ SigNoz origin, so a provider only sees the callback it already has.
 
 Make this server an OAuth client of the user's SigNoz instance. After the user confirms the MCP
 client on our page, send the browser to the instance, exchange its code for user tokens at
-`/oauth/callback`, and wrap them in our own encrypted code and tokens. The server stays stateless.
+`/mcp/oauth/callback`, and wrap them in our own encrypted code and tokens. The server stays
+stateless.
 
 ## Files to Modify
 

@@ -380,7 +380,7 @@ people sign in to SigNoz instead, with a password or SSO, register this server a
 
 1. On the SigNoz instance, turn on the `use_auth_client` feature flag and set the external URL to
    the address people open in their browser.
-2. In SigNoz, create an auth client with the redirect URI `<OAUTH_ISSUER_URL>/oauth/callback` and
+2. In SigNoz, create an auth client with the redirect URI `<OAUTH_ISSUER_URL>/mcp/oauth/callback` and
    the `authorization_code` and `refresh_token` grant types.
 3. Set `OAUTH_UPSTREAM_CLIENT_ID` on this server to that client's ID.
 

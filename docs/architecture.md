@@ -26,7 +26,7 @@ subgraph StdioPath["Stdio Transport — Single Tenant"]
 end
 
 subgraph HTTPPath["HTTP Transport — Multi Tenant"]
-    MODE -->|http| HTTP["HTTP Server<br/>/mcp + /healthz + /livez + /readyz + /oauth/* + /.well-known/*"]
+    MODE -->|http| HTTP["HTTP Server<br/>/mcp + /healthz + /livez + /readyz + /oauth/* + /mcp/oauth/callback + /.well-known/*"]
     HTTP --> OTELWRAP["otelhttp.NewHandler<br/>(wraps entire mux)"]
     OTELWRAP --> REQ["Incoming HTTP Request"]
     REQ --> HEALTHCHECK{"Path?"}
@@ -34,7 +34,7 @@ subgraph HTTPPath["HTTP Transport — Multi Tenant"]
     HEALTHCHECK -->|/livez| LIVE["200 OK — liveness only, no dependency checks"]
     HEALTHCHECK -->|/healthz| HC200["Legacy health check<br/>same strict status as /readyz"]
     HEALTHCHECK -->|/readyz| READY["200 when docs index is ready<br/>503 while docs index is warming"]
-    HEALTHCHECK -->|/.well-known/*<br/>/oauth/*| OAUTHFLOW["OAuth 2.1 Endpoints<br/>(no auth required)"]
+    HEALTHCHECK -->|/.well-known/*<br/>/oauth/*<br/>/mcp/oauth/callback| OAUTHFLOW["OAuth 2.1 Endpoints<br/>(no auth required)"]
     HEALTHCHECK -->|"/mcp/server-card"| CARD["Public server card (OAuth with HTTPS origin)"]
     HEALTHCHECK -->|/mcp| AUTH["authMiddleware"]
     HEALTHCHECK -->|"Cloud /mcp browser GET accepting HTML"| GUIDE["Public setup HTML"]
@@ -82,7 +82,7 @@ subgraph OAuthFlow["OAuth 2.1 Flow (Stateless)"]
     AUTHPAGE --> SUBMIT["POST /oauth/authorize<br/>User submits SigNoz URL + API key"]
     AUTHPAGE --> SIGNIN["POST /oauth/authorize, method=signoz<br/>User submits SigNoz URL"]
     SIGNIN --> UPSTREAM["302 to the instance's /oauth/authorize<br/>Instance runs login (password or SSO) and consent"]
-    UPSTREAM --> CALLBACK["GET /oauth/callback<br/>Check state and cookie, exchange SigNoz's code"]
+    UPSTREAM --> CALLBACK["GET /mcp/oauth/callback<br/>Check state and cookie, exchange SigNoz's code"]
     CALLBACK -->|approved| ENCSESSION["auth_code = encrypt(user session, signoz_url,<br/>client_id, redirect_uri, code_challenge)"]
     CALLBACK -->|denied| DENIED["302 to client with error=access_denied"]
     CALLBACK -->|expired / other browser / refused| AUTHPAGEERR
@@ -293,8 +293,8 @@ Each blob is prefixed with a type byte to prevent cross-type confusion:
 | `0x03` | `authorization_code` | `{api_key, signoz_url, client_id, redirect_uri, code_challenge, expires_at}` | `/oauth/authorize` (form submit) | `/oauth/token` |
 | `0x04` | `refresh_token` | `{api_key, signoz_url, client_id, expires_at}` | `/oauth/token` | `/oauth/token` (refresh grant) |
 | `0x01` | `access_token` | `{api_key, signoz_url, client_id, expires_at}` | `/oauth/token` | `/mcp` (every request) |
-| `0x05` | `state` sent to SigNoz | `{nonce, signoz_url, signoz_code_verifier, client request, expires_at}` | `/oauth/authorize` (sign-in) | `/oauth/callback` |
-| `0x06` | `authorization_code` (session) | `{session, client_id, redirect_uri, code_challenge, expires_at}` | `/oauth/callback` | `/oauth/token` |
+| `0x05` | `state` sent to SigNoz | `{nonce, signoz_url, signoz_code_verifier, client request, expires_at}` | `/oauth/authorize` (sign-in) | `/mcp/oauth/callback` |
+| `0x06` | `authorization_code` (session) | `{session, client_id, redirect_uri, code_challenge, expires_at}` | `/mcp/oauth/callback` | `/oauth/token` |
 | `0x07` | `access_token` (session) | `{signoz_url, SigNoz access token, client_id, expires_at}` | `/oauth/token` | `/mcp` (every request) |
 | `0x08` | `refresh_token` (session) | `{signoz_url, SigNoz refresh token, client_id, expires_at}` | `/oauth/token` | `/oauth/token` (refresh grant) |
 

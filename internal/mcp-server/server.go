@@ -1564,7 +1564,7 @@ func (m *MCPServer) buildHTTP(s *mcp.Server) *http.Server {
 		mux.HandleFunc("POST /oauth/register", oauthHandler.HandleRegisterClient)
 		mux.HandleFunc("GET /oauth/authorize", oauthHandler.HandleAuthorizePage)
 		mux.HandleFunc("POST /oauth/authorize", oauthHandler.HandleAuthorizeSubmit)
-		mux.HandleFunc("GET /oauth/callback", oauthHandler.HandleCallback)
+		mux.HandleFunc("GET /mcp/oauth/callback", oauthHandler.HandleCallback)
 		mux.HandleFunc("POST /oauth/token", oauthHandler.HandleToken)
 	}
 

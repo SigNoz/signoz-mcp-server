@@ -41,9 +41,9 @@ const (
 
 func (h *Handler) signInEnabled() bool { return h.config.OAuthUpstreamClientID != "" }
 
-func (h *Handler) callbackURL() string { return h.issuerURL() + "/oauth/callback" }
+func (h *Handler) callbackURL() string { return h.issuerURL() + "/mcp/oauth/callback" }
 
-func (h *Handler) callbackPath() string { return h.externalPath("/oauth/callback") }
+func (h *Handler) callbackPath() string { return h.externalPath("/mcp/oauth/callback") }
 
 func (h *Handler) oauthClient(signozURL string) *client.OAuthClient {
 	baseURL, headers := h.upstream(signozURL)

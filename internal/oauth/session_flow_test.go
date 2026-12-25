@@ -66,7 +66,7 @@ func newFakeInstance(t *testing.T) *fakeInstance {
 			switch r.PostFormValue("grant_type") {
 			case "authorization_code":
 				if r.PostFormValue("code") == "signoz-code" && s256(r.PostFormValue("code_verifier")) == f.challenge &&
-					r.PostFormValue("redirect_uri") == "https://mcp.example.com/base/oauth/callback" {
+					r.PostFormValue("redirect_uri") == "https://mcp.example.com/base/mcp/oauth/callback" {
 					suffix = "1"
 				}
 			case "refresh_token":
@@ -108,7 +108,7 @@ func newSignInFlow(t *testing.T) *signInFlow {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /oauth/authorize", handler.HandleAuthorizePage)
 	mux.HandleFunc("POST /base/oauth/authorize", handler.HandleAuthorizeSubmit)
-	mux.HandleFunc("GET /base/oauth/callback", handler.HandleCallback)
+	mux.HandleFunc("GET /base/mcp/oauth/callback", handler.HandleCallback)
 	mux.HandleFunc("POST /oauth/token", handler.HandleToken)
 	clientID, err := EncryptClientID([]string{mcpClientRedirect}, "Test client", time.Now(), []byte(cfg.OAuthTokenSecret))
 	if err != nil {
@@ -152,7 +152,7 @@ func (f *signInFlow) start(instance *fakeInstance) (*url.URL, []*http.Cookie) {
 }
 
 func (f *signInFlow) callback(query url.Values, cookies []*http.Cookie) *httptest.ResponseRecorder {
-	req := httptest.NewRequest(http.MethodGet, "/base/oauth/callback?"+query.Encode(), nil)
+	req := httptest.NewRequest(http.MethodGet, "/base/mcp/oauth/callback?"+query.Encode(), nil)
 	for _, c := range cookies {
 		req.AddCookie(c)
 	}
@@ -214,7 +214,7 @@ func TestSignInWithSigNozIssuesAndRefreshesUserTokens(t *testing.T) {
 	location, _ := flow.start(instance)
 	query := location.Query()
 	if location.Host != strings.TrimPrefix(instance.URL, "http://") || query.Get("client_id") != upstreamClientID ||
-		query.Get("redirect_uri") != "https://mcp.example.com/base/oauth/callback" || query.Get("code_challenge_method") != "S256" {
+		query.Get("redirect_uri") != "https://mcp.example.com/base/mcp/oauth/callback" || query.Get("code_challenge_method") != "S256" {
 		t.Fatalf("authorization request = %s", location)
 	}
 	if query.Get("code_challenge") == s256(mcpClientVerifier) {
