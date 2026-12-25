@@ -19,8 +19,7 @@ permissions:
   contents: read
 
 jobs:
-  # The shared ci / fmt job rewrites files without diffing, so it cannot fail on drift. Where that
-  # job is skipped it reports as "fmt", so this one needs another name to be a required check.
+  # Not the shared go-fmt workflow from primus: it rewrites files without diffing, so bad formatting passes.
   fmt:
     name: gofmt
     runs-on: ubuntu-latest
