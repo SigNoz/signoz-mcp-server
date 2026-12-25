@@ -8,7 +8,7 @@ import { after, test } from "node:test";
 import { buildView, emptyMessage, notDrawnText, plotPanel, unreadNote } from "../src/chart/model.ts";
 import type { ToolInput, ToolResult, View } from "../src/chart/model.ts";
 import { FAULT_TEXT, LATE_RESULT, RESULT_WAIT_MS } from "../src/shared/fallbacks.ts";
-import { THEME_FAILS, announcedDuring, chartFixture, closeBrowser, draw, editedFixture, inEachFrame, liveTexts, plotInk, settle, show, texts, waitForInk } from "./harness.ts";
+import { THEME_FAILS, announcedDuring, chartFixture, closeBrowser, draw, editedFixture, inEachFrame, liveTexts, plotInk, pointAt, settle, show, texts, waitForInk } from "./harness.ts";
 import type { Frame, Show, Shown } from "./harness.ts";
 
 after(closeBrowser);
@@ -336,7 +336,7 @@ HTMLCanvasElement.prototype.getContext = function (...args) {
 		// A drag across the middle of the plot zooms to it.
 		const plot = await (await shown.frame.waitForSelector(".plot .u-over")).boundingBox();
 		assert.ok(plot, label);
-		await shown.page.mouse.move(plot.x + plot.width * 0.3, plot.y + plot.height / 2);
+		await pointAt(shown, ".plot .u-over", plot.x + plot.width * 0.3, plot.y + plot.height / 2);
 		await shown.page.mouse.down();
 		await shown.page.mouse.move(plot.x + plot.width * 0.7, plot.y + plot.height / 2, { steps: 8 });
 		await shown.page.mouse.up();

@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"strings"
 )
 
 // countQueryRangeRows sums the number of rows across all results in a QB v5
@@ -16,52 +15,18 @@ import (
 // open: it returns (0, false) on any shape it cannot walk so a completeness
 // note is simply omitted rather than wrong.
 func countQueryRangeRows(payload []byte) (int, bool) {
-	// Walk with json.RawMessage at each level so we can distinguish a MISSING /
-	// null / non-array leaf from a genuinely-empty array. A missing or null
-	// "results"/"rows" key means we could not locate the rows — we must NOT
-	// claim count=0 (which would assert a misleading hasMore=false); fail open
-	// to (0, false) so the caller emits the generic "more may exist" note.
 	var envelope struct {
 		Data struct {
 			Data struct {
-				Results json.RawMessage `json:"results"`
+				Results queryResultRows `json:"results"`
 			} `json:"data"`
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(payload, &envelope); err != nil {
 		return 0, false
 	}
-	// A present-but-null "results" is a normal empty response (matching the
-	// InjectRowsWebURL contract), so count it as zero. Only a MISSING or
-	// non-array, non-null "results" is uncountable drift.
-	results, ok := decodeArrayOrNull(envelope.Data.Data.Results)
-	if !ok {
-		return 0, false
-	}
-	total := 0
-	for _, rawResult := range results {
-		var result struct {
-			// Use RawMessage (not []json.RawMessage) so a missing "rows" key on
-			// any single result is detectable rather than silently 0.
-			Rows json.RawMessage `json:"rows"`
-		}
-		if err := json.Unmarshal(rawResult, &result); err != nil {
-			return 0, false
-		}
-		// A present "rows":null is a normal empty result per the v5 /
-		// InjectRowsWebURL contract — count it as zero rows. Only a MISSING
-		// "rows" key (always emitted by the contract) or a non-array, non-null
-		// value is drift → fail open.
-		if len(result.Rows) == 0 {
-			return 0, false // "rows" key absent — contract drift
-		}
-		rows, ok := decodeArrayOrNull(result.Rows)
-		if !ok {
-			return 0, false // "rows" present but not an array or null — drift
-		}
-		total += len(rows)
-	}
-	return total, true
+	results := envelope.Data.Data.Results
+	return results.rows, results.known
 }
 
 // countDataArrayRows counts the elements of a JSON array nested at data.<key>
@@ -72,21 +37,67 @@ func countQueryRangeRows(payload []byte) (int, bool) {
 // never asserted on an uncountable shape.
 func countDataArrayRows(payload []byte, key string) (int, bool) {
 	var resp struct {
-		Data map[string]json.RawMessage `json:"data"`
+		Data map[string]arrayLength `json:"data"`
 	}
 	if err := json.Unmarshal(payload, &resp); err != nil {
 		return 0, false
 	}
-	raw, present := resp.Data[key]
-	if !present || len(raw) == 0 {
-		return 0, false // key absent
-	}
-	arr, ok := decodeArrayOrNull(raw)
-	if !ok {
-		return 0, false // present but neither array nor null
-	}
-	return len(arr), true
+	// An absent key yields the zero arrayLength, which is not known.
+	array := resp.Data[key]
+	return array.elements, array.known
 }
+
+// The decoders below count rows without keeping them. Payloads reach 64 MiB, and a json.RawMessage
+// at each level would copy the rows once per level.
+
+// queryResultRows is the total number of rows in a QB v5 "results" array. A null "results" is a
+// normal empty response (matching the InjectRowsWebURL contract), so it is known to hold zero rows.
+// known stays false when "results" or any result's "rows" is missing or has another type.
+type queryResultRows struct {
+	rows  int
+	known bool
+}
+
+func (q *queryResultRows) UnmarshalJSON(data []byte) error {
+	*q = queryResultRows{}
+	var results []struct {
+		Rows arrayLength `json:"rows"`
+	}
+	if json.Unmarshal(data, &results) != nil {
+		return nil
+	}
+	rows := 0
+	for _, result := range results {
+		if !result.Rows.known {
+			return nil
+		}
+		rows += result.Rows.elements
+	}
+	*q = queryResultRows{rows: rows, known: true}
+	return nil
+}
+
+// arrayLength is the number of elements in a JSON array, or zero for null. known stays false for a
+// missing key or a value of another type.
+type arrayLength struct {
+	elements int
+	known    bool
+}
+
+func (a *arrayLength) UnmarshalJSON(data []byte) error {
+	*a = arrayLength{}
+	var elements []skippedJSON
+	if json.Unmarshal(data, &elements) != nil {
+		return nil
+	}
+	*a = arrayLength{elements: len(elements), known: true}
+	return nil
+}
+
+// skippedJSON accepts any JSON value and keeps nothing.
+type skippedJSON struct{}
+
+func (*skippedJSON) UnmarshalJSON([]byte) error { return nil }
 
 // decodeArrayOrNull decodes raw as a JSON array OR a literal null, returning the
 // elements (nil for null) and true. A present null is a NORMAL empty collection
@@ -99,27 +110,11 @@ func decodeArrayOrNull(raw json.RawMessage) ([]json.RawMessage, bool) {
 	if len(raw) == 0 {
 		return nil, false // key absent
 	}
-	if string(bytesTrimSpace(raw)) == "null" {
-		return nil, true // literal null == normal empty collection
-	}
 	var arr []json.RawMessage
 	if err := json.Unmarshal(raw, &arr); err != nil {
 		return nil, false // not an array
 	}
-	if arr == nil {
-		// Defensive: json.Unmarshal into a slice leaves it nil for "null",
-		// which we already handled above; any other nil here is treated as
-		// empty so a genuinely-empty array is never mistaken for drift.
-		return nil, true
-	}
 	return arr, true
-}
-
-// bytesTrimSpace trims ASCII whitespace from a json.RawMessage without
-// allocating a new string, so the "null" literal check tolerates surrounding
-// whitespace.
-func bytesTrimSpace(b json.RawMessage) json.RawMessage {
-	return json.RawMessage(strings.TrimSpace(string(b)))
 }
 
 // completenessNote builds a pagination/completeness advisory for raw-passthrough

@@ -12,12 +12,13 @@ bin/
 bundle/
 *.tar.gz
 
-# E2E test artifacts
-tests/pours/
-tests/tmp/
-tests/.venv/
-tests/.pytest_cache/
-tests/.ruff_cache/
+# Not compiled into the server. Dockerfile.e2e copies the whole context before it compiles, so an
+# edit to any of these would recompile the server for the next local e2e run.
+tests/
+plans/
+docs/
+scripts/
+guardrails/
 **/__pycache__/
 
 # Protocol CI node tooling

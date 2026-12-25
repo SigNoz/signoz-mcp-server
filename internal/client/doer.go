@@ -54,6 +54,19 @@ type responseBodyError struct {
 
 func (e *responseBodyError) Unwrap() error { return e.error }
 
+// bufferedBody is a response body doer has already read in full. readResponse takes data as is,
+// because reading it again would hold a second copy of a body that can reach maxResponseBytes.
+type bufferedBody struct {
+	*bytes.Reader
+	data []byte
+}
+
+func newBufferedBody(data []byte) *bufferedBody {
+	return &bufferedBody{Reader: bytes.NewReader(data), data: data}
+}
+
+func (*bufferedBody) Close() error { return nil }
+
 // doer is the transport shared by the hand-written calls and the generated API
 // client. It stamps SigNoz headers, retries replay-safe requests, and buffers
 // each response under maxResponseBytes. It returns the final response whatever
@@ -149,7 +162,7 @@ func (d doer) Do(req *http.Request) (*http.Response, error) {
 			err := fmt.Errorf("response body (status %d) exceeds maximum allowed size of %d bytes; if this was a data query, narrow it (reduce limit, time range, or cardinality)", resp.StatusCode, maxResponseBytes)
 			return nil, &responseBodyError{err, resp.StatusCode}
 		}
-		resp.Body = io.NopCloser(bytes.NewReader(respBody))
+		resp.Body = newBufferedBody(respBody)
 		resp.ContentLength = int64(len(respBody))
 
 		if resp.StatusCode >= 200 && resp.StatusCode < 300 {

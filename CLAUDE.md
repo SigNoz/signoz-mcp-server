@@ -13,7 +13,9 @@ contracts.
   (`make install-goimports`), GNU `timeout` (on macOS, `brew install coreutils`), and Chrome
   (`CHROME_PATH` names another Chrome, Chromium, or chrome-headless-shell). CI uses
   Go 1.26; run `GOTOOLCHAIN=go1.26.12 make ci` locally to use the minimum patched toolchain.
-- `make test`: all Go tests, verbose. One test: `go test ./internal/handler/tools -run TestName -count=1`.
+- `make test`: all Go tests, verbose. One test: `go test ./internal/handler/tools -run TestName`.
+  Go reuses a passing result until the code or a file the test read changes. Add `-count=1` only to
+  repeat a test that already passed, such as when chasing a flake.
 - `make fmt goimports`: rewrite formatting and imports. `make build` runs both first.
 - `make test-e2e`: e2e suite against an ephemeral SigNoz cast by foundry. `make setup-e2e-env`
   keeps the environment and `make test-e2e-reuse` reruns against it. See `tests/README.md`.
@@ -196,6 +198,12 @@ copying an existing resource's shape over hand-crafting one.
 - Mark a breaking change with `!` after the type or scope, e.g. `feat!:` or `fix(alerts)!:`. The
   release workflows list these commits under "Breaking changes" in `CHANGELOG.md`.
 - One concern per PR. If the description says "also", split it.
+- Push when the change is ready for review or needs CI, not after every commit: each push runs about
+  18 minutes of jobs on shared runners.
+- Remove your worktree (`git worktree remove <path>`) once its PR is merged or closed. Each one
+  holds 200 MB or more once `node_modules` is installed.
+- On one machine, run `make ci`, the e2e suite, and the browser tests one at a time, across all
+  worktrees. Each can use every core.
 - PR body: the problem in a sentence or two, then how you fixed it, then how you verified it. End
   with the model and harness that did the work. Update the body whenever the diff changes.
 - Create GitHub issues in `SigNoz/nerve-pod` by default, and in another repo only when asked.
