@@ -233,6 +233,22 @@ export async function settle(shown: Shown, label: string, caused: { errors?: Reg
 	await shown.close();
 }
 
+/**
+ * Moves the mouse over an element of the view, to a point of the page, and returns once the view sees it there.
+ * For a moment after the host resizes the view's frame, Chrome can still send the mouse to the host page, and a
+ * press or drag sent then never reaches the view.
+ */
+export async function pointAt(shown: Shown, selector: string, x: number, y: number): Promise<void> {
+	const end = Date.now() + WAIT_MS;
+	do {
+		await shown.page.mouse.move(x, y);
+		if (await shown.frame.evaluate((target) => document.querySelector(target)?.matches(":hover") === true, selector)) {
+			return;
+		}
+	} while (Date.now() < end);
+	throw new Error(`the mouse did not reach ${selector} within ${WAIT_MS / 1000} s`);
+}
+
 /** Whether the view's document is wider than its frame, which a reader would scroll sideways. */
 export function scrollsSideways(frame: PageFrame): Promise<boolean> {
 	return frame.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
