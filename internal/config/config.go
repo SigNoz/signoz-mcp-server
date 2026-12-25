@@ -26,6 +26,9 @@ type Config struct {
 	AccessTokenTTL   time.Duration
 	RefreshTokenTTL  time.Duration
 	AuthCodeTTL      time.Duration
+	// OAuthUpstreamClientID is this server's OAuth client ID at the SigNoz
+	// instances it serves. Empty => only API keys can authorize.
+	OAuthUpstreamClientID string
 
 	// Client cache settings for multi-tenant mode
 	ClientCacheSize int
@@ -71,12 +74,13 @@ const (
 	AnalyticsEnabledEnv = "ANALYTICS_ENABLED"
 	SegmentKeyEnv       = "SEGMENT_KEY"
 
-	OAuthEnabledEnv         = "OAUTH_ENABLED"
-	OAuthTokenSecretEnv     = "OAUTH_TOKEN_SECRET"
-	OAuthIssuerURLEnv       = "OAUTH_ISSUER_URL"
-	OAuthAccessTTLMinutes   = "OAUTH_ACCESS_TOKEN_TTL_MINUTES"
-	OAuthRefreshTTLMinutes  = "OAUTH_REFRESH_TOKEN_TTL_MINUTES"
-	OAuthAuthCodeTTLSeconds = "OAUTH_AUTH_CODE_TTL_SECONDS"
+	OAuthEnabledEnv          = "OAUTH_ENABLED"
+	OAuthTokenSecretEnv      = "OAUTH_TOKEN_SECRET"
+	OAuthIssuerURLEnv        = "OAUTH_ISSUER_URL"
+	OAuthAccessTTLMinutes    = "OAUTH_ACCESS_TOKEN_TTL_MINUTES"
+	OAuthRefreshTTLMinutes   = "OAUTH_REFRESH_TOKEN_TTL_MINUTES"
+	OAuthAuthCodeTTLSeconds  = "OAUTH_AUTH_CODE_TTL_SECONDS"
+	OAuthUpstreamClientIDEnv = "OAUTH_UPSTREAM_CLIENT_ID"
 
 	DocsRefreshIntervalEnv     = "SIGNOZ_DOCS_REFRESH_INTERVAL"
 	DocsFullRefreshIntervalEnv = "SIGNOZ_DOCS_FULL_REFRESH_INTERVAL"
@@ -141,29 +145,30 @@ func LoadConfig() (*Config, error) {
 	}
 
 	return &Config{
-		URL:                  url,
-		APIKey:               getEnv(SignozApiKey, ""),
-		LogLevel:             getEnv(LogLevel, "info"),
-		TransportMode:        getEnv(TransportMode, "stdio"),
-		Host:                 getEnv(MCPHost, ""),
-		Port:                 getEnv(MCPPort, "8000"),
-		OAuthEnabled:         getEnvBool(OAuthEnabledEnv, false),
-		OAuthTokenSecret:     getEnv(OAuthTokenSecretEnv, ""),
-		OAuthIssuerURL:       strings.TrimSuffix(getEnv(OAuthIssuerURLEnv, ""), "/"),
-		AccessTokenTTL:       time.Duration(accessTTLMinutes) * time.Minute,
-		RefreshTokenTTL:      time.Duration(refreshTTLMinutes) * time.Minute,
-		AuthCodeTTL:          time.Duration(authCodeTTLSeconds) * time.Second,
-		ClientCacheSize:      cacheSize,
-		ClientCacheTTL:       time.Duration(cacheTTLMinutes) * time.Minute,
-		CustomHeaders:        customHeaders,
-		InstanceURLAllowlist: instanceURLAllowlist,
-		AnalyticsEnabled:     getEnvBool(AnalyticsEnabledEnv, false),
-		SegmentKey:           getEnv(SegmentKeyEnv, ""),
-		Feedback:             analytics.FeedbackConfigFromEnv(getEnv(SegmentKeyEnv, "")),
-		DocsRefreshInterval:  docsRefreshInterval,
-		DocsRefreshDisabled:  docsRefreshDisabled,
-		SkillsDisabled:       !skillsEnabled,
-		MaxRequestBytes:      getEnvInt(MaxRequestBytesEnv, defaultMaxRequestBytes),
+		URL:                   url,
+		APIKey:                getEnv(SignozApiKey, ""),
+		LogLevel:              getEnv(LogLevel, "info"),
+		TransportMode:         getEnv(TransportMode, "stdio"),
+		Host:                  getEnv(MCPHost, ""),
+		Port:                  getEnv(MCPPort, "8000"),
+		OAuthEnabled:          getEnvBool(OAuthEnabledEnv, false),
+		OAuthTokenSecret:      getEnv(OAuthTokenSecretEnv, ""),
+		OAuthIssuerURL:        strings.TrimSuffix(getEnv(OAuthIssuerURLEnv, ""), "/"),
+		AccessTokenTTL:        time.Duration(accessTTLMinutes) * time.Minute,
+		RefreshTokenTTL:       time.Duration(refreshTTLMinutes) * time.Minute,
+		AuthCodeTTL:           time.Duration(authCodeTTLSeconds) * time.Second,
+		OAuthUpstreamClientID: strings.TrimSpace(getEnv(OAuthUpstreamClientIDEnv, "")),
+		ClientCacheSize:       cacheSize,
+		ClientCacheTTL:        time.Duration(cacheTTLMinutes) * time.Minute,
+		CustomHeaders:         customHeaders,
+		InstanceURLAllowlist:  instanceURLAllowlist,
+		AnalyticsEnabled:      getEnvBool(AnalyticsEnabledEnv, false),
+		SegmentKey:            getEnv(SegmentKeyEnv, ""),
+		Feedback:              analytics.FeedbackConfigFromEnv(getEnv(SegmentKeyEnv, "")),
+		DocsRefreshInterval:   docsRefreshInterval,
+		DocsRefreshDisabled:   docsRefreshDisabled,
+		SkillsDisabled:        !skillsEnabled,
+		MaxRequestBytes:       getEnvInt(MaxRequestBytesEnv, defaultMaxRequestBytes),
 
 		OpenAIAppsChallengeToken: getEnv(OpenAIAppsChallengeTokenEnv, ""),
 	}, nil

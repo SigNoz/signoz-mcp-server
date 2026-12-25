@@ -58,4 +58,5 @@ export const authorize = renderToStaticMarkup(
 	<Page title="Authorize access">
 		<Authorize />
 	</Page>,
-);
+	// React cannot render an attribute that Go decides on.
+).replace('open="" data-open="{{.APIKeyChosen}}"', "{{if .APIKeyChosen}}open{{end}}");
