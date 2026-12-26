@@ -1,10 +1,4 @@
-/*
- * Trace view styles. The theme and the page chrome are in ../shared/theme.css.
- *
- * Each row is a grid of two columns: the span's name, indented by its depth,
- * and its lane, where the bar sits at its start and spans its duration
- * against the whole trace. The ruler above uses the same columns.
- */
+/* The ruler, highlights and tree rows must share a lane width to align on the same time scale. */
 
 .panel-note {
 	margin: 0 0 8px;
@@ -56,7 +50,6 @@
 	font-variant-numeric: tabular-nums;
 }
 
-/* A tick near the right edge is labeled on its left, so the label stays in the lane. */
 .tick.end {
 	padding-left: 0;
 	padding-right: 3px;
@@ -69,7 +62,6 @@
 	outline: none;
 }
 
-/* The buttons that move the drawn rows when a trace has more than the waterfall draws at once. */
 .paging {
 	display: flex;
 	gap: 8px;
@@ -105,7 +97,6 @@
 	align-items: center;
 	gap: 5px;
 	min-width: 0;
-	/* Deep trees keep a readable name: the indent stops at a third of the column. */
 	padding: 3px 6px 3px min(calc(var(--depth) * 12px + 2px), 33%);
 	font-size: var(--font-text-xs-size);
 	line-height: var(--font-text-xs-line-height);
@@ -168,7 +159,6 @@
 	color: var(--color-text-warning);
 }
 
-/* Spans below the row that the result does not hold: a count, not a toggle, since the view cannot load them. */
 .unloaded-badge {
 	flex: none;
 	padding: 0 4px;
@@ -190,7 +180,7 @@
 	position: absolute;
 	top: 8px;
 	height: 10px;
-	/* A span too short for a pixel still shows. */
+	/* Keep subpixel spans visible. */
 	min-width: 2px;
 	border-radius: 2px;
 	background-color: var(--key-color, var(--series-rest));
@@ -201,10 +191,7 @@
 	box-shadow: 0 0 0 1px var(--color-background-primary), 0 0 0 2px var(--color-text-danger);
 }
 
-/*
- * Inside a bar that spans most of the lane, the duration sits on a chip of the
- * surface color at the bar's middle: at its end the chip hid where the bar ends.
- */
+/* Center the duration so its background leaves both ends of the bar visible. */
 .duration.inside {
 	padding: 0 4px;
 	border-radius: 2px;
@@ -315,13 +302,11 @@
 	color: var(--color-text-secondary);
 }
 
-/* Narrow frames give the bars more of the row. */
 @media (max-width: 420px) {
 	.waterfall {
 		--name-width: minmax(0, 50%);
 	}
 
-	/* The service goes over the span's name, so each keeps the full width. */
 	.labels {
 		flex-direction: column;
 		gap: 0;
@@ -354,11 +339,6 @@
 	}
 }
 
-/*
- * SigNoz's highlights of the whole trace, above the tree on the same ruler:
- * one button per span, with why it is highlighted. Not part of the tree, so
- * the tree's keys, paging, and counts do not see them.
- */
 .highlights {
 	border-bottom: 2px solid var(--color-border-primary);
 }

@@ -10,8 +10,6 @@ import (
 	mcp "github.com/SigNoz/signoz-mcp-server/internal/mcpcontract"
 )
 
-// source="audit" sends the logs query to SigNoz audit events; any other value
-// falls back to application logs, and the result says so.
 func TestLogTools_SourceSelectsAuditEvents(t *testing.T) {
 	tools := []struct {
 		name   string
@@ -32,7 +30,7 @@ func TestLogTools_SourceSelectsAuditEvents(t *testing.T) {
 	const auditOnly = "event_name LIKE 'signoz.audit.%'"
 	cases := []struct {
 		name       string
-		source     any // nil leaves the argument out
+		source     any
 		filter     string
 		wantSource string
 		wantFilter string
@@ -90,8 +88,7 @@ func TestLogTools_SourceSelectsAuditEvents(t *testing.T) {
 	}
 }
 
-// SigNoz does not run search() on audit events, so the scopes that build it are
-// rejected before any request; body still searches the event body.
+// Wider scopes use search(), which SigNoz doesn't support on audit events.
 func TestSearchLogs_AuditAcceptsOnlyTheBodyScope(t *testing.T) {
 	t.Run("body scope searches the event body", func(t *testing.T) {
 		h, bodies := queryRangeRecorder(t, emptyQueryRangeResponse)
@@ -118,12 +115,10 @@ func TestSearchLogs_AuditAcceptsOnlyTheBodyScope(t *testing.T) {
 	}
 }
 
-// An empty audit search can also mean SigNoz records no audit events, and an
-// empty audit searchText page points at named audit fields, not at the wider
-// scopes SigNoz rejects on audit events.
+// An empty page can mean SigNoz isn't recording audit events.
 func TestSearchLogs_EmptyAuditPageNotes(t *testing.T) {
 	const onePage = `{"status":"success","data":{"type":"raw","data":{"results":[{"queryName":"A","rows":[{"data":{"body":{"message":"alice deleted dashboard"}}}]}]}}}`
-	// What SigNoz returns for an audit search with no rows: rows is null, not [].
+	// SigNoz returns null for rows on empty audit searches.
 	const nullRows = `{"status":"success","data":{"type":"raw","meta":{"rowsScanned":0,"bytesScanned":0,"durationMs":13,"stepIntervals":{"A":10}},"data":{"results":[{"queryName":"A","nextCursor":"","rows":null}]}}}`
 	tests := []struct {
 		name      string
@@ -168,10 +163,8 @@ func TestSearchLogs_EmptyAuditPageNotes(t *testing.T) {
 	}
 }
 
-// An audit aggregate with nothing in it can also mean SigNoz records no audit
-// events. SigNoz answers an ungrouped count() over nothing with one zero row,
-// so that counts as empty too; a zero from countIf, any grouped row, and any
-// time-series point do not.
+// SigNoz returns a single zero for an ungrouped count() over no events.
+// A zero from countIf can mean events exist but none match the condition.
 func TestAggregateLogs_EmptyAuditResultNote(t *testing.T) {
 	const countColumn = `{"name":"__result_0","queryName":"A","aggregationIndex":0,"columnType":"aggregation"}`
 	const secondColumn = `{"name":"__result_1","queryName":"A","aggregationIndex":1,"columnType":"aggregation"}`

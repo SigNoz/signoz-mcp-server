@@ -15,7 +15,6 @@ from fixtures.mcpclient import MCPClient, assert_tool_ok
 from fixtures.results import first_text_block
 from fixtures.signoz import SigNoz
 
-# Fields that legitimately advance between the upstream fetch and the tool call.
 VOLATILE_PREFIXES = ("telemetry.",)
 VOLATILE_KEYS = {
     "alert.firing.count",
@@ -44,7 +43,6 @@ def test_org_overview(mcp_client: MCPClient, signoz: SigNoz) -> None:
         )
     )
 
-    # structuredContent round-trips the exact-number text result.
     structured = result.get("structuredContent")
     assert structured is not None, "overview must return structuredContent"
     output = json.loads(first_text_block(result))
@@ -53,7 +51,6 @@ def test_org_overview(mcp_client: MCPClient, signoz: SigNoz) -> None:
     data = output["data"]
     source_stats = data["sourceStats"]
 
-    # Conservation: every upstream field is preserved in sourceStats.
     assert set(source_stats) == set(source), (
         f"sourceStats key drift: only-upstream={sorted(set(source) - set(source_stats))}, "
         f"only-tool={sorted(set(source_stats) - set(source))}"
@@ -66,7 +63,6 @@ def test_org_overview(mcp_client: MCPClient, signoz: SigNoz) -> None:
             continue
         assert actual == want, f"sourceStats changed the value of {key}: {actual!r} != {want!r}"
 
-    # Metadata reconciliation.
     metadata = data["metadata"]
     assert metadata["reportedStatCount"] == len(source_stats)
     assert metadata["projectedStatCount"] + metadata["unprojectedStatCount"] == metadata["reportedStatCount"]
@@ -76,19 +72,16 @@ def test_org_overview(mcp_client: MCPClient, signoz: SigNoz) -> None:
             f"incomplete group lacks recovery metadata: {group}"
         )
 
-    # Typed projections, stable on this deployment: one root user, sqlite store.
     assert data["users"]["count"] >= 1
     assert isinstance(data["signals"]["logs"]["available"], bool)
     assert data["configuration"]["sqlStoreProvider"] == "sqlite"
 
-    # This foundry installation advertises no public collector. Its API is reachable.
     config = signoz.api("GET", "/api/v1/global/config")
     assert config.status_code == 200
     assert config.json()["data"]["ingestion_url"] in ("", "<unset>", "//<unset>", "//%3Cunset%3E")
     assert data["ingestion"]["status"] == "unknown"
     assert "endpoint" not in data["ingestion"]
 
-    # Feature flags mirror GET /api/v2/features: same names, each with SigNoz's resolved value.
     features_resp = signoz.api("GET", "/api/v2/features")
     assert features_resp.status_code == 200, f"/api/v2/features: {features_resp.status_code} {features_resp.text[:200]}"
     upstream_flags = {flag["name"]: flag["resolvedValue"] for flag in features_resp.json()["data"]}

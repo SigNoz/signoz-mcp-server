@@ -1,10 +1,5 @@
-// Builds each view into one self-contained HTML file that the Go server embeds
-// (internal/mcpapps/assets). A view is served as an MCP resource into a sandboxed
-// iframe with no origin of its own, so script and styles are inlined and the
-// page loads nothing from the network.
-//
-// The output must be byte-identical for the same sources and lockfile:
-// `make check-apps` rebuilds it and fails when the committed copy differs.
+// Sandboxed MCP views have no origin, so inline all scripts and styles.
+// `make check-apps` requires byte-identical output for the same sources and lockfile.
 
 import { build } from "esbuild";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -20,9 +15,7 @@ const views = [
 	{ name: "thread", title: "SigNoz thread", entry: "src/thread/main.ts", styles: ["src/shared/theme.css", "src/thread/styles.css"] },
 ];
 
-// The packages whose code esbuild put in the bundle, read from its own record of
-// the inputs. Their licenses ask for the notice to travel with the code, so the
-// page names each one.
+// Use esbuild's inputs so license notices cover the packages bundled in each view.
 async function notices(metafile) {
 	const packages = new Map();
 	for (const input of Object.keys(metafile.inputs)) {

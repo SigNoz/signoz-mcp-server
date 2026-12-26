@@ -39,8 +39,7 @@ var knownMCPMethods = map[string]struct{}{
 	"server/discover":                      {},
 }
 
-// NormalizeMCPMethod bounds client-controlled method names to a stable set of
-// telemetry dimensions supported by the server.
+// Unknown client methods share a label to bound metric cardinality.
 func NormalizeMCPMethod(method string) string {
 	if _, ok := knownMCPMethods[method]; ok {
 		return method

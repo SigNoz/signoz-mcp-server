@@ -3,22 +3,36 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Views the SigNoz MCP server ships for MCP Apps hosts. Built into internal/mcpapps/assets by `make apps`.",
+  "description": "MCP Apps views and hosted setup and authorization pages embedded in the SigNoz MCP server.",
   "engines": {
     "node": ">=22.18"
   },
   "scripts": {
-    "build": "node build.mjs",
+    "build": "node build.mjs && node build-connect.mjs",
     "test": "node --test \"src/**/*.test.ts\"",
     "typecheck": "tsc --noEmit",
-    "test:browser": "node browser/chrome.ts && node --test \"browser/*.test.ts\""
+    "test:browser": "node browser/chrome.ts && go run .storybook/render.go && node --test --test-concurrency=2 \"browser/*.test.ts\"",
+    "storybook:pages": "node build-connect.mjs && go run .storybook/render.go",
+    "storybook": "npm run storybook:pages && storybook dev -p 6006 --no-open",
+    "storybook:build": "npm run storybook:pages && storybook build --disable-telemetry"
   },
   "devDependencies": {
     "@modelcontextprotocol/ext-apps": "2.1.0",
+    "@signozhq/design-tokens": "2.8.0",
+    "@signozhq/icons": "0.3.0",
+    "@signozhq/ui": "0.5.0",
+    "@storybook/react-vite": "11.1.0",
     "@types/node": "22.20.7",
+    "@types/react": "18.3.33",
+    "@types/react-dom": "18.3.7",
     "esbuild": "0.28.2",
+    "happy-dom": "21.0.4",
     "playwright-core": "1.65.1",
-    "typescript": "7.0.2",
-    "uplot": "1.6.32"
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "storybook": "11.1.0",
+    "typescript": "7.1.2",
+    "uplot": "1.6.32",
+    "vite": "8.3.8"
   }
 }

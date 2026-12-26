@@ -30,21 +30,16 @@ const (
 var toolNamePattern = regexp.MustCompile(`^[a-z0-9_]+$`)
 var advertisedResourcePattern = regexp.MustCompile("signoz://[^\\s\"'<>`]+")
 
-// advertisedToolNamePattern matches tool names by their verbs, so metric names
-// such as signoz_calls_total are not read as tools.
+// Match verbs to avoid mistaking metrics like signoz_calls_total for tools.
 var advertisedToolNamePattern = regexp.MustCompile(`\bsignoz_(?:aggregate|check|create|delete|execute|fetch|get|import|list|patch|query|render|search|submit|test|update)_[a-z_]+\b`)
 
-// These are the server aliases published in first-party setup examples or
-// sent in initialize. Cursor combines alias + separator + tool name and caps
-// that identifier at 60 characters.
+// Cursor caps the combined server alias, separator and tool name at 60 characters.
 var officialServerAliases = guardrails.OfficialServerAliases
 
 var grandfatheredWideSchemaProperties = guardrails.GrandfatheredWideSchemaProperties
 
 func TestGuardrail_WireContractBudgets(t *testing.T) {
 	initializeResult, listedTools := initializedWireCatalog(t)
-	// A client gets one of two texts, chosen by what it declared about MCP
-	// Apps; each must fit what clients keep.
 	instructionVariants := map[string]string{
 		"a client that draws views": initializeResult.Instructions,
 		"any other client":          initializeInstructions(t, &mcp.ClientCapabilities{}),
@@ -116,8 +111,7 @@ func TestGuardrail_WireContractBudgets(t *testing.T) {
 			}
 		}
 
-		// Concept handles anchored by docs/client-visible-writing-style.md; the
-		// rest of each description is pinned by the wire catalog.
+		// The wire catalog covers wording beyond the terms required by docs/client-visible-writing-style.md.
 		conceptHandles := map[string][]string{
 			"signoz_create_alert":     {"same still-current prepared operation"},
 			"signoz_update_alert":     {"full replacement", "same still-current prepared operation"},
@@ -136,9 +130,7 @@ func TestGuardrail_WireContractBudgets(t *testing.T) {
 		}
 	})
 
-	// Clients that defer tool loading show the model only tool names and the
-	// instructions, so the preamble must route to tools, and every tool name a
-	// description or the instructions mention must still be registered.
+	// Clients that defer loading tools initially show only names and instructions.
 	t.Run("advertised tool names resolve", func(t *testing.T) {
 		registered := make(map[string]bool, len(listedTools))
 		for _, tool := range listedTools {
@@ -351,8 +343,6 @@ func initializedWireCatalog(t *testing.T) (*mcp.InitializeResult, []*mcp.Tool) {
 	return initializeResult, toolsResult.Tools
 }
 
-// initializeInstructions returns the instructions the server sends a client
-// that declares capabilities in initialize.
 func initializeInstructions(t *testing.T, capabilities *mcp.ClientCapabilities) string {
 	t.Helper()
 	serverTransport, clientTransport := mcp.NewInMemoryTransports()

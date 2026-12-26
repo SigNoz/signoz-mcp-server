@@ -13,29 +13,22 @@ import (
 	"github.com/SigNoz/signoz-mcp-server/internal/apiclient"
 )
 
-// ErrNonJSONResponse means SigNoz answered a 2xx with a web page instead of an
-// API payload. Self-hosted SigNoz serves its web app for API routes it doesn't
-// have, and an auth proxy in front of SigNoz serves its login page.
-var ErrNonJSONResponse = errors.New("SigNoz returned an HTML page instead of a JSON API response. " +
-	"This SigNoz version may not support this operation, or a proxy in front of SigNoz (such as a login page) intercepted the request. " +
-	"Check that SigNoz is on the latest release and that the URL points at the SigNoz API")
+// Unsupported routes and login proxies can serve HTML with a 2xx status.
+var ErrNonJSONResponse = errors.New("SigNoz returned HTML instead of JSON. This SigNoz version may lack the requested API endpoint. " +
+	"Check the SigNoz API URL and whether a proxy returned a login page. " +
+	"If the endpoint is missing, upgrade SigNoz or use an older compatible version of signoz-mcp-server")
 
-// jsonContentType is the request content type for every raw-passthrough body.
 const jsonContentType = "application/json"
 
-// apiCall is one request through the generated client.
 type apiCall func(ctx context.Context, api *apiclient.Client) (*http.Response, error)
 
-// apiServer is the base URL in the trailing-slash form the generated request
-// constructors resolve operation paths against.
+// The trailing slash keeps generated paths relative to the configured prefix.
 func (s *SigNoz) apiServer() string {
 	return strings.TrimRight(s.baseURL, "/") + "/"
 }
 
-// callAPI runs a generated-client call with the tenant context, timeout, and
-// shared transport, and returns the raw body. It rejects a 2xx web page. Mark
-// read-only POSTs with withReplaySafe so the transport retries them, and
-// mutations on replay-safe methods with withReplaySafe(ctx, false) so it doesn't.
+// Use withReplaySafe(ctx, true) for read-only POSTs and withReplaySafe(ctx, false)
+// for mutations on methods the transport normally retries.
 func (s *SigNoz) callAPI(ctx context.Context, timeout time.Duration, call apiCall) (json.RawMessage, error) {
 	ctx = s.ensureTenantContext(ctx)
 	ctx, cancel := context.WithTimeout(ctx, timeout)
@@ -49,24 +42,30 @@ func (s *SigNoz) callAPI(ctx context.Context, timeout time.Duration, call apiCal
 	if err != nil {
 		return nil, err
 	}
-	contentType := resp.Header.Get(ContentType)
 	body, err := readResponse(resp)
 	if err != nil {
 		return nil, err
 	}
-	if strings.Contains(strings.ToLower(contentType), "html") || isHTMLBody(body) {
-		s.logger.WarnContext(ctx, "SigNoz returned a web page instead of JSON",
-			slog.String("url", diagnosticURL(resp.Request)),
-			slog.Int("status", resp.StatusCode),
-			slog.String("content_type", contentType),
-			slog.Int("response.body.size_bytes", len(body)))
-		return nil, ErrNonJSONResponse
+	if err := s.rejectHTML(ctx, resp, body); err != nil {
+		return nil, err
 	}
 	return body, nil
 }
 
-// withRawQuery appends query parameters the pinned spec does not document for
-// an operation, so a call can keep using the generated path and method.
+func (s *SigNoz) rejectHTML(ctx context.Context, resp *http.Response, body []byte) error {
+	contentType := resp.Header.Get(ContentType)
+	if !strings.Contains(strings.ToLower(contentType), "html") && !isHTMLBody(body) {
+		return nil
+	}
+	s.logger.WarnContext(ctx, "SigNoz returned a web page instead of JSON",
+		slog.String("url", diagnosticURL(resp.Request)),
+		slog.Int("status", resp.StatusCode),
+		slog.String("content_type", contentType),
+		slog.Int("response.body.size_bytes", len(body)))
+	return ErrNonJSONResponse
+}
+
+// Some endpoints accept query parameters missing from the pinned spec.
 func withRawQuery(rawQuery string) apiclient.RequestEditorFn {
 	return func(_ context.Context, req *http.Request) error {
 		if rawQuery != "" {
@@ -76,11 +75,9 @@ func withRawQuery(rawQuery string) apiclient.RequestEditorFn {
 	}
 }
 
-// The generated parameter structs take pointers so an omitted parameter is
-// left off the query string, which keeps SigNoz's own defaults in charge.
-
 func ptr[T any](v T) *T { return &v }
 
+// Nil leaves the parameter out of the query, preserving SigNoz's default.
 func optString(v string) *string {
 	if v == "" {
 		return nil
@@ -95,9 +92,7 @@ func optInt(v int) *int {
 	return &v
 }
 
-// bunListOffset bounds the offset sent to a SigNoz list stored with Bun, which
-// narrows offsets to int32: a larger one wraps and returns an earlier page
-// instead of none. Every offset past MaxInt32 is past the end of such a list.
+// Bun narrows offsets to int32, so larger values would wrap to an earlier page.
 func bunListOffset(offset int) int {
 	return min(offset, math.MaxInt32)
 }

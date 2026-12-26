@@ -68,10 +68,6 @@ func TestGetMetricCardinality_ContractCheck(t *testing.T) {
 
 			result, err := c.GetMetricCardinality(context.Background(), "k8s.pod.uid", 0, 1000)
 
-			// Pin the upstream contract: metricName is a query parameter on
-			// /api/v2/metrics/attributes, NOT a path segment. SigNoz binds it from
-			// the query string (see #208 discussion r3530397545); asserting the URL
-			// here catches the path/query regression the body-only cases could not.
 			assert.Equal(t, "/api/v2/metrics/attributes", gotPath)
 			assert.Equal(t, "k8s.pod.uid", gotMetricName)
 			assert.Equal(t, "0", gotStart)

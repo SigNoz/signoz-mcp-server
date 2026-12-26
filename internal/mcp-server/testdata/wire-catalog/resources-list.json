@@ -97,7 +97,7 @@
           "description": "Read this to build the optional filter argument of signoz_list_dashboards. It documents the server-side metadata filter DSL: grammar (terms, AND/OR/NOT, free-text search), the filterable keys (name, description, created_by, created_at, updated_at, locked, and tag keys) with their operators and value formats, and worked examples.",
           "mimeType": "text/markdown",
           "name": "Dashboard List Filter Guide",
-          "size": 3600,
+          "size": 3594,
           "uri": "signoz://dashboard/list-filter-guide"
         },
         {
@@ -238,7 +238,7 @@
           "description": "Read this before writing Query Builder v5 JSON for traces or filtering on unfamiliar trace fields. It explains filter syntax, field discovery, built-in span fields, row and aggregate queries, limits, ordering, timestamps, and examples for rows, single values, and time series.",
           "mimeType": "text/markdown",
           "name": "Traces Query Builder Guide",
-          "size": 12280,
+          "size": 12863,
           "uri": "signoz://traces/query-builder-guide"
         }
       ],

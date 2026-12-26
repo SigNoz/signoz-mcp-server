@@ -6,127 +6,94 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"strings"
 )
 
-// countQueryRangeRows sums the number of rows across all results in a QB v5
-// query_range passthrough body. The expected nesting is
-// data.data.results[].rows[] (a render.Success envelope wrapping a
-// QueryRangeResponse), the same shape util.InjectRowsWebURL walks. It fails
-// open: it returns (0, false) on any shape it cannot walk so a completeness
-// note is simply omitted rather than wrong.
 func countQueryRangeRows(payload []byte) (int, bool) {
-	// Walk with json.RawMessage at each level so we can distinguish a MISSING /
-	// null / non-array leaf from a genuinely-empty array. A missing or null
-	// "results"/"rows" key means we could not locate the rows — we must NOT
-	// claim count=0 (which would assert a misleading hasMore=false); fail open
-	// to (0, false) so the caller emits the generic "more may exist" note.
 	var envelope struct {
 		Data struct {
 			Data struct {
-				Results json.RawMessage `json:"results"`
+				Results queryResultRows `json:"results"`
 			} `json:"data"`
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(payload, &envelope); err != nil {
 		return 0, false
 	}
-	// A present-but-null "results" is a normal empty response (matching the
-	// InjectRowsWebURL contract), so count it as zero. Only a MISSING or
-	// non-array, non-null "results" is uncountable drift.
-	results, ok := decodeArrayOrNull(envelope.Data.Data.Results)
-	if !ok {
-		return 0, false
-	}
-	total := 0
-	for _, rawResult := range results {
-		var result struct {
-			// Use RawMessage (not []json.RawMessage) so a missing "rows" key on
-			// any single result is detectable rather than silently 0.
-			Rows json.RawMessage `json:"rows"`
-		}
-		if err := json.Unmarshal(rawResult, &result); err != nil {
-			return 0, false
-		}
-		// A present "rows":null is a normal empty result per the v5 /
-		// InjectRowsWebURL contract — count it as zero rows. Only a MISSING
-		// "rows" key (always emitted by the contract) or a non-array, non-null
-		// value is drift → fail open.
-		if len(result.Rows) == 0 {
-			return 0, false // "rows" key absent — contract drift
-		}
-		rows, ok := decodeArrayOrNull(result.Rows)
-		if !ok {
-			return 0, false // "rows" present but not an array or null — drift
-		}
-		total += len(rows)
-	}
-	return total, true
+	results := envelope.Data.Data.Results
+	return results.rows, results.known
 }
 
-// countDataArrayRows counts the elements of a JSON array nested at data.<key>
-// in a passthrough body (e.g. data.metrics for list_metrics, data.samples for
-// top_metrics). A present-but-null leaf counts as zero rows (a normal empty
-// collection). It fails open — returns (0, false) — only when the key is ABSENT
-// or its value is neither an array nor null, so a misleading hasMore=false is
-// never asserted on an uncountable shape.
 func countDataArrayRows(payload []byte, key string) (int, bool) {
 	var resp struct {
-		Data map[string]json.RawMessage `json:"data"`
+		Data map[string]arrayLength `json:"data"`
 	}
 	if err := json.Unmarshal(payload, &resp); err != nil {
 		return 0, false
 	}
-	raw, present := resp.Data[key]
-	if !present || len(raw) == 0 {
-		return 0, false // key absent
-	}
-	arr, ok := decodeArrayOrNull(raw)
-	if !ok {
-		return 0, false // present but neither array nor null
-	}
-	return len(arr), true
+	array := resp.Data[key]
+	return array.elements, array.known
 }
 
-// decodeArrayOrNull decodes raw as a JSON array OR a literal null, returning the
-// elements (nil for null) and true. A present null is a NORMAL empty collection
-// (matching the InjectRowsWebURL contract), so it counts as zero rows rather
-// than as uncountable drift. It returns (nil, false) only when raw is
-// absent/empty or is a non-array, non-null value. Callers handle the
-// absent-key case separately (len(raw)==0) when "missing" must be distinguished
-// from "present null".
+// In QB v5, null data.data.results means zero rows. A missing or malformed
+// rows field in any result invalidates the whole count.
+type queryResultRows struct {
+	rows  int
+	known bool
+}
+
+func (q *queryResultRows) UnmarshalJSON(data []byte) error {
+	*q = queryResultRows{}
+	var results []struct {
+		Rows arrayLength `json:"rows"`
+	}
+	if json.Unmarshal(data, &results) != nil {
+		return nil
+	}
+	rows := 0
+	for _, result := range results {
+		if !result.Rows.known {
+			return nil
+		}
+		rows += result.Rows.elements
+	}
+	*q = queryResultRows{rows: rows, known: true}
+	return nil
+}
+
+// The zero value means unknown. An explicit null is a known empty array.
+type arrayLength struct {
+	elements int
+	known    bool
+}
+
+func (a *arrayLength) UnmarshalJSON(data []byte) error {
+	*a = arrayLength{}
+	var elements []skippedJSON
+	if json.Unmarshal(data, &elements) != nil {
+		return nil
+	}
+	*a = arrayLength{elements: len(elements), known: true}
+	return nil
+}
+
+// Responses reach 64 MiB. Counting in place avoids copying rows into json.RawMessage.
+type skippedJSON struct{}
+
+func (*skippedJSON) UnmarshalJSON([]byte) error { return nil }
+
+// SigNoz uses null for empty collections. Missing or malformed values leave the count unknown.
 func decodeArrayOrNull(raw json.RawMessage) ([]json.RawMessage, bool) {
 	if len(raw) == 0 {
-		return nil, false // key absent
-	}
-	if string(bytesTrimSpace(raw)) == "null" {
-		return nil, true // literal null == normal empty collection
+		return nil, false
 	}
 	var arr []json.RawMessage
 	if err := json.Unmarshal(raw, &arr); err != nil {
-		return nil, false // not an array
-	}
-	if arr == nil {
-		// Defensive: json.Unmarshal into a slice leaves it nil for "null",
-		// which we already handled above; any other nil here is treated as
-		// empty so a genuinely-empty array is never mistaken for drift.
-		return nil, true
+		return nil, false
 	}
 	return arr, true
 }
 
-// bytesTrimSpace trims ASCII whitespace from a json.RawMessage without
-// allocating a new string, so the "null" literal check tolerates surrounding
-// whitespace.
-func bytesTrimSpace(b json.RawMessage) json.RawMessage {
-	return json.RawMessage(strings.TrimSpace(string(b)))
-}
-
-// completenessNote builds a pagination/completeness advisory for raw-passthrough
-// tools that accept limit/offset but expose no hasMore signal of their own. When
-// the returned row count is known it infers hasMore from returnedRows == limit
-// and reports the nextOffset; otherwise it falls back to a generic "limit
-// applied; more may exist" note so the LLM is never left assuming completeness.
+// Without an upstream hasMore flag, a full page only suggests more rows exist.
 func completenessNote(returnedRows, limit, offset int, rowsKnown bool) string {
 	if !rowsKnown {
 		return fmt.Sprintf(
@@ -145,12 +112,7 @@ func completenessNote(returnedRows, limit, offset int, rowsKnown bool) string {
 		returnedRows, limit)
 }
 
-// limitOnlyCompletenessNote is the completeness advisory for list tools that
-// expose a `limit` but NO offset pagination (e.g. signoz_list_metrics). It must
-// not tell callers to "fetch the next page with offset" — there is no offset
-// param, so the caller would loop on the same page. Instead it advises
-// narrowing the result set (searchText / time range / source). narrowHint names
-// the concrete params for the tool.
+// An offset on a limit-only tool would repeat the same page. Suggest narrower filters instead.
 func limitOnlyCompletenessNote(returnedRows, limit int, rowsKnown bool, narrowHint string) string {
 	if !rowsKnown {
 		return fmt.Sprintf(
@@ -167,8 +129,6 @@ func limitOnlyCompletenessNote(returnedRows, limit int, rowsKnown bool, narrowHi
 		returnedRows, limit)
 }
 
-// isTrivialBody reports whether a payload is effectively empty ("", {}, [], null)
-// so the drift WARN doesn't fire on a legitimately empty response.
 func isTrivialBody(payload []byte) bool {
 	switch string(bytes.TrimSpace(payload)) {
 	case "", "{}", "[]", "null":
@@ -178,8 +138,7 @@ func isTrivialBody(payload []byte) bool {
 	}
 }
 
-// warnRowCountUnknown warns when the row counter couldn't locate the rows array
-// on a non-trivial body (likely a renamed "rows" field). Fails open.
+// An uncountable nonempty response may signal a renamed field.
 func warnRowCountUnknown(ctx context.Context, logger *slog.Logger, toolName string, payload []byte, rowsKnown bool) {
 	if rowsKnown || isTrivialBody(payload) {
 		return

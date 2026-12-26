@@ -37,7 +37,7 @@ func gatewayError(err error) *mcp.CallToolResult {
 		return errorWithStructuredContent(CodeUnsupported, "This SigNoz deployment does not support the ingestion gateway. Ask the deployment operator how ingestion is managed.", map[string]any{"status": http.StatusNotImplemented})
 	}
 	if errors.Is(err, client.ErrNonJSONResponse) {
-		return errorWithCode(CodeUnsupported, "The ingestion gateway API is unavailable. Check the SigNoz API address and any login proxy with the deployment operator.")
+		return errorWithCode(CodeUnsupported, "The ingestion gateway API is unavailable. "+client.ErrNonJSONResponse.Error())
 	}
 	return upstreamError(err)
 }

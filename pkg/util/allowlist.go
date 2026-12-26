@@ -7,31 +7,18 @@ import (
 	"strings"
 )
 
-// MCPDocsURL is linked in allowlist rejection messages.
 const MCPDocsURL = "https://signoz.io/docs/ai/signoz-mcp-server/"
 
-// InstanceURLAllowlist restricts which SigNoz backend hosts a multi-tenant
-// deployment will proxy to (see ParseInstanceURLAllowlist). An empty allowlist
-// permits no host; the operator's own SIGNOZ_URL is allowed by the caller.
+// InstanceURLAllowlist denies all hosts when empty. The caller handles the
+// operator's own SIGNOZ_URL separately.
 type InstanceURLAllowlist struct {
-	// exact holds lowercased hostnames that must match in full.
-	exact map[string]struct{}
-	// suffixes holds dot-anchored suffixes (e.g. ".us.signoz.cloud") derived
-	// from "*.us.signoz.cloud" patterns. A host matches when it ends with the
-	// suffix and has at least one label in front of it.
+	exact    map[string]struct{}
 	suffixes []string
 }
 
-// ParseInstanceURLAllowlist parses a comma-separated list of host patterns into a
-// InstanceURLAllowlist. Each non-empty entry is either:
-//
-//   - an exact hostname, e.g. "signoz.example.com"; or
-//   - a wildcard "*.suffix", e.g. "*.us.signoz.cloud", matching any host ending
-//     in ".suffix" across labels ("*.signoz.cloud" matches
-//     "tough-gecko.us.signoz.cloud"); the bare apex "us.signoz.cloud" is not.
-//
-// Matching is host-only and case-insensitive; a pasted scheme/port/path in an
-// entry is stripped to the bare host.
+// ParseInstanceURLAllowlist accepts comma-separated hosts and wildcard patterns.
+// Matching ignores case, scheme, port and path. A leading "*." matches one or
+// more subdomain labels and excludes the bare domain.
 func ParseInstanceURLAllowlist(raw string) InstanceURLAllowlist {
 	al := InstanceURLAllowlist{exact: make(map[string]struct{})}
 	for _, entry := range strings.Split(raw, ",") {
@@ -50,13 +37,10 @@ func ParseInstanceURLAllowlist(raw string) InstanceURLAllowlist {
 	return al
 }
 
-// Configured reports whether the allowlist contains any patterns.
 func (a InstanceURLAllowlist) Configured() bool {
 	return len(a.exact) > 0 || len(a.suffixes) > 0
 }
 
-// AllowsHost reports whether host is permitted: it must exact-match or fall
-// under a wildcard suffix. An unconfigured allowlist allows nothing.
 func (a InstanceURLAllowlist) AllowsHost(host string) bool {
 	host = strings.ToLower(strings.TrimSpace(host))
 	// A "%" (IPv6 zone) is not part of the host that gets dialed.
@@ -67,7 +51,6 @@ func (a InstanceURLAllowlist) AllowsHost(host string) bool {
 		return true
 	}
 	for _, suffix := range a.suffixes {
-		// len() guard requires a label before the suffix, excluding the apex.
 		if len(host) > len(suffix) && strings.HasSuffix(host, suffix) {
 			return true
 		}
@@ -75,8 +58,6 @@ func (a InstanceURLAllowlist) AllowsHost(host string) bool {
 	return false
 }
 
-// AllowsURL parses a normalized origin URL (scheme://host[:port]) and reports
-// whether its host is permitted. A malformed URL is rejected.
 func (a InstanceURLAllowlist) AllowsURL(rawURL string) bool {
 	parsed, err := url.Parse(rawURL)
 	if err != nil {
@@ -85,9 +66,7 @@ func (a InstanceURLAllowlist) AllowsURL(rawURL string) bool {
 	return a.AllowsHost(parsed.Hostname())
 }
 
-// stripToHostPattern reduces an entry to its bare host — dropping a pasted
-// scheme/port/path and unwrapping IPv6 brackets — so it compares equal to
-// url.Hostname(), which never carries the port.
+// Match url.Hostname(), which omits ports and IPv6 brackets.
 func stripToHostPattern(pattern string) string {
 	if i := strings.Index(pattern, "://"); i >= 0 {
 		pattern = pattern[i+3:]
@@ -104,9 +83,6 @@ func stripToHostPattern(pattern string) string {
 	return pattern
 }
 
-// InstanceURLNotPermittedMessage is the rejection message for a SigNoz URL the
-// allowlist refuses: SigNoz Cloud users should use their region's MCP URL and
-// self-hosted users should run their own MCP. Links to the docs.
 func InstanceURLNotPermittedMessage() string {
 	return fmt.Sprintf("This SigNoz instance is not served by this MCP endpoint. SigNoz Cloud users must use their "+
 		"region's MCP URL (https://mcp.<region>.signoz.cloud/mcp); self-hosted users should run the SigNoz MCP "+

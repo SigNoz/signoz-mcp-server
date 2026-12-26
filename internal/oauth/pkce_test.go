@@ -29,7 +29,6 @@ func TestValidatePKCERejectsWrongVerifier(t *testing.T) {
 }
 
 func TestValidatePKCERejectsTooShortVerifier(t *testing.T) {
-	// RFC 7636 §4.1: verifier must be 43-128 characters
 	shortVerifier := "too-short"
 	sum := sha256.Sum256([]byte(shortVerifier))
 	challenge := base64.RawURLEncoding.EncodeToString(sum[:])
@@ -40,7 +39,6 @@ func TestValidatePKCERejectsTooShortVerifier(t *testing.T) {
 }
 
 func TestValidatePKCERejectsTooLongVerifier(t *testing.T) {
-	// RFC 7636 §4.1: verifier must be 43-128 characters
 	longVerifier := string(make([]byte, 129))
 	for i := range longVerifier {
 		longVerifier = longVerifier[:i] + "a" + longVerifier[i+1:]

@@ -11,6 +11,11 @@ on:
       - checks_requested
   workflow_dispatch:
 
+# GitHub can run a stacked PR twice for one commit. Canceling the second run blocks the merge.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.stack == null && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -20,10 +25,8 @@ defaults:
 
 jobs:
   e2e:
-    # The suite casts an ephemeral SigNoz and needs no secrets, so it runs on every pull request,
-    # forks and Dependabot included, with a read-only token. Keep it free of `if` and
-    # pull_request_target: a skipped job satisfies a required check. The license key is optional
-    # and empty where secrets are unavailable, which means community-only.
+    # Run on forks and Dependabot without secrets. A skipped job would satisfy the required check.
+    # Keep this on pull_request with a read-only token.
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -53,8 +56,7 @@ jobs:
         env:
           PRIMUS_LICENSE_KEY: ${{ secrets.PRIMUS_LICENSE_KEY }}
         run: |
-          # The license key is optional; pass the flag only when the secret is
-          # set, so community runs don't trip over a value-less --license-key.
+          # Community runs have no license key and the flag requires a value.
           flags=()
           if [ -n "${PRIMUS_LICENSE_KEY}" ]; then
             flags+=(--license-key "${PRIMUS_LICENSE_KEY}")
@@ -66,8 +68,7 @@ jobs:
       - name: teardown
         if: always()
         run: |
-          # The cached-environment path no-ops cleanly when setup never cached;
-          # the compose fallback covers a cast left behind by a failed setup.
+          # Failed setup can leave a compose stack without a cached environment.
           make cleanup-test-e2e || true
           compose_file="$(find tests/pours -name compose.yaml -print -quit 2>/dev/null || true)"
           if [ -n "${compose_file}" ]; then

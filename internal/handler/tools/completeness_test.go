@@ -8,9 +8,7 @@ import (
 	"testing"
 )
 
-// TestWarnRowCountUnknown pins that an uncountable rows array on a
-// non-trivial body emits a WARN with the distinctive marker, while a countable
-// body or a trivially-empty body stays silent.
+// A renamed rows field leaves the server unable to tell clients whether a page is full.
 func TestWarnRowCountUnknown(t *testing.T) {
 	t.Run("uncountable non-empty body emits WARN", func(t *testing.T) {
 		var logs bytes.Buffer

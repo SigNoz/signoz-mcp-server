@@ -11,17 +11,13 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// generatedInputTools take an input schema generated from the SigNoz spec
-// (internal/handler/tools/schemas, make gen-spec); their body fields are
-// SigNoz's, so neither test below holds them to hand-written parameter rules.
+// The SigNoz spec defines these body fields, so MCP parameter rules don't apply.
 var generatedInputTools = []string{"signoz_create_dashboard", "signoz_update_dashboard"}
 
-// bodyCarryingTools take a SigNoz resource body as top-level parameters; the
-// README documents the body, not each of its fields.
+// The README documents these resource bodies as a whole.
 var bodyCarryingTools = []string{"signoz_create_alert", "signoz_update_alert", "signoz_create_dashboard", "signoz_update_dashboard"}
 
-// booleanOnlyFields shipped before the string-form check, and their schemas reject "true".
-// Widening one changes the client-visible schema and wire catalog, so it gets its own PR.
+// Accepting strings for these booleans would change the published wire schema.
 var booleanOnlyFields = []string{
 	"signoz_create_alert.disabled", "signoz_update_alert.disabled",
 	"signoz_create_notification_channel.generateName", "signoz_create_view.generateName",
@@ -48,9 +44,8 @@ func listCatalogTools(t *testing.T) []*mcp.Tool {
 	}
 }
 
-// Some clients send every scalar as a string, so top-level integer, number, and boolean
-// parameters must advertise the string form. Only "type", type lists, and anyOf/oneOf
-// are read; SCH-1 in docs/mcp-best-practices.md lists what this misses.
+// Some clients send every scalar as a string. SCH-1 in docs/mcp-best-practices.md
+// lists the limits of this schema check.
 func TestIntegration_TopLevelScalarParametersAdvertiseStringForms(t *testing.T) {
 	for _, tool := range listCatalogTools(t) {
 		if slices.Contains(generatedInputTools, tool.Name) {
@@ -72,8 +67,6 @@ func TestIntegration_TopLevelScalarParametersAdvertiseStringForms(t *testing.T) 
 	}
 }
 
-// admittedTypes collects the JSON types a property schema admits from "type"
-// (a string or a list) and from its anyOf and oneOf branches.
 func admittedTypes(schema map[string]any) map[string]bool {
 	types := map[string]bool{}
 	switch typed := schema["type"].(type) {
@@ -106,9 +99,6 @@ var (
 	readmeCodeNameRE    = regexp.MustCompile("`([A-Za-z_]\\w*)`")
 )
 
-// Each registered tool needs a README table row and a section naming each parameter, and
-// no section, row, or parameter item may name an unregistered one. It compares names only,
-// in the forms the regexps above read (CMP-3 in docs/mcp-best-practices.md).
 func TestIntegration_ReadmeDocumentsEveryToolAndParameter(t *testing.T) {
 	raw, err := os.ReadFile("../../README.md")
 	if err != nil {

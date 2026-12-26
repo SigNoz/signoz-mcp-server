@@ -28,7 +28,7 @@ CHANNEL_SPECS: dict[str, dict] = {
         "url": "https://api.incident.io/v2/alert_events/http/01M0D1JNVBGBGVTWX053EM12XV",
         "token": "e2e-incident-token",
     },
-    # A group chat id: negative, and too wide for a 32-bit integer.
+    # Telegram group chat IDs can be negative and exceed 32 bits.
     "telegram": {"botToken": "e2e-telegram-bot-token", "chatId": -1001234567890},
 }
 
@@ -91,9 +91,6 @@ def test_every_provider_config_round_trips_and_update_preserves_it(
         returned_spec = returned_config["spec"]
         credentials = {field: returned_spec[field] for field in CREDENTIAL_FIELDS.get(kind, ())}
 
-        # The taught update flow: a fetched config is writable as-is, so the
-        # complete readback is the update base and only the requested field
-        # changes.
         replacement = {"kind": returned_config["kind"], "spec": dict(returned_spec)}
         update_field, updated_value = UPDATE_FIELDS[kind]
         replacement["spec"][update_field] = updated_value
@@ -135,8 +132,7 @@ def test_every_provider_config_round_trips_and_update_preserves_it(
         assert len(rows) == 1
         assert "config" not in rows[0]
 
-        # SigNoz stores channels with Bun, which narrows the offset to int32. An offset past int32
-        # must return an empty page and the real total, not wrap to offset 0 and return this channel.
+        # Bun narrows offsets to int32, so 2**32 can wrap to the first page.
         past_int32 = _channel_data(
             assert_tool_ok(
                 mcp_client.call_tool(
@@ -270,7 +266,6 @@ def test_update_unsets_template_field_by_omission_never_by_blanking(mcp_client: 
         {"kind": "msteams", "spec": dict(base_spec, text="authored text")},
     )
     try:
-        # Omission unsets: the authored text reverts to SigNoz's default.
         assert_tool_ok(
             mcp_client.call_tool(
                 "signoz_update_notification_channel",
@@ -291,7 +286,6 @@ def test_update_unsets_template_field_by_omission_never_by_blanking(mcp_client: 
         text_after = _channel_data(fetched)["config"]["spec"].get("text")
         assert text_after != "authored text", "omitting a field no longer unsets it; update the teaching"
 
-        # Blanking is rejected.
         result = mcp_client.call_tool(
             "signoz_update_notification_channel",
             {
@@ -302,8 +296,7 @@ def test_update_unsets_template_field_by_omission_never_by_blanking(mcp_client: 
             },
         )
         assert result.get("isError", False), "SigNoz accepted an empty template field; drop the omit-to-unset teaching"
-        # The rejection is SigNoz's own validation (a 400), surfaced as the coded
-        # error; its sentence changes between releases and is not the claim here.
+        # SigNoz's validation message varies between releases.
         rejection = result.get("structuredContent") or {}
         assert rejection.get("code") == "VALIDATION_FAILED", f"unexpected rejection: {text_blocks(result)[:300]}"
         assert rejection.get("status") == 400, f"unexpected rejection: {rejection}"
@@ -324,7 +317,6 @@ def test_channel_an_alert_routes_to_cannot_be_deleted(mcp_client: MCPClient, tes
         )
         assert refused.get("isError", False), "a channel an alert routes to was deleted"
         text = text_blocks(refused)
-        # SigNoz's own refusal names the rule's ID, and the recovery the tool adds to it names the tool to check it.
         assert "used by the following routing policies" in text and rule_id in text, text
         assert "signoz_get_alert" in text, text
     finally:

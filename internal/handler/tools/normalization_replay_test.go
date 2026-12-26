@@ -13,9 +13,7 @@ import (
 	"github.com/SigNoz/signoz-mcp-server/pkg/timeutil"
 )
 
-// A schema-validating client rejects any form the advertised schema does not admit, so
-// every form a handler reads, including the retired logs query that earns a coded error,
-// must pass the registered schema without a validation notice.
+// Retired aliases must pass client-side validation for the handler to explain their replacements.
 func TestAdvertisedSchemasAdmitEveryArgumentFormHandlersRead(t *testing.T) {
 	registered := registeredTestTools(t)
 	tests := []struct {
@@ -74,6 +72,8 @@ func TestAdvertisedSchemasAdmitEveryArgumentFormHandlersRead(t *testing.T) {
 }
 
 func TestStringFormIntegerAboveFloat53ReachesHandlerExactly(t *testing.T) {
+	// At this epoch, adjacent float64 values are 256 ns apart. A JSON number can
+	// lose precision before GetArguments, while a string preserves the timestamp.
 	const exact = int64(1700000000000000129)
 
 	tests := []struct {
@@ -109,8 +109,4 @@ func TestStringFormIntegerAboveFloat53ReachesHandlerExactly(t *testing.T) {
 			}
 		})
 	}
-
-	// At nanosecond-epoch magnitudes (~1.7e18), adjacent float64 values are
-	// roughly 256 ns apart. Numeric JSON can therefore round before handlers
-	// call GetArguments; the accepted string form is the exact-value escape hatch.
 }

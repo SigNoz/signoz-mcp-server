@@ -154,7 +154,6 @@ func aiExpression(expression string, aggregation bool) bool {
 			return true
 		}
 	}
-	// Read direct field arguments, wherever the call sits in an expression.
 	// Only the first has* argument is a field. IN lists contain values.
 	for i := 1; i+1 < len(tokens); i++ {
 		if !tokens[i].is("(") || tokens[i-1].is("IN", "search") {

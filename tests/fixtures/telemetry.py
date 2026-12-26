@@ -13,9 +13,6 @@ from fixtures.logger import setup_logger
 
 logger = setup_logger(__name__)
 
-# OTLP/HTTP endpoint of the cast SigNoz's OpenTelemetry collector. The foundry
-# compose flavor publishes it on the host like the standard SigNoz compose
-# deployment.
 OTLP_ENDPOINT = "http://localhost:4318"
 
 POLL_TIMEOUT = 180.0
@@ -103,6 +100,8 @@ def seed_traces(
     *,
     span_name: str = "e2e-operation",
     count: int = 1,
+    root_kind: Literal["server", "internal"] = "server",
+    root_attributes: dict[str, str] | None = None,
     child_kind: Literal["internal", "client"] | None = None,
 ) -> list[str]:
     """Push spans to the cast SigNoz via OTLP/HTTP; return the trace ids (hex).
@@ -113,6 +112,7 @@ def seed_traces(
     now = time.time_ns()
     trace_ids: list[str] = []
     spans = []
+    root_span_kind = {"internal": 1, "server": 2}[root_kind]
     for i in range(count):
         trace_id = uuid.uuid4().hex
         span_id = uuid.uuid4().hex[:16]
@@ -123,10 +123,13 @@ def seed_traces(
                 "traceId": trace_id,
                 "spanId": span_id,
                 "name": span_name,
-                "kind": 2,  # SPAN_KIND_SERVER
+                "kind": root_span_kind,
                 "startTimeUnixNano": str(start),
                 "endTimeUnixNano": str(start + 250_000_000),
-                "attributes": [{"key": "e2e.marker", "value": {"stringValue": service_name}}],
+                "attributes": [
+                    _attr("e2e.marker", service_name),
+                    *[_attr(key, value) for key, value in (root_attributes or {}).items()],
+                ],
                 "status": {"code": 2 if is_error else 1},  # STATUS_CODE_ERROR / OK
             }
         )
@@ -322,7 +325,6 @@ def _attr(key: str, value: str | float) -> dict:
     return {"key": key, "value": {"doubleValue": value}}
 
 
-# The child span seed_ai_trace adds without gen_ai attributes.
 PLAIN_AI_CHILD_SPAN = "SELECT documents"
 
 

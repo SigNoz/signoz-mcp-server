@@ -13,9 +13,6 @@ import (
 	logpkg "github.com/SigNoz/signoz-mcp-server/pkg/log"
 )
 
-// callWithQueryRangeMeta calls a registered tool against a fake SigNoz whose
-// query_range response carries meta (a JSON object, or "" for no meta). It
-// returns the result and the server's WARN logs.
 func callWithQueryRangeMeta(t *testing.T, tool, arguments, meta string) (*mcp.CallToolResult, string) {
 	t.Helper()
 	body := `{"status":"success","data":{"type":"time_series","data":{"results":[]}`
@@ -47,16 +44,14 @@ func callWithQueryRangeMeta(t *testing.T, tool, arguments, meta string) (*mcp.Ca
 	return result, logs.String()
 }
 
-// SigNoz raises a stepInterval below the window's minimum. A time_series
-// aggregate then says so with the step it applied and a window that allows
-// the requested one; otherwise it adds no note.
+// SigNoz raises the minimum step as the query window grows.
 func TestAggregateTools_SayWhenSigNozRaisedTheStep(t *testing.T) {
 	tests := []struct {
 		name      string
 		arguments string
 		meta      string
-		wantNote  string // "" means no note mentions stepInterval
-		wantWarn  bool   // the missing-stepIntervals drift WARN
+		wantNote  string
+		wantWarn  bool
 	}{
 		{
 			name:      "raised",

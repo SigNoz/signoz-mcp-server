@@ -29,9 +29,8 @@ func diagnosticURL(req *http.Request) string {
 	return req.URL.String()
 }
 
-// replaySafeKey carries the retry decision for one call into the transport. The
-// generated client builds requests without knowing which POSTs are reads, so
-// callers mark those on the context.
+// The generated client cannot tell which POSTs are reads, so callers mark
+// those on the context.
 type replaySafeKey struct{}
 
 func withReplaySafe(ctx context.Context, replaySafe bool) context.Context {
@@ -54,10 +53,20 @@ type responseBodyError struct {
 
 func (e *responseBodyError) Unwrap() error { return e.error }
 
-// doer is the transport shared by the hand-written calls and the generated API
-// client. It stamps SigNoz headers, retries replay-safe requests, and buffers
-// each response under maxResponseBytes. It returns the final response whatever
-// its status, so callers decide how to shape errors.
+// readResponse reuses data to avoid a second copy of up to maxResponseBytes.
+type bufferedBody struct {
+	*bytes.Reader
+	data []byte
+}
+
+func newBufferedBody(data []byte) *bufferedBody {
+	return &bufferedBody{Reader: bytes.NewReader(data), data: data}
+}
+
+func (*bufferedBody) Close() error { return nil }
+
+// Hand-written and generated requests share this transport. Callers need
+// the final response even on non-2xx statuses to shape their own errors.
 type doer struct {
 	s *SigNoz
 }
@@ -70,7 +79,6 @@ func (d doer) Do(req *http.Request) (*http.Response, error) {
 	s.setRequestHeaders(ctx, req, true)
 
 	maxAttempts := 1
-	// A body without GetBody can't be resent, so such a request gets one attempt.
 	canResend := req.Body == nil || req.Body == http.NoBody || req.GetBody != nil
 	if replaySafeFor(req) && canResend {
 		maxAttempts = maxRetries
@@ -98,7 +106,6 @@ func (d doer) Do(req *http.Request) (*http.Response, error) {
 			if failure, ok := err.(*url.Error); ok && hasPrivateQuery(req) {
 				err = &url.Error{Op: failure.Op, URL: reqURL, Err: failure.Err}
 			}
-			// Don't retry on context cancellation.
 			if ctx.Err() != nil {
 				return nil, fmt.Errorf("request cancelled: %w", err)
 			}
@@ -128,8 +135,7 @@ func (d doer) Do(req *http.Request) (*http.Response, error) {
 			break
 		}
 
-		// Read one byte past the cap to detect (and reject, not truncate) an
-		// over-limit response. Oversize is terminal, not retried.
+		// The extra byte distinguishes an oversized response from an exact fit.
 		respBody, readErr := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
 		_ = resp.Body.Close()
 
@@ -149,7 +155,7 @@ func (d doer) Do(req *http.Request) (*http.Response, error) {
 			err := fmt.Errorf("response body (status %d) exceeds maximum allowed size of %d bytes; if this was a data query, narrow it (reduce limit, time range, or cardinality)", resp.StatusCode, maxResponseBytes)
 			return nil, &responseBodyError{err, resp.StatusCode}
 		}
-		resp.Body = io.NopCloser(bytes.NewReader(respBody))
+		resp.Body = newBufferedBody(respBody)
 		resp.ContentLength = int64(len(respBody))
 
 		if resp.StatusCode >= 200 && resp.StatusCode < 300 {
@@ -173,7 +179,6 @@ func (d doer) Do(req *http.Request) (*http.Response, error) {
 			}
 		}
 
-		// Retry on transient server errors.
 		if isRetryableStatus(resp.StatusCode) && attempt < maxAttempts-1 {
 			lastErr = newHTTPStatusError(resp.StatusCode, respBody)
 			s.logger.DebugContext(ctx, "Retryable status, will retry",

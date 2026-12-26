@@ -15,20 +15,28 @@ import (
 	"github.com/SigNoz/signoz-mcp-server/pkg/util"
 )
 
-// Row shapes of signoz_search_traces, sent as the query_range requestType.
 const (
 	requestTypeRaw   = string(apitypes.Querybuildertypesv5RequestTypeRaw)
 	requestTypeTrace = string(apitypes.Querybuildertypesv5RequestTypeTrace)
 )
 
+const traceRequestScopeGuidance = "For service requests, filter spans on (" + querybuilder.EntrySpanFilter + "). " +
+	"For incoming server calls, add kind_string = 'Server' (includes gRPC). " +
+	"For HTTP only, also add http_method != '' after checking it separates HTTP from RPC."
+
 func (h *Handler) RegisterTracesHandlers(s *mcp.Server) {
 	h.logger.Debug("Registering traces handlers")
 
-	// aggregate_traces: compute statistics over traces with GROUP BY
 	aggregateTracesTool := mcp.NewTool("signoz_aggregate_traces", "Aggregate trace spans",
 		withReadOnlyToolAnnotations(),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
-		mcp.WithDescription("Use this when the user wants request counts, rates, latency percentiles, error counts, grouped or top-N breakdowns, or time series over spans, rather than individual span rows or a full trace hierarchy. SigNoz aggregates every span the filter matches: for a service's requests, filter on "+querybuilder.EntrySpanFilter+", as signoz_list_services does. For the built-in operation table for one traced service, ranked by p99, use signoz_get_service_top_operations. Use signoz_search_traces for raw spans, trace-ID discovery, or one row per trace (such as the most expensive AI traces), and signoz_get_trace_details for one known trace ID. Discover unfamiliar workspace fields with signoz_get_field_keys; signoz://traces/query-builder-guide has the filter grammar and span fields. For the user's LLM, AI agent, token, cost, model, tool-call, or prompt questions (AI observability), set queryType to builder_ai_query; signoz://ai/query-builder-guide has its fields. Defaults to the last 1 hour."),
+		mcp.WithDescription(
+			"Use this for request counts, rates, latency percentiles, error counts, grouped or top-N breakdowns, or time series over spans. Each matching span counts. "+
+				traceRequestScopeGuidance+" For one traced service's built-in p99-ranked operation table, use signoz_get_service_top_operations. "+
+				"Use signoz_search_traces for raw spans, trace IDs or one row per trace (such as the most expensive AI traces), and signoz_get_trace_details for one known trace ID. "+
+				"Discover fields with signoz_get_field_keys. See signoz://traces/query-builder-guide for syntax. "+
+				"For LLM, AI agent, token, cost, model, tool-call, or prompt questions (AI observability), set queryType to builder_ai_query. See signoz://ai/query-builder-guide for fields. Defaults to the last 1 hour.",
+		),
 		mcp.WithString("aggregations", mcp.Required(), stringOrStringArrayType(), mcp.Description(tracesAggregationsParamDescription)),
 		mcp.WithString("groupBy", stringOrStringArrayType(), mcp.Description(tracesGroupByParamDescription)),
 		mcp.WithString("having", mcp.Description(havingParamDescription)),
@@ -141,8 +149,7 @@ func (h *Handler) handleAggregateTraces(ctx context.Context, req mcp.CallToolReq
 	return aggregateResult(ctx, h.logger, "signoz_aggregate_traces", result, reqData.LimitClamped, notes...), nil
 }
 
-// aiAggregateNotes explains AI trace aggregations. They stay off
-// signoz_aggregate_logs, where a cost field is the app's own, not SigNoz's.
+// Keep pricing notes off logs, where the application defines cost.
 func aiAggregateNotes(reqData *AggregateRequest) []string {
 	var notes []string
 	if reqData.QueryType == querybuilder.QueryTypeBuilderAI {
@@ -213,7 +220,6 @@ func (h *Handler) handleSearchTraces(ctx context.Context, req mcp.CallToolReques
 	return rawSearchResult(ctx, h.logger, "signoz_search_traces", result, reqData.Limit, reqData.Offset, reqData.LimitClamped, "", notes...), nil
 }
 
-// aiSearchNotes explains builder_ai_query results; other query types get none.
 func aiSearchNotes(reqData *SearchTracesRequest, payload []byte) []string {
 	if reqData.QueryType != querybuilder.QueryTypeBuilderAI {
 		return nil
@@ -228,22 +234,11 @@ func aiSearchNotes(reqData *SearchTracesRequest, payload []byte) []string {
 	return notes
 }
 
-// enrichSearchTracesWebURL injects a per-row webUrl deep link into a search
-// traces passthrough body, one per result row keyed off each row's trace_id
-// (with legacy traceID/traceId fallbacks during migration).
-// Delegates to util.InjectRowsWebURL, which preserves large int64 fields
-// (e.g. duration_nano) and fails open on unparseable input.
-//
-// Enrichment is fail-open, so a change to the upstream response would silently
-// stop producing links. The handler only runs on a 2xx /api/v5/query_range body
-// (doRequest errors on non-2xx), so anything we can't walk is a real anomaly,
-// not an error response. We WARN on all three drift modes so the silent
-// degradation is detectable: envelope drift (results[] not reachable), rows-key
-// drift (result objects present but no readable rows[] array), and column-alias
-// drift (rows present but none enrichable). An ordinary empty result stays silent.
+// Only successful responses reach this point. Warn on unexpected shapes
+// because link enrichment otherwise fails silently.
 func (h *Handler) enrichSearchTracesWebURL(ctx context.Context, base string, data []byte) []byte {
 	if base == "" {
-		return data // no instance URL on the request — nothing to enrich, nothing to warn about
+		return data
 	}
 
 	out, res := util.InjectRowsWebURL(data, base, "trace", "trace_id", "traceID", "traceId")

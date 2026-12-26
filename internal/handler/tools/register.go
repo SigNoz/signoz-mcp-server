@@ -4,11 +4,7 @@ import (
 	mcp "github.com/SigNoz/signoz-mcp-server/internal/mcpcontract"
 )
 
-// RegisterAllToolHandlers registers every tool handler group on s. It is the
-// single source of truth for tool registration: production
-// (internal/mcp-server) and the schema/annotation inventory tests all
-// register through it, so a new handler group cannot reach the server
-// without also passing the pinned-inventory tests.
+// RegisterAllToolHandlers keeps production and the schema inventory tests on the same catalog.
 func (h *Handler) RegisterAllToolHandlers(s *mcp.Server) {
 	h.RegisterOrgOverviewHandlers(s)
 	h.RegisterMetricsHandlers(s)
@@ -32,7 +28,6 @@ func (h *Handler) RegisterAllToolHandlers(s *mcp.Server) {
 	h.RegisterAIPricingHandlers(s)
 	h.RegisterAIAttributeMappingHandlers(s)
 	h.RegisterFeedbackHandlers(s)
-	// Last: it runs queries through the tools registered above.
 	h.RegisterChartHandlers(s)
 	h.RegisterPanelHandlers(s)
 	h.RegisterTraceViewHandlers(s)

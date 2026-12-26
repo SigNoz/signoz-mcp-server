@@ -16,10 +16,7 @@ import (
 	logpkg "github.com/SigNoz/signoz-mcp-server/pkg/log"
 )
 
-// signoz_check_metric_usage returns a map keyed by metric name, so its notes
-// share the top level with the metrics. Each result must still match the
-// tool's advertised output schema, and a metric named "notes" must keep its
-// entry; the notice then falls back to a text block with a WARN.
+// Metric names are top-level keys, so a metric called "notes" can collide with notices.
 func TestMetricUsageResultWithNotesMatchesItsOutputSchema(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -83,7 +80,6 @@ func TestMetricUsageResultWithNotesMatchesItsOutputSchema(t *testing.T) {
 	})
 }
 
-// warnedAboutField reports whether a WARN record's error names field in quotes.
 func warnedAboutField(t *testing.T, logs, field string) bool {
 	t.Helper()
 	scanner := bufio.NewScanner(strings.NewReader(logs))

@@ -11,13 +11,11 @@ GOLANGCI_LINT_VERSION ?= v2.12.2
 # version, as CI does, whatever Go is installed locally.
 LINT_GOTOOLCHAIN ?= go$(shell sed -n 's/^go //p' go.mod)
 GOLANGCI_LINT ?= GOTOOLCHAIN=$(LINT_GOTOOLCHAIN) go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
-BASE ?= origin/main
 
-# Tracked and untracked Go files, skipping ignored paths such as .claude/worktrees.
 GO_FILES = $(wildcard $(shell git ls-files -co --exclude-standard '*.go'))
 
-.PHONY: fmt goimports install-goimports require-goimports build test ci check-fmt lint check-deps check-build test-race \
-	check-guardrails mcp-ci-install check-protocol check-conformance check-e2e-style check-repo-docs plan skills-update
+.PHONY: fmt goimports install-goimports require-goimports build test ci check-fmt check-comments lint check-deps check-build test-race \
+	check-guardrails mcp-ci-install check-protocol check-conformance check-e2e-style skills-update
 
 fmt:
 	@echo "🧹 Running gofmt -s..."
@@ -48,10 +46,9 @@ test:
 ##@ CI
 
 # Everything the PR gate runs except the live e2e suite. Needs Node, uv, goimports, and Chrome.
-ci: check-fmt lint check-deps check-build test-race check-guardrails check-protocol check-conformance check-apps check-apps-browser check-e2e-style check-e2e-update check-repo-docs
+ci: check-fmt lint check-deps check-build test-race check-guardrails check-protocol check-conformance check-apps check-apps-browser check-e2e-style check-e2e-update
 	@echo "✅ All PR-gate checks passed."
 
-# Read-only: lists files that fmt or goimports would rewrite.
 check-fmt: require-goimports
 	@echo "🧹 Checking formatting..."
 	@out=$$(gofmt -s -l $(GO_FILES); $(GOIMPORTS) -l $(GO_FILES)); \
@@ -61,7 +58,13 @@ check-fmt: require-goimports
 		exit 1; \
 	fi
 
-lint:
+COMMENT_LINT := uv run --no-project --with ast-grep-py==0.51.4 python -IB
+
+check-comments:
+	@$(COMMENT_LINT) -m unittest discover -s tools/commentlint
+	@$(COMMENT_LINT) tools/commentlint/check_comments.py
+
+lint: check-comments
 	@echo "🔍 Running golangci-lint $(GOLANGCI_LINT_VERSION)..."
 	@$(GOLANGCI_LINT) run --timeout 10m0s
 
@@ -82,11 +85,13 @@ check-guardrails:
 	@echo "🛡️  Checking guardrail inventory..."
 	@LC_ALL=C sort -u guardrails/tests.txt | diff -u guardrails/tests.txt - || { \
 		echo "$${GITHUB_ACTIONS:+::error::}guardrails/tests.txt must be sorted and contain no duplicates."; exit 1; }
-	@actual=$$(go test -list '^TestGuardrail_' ./... | sed -n '/^TestGuardrail_/p' | LC_ALL=C sort); \
+	@# One verbose run executes the tests and names them, so each test binary links once.
+	@output=$$(go test -count=1 -v -run '^TestGuardrail_' ./... 2>&1) || { printf '%s\n' "$$output"; exit 1; }; \
+	printf '%s\n' "$$output" | grep '^ok'; \
+	actual=$$(printf '%s\n' "$$output" | sed -n 's/^=== RUN   \(TestGuardrail_[^/]*\)$$/\1/p' | LC_ALL=C sort); \
 	printf '%s\n' "$$actual" | diff -u guardrails/tests.txt - || { \
 		echo "$${GITHUB_ACTIONS:+::error::}Guardrail test inventory changed. Review the change and update guardrails/tests.txt."; exit 1; }; \
-	printf 'Discovered %s guarded tests.\n' "$$(printf '%s\n' "$$actual" | wc -l | tr -d ' ')"
-	@go test -count=1 -run '^TestGuardrail_' ./...
+	printf 'Ran %s guarded tests.\n' "$$(printf '%s\n' "$$actual" | wc -l | tr -d ' ')"
 
 mcp-ci-install:
 	@npm ci --ignore-scripts --no-audit --no-fund --prefix tools/mcp-ci >/dev/null
@@ -102,9 +107,8 @@ check-conformance: mcp-ci-install
 apps-install:
 	@npm ci --ignore-scripts --no-audit --no-fund --prefix $(APPS_DIR) >/dev/null
 
-# Type-checks and tests the MCP Apps views, then fails when the committed build differs from a fresh one.
 check-apps: apps-install
-	@echo "🖼️  Checking MCP Apps views..."
+	@echo "🖼️  Checking MCP Apps views and connection pages..."
 	@npm --prefix $(APPS_DIR) run --silent typecheck
 	@npm --prefix $(APPS_DIR) run --silent test >/dev/null || npm --prefix $(APPS_DIR) run --silent test
 	@npm --prefix $(APPS_DIR) run --silent build >/dev/null
@@ -115,25 +119,14 @@ check-apps: apps-install
 		exit 1; \
 	fi
 
-# Draws the committed views in headless Chrome, as an MCP Apps host shows them, and checks what they draw.
-# Uses the Chrome installed on the machine, or the one CHROME_PATH names; it downloads none.
+# Requires a local Chrome installation. Set CHROME_PATH to override it.
 check-apps-browser: apps-install
-	@echo "🖥️  Drawing MCP Apps views in Chrome..."
+	@echo "🖥️  Checking MCP Apps views and hosted pages in Chrome..."
 	@npm --prefix $(APPS_DIR) run --silent test:browser
 
 check-e2e-style:
 	@echo "🐍 Checking e2e Python style..."
 	@cd tests && uv run ruff format --check . && uv run ruff check .
-
-# READY=1 applies the ready-for-review plan rules to plans changed since BASE.
-check-repo-docs:
-	@go run ./cmd/check-repo-docs $(if $(READY),-ready -base $(BASE))
-
-# Writes plans/YYYY-MM-DD-$(SLUG).md from the template check-repo-docs enforces.
-plan: export SLUG := $(SLUG)
-plan:
-	@test -n "$$SLUG" || { echo "Usage: make plan SLUG=<lowercase-slug>"; exit 1; }
-	@go run ./cmd/check-repo-docs -new "$$SLUG"
 
 # Refresh from main or reproduce a reviewed snapshot with AGENT_SKILLS_REF=<full commit>.
 skills-update:
@@ -158,7 +151,6 @@ test-e2e: ## Runs the e2e suite against a freshly cast SigNoz, tearing it down a
 	@echo "🧪 Running e2e suite..."
 	@cd tests && uv sync && uv run pytest --basetemp=./tmp/ e2e/tests $(E2E_FLAGS)
 
-# Tests marked serial run alone afterwards. Both passes always run, and either one can fail the target.
 # pytest exits 5 when E2E_FLAGS leaves a pass without tests, which fails only if both passes are empty.
 test-e2e-reuse: export E2E_SKIP_IMAGE_BUILD := 1
 test-e2e-reuse: ## Runs the e2e suite in parallel, reusing the cached SigNoz environment.
@@ -185,18 +177,16 @@ docs-index:
 	@go run ./cmd/build-docs-index
 	@echo "✅ corpus.gob.gz + corpus.manifest.json regenerated. Diff the manifest and commit both files."
 
-##@ MCP Apps views
+##@ MCP Apps views and hosted pages
 
-# The HTML views in $(APPS_ASSETS) are built from $(APPS_DIR) and embedded in the server binary.
 APPS_DIR := mcp-apps
-APPS_ASSETS := internal/mcpapps/assets
+APPS_ASSETS := internal/mcpapps/assets internal/connectui/assets
 
 .PHONY: apps apps-install check-apps check-apps-browser
 
-# Rebuilds the views. Run after changing anything under $(APPS_DIR), and commit the result with it.
 apps: apps-install
 	@npm --prefix $(APPS_DIR) run --silent build
-	@echo "✅ Views rebuilt in $(APPS_ASSETS). Commit them with the source change."
+	@echo "✅ Pages rebuilt in $(APPS_ASSETS). Commit them with the source change."
 
 ##@ Generated SigNoz API client
 
@@ -222,9 +212,7 @@ $(SKAFF):
 	tar -xzf "$$tmp/$$asset.tar.gz" -C "$$tmp" && \
 	mv "$$tmp/$$asset/bin/skaff" $@ && chmod +x $@
 
-# Everything derived from the pinned SigNoz spec: the API client (skaff), the dashboard
-# input schemas, and the examples resources (tools/specgen). apitypes takes several minutes,
-# so this runs per spec or skaff bump, not in `make ci`.
+# apitypes takes several minutes, so run this on spec or skaff bumps.
 gen: gen-client gen-spec
 	@echo "✅ Generated the client, schemas, and examples from SigNoz $(SIGNOZ_SPEC_REF). Commit them with skaff.yml and the version pins."
 
@@ -241,14 +229,13 @@ gen-client: $(SKAFF)
 		--output $(APICLIENT_DIR)/zz_generated_client.go --package apiclient \
 		--apitypes-import github.com/SigNoz/signoz-mcp-server/$(APITYPES_DIR)
 
-# Needs no skaff or gh login: regenerates the dashboard schemas and the examples resources.
+# This subset needs no skaff or gh login.
 gen-spec:
 	@echo ">> Generating the dashboard schemas and examples resources from SigNoz $(SIGNOZ_SPEC_REF)"
 	@tmp=$$(mktemp -d) && trap 'rm -rf "$$tmp"' EXIT && \
 	curl -sSfL $(SIGNOZ_SPEC_URL) -o "$$tmp/openapi.yml" && \
 	$(SPECGEN) --openapi "$$tmp/openapi.yml" --repo-root .
 
-# Fails when a committed generated file differs from a fresh generation (hand edits or stale output).
 GENERATED_PATHS := $(APICLIENT_DIR) internal/handler/tools/schemas pkg/alert/examples.generated.md \
 	pkg/views/examples.generated.md pkg/dashboard/examples.generated.md \
 	pkg/notificationchannel/examples.generated.md pkg/querybuilder/examples.generated.md

@@ -64,11 +64,7 @@ func (h *ContextHandler) Handle(ctx context.Context, r slog.Record) error {
 
 	if r.Level >= slog.LevelError {
 		if span := trace.SpanFromContext(ctx); span.IsRecording() {
-			// Prefer an attached error's text so the span status carries
-			// the specific failure reason (e.g. "dial tcp: connection
-			// refused") rather than the generic log prefix ("mcp error").
-			// Callers attach errors via pkg/log.ErrAttr(err) which keys
-			// on "error" and stores the error as slog.Any.
+			// ErrAttr carries the specific failure even when the log message is generic.
 			msg := r.Message
 			r.Attrs(func(a slog.Attr) bool {
 				if a.Key == "error" {

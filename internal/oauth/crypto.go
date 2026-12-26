@@ -22,6 +22,10 @@ const (
 	blobTypeClientID
 	blobTypeAuthorizationCode
 	blobTypeRefreshToken
+	blobTypePendingSignIn
+	blobTypeSessionCode
+	blobTypeSessionAccessToken
+	blobTypeSessionRefreshToken
 )
 
 type encryptedTokenPayload struct {

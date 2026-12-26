@@ -1,4 +1,4 @@
-# MCP Apps views
+# MCP Apps views and hosted pages
 
 Sources of the HTML views the SigNoz MCP server ships for [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview) hosts. `docs/architecture.md` ("MCP Apps views") says how the server links a view to a tool.
 
@@ -8,17 +8,43 @@ Sources of the HTML views the SigNoz MCP server ships for [MCP Apps](https://mod
 | Trace | `ui://signoz/trace-v1.html` | `signoz_render_trace` |
 | Thread | `ui://signoz/thread-v1.html` | `signoz_render_thread` |
 
+## Hosted connection pages
+
+The browser guide at `/mcp` and the form at `/oauth/authorize` live in
+[`src/connect/`](src/connect/). They are ordinary HTTP responses, outside the MCP
+wire catalog. [`build-connect.mjs`](build-connect.mjs) uses React at build time to
+render [SigNoz Periscope](https://periscope.signoz.io/) components into Go
+templates. It collects the styles the components inject, resolves the light
+and dark tokens and embeds the fonts and notices. Commit the generated files
+in `internal/connectui/assets/` with their sources. The copy enhancement lives
+in `internal/connectui/copy.js`. The Go server hashes it for the guide's CSP.
+
+### Review in Storybook
+
+From the repository root, run `make apps`, then `npm --prefix mcp-apps run storybook`.
+Open **Pages → Setup → MCP Server** to change the region and client. Open
+**Pages → Auth → Authorize MCP** to try a terminal, web or desktop client. The **Wrong
+Workspace URL** story shows the recovery message when the user pastes the
+server URL into the workspace field. The form preview blocks submission.
+Use `npm --prefix mcp-apps run storybook:build` for a static build.
+
+Storybook and the Chrome tests use [the same Go fixtures](.storybook/render.go).
+They render the embedded templates with synthetic OAuth requests and need no
+SigNoz instance. After editing a page, rerun
+`npm --prefix mcp-apps run storybook:pages` and reload its story. The browser
+tests replay the response policies on top-level pages so Chrome enforces them.
+
 ## Build
 
 ```sh
-make apps                # rebuild internal/mcpapps/assets/ from these sources
+make apps                # rebuild the MCP Apps views and hosted pages
 make check-apps          # type-check, test, and fail if the committed build is stale
 make check-apps-browser  # draw the committed pages in headless Chrome and check what they show
 ```
 
 `build.mjs` bundles each view with esbuild into one HTML file with script and styles inlined. A view runs in a sandboxed iframe with no origin of its own and declares no origins in `_meta.ui.csp`, so it must not load anything from the network. That includes the font CSS a host can send (`styles.css.fonts`): a view does not apply it, and names the host's `--font-sans` family before local fallbacks instead. A host's style variables are painted with `background-color`, never the `background` shorthand, so a `url()` in one loads nothing. The output is deterministic: the same sources and lockfile give the same bytes on every platform.
 
-The built file is committed because `go build` embeds it. After `make apps` changes it, three derived values in `internal/mcp-server/testdata/wire-catalog/` change with it: `size` in `resources-list.json`, and `serializedLength` and `sha256` in `resources-content-inventory.json`. Run `go test ./internal/mcp-server -run TestGuardrail_WireCatalogGoldens`; it names the stale line and the server's value. Edit only those values.
+The built file is committed because `go build` embeds it. After `make apps` changes an MCP Apps view, three derived values in `internal/mcp-server/testdata/wire-catalog/` change with it: `size` in `resources-list.json`, and `serializedLength` and `sha256` in `resources-content-inventory.json`. Run `go test ./internal/mcp-server -run TestGuardrail_WireCatalogGoldens`; it names the stale line and the server's value. Edit only those values.
 
 ## Layout
 
@@ -42,7 +68,7 @@ The built file is committed because `go build` embeds it. After `make apps` chan
 
 Counts and geometry are asserted, never a stored image: the cases do not depend on fonts or on Chrome's antialiasing. A case waits for what it checks, never for a fixed time, and for a final state, not the pending message; the late-result cases move Playwright's clock instead of waiting 20 seconds. A view that never completes the handshake fails its case after 10 seconds.
 
-The tests drive Chrome with `playwright-core`, which downloads no browser. They use `CHROME_PATH`, else `CHROME_BIN`, else Chrome where it is usually installed (`/usr/bin/google-chrome` on Linux, `/Applications/Google Chrome.app` on macOS); without one they fail and say so. Any Chrome, Chromium, or chrome-headless-shell works. `MCP_APPS_PAGES` names another directory of built pages, such as an earlier build to compare against.
+The tests drive Chrome with `playwright-core`, which downloads no browser. They use `CHROME_PATH`, else `CHROME_BIN`, else Chrome where it is usually installed (`/usr/bin/google-chrome` on Linux, `/Applications/Google Chrome.app` on macOS); without one they fail and say so. Any Chrome, Chromium, or chrome-headless-shell works. `MCP_APPS_PAGES` names another directory of built pages, such as an earlier build to compare against. Each test file launches its own Chrome, so `test:browser` runs two files at a time: `chart.test.ts` sets the total time, and more browsers only add memory.
 
 ## Where the drawing differs from the SigNoz UI
 

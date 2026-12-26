@@ -36,7 +36,6 @@ var (
 	}
 )
 
-// New creates a JSON slog logger that matches the Zeus field naming convention.
 func New(level string) *slog.Logger {
 	var slogLevel slog.Level
 	switch strings.ToLower(level) {
@@ -54,6 +53,7 @@ func New(level string) *slog.Logger {
 	baseHandler := slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{
 		Level:     slogLevel,
 		AddSource: true,
+		// Match the field names used by Zeus.
 		ReplaceAttr: func(_ []string, a slog.Attr) slog.Attr {
 			switch a.Key {
 			case slog.SourceKey:
@@ -87,13 +87,8 @@ func BoundedErrAttr(err error) slog.Attr {
 	return slog.Any("error", boundedLogError(TruncBody([]byte(err.Error()))))
 }
 
-// LevelForError maps an error to the severity it should be logged at.
-// context.Canceled means the caller (typically an MCP client) disconnected or
-// aborted the request mid-flight — expected behavior logged at DEBUG so it
-// does not pollute ERROR streams. context.DeadlineExceeded and every other
-// error stay ERROR: timeouts are real operational signals. Callers must still
-// emit the record at the returned level — never drop it (fail open, never
-// fail silent).
+// LevelForError treats client cancellations as routine disconnects.
+// Deadlines still signal operational failures.
 func LevelForError(err error) slog.Level {
 	if errors.Is(err, context.Canceled) {
 		return slog.LevelDebug
@@ -118,9 +113,6 @@ func truncBodyAt(b []byte, limit int) string {
 	return string(b[:cutoff]) + truncBodySuffix
 }
 
-// TruncAny marshals v to JSON and applies TruncBody so structured values
-// (e.g. response bodies of unknown size) can be logged without leaking
-// unbounded payloads into stdout or the collector pipeline.
 func TruncAny(v any) string {
 	return truncAnyAt(v, truncBodyLimit)
 }
@@ -133,12 +125,8 @@ func truncAnyAt(v any, limit int) string {
 	return truncBodyAt(b, limit)
 }
 
-// RedactedTruncAny serializes a structured log payload while replacing values
-// under credential-shaped keys at any depth and whole argument payloads for
-// tools whose inputs are secret-bearing. It is intended for diagnostic request
-// capture: callers retain the payload's reproducible shape and non-secret
-// values without copying credentials into logs. Request captures use a
-// dedicated 1 MiB cap; ordinary body and error logs remain capped at 4 KiB.
+// RedactedTruncAny masks credential fields at any depth and all arguments of
+// secret-bearing tools.
 func RedactedTruncAny(v any) string {
 	b, err := json.Marshal(v)
 	if err != nil {

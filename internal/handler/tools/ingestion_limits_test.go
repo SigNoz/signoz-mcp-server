@@ -50,7 +50,7 @@ func TestIngestionLimitsSeparateThresholdsAndReportedUsage(t *testing.T) {
 		}
 		_, _ = fmt.Fprint(w, `{"status":"success","data":[{"id":"`+limitID+`","key_id":"`+ingestionKeyID+`","signal":"metrics","config":{"day":{"count":10000000000000000},"second":{"count":200}},"metric":{"day":{"count":9007199254740993}},"value":"never-return-key-material"}]}`)
 	})
-	// Check both encodings before the SDK client decodes JSON numbers into float64.
+	// The SDK decodes numbers as float64, which would round the usage count of 2^53 + 1.
 	result, err := h.handleListIngestionLimits(testCtx(), makeToolRequest("signoz_list_ingestion_limits", map[string]any{"keyId": strings.ToUpper(ingestionKeyID)}))
 	require.NoError(t, err)
 	require.NotContains(t, textContent(t, result), "never-return-key-material")
@@ -134,6 +134,10 @@ func TestIngestionLimitCreateDistinguishesAnInterruptedWriteFromARejection(t *te
 			if tc.code == CodeUpstreamError {
 				require.Contains(t, textContent(t, result), "Do not repeat")
 				require.Contains(t, textContent(t, result), "signoz_list_ingestion_limits")
+			}
+			if tc.status == http.StatusOK {
+				require.Contains(t, fields["message"], "ingestion gateway")
+				require.Contains(t, fields["message"], "signoz-mcp-server")
 			}
 		})
 	}

@@ -37,8 +37,7 @@ def test_ingestion_key_search_without_matches(mcp_client: MCPClient, signoz: Sig
 
 
 def check_gateway_error(status: int, result: dict) -> None:
-    # The licensed test cast has no external gateway. Its upstream can fail
-    # while decoding the default localhost response. Preserve that failure.
+    # The licensed cast lacks an external gateway, so SigNoz can fail decoding the localhost response.
     expected = {451: "LICENSE_UNAVAILABLE", 501: "UNSUPPORTED", 404: "NOT_FOUND", 500: "UPSTREAM_ERROR"}
     assert status in expected
     assert result["isError"]

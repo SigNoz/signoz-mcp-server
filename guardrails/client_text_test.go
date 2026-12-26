@@ -15,9 +15,6 @@ import (
 )
 
 var (
-	// A guide may separate a fixed-width column ("has_error  bool  — whether ...",
-	// "isRoot = true  — root spans") or a heading ("## 3. metric_promql — PromQL rule",
-	// "== FIELD NAMES — THREE CATEGORIES ==") with an em dash.
 	emDashColumnRE  = regexp.MustCompile(`^\s*(\S+ {2,}\S+ +|\S+ +\S+ {2,}|\S+ = \S+ {2,}|\S+ {2,})— `)
 	emDashHeadingRE = regexp.MustCompile(`^(#{1,6} |(={2,}|-{3}) .+ (={2,}|-{3})$)`)
 	bannedPhraseRE  = regexp.MustCompile(`(?i)\b(` + strings.Join(quoteAll(BannedClientPhrases), "|") + `)\b`)
@@ -32,9 +29,7 @@ func quoteAll(words []string) []string {
 	return out
 }
 
-// TestGuardrail_ClientVisibleTextStyle lints string literals in ClientVisibleTextPackages,
-// manifest.json descriptions, and (for SigNoz versions) the README tool section.
-// docs/client-visible-writing-style.md lists what it misses.
+// See docs/client-visible-writing-style.md for rules that still need human review.
 func TestGuardrail_ClientVisibleTextStyle(t *testing.T) {
 	var findings []string
 	for _, dir := range ClientVisibleTextPackages {
@@ -80,8 +75,7 @@ func lintClientLine(pos, text string) []string {
 	return out
 }
 
-// withoutGrandfathered removes each grandfathered fragment once, so a new em
-// dash elsewhere on the same line still fails.
+// Exempt each fragment once so a new dash on the same line still fails.
 func withoutGrandfathered(line string) string {
 	for _, g := range GrandfatheredClientTextEmDashes {
 		line = strings.Replace(line, g, "", 1)
@@ -89,8 +83,6 @@ func withoutGrandfathered(line string) string {
 	return line
 }
 
-// readmeToolVersionFindings applies the version rule to README.md's Available
-// Tools section, the public copy of the tool descriptions.
 func readmeToolVersionFindings(t *testing.T) []string {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join("..", "README.md"))

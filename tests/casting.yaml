@@ -14,24 +14,16 @@ spec:
       # the stable release and its multi-platform image together.
       image: signoz/signoz@sha256:512cdff80b135beddf601d2a2af2c2b094351a10e6493d096d401919848122ef
       version: v0.157.0
-      # Provision a root admin user on first boot so the e2e tests can log in
-      # without the interactive /api/v1/register flow. These must match
-      # ROOT_EMAIL / ROOT_PASSWORD in fixtures/signoz.py.
+      # Keep the bootstrap account in sync with fixtures/signoz.py to skip interactive registration.
       env:
         SIGNOZ_USER_ROOT_ENABLED: "true"
         SIGNOZ_USER_ROOT_EMAIL: "admin@e2e.test"
         SIGNOZ_USER_ROOT_PASSWORD: "password123Z$"
-        # sqlstore.sqlite.transaction_mode — take the sqlite write lock at
-        # BEGIN instead of on first write, avoiding "database is locked"
-        # errors under concurrent test writes.
+        # Taking the SQLite write lock at BEGIN avoids lock errors during parallel tests.
         SIGNOZ_SQLSTORE_SQLITE_TRANSACTION__MODE: "immediate"
-        # Disable the stats/telemetry reporter so e2e runs aren't counted
-        # (statsreporter.enabled defaults to true → the "analytics" provider;
-        # false selects the noop provider).
+        # Exclude e2e runs from usage statistics.
         SIGNOZ_STATSREPORTER_ENABLED: "false"
-        # SigNoz validates hosts even for unsent channels. Allow the placeholder
-        # hosts in the fixtures and spec examples, plus the network alias of the
-        # one local sink that receives a test notification.
+        # SigNoz validates hosts even for unsent notifications, including placeholders in spec examples.
         SIGNOZ_ALERTMANAGER_SIGNOZ_EGRESS_ALLOW__LIST: >-
           example.invalid,jira.example.com,alerts.example.com,
           example.webhook.office.com,signoz-mcp-webhook-sink

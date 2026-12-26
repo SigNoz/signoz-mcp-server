@@ -8,19 +8,22 @@ on:
       - opened
       - synchronize
       - reopened
-      - ready_for_review
   merge_group:
     branches:
       - main
     types:
       - checks_requested
 
+# GitHub can run a stacked PR twice for one commit. Canceling the second run blocks the merge.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.stack == null && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
 jobs:
-  # The shared ci / fmt job rewrites files without diffing, so it cannot fail on drift. Where that
-  # job is skipped it reports as "fmt", so this one needs another name to be a required check.
+  # Not the shared go-fmt workflow from primus: it rewrites files without diffing, so bad formatting passes.
   fmt:
     name: gofmt
     runs-on: ubuntu-latest
@@ -40,6 +43,11 @@ jobs:
       - name: Check formatting
         run: make check-fmt
 
+      - uses: astral-sh/setup-uv@v6
+
+      - name: Check source comments
+        run: make check-comments
+
   apps:
     name: apps
     runs-on: ubuntu-latest
@@ -48,6 +56,12 @@ jobs:
       - name: Checkout pull request
         uses: actions/checkout@v4
 
+      - name: Set up Go for the hosted page fixtures
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+          cache: true
+
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
@@ -55,36 +69,9 @@ jobs:
           cache: npm
           cache-dependency-path: mcp-apps/package-lock.json
 
-      - name: Check MCP Apps views
+      - name: Check MCP Apps views and hosted pages
         run: make check-apps
 
       # Drives the runner image's Google Chrome (CHROME_BIN, else /usr/bin/google-chrome); the tests download no browser.
-      - name: Draw MCP Apps views in Chrome
+      - name: Check MCP Apps views and hosted pages in Chrome
         run: make check-apps-browser
-
-  repo-docs:
-    name: repo-docs
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout pull request
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Set up Go
-        uses: actions/setup-go@v5
-        with:
-          go-version: "1.26"
-          cache: true
-
-      - name: Validate plans and doc paths
-        env:
-          DRAFT: ${{ github.event.pull_request.draft }}
-          BASE: ${{ github.event.merge_group.base_sha || format('origin/{0}', github.base_ref) }}
-        run: |
-          # DRAFT is empty in the merge queue, where every pull request is ready.
-          if [ "$DRAFT" = "true" ]; then
-            make check-repo-docs
-          else
-            make check-repo-docs READY=1 BASE="$BASE"
-          fi

@@ -125,8 +125,6 @@ func TestExecuteBuilderQuery_DropsMisplacedSearchContext(t *testing.T) {
 	require.NotContains(t, logs.String(), "Count logs in that window")
 }
 
-// SigNoz exhausts its memory on a raw query whose start is missing or 0
-// (SigNoz/nerve-pod#439), so the guard has to stop the request before it leaves.
 func TestExecuteBuilderQuery_RejectsMissingStartBeforeCallingSigNoz(t *testing.T) {
 	var upstreamCalls atomic.Int32
 	upstream := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { upstreamCalls.Add(1) }))

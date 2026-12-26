@@ -1,27 +1,22 @@
-# VCS and GitHub metadata
 .git
 .github
 
-# Dev docs not needed in the image; AGENTS.md is a symlink some build
-# environments fail to stat for xattrs.
+# Some builders fail to read extended attributes on the AGENTS.md symlink.
 AGENTS.md
 CLAUDE.md
 
-# Local build and bundle outputs
 bin/
 bundle/
 *.tar.gz
 
-# E2E test artifacts
-tests/pours/
-tests/tmp/
-tests/.venv/
-tests/.pytest_cache/
-tests/.ruff_cache/
+# Dockerfile.e2e copies the whole context, so edits here would trigger a rebuild.
+tests/
+docs/
+scripts/
+guardrails/
 **/__pycache__/
 
-# Protocol CI node tooling
 tools/mcp-ci/node_modules/
 
-# MCP Apps view sources; the image embeds the built copy in internal/mcpapps/assets
+# The server embeds the built pages under internal/.
 mcp-apps/

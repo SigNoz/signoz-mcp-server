@@ -18,11 +18,8 @@ import (
 	"github.com/SigNoz/signoz-mcp-server/pkg/querybuilder"
 )
 
-// Measurement notes say what a successful query measured when the request has
-// a shape that commonly answers a different question than the caller asked,
-// such as counting spans for a request count. Each one stays true when the
-// caller meant the query as written, and names a fix only where the fix was
-// checked against SigNoz. Every note is counted by tool and rule.
+// Describe what the query measured without assuming the caller made a
+// mistake. Suggest only fixes verified against SigNoz.
 type measurementRule string
 
 const (
@@ -44,7 +41,6 @@ type measurementNote struct {
 	text string
 }
 
-// recordMeasurementNotes counts each note and returns their texts in order.
 func (h *Handler) recordMeasurementNotes(ctx context.Context, toolName string, notes []measurementNote) []string {
 	texts := make([]string, 0, len(notes))
 	for _, note := range notes {
@@ -64,29 +60,19 @@ func (h *Handler) recordMeasurementNotes(ctx context.Context, toolName string, n
 	return texts
 }
 
-// --- traces ---
-
 var requestShapedAggregation = regexp.MustCompile(`(?i)^\s*(?:count\(\s*\)|rate\(\s*\)|(?:p\d{2}|avg|median)\(\s*duration_nano\s*\))\s*$`)
 
-// filterToken is one token of a filter expression: a quoted literal, holding
-// its unquoted value; a run of comparison characters such as = or !=; one of
-// ( ) [ ] and ,; or any other run of non-space characters, which is a key, a
-// keyword such as AND or IN, or an unquoted value. Matching keys on tokens
-// keeps a longer key such as k8s.service.name, and text inside a literal, from
-// reading as a key.
+// A substring match would treat "service.name" inside a quoted value
+// or k8s.service.name as a service filter.
 type filterToken struct {
 	text    string
 	literal bool
 }
 
-// word reports a key, keyword, or unquoted value: neither a literal nor a
-// comparison or punctuation mark.
 func (t filterToken) word() bool {
 	return !t.literal && t.text != "" && strings.IndexByte(filterComparison+filterPunctuation, t.text[0]) < 0
 }
 
-// is reports whether the token is a key or keyword equal to one of words,
-// ignoring case. A literal is never a key.
 func (t filterToken) is(words ...string) bool {
 	if t.literal {
 		return false
@@ -122,7 +108,7 @@ func tokenizeFilter(filter string) []filterToken {
 				value.WriteByte(filter[i])
 			}
 			tokens = append(tokens, filterToken{text: value.String(), literal: true})
-			i++ // the closing quote
+			i++
 		case strings.IndexByte(filterPunctuation, c) >= 0:
 			tokens = append(tokens, filterToken{text: string(c)})
 			i++
@@ -145,18 +131,12 @@ func tokenizeFilter(filter string) []filterToken {
 	return tokens
 }
 
-// filterValue returns a token's value when it can be one: a quoted literal,
-// or an unquoted number, boolean, or bare word, as SigNoz's filter grammar
-// allows.
 func filterValue(t filterToken) (string, bool) {
 	return t.text, t.literal || t.word()
 }
 
-// comparedValues reads the comparison that starts the tokens after a key, in
-// the spellings SigNoz's filter grammar (FilterQuery.g4) allows for equality
-// and membership: = or == with a value, or IN with a list in parentheses or
-// brackets, or with a single value. It returns the values and the number of
-// tokens the comparison spans, or ok false for any other comparison.
+// SigNoz's FilterQuery.g4 accepts IN with a single value or a list in
+// parentheses or brackets.
 func comparedValues(tokens []filterToken) (values []string, length int, ok bool) {
 	if len(tokens) < 2 {
 		return nil, 0, false
@@ -197,31 +177,24 @@ func comparedValues(tokens []filterToken) (values []string, length int, ok bool)
 }
 
 var (
-	// filterOperators are the keywords that, like a comparison, follow a key.
-	// SigNoz's grammar also accepts the singular CONTAIN and EXIST.
 	filterOperators = []string{"IN", "NOT", "LIKE", "ILIKE", "BETWEEN", "EXISTS", "EXIST", "REGEXP", "CONTAINS", "CONTAIN"}
 	filterKeywords  = append([]string{"AND", "OR"}, filterOperators...)
 )
 
-// filterKey is one predicate key of a filter: where it sits, the key as
-// written in lower case, and the tokens that follow it.
 type filterKey struct {
 	index int
 	name  string
 	rest  []filterToken
 }
 
-// The field contexts a key can be written under. A trace filter keeps contexts
-// apart: scope.name is not the span's name. A metric filter reads every
-// context from one label set, so attribute.service.name is the service too.
+// Trace contexts distinguish a span's name from its scope's name.
+// Metric contexts all read the same label set.
 var (
 	spanContexts     = []string{"span", "spanfield"}
 	resourceContexts = []string{"resource"}
 	labelContexts    = []string{"resource", "attribute", "tag", "point", "scope", "metric"}
 )
 
-// is reports whether the key is one of names, bare or under one of contexts,
-// as in span.isRoot or resource.service.name.
 func (k filterKey) is(contexts []string, names ...string) bool {
 	for _, name := range names {
 		if k.name == name {
@@ -236,9 +209,8 @@ func (k filterKey) is(contexts []string, names ...string) bool {
 	return false
 }
 
-// filterKeys returns a filter's predicate keys. A key is a word followed by a
-// comparison or an operator keyword, so an unquoted value, such as the service
-// in service.name == operation, is not one.
+// Require a following operator so the bare value in service.name == operation
+// cannot be mistaken for an operation filter.
 func filterKeys(tokens []filterToken) []filterKey {
 	var keys []filterKey
 	for i, token := range tokens {
@@ -254,17 +226,11 @@ func filterKeys(tokens []filterToken) []filterKey {
 	return keys
 }
 
-// hasFilterKey reports whether any predicate key is one of names, bare or
-// under one of contexts.
 func hasFilterKey(keys []filterKey, contexts []string, names ...string) bool {
 	return slices.ContainsFunc(keys, func(key filterKey) bool { return key.is(contexts, names...) })
 }
 
-// filterService returns the one service a filter is scoped to: the value its
-// only service.name key is compared with, by equality or a one-value IN. It
-// returns "" when the filter names no service or more than one, or has an OR or
-// NOT that can widen the scope. contexts are the ones the signal accepts for
-// the service key.
+// OR and NOT can widen the filter beyond the service it names.
 func filterService(filter string, contexts []string) string {
 	tokens := tokenizeFilter(filter)
 	for _, token := range tokens {
@@ -290,13 +256,10 @@ func filterService(filter string, contexts []string) string {
 	return service
 }
 
-// isVariableReference reports a dashboard variable in place of a value: $name, {{name}}, or [[name]].
 func isVariableReference(value string) bool {
 	return strings.HasPrefix(value, "$") || strings.HasPrefix(value, "{{") || strings.HasPrefix(value, "[[")
 }
 
-// filterIsOnlyService reports whether a filter is nothing but one service
-// predicate, possibly in parentheses.
 func filterIsOnlyService(filter string, contexts []string) bool {
 	tokens := tokenizeFilter(filter)
 	for len(tokens) >= 2 && tokens[0].is("(") && tokens[len(tokens)-1].is(")") {
@@ -310,9 +273,7 @@ func filterIsOnlyService(filter string, contexts []string) bool {
 	return ok && len(values) == 1 && 1+length == len(tokens)
 }
 
-// narrowsSpans reports a predicate that picks spans on purpose: one on the span
-// name, which picks operations, or on the span kind other than equality to
-// Server, such as outgoing client calls. Server spans still include nested ones.
+// Filtering to Server can still include nested spans.
 func narrowsSpans(keys []filterKey) bool {
 	for _, key := range keys {
 		switch {
@@ -334,11 +295,8 @@ func narrowsSpans(keys []filterKey) bool {
 	return false
 }
 
-// traceAllSpansNote fires on an ungrouped count, rate, or latency over every
-// span of one service. SigNoz counts each matching span, so a request that
-// records several spans counts several times; signoz_list_services scopes the
-// same question to entry spans. callerFilter is the filter argument as sent,
-// without the service shortcut, which decides how the fix reads.
+// callerFilter excludes the service shortcut, which changes how the caller
+// should add an entry-span filter.
 func traceAllSpansNote(filter, callerFilter string, groupBy int, aggregations []string, queryType string) (measurementNote, bool) {
 	if groupBy > 0 || queryType == querybuilder.QueryTypeBuilderAI {
 		return measurementNote{}, false
@@ -347,7 +305,6 @@ func traceAllSpansNote(filter, callerFilter string, groupBy int, aggregations []
 	if service == "" {
 		return measurementNote{}, false
 	}
-	// Entry, root, parent, and ID keys already scope the spans.
 	keys := filterKeys(tokenizeFilter(filter))
 	if hasFilterKey(keys, spanContexts, "isroot", "isentrypoint", "parent_span_id", "trace_id", "span_id") || narrowsSpans(keys) {
 		return measurementNote{}, false
@@ -372,9 +329,6 @@ func traceAllSpansNote(filter, callerFilter string, groupBy int, aggregations []
 		service, fix)}, true
 }
 
-// --- metrics ---
-
-// metricMeasurement is what the metric rules read from one resolved query.
 type metricMeasurement struct {
 	MetricName       string
 	MetricType       string // "" when unknown, as in signoz_execute_builder_query
@@ -387,23 +341,20 @@ type metricMeasurement struct {
 	GroupBy          []string
 	RequestType      string
 	StepSeconds      int64
-	CallerStep       bool // the caller set stepInterval
+	CallerStep       bool
 	HasFunctions     bool // post-query functions change what each step holds
-	HasHaving        bool // a having filter drops buckets the percentile needs
+	HasHaving        bool
 	StartMs, EndMs   int64
 }
 
 var percentilePattern = regexp.MustCompile(`^p(\d{2})$`)
 
-// metricMeasurementNotes runs every metric rule over one query that is not a
-// formula input. Formula results combine their inputs, so a ratio of two
-// summed rates is still a ratio; callers skip queries a formula references.
-// Post-query functions change what each step holds, so no rule runs then.
+// Callers skip formula inputs because the result can measure something
+// different, such as a ratio of two summed rates.
 func metricMeasurementNotes(m metricMeasurement) []measurementNote {
 	if m.HasFunctions {
 		return nil
 	}
-	// The aggregation defaults accept any letter case for the type.
 	m.MetricType = strings.ToLower(m.MetricType)
 	var notes []measurementNote
 	if note, ok := percentileOfStepsNote(m); ok {
@@ -431,15 +382,8 @@ func stepPhrase(step int64) string {
 	return "step"
 }
 
-// percentileOfStepsNote fires when a scalar request reduces per-step
-// percentiles with avg, median, or sum. SigNoz computes the percentile within
-// each step and then reduces the series, so the result is not the percentile
-// of the window. For an explicit-bucket histogram, each bucket's count, read
-// with increase and summed by le, gives a single percentile by interpolation;
-// the limit must return every bucket of every group, because SigNoz applies it
-// to the reduced series. Like SigNoz's own percentile, a rank in the +Inf
-// bucket takes the highest finite bound. A having filter can drop buckets, so
-// it gets no recipe.
+// Interpolation needs every bucket of every group. SigNoz applies the limit
+// to the reduced series, and having can discard buckets.
 func percentileOfStepsNote(m metricMeasurement) (measurementNote, bool) {
 	match := percentilePattern.FindStringSubmatch(strings.ToLower(m.SpaceAggregation))
 	if m.RequestType != "scalar" || match == nil {
@@ -451,7 +395,7 @@ func percentileOfStepsNote(m metricMeasurement) (measurementNote, bool) {
 	}
 	windowMs := m.EndMs - m.StartMs
 	if stepMs := m.StepSeconds * 1000; stepMs > 0 && windowMs > 0 && m.StartMs%stepMs == 0 && windowMs <= stepMs {
-		// One step covers exactly the window, so its percentile is the window's.
+		// A single aligned step gives the window's percentile directly.
 		return measurementNote{}, false
 	}
 	percentile := "p" + match[1]
@@ -471,9 +415,6 @@ func percentileOfStepsNote(m metricMeasurement) (measurementNote, bool) {
 	return measurementNote{rule: rulePercentileOfSteps, text: text}, true
 }
 
-// explicitBucketHistogram reports a histogram with le buckets: its type when
-// known, or else a bucket series name, as SigNoz (X.bucket) and Prometheus
-// (X_bucket) store them.
 func explicitBucketHistogram(m metricMeasurement) bool {
 	if m.MetricType != "" {
 		return m.MetricType == "histogram"
@@ -481,16 +422,9 @@ func explicitBucketHistogram(m metricMeasurement) bool {
 	return strings.HasSuffix(m.MetricName, ".bucket") || strings.HasSuffix(m.MetricName, "_bucket")
 }
 
-// stepAlignmentNote fires when the caller sets a scalar step at least as long
-// as the window and the window does not start on a multiple of it. SigNoz
-// starts steps at multiples of the step since the Unix epoch, so the window
-// spans two steps: the first reaches back before the window, except that a
-// cumulative histogram percentile with no timeAggregation has no earlier
-// sample to take a rate from and leaves that first step out, which leaves
-// nothing when the next step starts at or after the end SigNoz uses, the
-// requested end floored to the minute. SigNoz picks a step of at least 60s
-// when none is set and still aligns the start down to a step and the end down
-// to a minute, so the note promises no exact window.
+// SigNoz aligns steps to the Unix epoch. For a cumulative histogram percentile
+// without timeAggregation, the first step lacks a prior sample for the rate
+// and can disappear entirely.
 func stepAlignmentNote(m metricMeasurement) (measurementNote, bool) {
 	stepMs, windowMs := m.StepSeconds*1000, m.EndMs-m.StartMs
 	if m.RequestType != "scalar" || !m.CallerStep || stepMs <= 0 || windowMs <= 0 || stepMs < windowMs || m.StartMs%stepMs == 0 {
@@ -522,11 +456,7 @@ func stepAlignmentNote(m metricMeasurement) (measurementNote, bool) {
 		m.StepSeconds, m.StepSeconds, effect)}, true
 }
 
-// rateSummedNote fires when a scalar request sums per-step rates. Each step
-// holds a per-second rate summed across series, so their sum depends on the
-// step count and is neither a count nor a rate. Another spaceAggregation, such
-// as count, makes each step something other than a rate, and SigNoz reads a
-// histogram's buckets with increase whatever timeAggregation says.
+// SigNoz reads histogram buckets with increase regardless of timeAggregation.
 func rateSummedNote(m metricMeasurement) (measurementNote, bool) {
 	space := strings.ToLower(m.SpaceAggregation)
 	if m.RequestType != "scalar" || !strings.EqualFold(m.TimeAggregation, "rate") || !strings.EqualFold(m.ReduceTo, "sum") || space != "sum" && space != "" {
@@ -541,12 +471,8 @@ func rateSummedNote(m metricMeasurement) (measurementNote, bool) {
 		stepPhrase(m.StepSeconds))}, true
 }
 
-// counterRunningTotalNote fires when a cumulative counter is read with a time
-// aggregation other than rate or increase. A cumulative counter's value is its
-// running total since it started, and count counts its samples. The retry it
-// names sets every aggregation, because a kept spaceAggregation or reduceTo
-// changes the number: a scalar count sums each series' increase across series
-// and steps, and a scalar per-second rate averages the summed rate over steps.
+// The retry must specify every aggregation. Reusing the original
+// spaceAggregation or reduceTo can change the answer.
 func counterRunningTotalNote(m metricMeasurement) (measurementNote, bool) {
 	if m.MetricType != "sum" || !m.IsMonotonic || !strings.EqualFold(m.Temporality, "cumulative") {
 		return measurementNote{}, false
@@ -572,16 +498,9 @@ func counterRunningTotalNote(m metricMeasurement) (measurementNote, bool) {
 		m.MetricName, timeAggregation, reads, retry)}, true
 }
 
-// spanMetricsAllSpansNote fires on SigNoz's span metrics for one service with
-// no span-kind or operation narrowing. The collector records one call per
-// span, so a request with several spans counts several times. The trace query
-// it suggests matches the metric query's request type and window: a metric
-// time series needs requestType time_series, because signoz_aggregate_traces
-// defaults to scalar, and signoz_list_services returns whole-window totals, so
-// it is offered only for a scalar over the whole service. The collector names
-// its labels apart from span fields (operation, span.kind, status.code, with
-// values such as STATUS_CODE_ERROR), so other conditions and groupings are to
-// be translated, not copied; le is the histogram's own bucket label.
+// Trace aggregation defaults to scalar, and signoz_list_services only reports
+// whole-service totals. Preserve the requested grouping and time resolution
+// when suggesting a trace query.
 func spanMetricsAllSpansNote(m metricMeasurement) (measurementNote, bool) {
 	calls := m.MetricName == spanMetricsCallsMetric || m.MetricName == spanMetricsLatencyCount
 	latency := m.MetricName == spanMetricsLatencyBucket
@@ -646,8 +565,6 @@ func spanMetricsAllSpansNote(m metricMeasurement) (measurementNote, bool) {
 	return measurementNote{rule: ruleSpanMetricsAllSpans, text: measured + call + "." + translate}, true
 }
 
-// --- signoz_execute_builder_query ---
-
 // A meter query can clear interval warnings for earlier queries too. Only
 // suppress an adjustment already reported for this query and both steps.
 func raisedStepNote(name string, step any, applied int64, warnings []string) (measurementNote, bool) {
@@ -672,16 +589,11 @@ func raisedStepNote(name string, step any, applied int64, warnings []string) (me
 		"note: in query %q, SigNoz raised stepInterval from %gs to %ds.", name, requested, applied)}, true
 }
 
-// builderQueryMeasurementNotes runs the trace and metric rules over each
-// enabled builder query of a query_range request, plus the formula-input
-// limit rule. steps is the step SigNoz reported per query name. Metric types are
-// unknown here, so the counter rule does not run. Each per-query note names
-// its query, because two queries can measure the same way.
+// Builder queries omit metric types, so the counter rule cannot run here.
 func builderQueryMeasurementNotes(request map[string]any, steps map[string]int64, warnings []string) []measurementNote {
 	composite, _ := request["compositeQuery"].(map[string]any)
 	queries, _ := composite["queries"].([]any)
-	// SigNoz skips a metrics query on a missing metric and reports no step for
-	// it, so it has no measurement to describe, as a formula input or alone.
+	// SigNoz omits the step for a missing metric because it skipped the query.
 	skipped := make(map[string]bool)
 	for _, raw := range queries {
 		envelope, _ := raw.(map[string]any)
@@ -726,7 +638,6 @@ func builderQueryMeasurementNotes(request map[string]any, steps map[string]int64
 		var queryNotes []measurementNote
 		switch spec["signal"] {
 		case "traces":
-			// A raw or trace request lists spans; it aggregates nothing.
 			if requestType != "scalar" && requestType != "time_series" {
 				continue
 			}
@@ -776,9 +687,7 @@ func builderQueryMeasurementNotes(request map[string]any, steps map[string]int64
 	return notes
 }
 
-// epochMillis reads an epoch of any resolution as milliseconds, the way
-// SigNoz's ToMilliSecs coerces a query_range request's start and end: it
-// scales the value to 13 digits, the width of a millisecond epoch today.
+// Match SigNoz's ToMilliSecs, which scales epochs to 13 digits.
 func epochMillis(epoch int64) int64 {
 	if epoch <= 0 {
 		return epoch

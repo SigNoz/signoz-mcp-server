@@ -714,9 +714,7 @@ func buildOrgOverview(payload []byte) (orgOverviewOutput, []string, error) {
 	return overview, driftFields, nil
 }
 
-// applyOrgFeatureFlags fills the featureFlags group. A failed or unreadable
-// features call leaves the rest of the overview intact and is reported as an
-// incomplete group, so a missing flag never reads as off.
+// An unreadable flag must stay distinguishable from a disabled one.
 func applyOrgFeatureFlags(overview *orgOverviewOutput, payload []byte, fetchErr error) error {
 	group := &overview.Data.FeatureFlags
 	group.Flags = []orgFeatureFlag{}

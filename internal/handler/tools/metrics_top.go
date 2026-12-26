@@ -51,9 +51,6 @@ func (h *Handler) handleGetTopMetrics(ctx context.Context, req mcp.CallToolReque
 		return upstreamError(err), nil
 	}
 
-	// Completeness signal: this tool returns a fixed top-N (no offset paging), so
-	// the note tells the caller whether the list was truncated at the cap rather
-	// than suggesting offset pagination.
 	returnedRows, rowsKnown := countDataArrayRows(result, "samples")
 	var note string
 	if rowsKnown && returnedRows >= topMetricsLimit {

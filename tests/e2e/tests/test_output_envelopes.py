@@ -45,7 +45,6 @@ def test_structured_content_on_list_tools(mcp_client: MCPClient) -> None:
 
 
 def test_structured_content_on_get_tools(mcp_client: MCPClient, test_id: str, telemetry: None) -> None:
-    # Seed one resource of each kind so every get path runs (never skipped).
     dashboard = assert_tool_ok(
         mcp_client.call_tool(
             "signoz_create_dashboard",
@@ -126,6 +125,6 @@ def test_query_metrics_json_first(mcp_client: MCPClient, test_id: str, telemetry
         )
     )
     assert_no_structured(result)
-    first_block_json(result)  # block 0 must be valid JSON with no prose preamble
+    first_block_json(result)
     if len(result.get("content", [])) >= 2:
         assert result["content"][1].get("type") == "text", "query_metrics block 1 should be a text note"

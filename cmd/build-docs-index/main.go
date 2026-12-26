@@ -24,15 +24,7 @@ const (
 	maxBuildTimeoutAggregate = 20 * time.Minute
 )
 
-// Flags:
-//
-//	-allow-fallback: when a live sitemap fetch fails, write the minimal
-//	                 testdata fallback corpus instead of exiting non-zero.
-//	                 Intended for local dev where the host has no network.
-//	                 CI / release builds should omit this so a failed
-//	                 refresh fails loudly instead of committing stale assets.
-//	-fallback-only: regenerate only the testdata fallback blob; do not
-//	                touch the embedded live corpus.
+// In CI and release builds, -allow-fallback can mask a failed sitemap fetch.
 func main() {
 	allowFallback := flag.Bool("allow-fallback", false, "on live sitemap failure, write the testdata fallback corpus instead of exiting non-zero")
 	fallbackOnly := flag.Bool("fallback-only", false, "only regenerate the testdata fallback corpus; skip the live build")

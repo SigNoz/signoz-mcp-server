@@ -28,9 +28,9 @@ func TestInstanceURLAllowlistWildcard(t *testing.T) {
 
 	allowed := []string{
 		"demo.us.signoz.cloud",
-		"DEMO.US.SIGNOZ.CLOUD", // case-insensitive
-		"tough-gecko.us.signoz.cloud",
-		"a.b.us.signoz.cloud", // wildcard spans multiple labels
+		"DEMO.US.SIGNOZ.CLOUD",
+		"example.us.signoz.cloud",
+		"a.b.us.signoz.cloud",
 	}
 	for _, host := range allowed {
 		if !al.AllowsHost(host) {
@@ -39,11 +39,11 @@ func TestInstanceURLAllowlistWildcard(t *testing.T) {
 	}
 
 	denied := []string{
-		"us.signoz.cloud",               // apex is not matched by its own wildcard
-		"evil.eu.signoz.cloud",          // different region
-		"notus.signoz.cloud",            // no dot boundary before suffix
-		"demo.us.signoz.cloud.evil.com", // suffix not at the end
-		"demo.us.signoz.cloud.",         // trailing-dot FQDN fails closed
+		"us.signoz.cloud",
+		"evil.eu.signoz.cloud",
+		"notus.signoz.cloud",
+		"demo.us.signoz.cloud.evil.com",
+		"demo.us.signoz.cloud.",
 		"1.1.1.1",
 		"",
 	}
@@ -60,7 +60,7 @@ func TestInstanceURLAllowlistExactAndMultiple(t *testing.T) {
 	allowed := []string{
 		"signoz.example.com",
 		"demo.eu.signoz.cloud",
-		"demo.us.signoz.cloud", // scheme/path in the pattern is stripped
+		"demo.us.signoz.cloud",
 	}
 	for _, host := range allowed {
 		if !al.AllowsHost(host) {
@@ -69,7 +69,7 @@ func TestInstanceURLAllowlistExactAndMultiple(t *testing.T) {
 	}
 
 	denied := []string{
-		"sub.signoz.example.com", // exact entry does not cover subdomains
+		"sub.signoz.example.com",
 		"signoz.example.org",
 		"169.254.169.254", // SSRF target blocked once an allowlist is set
 	}
@@ -81,16 +81,12 @@ func TestInstanceURLAllowlistExactAndMultiple(t *testing.T) {
 }
 
 func TestInstanceURLAllowlistStripsPortFromEntry(t *testing.T) {
-	// A pasted full URL with scheme/port/path is reduced to the bare host so it
-	// still matches (url.Hostname() never carries a port). Avoids a silent
-	// all-403 footgun for operators who paste a full URL.
 	if !ParseInstanceURLAllowlist("https://signoz.example.com:8080/").AllowsHost("signoz.example.com") {
 		t.Errorf("entry with scheme/port/path should match the bare host")
 	}
 	if !ParseInstanceURLAllowlist("*.us.signoz.cloud:443").AllowsHost("demo.us.signoz.cloud") {
 		t.Errorf("wildcard entry with a port should match a subdomain")
 	}
-	// Port on the checked URL is likewise ignored.
 	if !ParseInstanceURLAllowlist("signoz.example.com").AllowsURL("https://signoz.example.com:8443") {
 		t.Errorf("port on the checked URL should be ignored when matching a bare-host entry")
 	}

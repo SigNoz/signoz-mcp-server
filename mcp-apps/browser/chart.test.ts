@@ -1,14 +1,10 @@
-// The chart page as a reader sees it in a host: what it draws for each kind of
-// result, and what it says when it cannot draw one. Each case runs in a 700 px
-// frame in the light theme and a 360 px frame in the dark one.
-
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 
 import { buildView, emptyMessage, notDrawnText, plotPanel, unreadNote } from "../src/chart/model.ts";
 import type { ToolInput, ToolResult, View } from "../src/chart/model.ts";
 import { FAULT_TEXT, LATE_RESULT, RESULT_WAIT_MS } from "../src/shared/fallbacks.ts";
-import { THEME_FAILS, announcedDuring, chartFixture, closeBrowser, draw, editedFixture, inEachFrame, liveTexts, plotInk, settle, show, texts, waitForInk } from "./harness.ts";
+import { THEME_FAILS, announcedDuring, chartFixture, closeBrowser, draw, editedFixture, inEachFrame, liveTexts, plotInk, pointAt, settle, show, texts, waitForInk } from "./harness.ts";
 import type { Frame, Show, Shown } from "./harness.ts";
 
 after(closeBrowser);
@@ -17,7 +13,6 @@ function chartIn(frame: Frame, extra: Partial<Show> = {}): Show {
 	return { view: "chart", width: frame.width, theme: frame.theme, ...extra };
 }
 
-/** Changes the JSON of the series of a time series envelope. */
 function eachSeries(payload: Record<string, unknown>, change: (series: Record<string, unknown>, at: number) => void): void {
 	const results = ((payload.data as Record<string, unknown>).data as { results: { aggregations: { series: Record<string, unknown>[] }[] }[] }).results;
 	let at = 0;
@@ -37,7 +32,6 @@ test("a time series draws each series as a line in its own color across the plot
 		await waitForInk(shown.frame, 0, 100);
 		const ink = await plotInk(shown.frame, 0, ["var(--series-1)", "var(--series-2)", "var(--series-3)"]);
 		assert.ok(ink, `${label}: no plot`);
-		// Three lines across the plot: a few percent of its pixels, and some of each series' color.
 		assert.ok(ink.painted > ink.area * 0.01, `${label}: ${ink.painted} of ${ink.area} plot pixels painted`);
 		ink.near.forEach((count, slot) => assert.ok(count > ink.area * 0.002, `${label}: series ${slot + 1} has ${count} pixels of its color`));
 		assert.deepEqual(await texts(shown.frame, ".legend-label"), ["checkout-svc", "cart-svc", "payment-svc"], label);
@@ -51,7 +45,7 @@ test("a stacked bar panel and a percent area panel fill their plots with their s
 			const call = chartFixture(name);
 			const shown = await draw(chartIn(frame), call);
 			await waitForInk(shown.frame, 0, 1000);
-			// Each band is its series' slot color (no series here saves one) mixed with the surface at the fill's opacity, which the model decides.
+			// These fixtures have no saved colors.
 			const view = modelOf(call) as Extract<View, { kind: "chart" }>;
 			const [panel] = view.panels;
 			const fills = new Map(plotPanel(panel, new Set()).series.map((series) => [panel.series[series.index].key, series.fill]));
@@ -63,9 +57,7 @@ test("a stacked bar panel and a percent area panel fill their plots with their s
 			const whole = [...sums.values()].reduce((sum, value) => sum + value, 0);
 			const ink = await plotInk(shown.frame, 0, bands);
 			assert.ok(ink, `${label} ${name}: no plot`);
-			// A stack fills much of the plot, not a line's few percent.
 			assert.ok(ink.painted > ink.area * 0.25, `${label} ${name}: ${ink.painted} of ${ink.area} plot pixels painted`);
-			// Most of what is painted is the bands' colors, and each series with a tenth of the stack or more shows its own.
 			const banded = ink.near.reduce((sum, count) => sum + count, 0);
 			assert.ok(banded > ink.painted * 0.5, `${label} ${name}: ${banded} of ${ink.painted} painted pixels are a band's color`);
 			view.colorOrder.forEach((key, slot) => {
@@ -82,17 +74,14 @@ test("a number, a top list, a table, a pie, and a list panel each show their val
 	await inEachFrame(async (frame, label) => {
 		const number = await draw(chartIn(frame), chartFixture("17-panel-number"));
 		await number.frame.waitForSelector(".stat-value");
-		// The headline rounds; the whole number is under it.
 		assert.deepEqual(await texts(number.frame, ".stat-value, .stat-exact"), ["50K", "50,495"], label);
 		await settle(number, `${label} number`);
 
-		// A bar per row, as long as its value, in the order SigNoz ranked them.
 		const top = await draw(chartIn(frame), chartFixture("18-panel-top-list"));
 		await top.frame.waitForSelector(".bar-row");
 		assert.deepEqual(await texts(top.frame, ".bar-label"), ["checkout-svc", "cart-svc", "payment-svc"], label);
 		const boxes = await top.frame.$$eval(".bar", (bars) => bars.map((bar) => bar.getBoundingClientRect()).map((box) => ({ left: box.left, width: box.width })));
 		const widths = boxes.map((box) => box.width);
-		// From one baseline, the first the longest, and the others in proportion to it.
 		assert.ok(
 			boxes.every((box) => Math.abs(box.left - boxes[0].left) <= 1),
 			`${label}: bars start at ${boxes.map((box) => box.left)}`,
@@ -104,7 +93,6 @@ test("a number, a top list, a table, a pie, and a list panel each show their val
 		const table = await draw(chartIn(frame), chartFixture("19-panel-table-merged"));
 		await table.frame.waitForSelector("table.scalar");
 		assert.deepEqual(await texts(table.frame, "table.scalar tbody th"), ["checkout-svc", "cart-svc", "payment-svc"], label);
-		// The p99 column in the unit the panel saves, and the cell over the saved threshold says so in words.
 		assert.deepEqual(await texts(table.frame, "table.scalar tbody td"), ["19,090,528", "213.84 ms", "5,923,249", "231.66 ms, 231.66 ms is above the saved threshold of 220 ms", "234,110", "213.84 ms"], label);
 		await settle(table, `${label} table`);
 
@@ -167,7 +155,6 @@ test("a failed call, an empty result, and a result of another shape each say wha
 	});
 });
 
-/** A client that gives no 2D canvas: every getContext("2d") returns null, or throws. */
 const NO_CANVAS = `HTMLCanvasElement.prototype.getContext = function () { return null; };`;
 const CANVAS_THROWS = `HTMLCanvasElement.prototype.getContext = function () { throw new Error("no 2d context in this client"); };`;
 
@@ -183,7 +170,6 @@ test("a chart this client gives no canvas says so in place of the plot, and the 
 			await shown.frame.waitForSelector(".extras");
 			assert.deepEqual(await texts(shown.frame, ".panel [role=status]"), [`Not drawn: ${notDrawnText((modelOf(call) as Extract<View, { kind: "chart" }>).panels[0])}`], case_);
 			assert.equal(await shown.frame.$$eval(".plot canvas", (nodes) => nodes.length), 0, `${case_}: a plot was left in place`);
-			// Nothing that needs a drawn chart is offered: no zoom, and no legend that hides series no chart shows.
 			assert.deepEqual(await texts(shown.frame, ".zoom-bar, .legend"), [], case_);
 			await shown.frame.click(`.extra-toggle >> text="Data table"`);
 			assert.equal((await texts(shown.frame, ".extra-section table tbody tr")).length, 12, `${case_}: the data table's rows`);
@@ -192,17 +178,15 @@ test("a chart this client gives no canvas says so in place of the plot, and the 
 			await settle(shown, case_);
 		}
 
-		// A stacked panel's fills, and a threshold's colors on a number and a top list, also measure colors on a canvas.
+		// Stacked fills and threshold colors also use a canvas to measure colors.
 		for (const name of ["15-panel-bar-chart-stacked", "16-panel-area-chart-percent"]) {
 			const call = chartFixture(name);
 			const shown = await draw(chartIn(frame, { breakFrame: CANVAS_THROWS }), call);
 			await shown.frame.waitForSelector(".extras");
 			assert.deepEqual(await texts(shown.frame, ".panel [role=status]"), [`Not drawn: ${notDrawnText((modelOf(call) as Extract<View, { kind: "chart" }>).panels[0])}`], `${label} ${name}`);
-			// No note tells how to read a plot, or its tooltip, that is not there.
 			assert.deepEqual((await texts(shown.frame, ".panel-note")).filter((note) => /tooltip/i.test(note)), [], `${label} ${name}`);
 			await settle(shown, `${label} ${name}`);
 		}
-		// Nor says how a plot that is not there is drawn: an unstacked bar panel's lines.
 		const unstacked = editedFixture("15-panel-bar-chart-stacked", (payload) => {
 			((payload.panel as Record<string, unknown>).options as Record<string, unknown>).visualization = { stackedBarChart: false };
 		});
@@ -231,7 +215,7 @@ test("a chart this client gives no canvas says so in place of the plot, and the 
 	});
 });
 
-/** Two charts whose series differ: the first chart's services are renamed, so a legend shows whose series it keys. */
+/** Distinct service names reveal which chart the legend describes. */
 const TWO_CHARTS = editedFixture("05-traces-time-series-grouped-two-aggregations", (payload) =>
 	eachSeries(payload, (series, at) => {
 		if (at < 3) {
@@ -242,11 +226,6 @@ const TWO_CHARTS = editedFixture("05-traces-time-series-grouped-two-aggregations
 	}),
 );
 
-/**
- * What a reader gets when the first of two charts fails and the second draws:
- * the first says so in its place, with nothing to focus or describe there, the
- * second is painted, and the legend keys only the second's series.
- */
 async function firstChartFailed(shown: Shown, label: string): Promise<void> {
 	await shown.frame.waitForSelector(".panel:nth-of-type(2) .plot canvas", { state: "attached" });
 	await waitForInk(shown.frame, 0, 100);
@@ -257,14 +236,12 @@ async function firstChartFailed(shown: Shown, label: string): Promise<void> {
 	assert.equal(panels[1].canvas, true, label);
 	const ink = await plotInk(shown.frame, 0);
 	assert.ok(ink && ink.painted > ink.area * 0.01, `${label}: the second chart painted ${ink?.painted} pixels`);
-	// Every legend entry hides or shows a series a drawn chart has.
 	assert.deepEqual(await texts(shown.frame, ".legend-label"), second.series.map((series) => series.label), label);
 	await shown.frame.click(`.extra-toggle >> text="Data table"`);
 	assert.equal((await texts(shown.frame, ".extra-section caption")).length, 2, `${label}: the data table has both charts`);
 }
 
 test("a chart whose canvas fails leaves the view's other charts drawn", async () => {
-	// The first chart's canvas throws; the second one's works.
 	const firstThrows = `
 const real = HTMLCanvasElement.prototype.getContext;
 let charts = 0;
@@ -282,7 +259,7 @@ HTMLCanvasElement.prototype.getContext = function (type, options) {
 });
 
 test("a chart whose first paint fails says so in its place, and the view's other charts stay drawn", async () => {
-	// Measuring text fails on the first chart's canvas only, while the chart lays out its first frame.
+	// measureText runs during the first layout.
 	const firstPaintFails = `
 const real = CanvasRenderingContext2D.prototype.measureText;
 let first;
@@ -301,7 +278,7 @@ CanvasRenderingContext2D.prototype.measureText = function (text) {
 });
 
 test("a client that will not read canvas pixels back still draws every chart and value", async () => {
-	// Reading a pixel back is refused, as a client that guards against fingerprinting can: only the view's own color probe reads one.
+	// Simulate fingerprinting protection on the detached color probe while keeping the plot readable to the test.
 	const pixelsRefused = `
 const real = CanvasRenderingContext2D.prototype.getImageData;
 CanvasRenderingContext2D.prototype.getImageData = function (...area) {
@@ -324,7 +301,6 @@ CanvasRenderingContext2D.prototype.getImageData = function (...area) {
 });
 
 test("a redraw that loses every canvas leaves no zoom control or legend behind", async () => {
-	// Canvases work until the test sets window.noCanvas.
 	const canvasGoes = `
 const real = HTMLCanvasElement.prototype.getContext;
 HTMLCanvasElement.prototype.getContext = function (...args) {
@@ -333,10 +309,9 @@ HTMLCanvasElement.prototype.getContext = function (...args) {
 	await inEachFrame(async (frame, label) => {
 		const shown = await draw(chartIn(frame, { breakFrame: canvasGoes }), chartFixture("02-metrics-time-series-grouped"));
 		await waitForInk(shown.frame, 0, 100);
-		// A drag across the middle of the plot zooms to it.
 		const plot = await (await shown.frame.waitForSelector(".plot .u-over")).boundingBox();
 		assert.ok(plot, label);
-		await shown.page.mouse.move(plot.x + plot.width * 0.3, plot.y + plot.height / 2);
+		await pointAt(shown, ".plot .u-over", plot.x + plot.width * 0.3, plot.y + plot.height / 2);
 		await shown.page.mouse.down();
 		await shown.page.mouse.move(plot.x + plot.width * 0.7, plot.y + plot.height / 2, { steps: 8 });
 		await shown.page.mouse.up();
@@ -351,14 +326,13 @@ HTMLCanvasElement.prototype.getContext = function (...args) {
 	});
 });
 
-/** What the model makes of a call: the page shows its words, which src/chart/model.test.ts pins. */
+/** Model tests pin the wording. Browser tests check where it appears. */
 function modelOf(call: { input: Record<string, unknown>; result: Record<string, unknown> }): View {
 	return buildView(call.input as ToolInput, call.result as ToolResult);
 }
 
 test("series and rows the view cannot read are counted on the page, never shown as no data", async () => {
 	await inEachFrame(async (frame, label) => {
-		// Every series with its values under another name.
 		const renamed = editedFixture("02-metrics-time-series-grouped", (payload) =>
 			eachSeries(payload, (series) => {
 				series.samples = series.values;
@@ -370,11 +344,9 @@ test("series and rows the view cannot read are counted on the page, never shown 
 		const empty = modelOf(renamed) as Extract<View, { kind: "empty" }>;
 		assert.ok(empty.unread, `${label}: the model read the renamed series as no data`);
 		assert.deepEqual(await texts(none.frame, ".message"), [emptyMessage(empty)], label);
-		// The view's one live region says it too.
 		assert.deepEqual(await liveTexts(none.frame), [emptyMessage(empty)], label);
 		await settle(none, `${label} none readable`);
 
-		// One series so: the others are drawn, and a line says one is not.
 		const oneRenamed = editedFixture("02-metrics-time-series-grouped", (payload) =>
 			eachSeries(payload, (series, at) => {
 				if (at === 0) {
@@ -389,12 +361,10 @@ test("series and rows the view cannot read are counted on the page, never shown 
 		const drawn = modelOf(oneRenamed) as Extract<View, { kind: "chart" }>;
 		assert.ok(drawn.unread, label);
 		assert.ok((await texts(one.frame, ".panel-note")).includes(unreadNote(drawn.unread)), `${label}: no note of the series not drawn`);
-		// Said once, in the view's one live region, and not again when a theme change draws the chart again.
 		assert.deepEqual(await liveTexts(one.frame), [unreadNote(drawn.unread)], label);
 		assert.deepEqual(await announcedDuring(one.frame, () => one.change({ theme: frame.theme === "dark" ? "light" : "dark" })), [], `${label}: announced again after a theme change`);
 		await settle(one, `${label} one unreadable`);
 
-		// A scalar row that is not a row.
 		const badRow = editedFixture("03-metrics-scalar-grouped", (payload) => {
 			const [entry] = ((payload.data as Record<string, unknown>).data as { results: { data: unknown[] }[] }).results;
 			entry.data[1] = { service: "cart-svc", value: 6509.224 };
@@ -420,11 +390,9 @@ test("a result that does not come is called late, not pending forever, and draws
 		assert.deepEqual(await texts(shown.frame, ".message"), ["Running the query…"], `${label}: before the wait is over`);
 		await shown.page.clock.runFor(2_000);
 		assert.deepEqual(await texts(shown.frame, ".message"), [LATE_RESULT.chart], label);
-		// One live region says it, and a redraw for a theme change does not say it again.
 		assert.deepEqual(await liveTexts(shown.frame), [LATE_RESULT.chart], label);
 		assert.deepEqual(await announcedDuring(shown.frame, () => shown.change({ theme: frame.theme === "dark" ? "light" : "dark" })), [], `${label}: announced again after a theme change`);
 		assert.deepEqual(await liveTexts(shown.frame), [LATE_RESULT.chart], label);
-		// The result comes after all: the chart is drawn and the message is gone.
 		await shown.result(call.result);
 		await waitForInk(shown.frame, 0, 100);
 		assert.deepEqual(await texts(shown.frame, ".message"), [], label);
@@ -445,7 +413,6 @@ test("a cancelled call says so, and is not later called late", async () => {
 });
 
 test("an error while a chart draws again ends in a visible message, and what was drawn stays", async () => {
-	// Every stroke the plot draws throws once the test sets window.failDraw, after the first frame is painted.
 	const failingDraw = `
 const real = CanvasRenderingContext2D.prototype.setLineDash;
 CanvasRenderingContext2D.prototype.setLineDash = function (...args) {
@@ -458,7 +425,7 @@ CanvasRenderingContext2D.prototype.setLineDash = function (...args) {
 		const shown = await draw(chartIn(frame, { breakFrame: failingDraw }), chartFixture("02-metrics-time-series-grouped"));
 		await waitForInk(shown.frame, 0, 100);
 		await shown.frame.evaluate(() => Object.assign(window, { failDraw: true }));
-		// Hiding a series draws the chart again, in a microtask past any catch.
+		// The legend triggers a redraw in a microtask outside the click handler's catch.
 		await shown.frame.click(".legend-item >> nth=0");
 		await shown.frame.waitForSelector("[role=alert]");
 		assert.deepEqual(await texts(shown.frame, "[role=alert]"), [`Display error: ${FAULT_TEXT}`], label);

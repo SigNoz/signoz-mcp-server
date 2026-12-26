@@ -46,11 +46,8 @@ type notificationIDArgs struct {
 	ID            string          `json:"id"`
 }
 
-// notificationScalarArgs lists top-level arguments that also accept string
-// forms, matching intOrStringType and boolOrStringType on the other tools.
 var notificationScalarArgs = map[string]string{"limit": "int", "offset": "int", "test": "bool"}
 
-// describeArg quotes strings so embedded quote characters stay visible.
 func describeArg(value any) string {
 	if text, ok := value.(string); ok {
 		return strconv.Quote(text)
@@ -116,8 +113,7 @@ func decodeNotificationArgs(arguments any, target any) error {
 
 var legacyNotificationFieldPrefixes = []string{"slack_", "webhook_", "pagerduty_", "email_", "opsgenie_", "msteams_"}
 
-// rejectLegacyNotificationArgs turns the retired flat channel parameters into a
-// migration hint instead of a bare unknown-field error.
+// Run before strict decoding so legacy callers get a migration hint.
 func rejectLegacyNotificationArgs(arguments any, update bool) *mcp.CallToolResult {
 	args, ok := arguments.(map[string]any)
 	if !ok {
@@ -147,10 +143,8 @@ func notificationSchemaOption(schema map[string]any) mcp.ToolOption {
 	return func(tool *mcp.Tool) { tool.InputSchema = schema }
 }
 
-// boolOrStringProperties re-types the named top-level properties of an
-// already-set input schema as boolean-or-string, matching the string coercion
-// normalizeNotificationScalars applies before decoding. Apply it after
-// mcp.WithInputSchema in the option list.
+// Apply after mcp.WithInputSchema so clients can send the string forms
+// accepted by normalizeNotificationScalars.
 func boolOrStringProperties(names ...string) mcp.ToolOption {
 	return func(tool *mcp.Tool) {
 		b, err := json.Marshal(tool.InputSchema)

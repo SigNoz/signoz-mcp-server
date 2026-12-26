@@ -47,8 +47,6 @@ func TestGetOrgOverview_KeepsBaseURLPathPrefix(t *testing.T) {
 	}
 }
 
-// Self-hosted SigNoz serves its web app with 200 for API routes it lacks, and an
-// auth proxy serves a 200 login page; neither may reach the agent as data.
 func TestGetOrgOverview_RejectsWebPageServedAsSuccess(t *testing.T) {
 	for _, tc := range []struct {
 		name        string

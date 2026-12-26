@@ -106,19 +106,13 @@ def _build_entry(ref: str, path: str) -> dict[str, Any] | None:
     except json.JSONDecodeError:
         return None
 
-    # v6 puts the human title/description under spec.display; fall back to the
-    # v1 top-level fields so the catalog regenerates cleanly through the
-    # migration, then to the filename.
     spec = data.get("spec") or {}
     display = spec.get("display") or {}
     title = display.get("name") or data.get("title") or path.rsplit("/", 1)[-1].removesuffix(".json")
     description = display.get("description") or data.get("description") or ""
 
-    # Tags feed the keyword index only (the entry has no tags field). v6 tags
-    # are {key, value} objects, v1 tags are plain strings; flatten both to text
-    # so _derive_keywords can tokenize them. The v6 templates wrap each label as
-    # {"key": "tag", "value": <label>}, so index the value and skip the generic
-    # "tag" wrapper key (it is noise); keep any genuinely meaningful key.
+    # v1 tags are strings. In v6, the "tag" key in {"key": "tag", "value": <label>}
+    # would add noise to the keyword index.
     raw_tags = data.get("tags")
     tags: list[str] = []
     if isinstance(raw_tags, list):

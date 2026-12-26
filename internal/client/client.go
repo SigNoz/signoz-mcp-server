@@ -31,28 +31,21 @@ const (
 	ContentType  = "Content-Type"
 	UserAgent    = "User-Agent"
 
-	// DefaultQueryTimeout is used for read-only API calls.
-	DefaultQueryTimeout = 600 * time.Second
-	// DashboardWriteTimeout is used for dashboard create/update operations.
+	DefaultQueryTimeout   = 600 * time.Second
 	DashboardWriteTimeout = 30 * time.Second
 
-	// analyticsIdentityCacheTTL keeps /me out of the hot analytics path;
-	// identity rarely changes, so 10 min is long enough to absorb bursts.
+	// Identity rarely changes, so bursts of events can share one /me lookup.
 	analyticsIdentityCacheTTL = 10 * time.Minute
 	errorEnvelopeWarning      = "SigNoz error envelope drift or unsafe guidance detected"
 )
 
 var (
 	ErrUnauthorized = errors.New("signoz credentials rejected")
-	// ErrInstanceNotFound means the URL resolves but no SigNoz API answers
-	// there — e.g. an expired/deactivated cloud workspace whose ingress serves
-	// an HTML 404 page. A live SigNoz API replies to the validation endpoints
-	// with JSON, even on 404.
+	// An expired workspace serves an HTML 404. A JSON 404 can be transient.
 	ErrInstanceNotFound = errors.New("no signoz instance found at URL")
 	defaultUserAgent    = version.UserAgent()
 )
 
-// HTTPStatusError preserves status and response details from a non-2xx SigNoz API response.
 type HTTPStatusError struct {
 	StatusCode int
 	Body       string
@@ -93,10 +86,6 @@ func (e *HTTPStatusError) Error() string {
 	}
 }
 
-// AnalyticsIdentity is the identity tuple used for analytics attribution.
-// UserID holds the service-account ID for API-key sessions, or the SigNoz
-// user ID for auth-token sessions. Name is the service-account name or the
-// user's displayName, respectively.
 type AnalyticsIdentity struct {
 	OrgID     string
 	UserID    string
@@ -122,25 +111,12 @@ type SigNoz struct {
 	meters           *otelpkg.Meters
 }
 
-// sharedTransport is a single process-wide *http.Transport — and therefore a
-// single connection pool — reused by every SigNoz client. Go pools idle
-// keep-alive connections per host on the Transport, so sharing one transport lets
-// all clients (and tenants) reuse connections to a given SigNoz host instead of
-// re-handshaking on each request.
-//
-// We clone http.DefaultTransport (preserving its dial/TLS timeouts, proxy, HTTP/2
-// settings, etc.) and raise the idle-connection limits. The stdlib defaults —
-// MaxIdleConnsPerHost=2, MaxIdleConns=100 — are tuned for a browser-like client
-// and throttle keep-alive reuse under the concurrency a multi-tenant MCP server
-// sees: once more than 2 requests to the same SigNoz host are in flight, the
-// surplus connections are closed rather than pooled, forcing fresh TCP+TLS
-// handshakes on the next request. These values are conservative starting points;
-// the per-host cap bounds reuse for a hot host while the global cap bounds total
-// idle FDs across many distinct tenant hosts.
+// Tenants on the same SigNoz host share a connection pool. Go's default of
+// two idle connections per host forces repeated TLS handshakes after bursts.
 var sharedTransport = func() *http.Transport {
 	t := http.DefaultTransport.(*http.Transport).Clone()
-	t.MaxIdleConns = 200       // total idle conns across all SigNoz hosts (was 100)
-	t.MaxIdleConnsPerHost = 20 // idle conns kept per host for reuse (was 2)
+	t.MaxIdleConns = 200
+	t.MaxIdleConnsPerHost = 20
 	return t
 }()
 
@@ -152,16 +128,8 @@ func NewClient(log *slog.Logger, baseURL, apiKey, authHeaderName string, customH
 		authHeaderName: authHeaderName,
 		customHeaders:  customHeaders,
 		httpClient: &http.Client{
-			// Default client span name is just the HTTP method (per OTel HTTP
-			// semconv — the client doesn't know a templated route). We keep
-			// the default rather than stamping the raw path because several
-			// SigNoz API paths embed IDs (/dashboards/{uuid}, /rules/{id},
-			// /channels/{id}, /explorer/views/{id}, /rules/{id}/history/...)
-			// which would blow up span-name cardinality in the backend. The
-			// full URL is still attached as a span attribute for drilling.
-			//
-			// All clients share sharedTransport so connections to a SigNoz host
-			// are pooled/reused process-wide regardless of how many clients exist.
+			// Keep the HTTP method as the span name. Raw paths contain IDs that
+			// would inflate cardinality, and otelhttp already records the URL.
 			Transport: otelhttp.NewTransport(sharedTransport,
 				otelhttp.WithFilter(func(req *http.Request) bool { return !hasPrivateQuery(req) }),
 				otelhttp.WithSpanOptions(trace.WithAttributes(otelpkg.MCPTenantURLKey.String(baseURL))),
@@ -189,7 +157,9 @@ func (s *SigNoz) ensureTenantContext(ctx context.Context) context.Context {
 
 func (s *SigNoz) setRequestHeaders(ctx context.Context, req *http.Request, warnReserved bool) {
 	req.Header.Set(ContentType, "application/json")
-	req.Header.Set(s.authHeaderName, s.apiKey)
+	if s.authHeaderName != "" {
+		req.Header.Set(s.authHeaderName, s.apiKey)
+	}
 	req.Header.Set(UserAgent, defaultUserAgent)
 
 	for name, value := range s.customHeaders {
@@ -211,12 +181,6 @@ func (s *SigNoz) setRequestHeaders(ctx context.Context, req *http.Request, warnR
 	}
 }
 
-// ValidateCredentials performs a lightweight authenticated request against the
-// SigNoz API so the OAuth flow can reject bad API keys or instance URLs before
-// redirecting back to the MCP client.
-//
-// The OAuth flow only ever supplies a service-account API key, so this hits
-// /api/v1/service_accounts/me directly.
 func (s *SigNoz) ValidateCredentials(ctx context.Context) error {
 	ctx = s.ensureTenantContext(ctx)
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -228,20 +192,12 @@ func (s *SigNoz) ValidateCredentials(ctx context.Context) error {
 	}
 	status, body, err := s.doValidationRequest(ctx, req)
 	if err != nil {
-		s.logger.ErrorContext(ctx, "SigNoz credential validation request failed",
-			slog.String("url", req.URL.String()), logpkg.ErrAttr(err))
-		return fmt.Errorf("failed to reach SigNoz API: %w", err)
+		return err
 	}
 
 	return s.evaluateValidationResponse(ctx, status, body)
 }
 
-// GetAnalyticsIdentity returns the org + user identity for the current
-// credentials, cached per-client and mutex-serialized so a burst of events
-// produces a single /me roundtrip.
-//
-// Auth-token clients hit /api/v2/users/me (v2 is required — it returns
-// orgId, v1 doesn't). API-key clients hit /api/v1/service_accounts/me.
 func (s *SigNoz) GetAnalyticsIdentity(ctx context.Context) (*AnalyticsIdentity, error) {
 	ctx = s.ensureTenantContext(ctx)
 	s.identityMu.Lock()
@@ -279,6 +235,7 @@ func (s *SigNoz) fetchAnalyticsIdentity(ctx context.Context) (*AnalyticsIdentity
 	newRequest := apiclient.NewGetMyServiceAccountRequest
 	principal := "service_account"
 	if strings.EqualFold(s.authHeaderName, "Authorization") {
+		// Auth tokens require /api/v2/users/me because v1 omits orgId.
 		newRequest = apiclient.NewGetMyUserRequest
 		principal = "user"
 	}
@@ -289,16 +246,13 @@ func (s *SigNoz) fetchAnalyticsIdentity(ctx context.Context) (*AnalyticsIdentity
 	}
 	status, body, err := s.doValidationRequest(ctx, req)
 	if err != nil {
-		s.logger.ErrorContext(ctx, "SigNoz analytics identity request failed",
-			slog.String("url", req.URL.String()), logpkg.ErrAttr(err))
-		return nil, fmt.Errorf("failed to reach SigNoz API: %w", err)
+		return nil, err
 	}
 	if status != http.StatusOK {
 		if status == http.StatusNotFound && isHTMLBody(body) {
 			return nil, fmt.Errorf("%w: status %d", ErrInstanceNotFound, status)
 		}
-		// A typed status error, not the credential-check sentinel, so a tool
-		// can code 401 and 403 from the status.
+		// Tools need the status to distinguish 401 from 403.
 		return nil, newHTTPStatusError(status, body)
 	}
 
@@ -346,17 +300,17 @@ func parseAnalyticsIdentity(body []byte, principal string) (*AnalyticsIdentity, 
 	}, nil
 }
 
-// doValidationRequest sends a generated identity request with auth headers and
-// returns the HTTP status code, response body, and any transport error. It stays
-// off the shared transport on purpose: credential checks must not retry, and
-// their status handling is evaluateValidationResponse's.
+// Credential checks must not retry. Both identity callers reject a web page
+// on success but handle error statuses differently.
 func (s *SigNoz) doValidationRequest(ctx context.Context, req *http.Request) (int, []byte, error) {
 	req = req.WithContext(ctx)
 	s.setRequestHeaders(ctx, req, false)
 
 	resp, err := s.httpClient.Do(req)
 	if err != nil {
-		return 0, nil, err
+		s.logger.ErrorContext(ctx, "SigNoz identity request failed",
+			slog.String("url", req.URL.String()), logpkg.ErrAttr(err))
+		return 0, nil, fmt.Errorf("failed to reach SigNoz API: %w", err)
 	}
 	defer func() {
 		_ = resp.Body.Close()
@@ -366,13 +320,19 @@ func (s *SigNoz) doValidationRequest(ctx context.Context, req *http.Request) (in
 	// org metadata); anything smaller risks truncating valid JSON.
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
 	if err != nil {
+		s.logger.ErrorContext(ctx, "Failed to read SigNoz identity response",
+			slog.String("url", req.URL.String()), logpkg.ErrAttr(err))
 		return 0, nil, fmt.Errorf("failed to read validation response: %w", err)
+	}
+	if resp.StatusCode == http.StatusOK {
+		if err := s.rejectHTML(ctx, resp, body); err != nil {
+			return 0, nil, err
+		}
 	}
 
 	return resp.StatusCode, body, nil
 }
 
-// evaluateValidationResponse maps the final HTTP status to a Go error.
 func (s *SigNoz) evaluateValidationResponse(ctx context.Context, status int, body []byte) error {
 	switch status {
 	case http.StatusOK:
@@ -397,10 +357,8 @@ func (s *SigNoz) evaluateValidationResponse(ctx context.Context, status int, bod
 	}
 }
 
-// isHTMLBody reports whether a response body is a markup document (HTML/XML)
-// rather than a JSON API payload — the first non-whitespace byte of JSON is
-// never '<'. Empty and plain-text bodies conservatively count as non-HTML so
-// they keep the transient "try again" path.
+// JSON never starts with '<'. Empty and plain-text responses stay on the
+// transient "try again" path.
 func isHTMLBody(body []byte) bool {
 	trimmed := bytes.TrimPrefix(body, []byte("\xef\xbb\xbf")) // UTF-8 BOM
 	trimmed = bytes.TrimLeft(trimmed, " \t\r\n")
@@ -413,23 +371,15 @@ const (
 	retryMultiply = 4
 )
 
-// maxResponseBytes caps how many bytes doRequest buffers from one backend
-// response, so an unbounded response (e.g. a builder query for millions of
-// rows) can't OOM the shared pod. We error rather than truncate, so callers
-// never get invalid JSON.
-const maxResponseBytes int64 = 64 << 20 // 64 MiB
+// A single unbounded query can exhaust the shared pod's memory.
+const maxResponseBytes int64 = 64 << 20
 
-// doRequest is the escape hatch for endpoints the SigNoz spec does not
-// document, so the generated client has no method for them. It uses the
-// method's default replay policy: mutating POSTs are single-attempt because the
-// backend does not accept idempotency keys and a transport failure can happen
-// after commit.
+// Reserve doRequest for endpoints missing from the SigNoz spec. A mutating
+// POST can commit before a transport failure and SigNoz has no idempotency keys.
 func (s *SigNoz) doRequest(ctx context.Context, method, reqURL string, body []byte, timeout time.Duration) (json.RawMessage, error) {
 	return s.doRequestWithReplayPolicy(ctx, method, reqURL, body, timeout, isReplaySafeMethod(method))
 }
 
-// doReplaySafePost is for read-only upstream operations that happen to use
-// POST because their query payload is carried in the request body.
 func (s *SigNoz) doReplaySafePost(ctx context.Context, reqURL string, body []byte, timeout time.Duration) (json.RawMessage, error) {
 	return s.doRequestWithReplayPolicy(ctx, http.MethodPost, reqURL, body, timeout, true)
 }
@@ -448,13 +398,17 @@ func (s *SigNoz) doRequestWithReplayPolicy(ctx context.Context, method, reqURL s
 	})
 }
 
-// readResponse returns a buffered response's body on 2xx and an HTTPStatusError
-// otherwise.
 func readResponse(resp *http.Response) (json.RawMessage, error) {
-	body, err := io.ReadAll(resp.Body)
-	_ = resp.Body.Close()
-	if err != nil {
-		return nil, fmt.Errorf("failed to read response body: %w", err)
+	var body []byte
+	if buffered, ok := resp.Body.(*bufferedBody); ok {
+		body = buffered.data
+	} else {
+		var err error
+		body, err = io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if err != nil {
+			return nil, fmt.Errorf("failed to read response body: %w", err)
+		}
 	}
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 		return body, nil
@@ -496,8 +450,7 @@ func (s *SigNoz) ListMetrics(ctx context.Context, start, end int64, limit int, s
 	})
 }
 
-// GetMetricMetadata returns one metric's type, temporality, and monotonicity
-// by exact name. SigNoz answers 404 when it has no metadata for the name.
+// SigNoz returns 404 for a metric with no metadata.
 func (s *SigNoz) GetMetricMetadata(ctx context.Context, metricName string) (json.RawMessage, error) {
 	params := &apiclient.GetMetricMetadataParams{MetricName: metricName}
 	s.logger.DebugContext(s.ensureTenantContext(ctx), "Fetching metric metadata", slog.String("metricName", metricName))
@@ -506,9 +459,6 @@ func (s *SigNoz) GetMetricMetadata(ctx context.Context, metricName string) (json
 	})
 }
 
-// ListAlerts lists alert instances. The SigNoz spec does not yet document the
-// Alertmanager filter parameters of GET /api/v1/alerts, so they are appended to
-// the generated request.
 func (s *SigNoz) ListAlerts(ctx context.Context, params types.ListAlertsParams) (json.RawMessage, error) {
 	query := params.QueryParams().Encode()
 	s.logger.DebugContext(s.ensureTenantContext(ctx), "Fetching alerts from SigNoz", slog.String("query", query))
@@ -517,9 +467,7 @@ func (s *SigNoz) ListAlerts(ctx context.Context, params types.ListAlertsParams) 
 	})
 }
 
-// ListAlertRules returns one server-side page of rule summaries from
-// GET /api/v3/rules. SigNoz clamps limit to its own maximum, so the handler
-// walks pages until it has the window it was asked for.
+// SigNoz clamps the limit, so the handler may need several pages to fill the window.
 func (s *SigNoz) ListAlertRules(ctx context.Context, params *apiclient.ListRulesV3Params) (json.RawMessage, error) {
 	s.logger.DebugContext(s.ensureTenantContext(ctx), "Fetching alert rules from SigNoz")
 	return s.callAPI(ctx, DefaultQueryTimeout, func(ctx context.Context, api *apiclient.Client) (*http.Response, error) {
@@ -534,11 +482,6 @@ func (s *SigNoz) GetAlertByRuleID(ctx context.Context, ruleID string) (json.RawM
 	})
 }
 
-// ListDashboards returns the v2 dashboard list (GET /api/v2/dashboards). The v2
-// API paginates server-side, so limit/offset are forwarded as query params and
-// the ListableDashboardV2 response ({dashboards, tags, total}) is passed through
-// verbatim. filter (the API's `query` filter DSL), sort, and order are forwarded
-// when non-empty; the API applies its own defaults otherwise.
 func (s *SigNoz) ListDashboards(ctx context.Context, limit, offset int, filter, sort, order string) (json.RawMessage, error) {
 	params := &apiclient.ListDashboardsV2Params{
 		Query:  optString(filter),
@@ -577,8 +520,6 @@ func (s *SigNoz) ListServices(ctx context.Context, start, end string) (json.RawM
 	return s.doReplaySafePost(ctx, s.baseURL+"/api/v2/services", bodyBytes, DefaultQueryTimeout)
 }
 
-// TopOperationsLimit is the most operations the tool asks SigNoz for. SigNoz
-// ranks a service's operations by p99 and keeps the first limit of them.
 const TopOperationsLimit = 5000
 
 func (s *SigNoz) GetServiceTopOperations(ctx context.Context, start, end, service string, tags json.RawMessage, limit int) (json.RawMessage, error) {
@@ -589,11 +530,7 @@ func (s *SigNoz) GetServiceTopOperations(ctx context.Context, start, end, servic
 	return s.doReplaySafePost(ctx, s.baseURL+"/api/v2/service/top_operations", bodyBytes, DefaultQueryTimeout)
 }
 
-// GetServiceMap fetches the service dependency graph from the endpoint SigNoz's
-// Service Map page calls. The SigNoz spec does not document that endpoint
-// either, so like the services endpoints it stays on the hand-written request
-// path. start and end are nanosecond epoch strings. An absent tag filter is
-// sent as an empty array, as the SigNoz UI sends it.
+// The UI's undocumented service map endpoint expects Unix nanoseconds as strings.
 func (s *SigNoz) GetServiceMap(ctx context.Context, start, end string, tags json.RawMessage) (json.RawMessage, error) {
 	if len(tags) == 0 {
 		tags = json.RawMessage("[]")
@@ -741,10 +678,7 @@ func (s *SigNoz) GetAIFieldKeys(ctx context.Context, searchText, fieldContext, f
 	})
 }
 
-// CreateDashboardRaw creates a v2 (Perses) dashboard from raw JSON bytes.
-// The MCP server is a pass-through: the v2 API validates the payload
-// (schemaVersion, DisallowUnknownFields, panel/query rules), so the bytes are
-// forwarded as-is to POST /api/v2/dashboards.
+// CreateDashboardRaw leaves Perses schema, panel, and query validation to SigNoz.
 func (s *SigNoz) CreateDashboardRaw(ctx context.Context, dashboardJSON []byte) (json.RawMessage, error) {
 	s.logger.DebugContext(s.ensureTenantContext(ctx), "Creating dashboard (raw)")
 	return s.callAPI(ctx, DashboardWriteTimeout, func(ctx context.Context, api *apiclient.Client) (*http.Response, error) {
@@ -752,9 +686,8 @@ func (s *SigNoz) CreateDashboardRaw(ctx context.Context, dashboardJSON []byte) (
 	})
 }
 
-// UpdateDashboardRaw replaces a v2 dashboard via PUT /api/v2/dashboards/{id}.
-// The body is the full UpdatableDashboardV2 post-update state; the v2 API
-// rejects locked dashboards and treats name as immutable.
+// UpdateDashboardRaw requires the full UpdatableDashboardV2 state.
+// SigNoz rejects changes to locked dashboards and treats name as immutable.
 func (s *SigNoz) UpdateDashboardRaw(ctx context.Context, id string, dashboardJSON []byte) (json.RawMessage, error) {
 	s.logger.DebugContext(s.ensureTenantContext(ctx), "Updating dashboard (raw)", slog.String("id", id))
 	return s.callAPI(ctx, DashboardWriteTimeout, func(ctx context.Context, api *apiclient.Client) (*http.Response, error) {
@@ -762,8 +695,7 @@ func (s *SigNoz) UpdateDashboardRaw(ctx context.Context, id string, dashboardJSO
 	})
 }
 
-// PatchDashboardRaw applies an RFC 6902 JSON Patch to a v2 dashboard via
-// PATCH /api/v2/dashboards/{id}. The body is the JSON Patch operation array.
+// PatchDashboardRaw expects an RFC 6902 JSON Patch operation array.
 func (s *SigNoz) PatchDashboardRaw(ctx context.Context, id string, patchJSON []byte) (json.RawMessage, error) {
 	s.logger.DebugContext(s.ensureTenantContext(ctx), "Patching dashboard (raw)", slog.String("id", id))
 	return s.callAPI(ctx, DashboardWriteTimeout, func(ctx context.Context, api *apiclient.Client) (*http.Response, error) {
@@ -779,7 +711,6 @@ func (s *SigNoz) DeleteDashboard(ctx context.Context, id string) error {
 	return err
 }
 
-// ChannelWriteTimeout is used for notification channel create/test operations.
 const ChannelWriteTimeout = 30 * time.Second
 
 func (s *SigNoz) GetNotificationChannel(ctx context.Context, id string) (json.RawMessage, error) {

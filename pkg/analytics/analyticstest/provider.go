@@ -6,9 +6,6 @@ import (
 	"github.com/SigNoz/signoz-mcp-server/pkg/types/analyticstypes"
 )
 
-// Provider is an exported test-only analytics provider.
-// All methods are no-ops. The exported type allows direct construction
-// in test packages without going through the factory.
 type Provider struct {
 	stopC chan struct{}
 }

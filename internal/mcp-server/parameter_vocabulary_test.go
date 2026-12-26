@@ -9,18 +9,14 @@ import (
 	"github.com/SigNoz/signoz-mcp-server/guardrails"
 )
 
-// The wire catalog pins each tool's parameters one tool at a time. This
-// compares names across tools: an agent carries a name from one tool to the
-// next, so a second name for a meaning the catalog already names (pageSize
-// beside limit, search beside filter) fails with the names in use.
+// Agents reuse parameter names across tools. A per-tool wire snapshot won't catch synonyms.
 func TestGuardrail_ReadToolParametersUseTheVocabulary(t *testing.T) {
 	_, listedTools := initializedWireCatalog(t)
 	vocabulary := guardrails.ParameterVocabulary
 
 	declaredBy := make(map[string][]string)
 	for _, tool := range listedTools {
-		// A write tool's inputs are the resource it writes or the record it
-		// acts on (SCH-6), so their names follow the resource.
+		// Write tools inherit field names from the resource (SCH-6).
 		if tool.Annotations == nil || !tool.Annotations.ReadOnlyHint {
 			continue
 		}
@@ -35,7 +31,6 @@ func TestGuardrail_ReadToolParametersUseTheVocabulary(t *testing.T) {
 	}
 	sort.Strings(declared)
 
-	// Most-shared first, so the nearest existing name is near the top.
 	byUse := append([]string(nil), declared...)
 	sort.SliceStable(byUse, func(i, j int) bool { return len(declaredBy[byUse[i]]) > len(declaredBy[byUse[j]]) })
 	var shared []string

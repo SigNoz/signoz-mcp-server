@@ -299,7 +299,7 @@ evolution.
   - Build notes in `internal/handler/tools/measurement_notes.go` and count each
     one in `mcp.tool.result.measurement_notes` by tool and rule.
   - A trap the server cannot detect from the request gets description or
-    instruction text only, with the reason in the plan.
+    instruction text only, with the reason in the PR.
 
 ## 8. Errors and recovery
 
@@ -462,7 +462,7 @@ tool, so it can change how agents answer questions that never needed it.
    improves. A target prompt that already passed on the base branch is a
    result to report, not a failure. Compare turns per session too when the
    change adds a step.
-6. **Record it in the PR and the plan.** Give the client and its version, the
+6. **Record it in the PR.** Give the client and its version, the
    model, both commits, the backend and its data, the prompts, and one row per
    prompt with the passes per build. Say whether the client loaded tools up
    front or on demand: a client that defers tool loading reads a description

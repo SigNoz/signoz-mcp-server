@@ -36,13 +36,11 @@ func main() {
 
 func newRootCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:   "signoz-mcp-server",
-		Short: "Model Context Protocol server for SigNoz",
-		Long:  "Model Context Protocol server for SigNoz. Configuration comes from environment variables; see the README.",
-		// Cobra handles --version and --help before Run, so neither needs config.
+		Use:     "signoz-mcp-server",
+		Short:   "Model Context Protocol server for SigNoz",
+		Long:    "Model Context Protocol server for SigNoz. Configuration comes from environment variables; see the README.",
 		Version: version.Version,
-		// MCP client configs and the Docker image start the server with no
-		// subcommand, and args were ignored before cobra, so keep ignoring them.
+		// Existing MCP clients may pass arguments the original CLI ignored.
 		Args:               cobra.ArbitraryArgs,
 		FParseErrWhitelist: cobra.FParseErrWhitelist{UnknownFlags: true},
 		SilenceUsage:       true,
@@ -74,10 +72,6 @@ func runServer() {
 		slog.String("log_level", cfg.LogLevel),
 		slog.String("transport_mode", cfg.TransportMode))
 
-	// resource.New returns a best-effort Resource even when individual
-	// detectors fail (e.g. malformed OTEL_RESOURCE_ATTRIBUTES), so log the
-	// error and continue with whatever attributes were detected rather than
-	// turning observability misconfiguration into a startup outage.
 	res, err := otelpkg.NewResource(ctx, version.Version)
 	if err != nil {
 		logger.WarnContext(ctx, "OpenTelemetry resource detection partially failed; continuing with available attributes", logpkg.ErrAttr(err))
@@ -171,8 +165,6 @@ func runServer() {
 	)
 	select {
 	case runErr = <-serverErrCh:
-		// Server exited (cleanly or with an error) before a signal arrived.
-		// The channel is now drained; do not receive from it again.
 		serverDone = true
 	case <-ctx.Done():
 		logger.InfoContext(ctx, "Received shutdown signal")
@@ -187,14 +179,7 @@ func runServer() {
 		shutdownErr = errors.Join(shutdownErr, err)
 	}
 
-	// Join the server goroutine BEFORE draining analytics. Otherwise, a tool
-	// call that is still executing (stdio is especially prone to this, since
-	// srv.Shutdown is a no-op there) can call dispatchAnalytics and
-	// analyticsWG.Add while WaitForAnalytics is running — the sync.WaitGroup
-	// misuse contract forbids Add concurrent with a Wait at counter zero,
-	// and any late dispatches would otherwise race analyticsInstance.Stop.
-	// Bounded by shutCtx so a stuck stdio reader cannot hold the process
-	// past the shutdown budget.
+	// Shutdown only stops HTTP. A blocked stdio reader can outlive the shutdown deadline.
 	if !serverDone {
 		select {
 		case err := <-serverErrCh:
@@ -205,11 +190,8 @@ func runServer() {
 		}
 	}
 
-	// Only drain the analytics WaitGroup when the run loop is guaranteed to
-	// have stopped producing new dispatches. If the join timed out above,
-	// WaitForAnalytics would spawn a goroutine doing analyticsWG.Wait() that
-	// shutCtx cannot cancel, and a still-alive run loop calling Add(1) would
-	// trip "sync: WaitGroup misuse: Add called concurrently with Wait".
+	// WaitForAnalytics starts an uncancelable Wait. A late dispatch could
+	// race it by calling Add on an empty WaitGroup.
 	if serverDone {
 		if err := srv.WaitForAnalytics(shutCtx); err != nil {
 			logger.ErrorContext(ctx, "Failed while waiting for analytics dispatches", logpkg.ErrAttr(err))

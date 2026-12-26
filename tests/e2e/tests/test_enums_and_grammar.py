@@ -10,8 +10,6 @@ from fixtures.mcpclient import MCPClient, assert_tool_ok
 from fixtures.results import first_block_json, first_text_block, result_code, scalar_rows
 from fixtures.telemetry import seed_traces, wait_for
 
-# Aggregation expressions the tool descriptions use as examples; each must run
-# against the backend, which is the only validator of the expression grammar.
 AGGREGATIONS = [
     "count()",
     "count_distinct(name)",
@@ -64,7 +62,6 @@ def test_service_top_operations_lists_the_seeded_operation(
     service = f"mcp-e2e-{test_id}"
     seed_traces(service, count=2)
 
-    # Top operations come from a table SigNoz fills after the spans are queryable.
     def visible() -> bool:
         result = mcp_client.call_tool(
             "signoz_get_service_top_operations", {"searchContext": "top operations", "service": service}
@@ -73,7 +70,7 @@ def test_service_top_operations_lists_the_seeded_operation(
 
     wait_for(visible, f"operation of {service} visible")
 
-    # e2e.marker is a span attribute, so a matching tag proves the filter reads span attributes.
+    # seed_traces stores the service name in the span attribute e2e.marker.
     def marker_tag(value: str) -> str:
         return json.dumps(
             [{"key": "e2e.marker", "tagType": "SpanAttribute", "operator": "In", "stringValues": [value]}]
@@ -144,6 +141,5 @@ def test_order_keys_the_guides_teach(mcp_client: MCPClient, test_id: str, teleme
     wrong = ordered("A desc")
     assert wrong.get("isError", False), first_text_block(wrong)[:300]
     assert result_code(wrong) == "VALIDATION_FAILED"
-    # The error should suggest the query's own keys even if SigNoz adds more alternatives.
     _, _, keys = first_text_block(wrong).partition("Valid keys are: ")
     assert "p99(duration_nano)" in keys and "name" in keys, first_text_block(wrong)[:500]

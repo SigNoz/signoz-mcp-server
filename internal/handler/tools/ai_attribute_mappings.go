@@ -29,8 +29,6 @@ type aiMappingGroupFailure struct {
 	Message string `json:"message"`
 }
 
-// mappingGroupSummary is the part of a saved group the handlers read; the rest
-// passes through untouched.
 type mappingGroupSummary struct {
 	ID        string          `json:"id"`
 	Name      string          `json:"name"`
@@ -45,7 +43,6 @@ type aiAttributeMappingTestOutput struct {
 	CollectorLogs json.RawMessage   `json:"collectorLogs"`
 }
 
-// Where the tested groups came from.
 const (
 	aiMappingGroupSourceSaved    = "saved"
 	aiMappingGroupSourceProvided = "provided"
@@ -93,8 +90,7 @@ func (h *Handler) handleListAIAttributeMappings(ctx context.Context, _ mcp.CallT
 		}
 		body, err := client.ListAIAttributeMappers(ctx, summary.ID)
 		if err != nil {
-			// Auth, permission, and cancellation are global: one group failing
-			// that way means every group would, so the whole call fails.
+			// A partial result would hide an authentication, permission, or cancellation failure.
 			if isGlobalUpstreamFailure(ctx, err) {
 				h.logUpstreamFailure(ctx, "Failed to list AI attribute mappers", err, slog.String("groupId", summary.ID))
 				return upstreamError(err), nil
@@ -148,8 +144,7 @@ func (h *Handler) handleTestAIAttributeMapping(ctx context.Context, req mcp.Call
 	groups, provided := args["groups"]
 	var tested []string
 	if !provided || groups == nil {
-		// SigNoz loads a group's saved mappers when the request names the group
-		// without mappers, so sending each saved group's header tests the live set.
+		// Omitting mappers lets SigNoz load the saved set by group name alone.
 		source = aiMappingGroupSourceSaved
 		saved, errResult := h.listMappingGroups(ctx, client)
 		if errResult != nil {
@@ -157,7 +152,6 @@ func (h *Handler) handleTestAIAttributeMapping(ctx context.Context, req mcp.Call
 		}
 		headers := make([]map[string]any, 0, len(saved))
 		for _, raw := range saved {
-			// SigNoz matches a group's saved mappers by name, so the id is not needed here.
 			var summary mappingGroupSummary
 			if err := json.Unmarshal(raw, &summary); err != nil || summary.Name == "" {
 				h.logger.WarnContext(ctx, "Span mapper group without a usable name; upstream contract may have changed", slog.String("group", logpkg.TruncBody(raw)))
@@ -204,7 +198,6 @@ func (h *Handler) handleTestAIAttributeMapping(ctx context.Context, req mcp.Call
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(respBody, &resp); err != nil || resp.Data == nil || resp.Data.Spans == nil || len(resp.Data.Spans) != len(sent) {
-		// Without one mapped span per sample the test answered nothing usable, so it must not look like a result.
 		h.logger.WarnContext(ctx, "Unexpected response shape from the span mapper test endpoint; upstream contract may have changed",
 			slog.String("response", logpkg.TruncBody(respBody)))
 		return upstreamResponseError("SigNoz did not return one mapped span per sample span; retry, and report it if it persists"), nil
@@ -223,7 +216,6 @@ func (h *Handler) handleTestAIAttributeMapping(ctx context.Context, req mcp.Call
 	return structuredResult(payload), nil
 }
 
-// listMappingGroups returns the raw saved mapping groups, or a coded error.
 func (h *Handler) listMappingGroups(ctx context.Context, client signozclient.Client) ([]json.RawMessage, *mcp.CallToolResult) {
 	body, err := client.ListAIAttributeMappingGroups(ctx)
 	if err != nil {
@@ -247,6 +239,7 @@ func (h *Handler) listMappingGroups(ctx context.Context, client signozclient.Cli
 	return resp.Data.Items, nil
 }
 
+// Return the original group alongside the summary so adding mappers preserves unknown fields.
 func (h *Handler) decodeMappingGroup(ctx context.Context, raw json.RawMessage) (map[string]json.RawMessage, mappingGroupSummary, bool) {
 	var group map[string]json.RawMessage
 	var summary mappingGroupSummary
@@ -261,8 +254,6 @@ func (h *Handler) decodeMappingGroup(ctx context.Context, raw json.RawMessage) (
 	return group, summary, true
 }
 
-// decodeMappers returns a group's mapper list, or false when SigNoz's response
-// cannot be read.
 func (h *Handler) decodeMappers(ctx context.Context, groupID string, body json.RawMessage) (json.RawMessage, bool) {
 	var resp struct {
 		Data *struct {
@@ -277,7 +268,6 @@ func (h *Handler) decodeMappers(ctx context.Context, groupID string, body json.R
 	return resp.Data.Items, true
 }
 
-// isGlobalUpstreamFailure reports failures that would hit every group alike.
 func isGlobalUpstreamFailure(ctx context.Context, err error) bool {
 	if ctx.Err() != nil {
 		return true

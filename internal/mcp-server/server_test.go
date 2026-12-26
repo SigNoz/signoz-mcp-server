@@ -248,6 +248,38 @@ func TestAuthMiddlewareOAuthBearerIgnoresCustomURL(t *testing.T) {
 	}
 }
 
+func TestAuthMiddlewareForwardsUserSessionsAsAuthorization(t *testing.T) {
+	cfg := &config.Config{
+		OAuthEnabled:         true,
+		OAuthTokenSecret:     "0123456789abcdef0123456789abcdef",
+		OAuthIssuerURL:       "https://mcp.example.com",
+		InstanceURLAllowlist: util.ParseInstanceURLAllowlist("signoz.example.com"),
+	}
+	token, err := oauth.EncryptSessionAccessToken(oauth.SignozSession{
+		SignozURL:   "https://signoz.example.com",
+		AccessToken: "user-token",
+	}, "client-1", time.Now().Add(time.Hour), []byte(cfg.OAuthTokenSecret))
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := &MCPServer{logger: logpkg.New("error"), config: cfg, analytics: noopanalytics.New()}
+	req := httptest.NewRequest(http.MethodPost, "/mcp", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	called := false
+	server.authMiddleware(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		called = true
+		value, _ := util.GetAPIKey(r.Context())
+		header, _ := util.GetAuthHeader(r.Context())
+		signozURL, _ := util.GetSigNozURL(r.Context())
+		if value != "Bearer user-token" || header != "Authorization" || signozURL != "https://signoz.example.com" {
+			t.Errorf("credential = %s: %s for %s", header, value, signozURL)
+		}
+	})).ServeHTTP(httptest.NewRecorder(), req)
+	if !called {
+		t.Fatal("the session token was rejected")
+	}
+}
+
 func TestAuthMiddlewareExpiredOAuthBearerDoesNotDowngradeWithCustomURL(t *testing.T) {
 	cfg := &config.Config{
 		OAuthEnabled:         true,
@@ -306,8 +338,7 @@ func TestAuthMiddlewareOAuthBearerEnforcesEmbeddedURLAllowlist(t *testing.T) {
 	server := &MCPServer{logger: logpkg.New("error"), config: cfg, analytics: noopanalytics.New()}
 	req := httptest.NewRequest(http.MethodPost, "/mcp", nil)
 	req.Header.Set("Authorization", "Bearer "+token)
-	// A caller-supplied allowed tenant cannot override the tenant encrypted in
-	// the server-issued token.
+	// An allowed header must never override the token's blocked tenant.
 	req.Header.Set("X-SigNoz-URL", "https://allowed.us.signoz.cloud")
 
 	rr := httptest.NewRecorder()
@@ -320,9 +351,6 @@ func TestAuthMiddlewareOAuthBearerEnforcesEmbeddedURLAllowlist(t *testing.T) {
 	}
 }
 
-// TestAuthMiddlewareHonorsAuthorizationIngress verifies an Authorization token
-// is forwarded upstream as Authorization: Bearer regardless of shape — opaque
-// and JWT-shaped tokens must behave identically.
 func TestAuthMiddlewareHonorsAuthorizationIngress(t *testing.T) {
 	cfg := &config.Config{
 		OAuthEnabled:         true,
@@ -331,10 +359,6 @@ func TestAuthMiddlewareHonorsAuthorizationIngress(t *testing.T) {
 		InstanceURLAllowlist: util.ParseInstanceURLAllowlist("1.1.1.1"),
 	}
 
-	// authHeader is the raw Authorization value; wantAPIKey is what must be
-	// forwarded upstream. The "Bearer " scheme is stripped case-insensitively
-	// and always re-added, so opaque, JWT-shaped, prefix-less, and lowercase
-	// inputs all converge on a single canonical "Bearer <token>" form.
 	cases := []struct {
 		name       string
 		authHeader string
@@ -381,10 +405,6 @@ func TestAuthMiddlewareHonorsAuthorizationIngress(t *testing.T) {
 	}
 }
 
-// TestAuthMiddlewareHonorsAuthorizationWithConfigURL pins the two non-customURL
-// Authorization branches: a bearer token that is not a server-issued OAuth
-// token is honored as Authorization when a SigNoz URL comes from config,
-// whether OAuth is enabled (decrypt-fail path) or disabled.
 func TestAuthMiddlewareHonorsAuthorizationWithConfigURL(t *testing.T) {
 	cases := []struct {
 		name string
@@ -411,7 +431,6 @@ func TestAuthMiddlewareHonorsAuthorizationWithConfigURL(t *testing.T) {
 			server := &MCPServer{logger: logpkg.New("error"), config: &cfg, analytics: noopanalytics.New()}
 			req := httptest.NewRequest(http.MethodPost, "/mcp", nil)
 			req.Header.Set("Authorization", "Bearer opaque-session-token")
-			// No X-SigNoz-URL: forces the config-URL branches.
 
 			rr := httptest.NewRecorder()
 			server.authMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -761,7 +780,7 @@ func TestAuthMiddlewareRejectsInvalidOrMissingSigNozURL(t *testing.T) {
 func TestRun_HTTPCanceledBeforeListen(t *testing.T) {
 	cfg := &config.Config{
 		TransportMode:   "http",
-		Port:            "0", // OS picks a free port if the listener ever binds
+		Port:            "0",
 		ClientCacheSize: 1,
 		ClientCacheTTL:  time.Minute,
 	}
@@ -770,7 +789,7 @@ func TestRun_HTTPCanceledBeforeListen(t *testing.T) {
 	srv := NewMCPServer(logger, handler, cfg, noopanalytics.New(), nil)
 
 	ctx, cancel := context.WithCancel(context.Background())
-	cancel() // pre-cancel so Run should short-circuit before ListenAndServe
+	cancel()
 
 	done := make(chan error, 1)
 	go func() {
@@ -854,8 +873,7 @@ func TestReceivingMiddlewareKeepsUnknownToolNamesOutOfMetricsAndSpans(t *testing
 	cfg := &config.Config{ClientCacheSize: 1, ClientCacheTTL: time.Minute}
 	server := NewMCPServer(logger, tools.NewHandler(logger, cfg), cfg, noopanalytics.New(), meters)
 	requestedName := "attacker-" + strings.Repeat("x", 16*1024)
-	// Deliberately avoid the official SDK's current display wording: bounded
-	// telemetry classification must come from checked registration state.
+	// Use different wording so telemetry can't depend on the SDK's error message.
 	rpcErr := &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: "tool lookup failed"}
 	_, gotErr := callReceiving(t, server, context.Background(), "tools/call", toolRequest(requestedName, `{"searchContext":"preserved"}`), nil, rpcErr)
 	if !errors.Is(gotErr, rpcErr) {
@@ -883,8 +901,6 @@ func TestReceivingMiddlewareKeepsUnknownToolNamesOutOfMetricsAndSpans(t *testing
 	}
 }
 
-// A client can ask for any URI, so a resources/read span names the resource
-// only when the server serves it, and no metric carries the URI.
 func TestResourceReadSpansNameOnlyRegisteredResources(t *testing.T) {
 	traceExporter := tracetest.NewInMemoryExporter()
 	traceProvider := sdktrace.NewTracerProvider(sdktrace.WithSyncer(traceExporter))
@@ -929,7 +945,6 @@ func TestResourceReadSpansNameOnlyRegisteredResources(t *testing.T) {
 		t.Fatalf("mcp.resource.uri on resources/read spans = %q, want %q", recorded, want)
 	}
 
-	// The same two reads are counted, and no metric attribute carries a URI.
 	var metrics metricdata.ResourceMetrics
 	if err := reader.Collect(context.Background(), &metrics); err != nil {
 		t.Fatal(err)
@@ -1016,11 +1031,7 @@ func TestReceivingMiddlewareUnknownMethodUsesBoundedDimensionsOnce(t *testing.T)
 	}
 }
 
-// TestRun_HTTPShutdownRaceDuringStartup verifies the production shutdown
-// flow: main cancels the run ctx (signal.NotifyContext) and then calls
-// Shutdown on the MCPServer. The atomic.Pointer handoff must ensure
-// ListenAndServe either returns http.ErrServerClosed promptly or is
-// never called at all, so Run exits well within the shutdown budget.
+// Match main's signal handling order so Shutdown can race with ListenAndServe.
 func TestRun_HTTPShutdownRaceDuringStartup(t *testing.T) {
 	cfg := &config.Config{
 		TransportMode:   "http",
@@ -1059,11 +1070,6 @@ func TestRun_HTTPShutdownRaceDuringStartup(t *testing.T) {
 	}
 }
 
-// TestMaxBytesMiddlewareRejectsOversizeBody verifies the inbound request-body
-// cap: an over-cap body declared via Content-Length is rejected early with 413
-// (inner not reached); an over-cap body of unknown length is bounded by
-// MaxBytesReader so the downstream read fails; an under-cap body is readable in
-// full.
 func TestMaxBytesMiddlewareRejectsOversizeBody(t *testing.T) {
 	server := &MCPServer{logger: logpkg.New("error"), config: &config.Config{MaxRequestBytes: 16}, analytics: noopanalytics.New()}
 
@@ -1091,7 +1097,7 @@ func TestMaxBytesMiddlewareRejectsOversizeBody(t *testing.T) {
 	t.Run("unknown length over cap -> read error", func(t *testing.T) {
 		innerCalled, readErr = false, nil
 		req := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(strings.Repeat("x", 100)))
-		req.ContentLength = -1 // simulate chunked / unknown length
+		req.ContentLength = -1
 		server.maxBytesMiddleware(inner).ServeHTTP(httptest.NewRecorder(), req)
 		if !innerCalled {
 			t.Fatal("inner handler should run for an unknown-length body")
@@ -1111,8 +1117,6 @@ func TestMaxBytesMiddlewareRejectsOversizeBody(t *testing.T) {
 	})
 }
 
-// TestMaxBytesMiddlewareDisabledWhenZero verifies a zero/unset cap is a no-op
-// (so tests / configs that don't set MaxRequestBytes are not silently capped).
 func TestMaxBytesMiddlewareDisabledWhenZero(t *testing.T) {
 	server := &MCPServer{logger: logpkg.New("error"), config: &config.Config{MaxRequestBytes: 0}, analytics: noopanalytics.New()}
 

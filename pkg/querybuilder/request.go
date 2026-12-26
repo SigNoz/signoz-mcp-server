@@ -7,20 +7,15 @@ import (
 	"github.com/SigNoz/signoz-mcp-server/internal/apiclient/apitypes"
 )
 
-// Result bounds this server applies to the Query Builder requests it builds or
-// normalizes. MaxQueryLimit also caps the dedicated tools' limit parameters,
-// because every returned row is buffered in this server's memory.
+// The dedicated tools share MaxQueryLimit because the server buffers every row.
 const (
 	DefaultRawQueryLimit       = 100
 	DefaultAggregateQueryLimit = 100
 	MaxQueryLimit              = 10000
 )
 
-// Request is the upstream-generated Query Builder v5 range request.
 type Request = apitypes.Querybuildertypesv5QueryRangeRequest
 
-// FieldKey is the upstream-generated telemetry field key used for
-// selectFields. Group-by keys share its shape; see GroupByKeys.
 type FieldKey = apitypes.TelemetrytypesTelemetryFieldKey
 
 type (
@@ -37,7 +32,6 @@ func nonEmpty[T ~string](v T) *T {
 	return &v
 }
 
-// NewFieldKey builds a field key, leaving unset each attribute passed empty.
 func NewFieldKey(name, signal, fieldContext, fieldDataType string) FieldKey {
 	return FieldKey{
 		Name:          name,
@@ -47,7 +41,6 @@ func NewFieldKey(name, signal, fieldContext, fieldDataType string) FieldKey {
 	}
 }
 
-// FieldContextOf returns a key's field context, or "" when it is unset.
 func FieldContextOf(key FieldKey) string {
 	if key.FieldContext == nil {
 		return ""
@@ -55,8 +48,6 @@ func FieldContextOf(key FieldKey) string {
 	return string(*key.FieldContext)
 }
 
-// GroupByKeys converts field keys to group-by keys. The two generated types
-// carry the same fields, so this is a plain conversion.
 func GroupByKeys(keys []FieldKey) *[]apitypes.Querybuildertypesv5GroupByKey {
 	if len(keys) == 0 {
 		return nil
@@ -68,8 +59,6 @@ func GroupByKeys(keys []FieldKey) *[]apitypes.Querybuildertypesv5GroupByKey {
 	return &groupBy
 }
 
-// MetricAggregation builds a metric aggregation; metricName and
-// spaceAggregation are always sent, the rest only when set.
 func MetricAggregation(metricName, temporality, timeAggregation, spaceAggregation, reduceTo string) apitypes.Querybuildertypesv5MetricAggregation {
 	return apitypes.Querybuildertypesv5MetricAggregation{
 		MetricName:       new(metricName),
@@ -128,8 +117,6 @@ func filterOf(expression string) *apitypes.Querybuildertypesv5Filter {
 	return &apitypes.Querybuildertypesv5Filter{Expression: new(expression)}
 }
 
-// RawSearchOptions are the optional row-shaping inputs of a raw search.
-// An empty OrderKey keeps the signal's default order.
 type RawSearchOptions struct {
 	SelectFields []FieldKey
 	OrderKey     string
@@ -145,8 +132,7 @@ func selectFieldsOf(fields []FieldKey) *[]FieldKey {
 	return new(append([]FieldKey(nil), fields...))
 }
 
-// logsSearchOrder keeps id as a tie-breaker behind the order key, in the same
-// direction, so offset pagination stays stable across rows that share a value.
+// Breaking ties by ID keeps offset pagination stable when rows share an order key.
 func logsSearchOrder(opts RawSearchOptions) []orderBy {
 	switch opts.OrderKey {
 	case "":
@@ -160,8 +146,6 @@ func logsSearchOrder(opts RawSearchOptions) []orderBy {
 	}
 }
 
-// LogsSearch builds the raw-row request signoz_search_logs sends. Rows order by
-// timestamp then id, both descending, unless opts names another order.
 func LogsSearch(start, end int64, filter string, limit, offset int, opts RawSearchOptions) (Request, error) {
 	envelope, err := builderEnvelope(func(spec *apitypes.Querybuildertypesv5BuilderQuerySpec) error {
 		return spec.FromQuerybuildertypesv5QueryBuilderQueryGithubComSigNozSignozPkgTypesQuerybuildertypesQuerybuildertypesv5LogAggregation(logQuery{
@@ -182,28 +166,22 @@ func LogsSearch(start, end int64, filter string, limit, offset int, opts RawSear
 	return newRequest(start, end, "raw", []apitypes.Querybuildertypesv5QueryEnvelope{envelope}), nil
 }
 
-// Query envelope types the trace tools send. builder_ai_query runs over AI traces
-// (traces with a gen_ai model, tool, or agent span).
+// builder_ai_query selects traces with a gen_ai model, tool, or agent span.
 const (
 	QueryTypeBuilder   = string(apitypes.Querybuildertypesv5QueryTypeBuilderQuery)
 	QueryTypeBuilderAI = string(apitypes.Querybuildertypesv5QueryTypeBuilderAiQuery)
 )
 
-// TraceSearchOptions describes one span or trace search.
 type TraceSearchOptions struct {
 	Filter       string
 	Limit        int
 	Offset       int
 	SelectFields []FieldKey
-	// QueryType builder_ai_query selects the AI envelope; any other value builder_query.
-	QueryType string
-	// OrderExpr and OrderDir set the order; an empty OrderExpr keeps the default.
-	OrderExpr string
-	OrderDir  string
+	QueryType    string
+	OrderExpr    string
+	OrderDir     string
 }
 
-// SpanSearch builds the raw request signoz_search_traces sends: one row per
-// span, newest first unless OrderExpr is set. With builder_ai_query the spans come from AI traces.
 func SpanSearch(start, end int64, opts TraceSearchOptions) (Request, error) {
 	order := newOrderBy("timestamp", "desc")
 	if opts.OrderExpr != "" {
@@ -228,8 +206,6 @@ func SpanSearch(start, end int64, opts TraceSearchOptions) (Request, error) {
 	return newRequest(start, end, "raw", []apitypes.Querybuildertypesv5QueryEnvelope{envelope}), nil
 }
 
-// TraceList builds a trace request: one row per trace. SigNoz picks the order
-// unless OrderExpr is set.
 func TraceList(start, end int64, opts TraceSearchOptions) (Request, error) {
 	query := traceQuery{
 		Name:     new("A"),
@@ -257,8 +233,7 @@ func TraceList(start, end int64, opts TraceSearchOptions) (Request, error) {
 	return newRequest(start, end, "trace", []apitypes.Querybuildertypesv5QueryEnvelope{envelope}), nil
 }
 
-// traceEnvelope wraps a trace query in a builder_ai_query envelope, whose spec
-// needs the signal set, or otherwise in a builder_query envelope.
+// The AI envelope requires an explicit signal in its spec.
 func traceEnvelope(queryType string, query traceQuery) (apitypes.Querybuildertypesv5QueryEnvelope, error) {
 	if queryType == QueryTypeBuilderAI {
 		query.Signal = apitypes.Querybuildertypesv5QueryBuilderQueryGithubComSigNozSignozPkgTypesQuerybuildertypesQuerybuildertypesv5TraceAggregationSignalTraces
@@ -271,14 +246,8 @@ func traceEnvelope(queryType string, query traceQuery) (apitypes.Querybuildertyp
 	})
 }
 
-// Function is the upstream-generated post-query transform, forwarded verbatim
-// for SigNoz to validate.
 type Function = apitypes.Querybuildertypesv5Function
 
-// AggregateSpec describes the grouped request signoz_aggregate_logs and
-// signoz_aggregate_traces send. Signal is "logs" or "traces"; Aggregations are
-// expressions such as "count()" or "p99(duration_nano)". An empty RequestType
-// means "scalar"; a nil StepInterval lets SigNoz choose.
 type AggregateSpec struct {
 	Signal       string
 	Start, End   int64
@@ -289,10 +258,10 @@ type AggregateSpec struct {
 	OrderDir     string
 	Limit        int
 	RequestType  string
-	StepInterval *int64
+	StepInterval *int64 // nil lets SigNoz choose the step
 	Having       string
 	Functions    []Function
-	QueryType    string // builder_ai_query selects the AI envelope for traces
+	QueryType    string
 	Source       string // logs only; "audit" reads SigNoz audit events
 }
 
@@ -307,8 +276,6 @@ func functionsOf(functions []Function) *[]Function {
 	return new(append([]Function(nil), functions...))
 }
 
-// Aggregate builds the grouped request signoz_aggregate_logs and
-// signoz_aggregate_traces send.
 func Aggregate(spec AggregateSpec) (Request, error) {
 	requestType := spec.RequestType
 	if requestType == "" {
@@ -373,18 +340,15 @@ func Aggregate(spec AggregateSpec) (Request, error) {
 	return newRequest(spec.Start, spec.End, requestType, []apitypes.Querybuildertypesv5QueryEnvelope{envelope}), nil
 }
 
-// MetricsQuery describes one metric query or formula in a signoz_query_metrics
-// request.
 type MetricsQuery struct {
 	Name        string
 	Aggregation apitypes.Querybuildertypesv5MetricAggregation
 	Filter      string
 	GroupBy     []FieldKey
-	IsFormula   bool   // when true, Expression replaces Aggregation, Filter, and GroupBy
-	Expression  string // formula expression such as "A / B * 100"
+	IsFormula   bool // when true, Expression replaces Aggregation, Filter, and GroupBy
+	Expression  string
 	Legend      string
-	// Result shaping the caller asked for. Zero values leave the field to
-	// ApplyBounds (limit and order) or omit it (having, functions).
+	// Leave missing limits and orders to ApplyBounds so formula inputs stay unbounded.
 	Limit     int
 	OrderKey  string
 	OrderDir  string
@@ -406,9 +370,7 @@ func (q MetricsQuery) order() *[]orderBy {
 	return &[]orderBy{newOrderBy(q.OrderKey, q.OrderDir)}
 }
 
-// MetricsJSON builds the signoz_query_metrics request and applies the same
-// result bounds signoz_execute_builder_query applies. source selects a metrics
-// store such as "meter" for Cost Meter; pass "" for the default store.
+// Use source "meter" for Cost Meter or "" for the default metrics store.
 func MetricsJSON(start, end, stepInterval int64, queries []MetricsQuery, requestType, source string) ([]byte, error) {
 	if requestType == "" {
 		requestType = "time_series"

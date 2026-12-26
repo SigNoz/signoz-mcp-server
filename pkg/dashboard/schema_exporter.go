@@ -9,9 +9,6 @@ import (
 	schemamigrator "github.com/SigNoz/signoz-otel-collector/cmd/signozschemamigrator/schema_migrator"
 )
 
-// this program exports the latest clickhouse schema used by otel collector
-// goal here make the LLM schema aware so it writes correct queries.
-
 const SchemaReadingInstructions = `
 ## Provenance and compatibility
 
@@ -97,8 +94,6 @@ type TableSchema struct {
 	Engine  any
 }
 
-// GetClickHouseSchema returns the ClickHouse schema for the specified signal type(s) as a string
-// signal can be "logs", "metrics", "traces", or "all"
 func GetClickHouseSchema(signal string) string {
 	var buf bytes.Buffer
 

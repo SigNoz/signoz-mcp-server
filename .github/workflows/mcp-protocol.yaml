@@ -11,6 +11,11 @@ on:
       - checks_requested
   workflow_dispatch:
 
+# GitHub can run a stacked PR twice for one commit. Canceling the second run blocks the merge.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.stack == null && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 

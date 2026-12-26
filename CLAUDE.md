@@ -13,7 +13,9 @@ contracts.
   (`make install-goimports`), GNU `timeout` (on macOS, `brew install coreutils`), and Chrome
   (`CHROME_PATH` names another Chrome, Chromium, or chrome-headless-shell). CI uses
   Go 1.26; run `GOTOOLCHAIN=go1.26.12 make ci` locally to use the minimum patched toolchain.
-- `make test`: all Go tests, verbose. One test: `go test ./internal/handler/tools -run TestName -count=1`.
+- `make test`: all Go tests, verbose. One test: `go test ./internal/handler/tools -run TestName`.
+  Go reuses a passing result until the code or a file the test read changes. Add `-count=1` only to
+  repeat a test that already passed, such as when chasing a flake.
 - `make fmt goimports`: rewrite formatting and imports. `make build` runs both first.
 - `make test-e2e`: e2e suite against an ephemeral SigNoz cast by foundry. `make setup-e2e-env`
   keeps the environment and `make test-e2e-reuse` reruns against it. See `tests/README.md`.
@@ -29,12 +31,11 @@ contracts.
   `signoz://*/examples` resources (`tools/specgen/specgen.py`). Takes several minutes and needs a
   `gh` login that can read SigNoz/skaff; `make gen-spec` regenerates only the schemas and
   examples and needs neither. `make gen-check` fails when any committed generated file is stale.
-- `make apps`: rebuild the MCP Apps views in `internal/mcpapps/assets/` from `mcp-apps/`. They are
-  embedded in the binary; never hand-edit them. Commit the rebuilt file with the source change, and
-  update its `size`, `serializedLength`, and `sha256` in the wire catalog (`mcp-apps/README.md`).
-  `make check-apps` type-checks and tests the views and fails when the committed build is stale;
-  `make check-apps-browser` draws the committed views in headless Chrome and checks what they show.
-- `make check-repo-docs READY=1`: the plan rules CI applies once a PR leaves draft.
+- `make apps`: rebuild the MCP Apps views in `internal/mcpapps/assets/` and the hosted connection
+  pages in `internal/connectui/assets/` from `mcp-apps/`. Never hand-edit embedded assets. Commit
+  the rebuilt files with the source. For MCP Apps views only, update `size`, `serializedLength`
+  and `sha256` in the wire catalog. `make check-apps` checks the sources and committed builds.
+  `make check-apps-browser` tests the pages in Chrome. See `mcp-apps/README.md` for Storybook.
 
 ## Tests
 
@@ -120,7 +121,7 @@ tests, and internal docs.
 - Follow `guardrails/README.md`. Keep policy in `guardrails/policy.go`, the sorted
   `TestGuardrail_*` inventory in `guardrails/tests.txt`, and package-sensitive tests beside their
   packages.
-- Never weaken a guardrail merely to pass CI. Document intentional relaxations in the plan and PR
+- Never weaken a guardrail merely to pass CI. Document intentional relaxations in the PR
   summary.
 - `make check-guardrails` runs the inventory check and the guarded tests. Lint changed workflows
   with `actionlint`.
@@ -165,7 +166,9 @@ copying an existing resource's shape over hand-crafting one.
 
 ## Code Style
 
-- Comments: only for a non-obvious *why* (gotcha, invariant, cross-cutting reason), in 1–3 lines.
+- Default to no comment. Prefer clearer names, stronger types, better APIs, and lint rules.
+  Use 1–3 lines only for a constraint, external quirk, or invariant the code can't express.
+  Skip restatements of names, obvious behavior, and test steps. Run `make check-comments`.
 - Logging: structured `log/slog`, with variable data in attributes rather than the message. Never
   log API keys, `Authorization` headers, OAuth tokens or encrypted blobs, or other credentials.
 - Errors: tool handlers return coded results (`upstreamError`, `errorWithCode`) instead of Go
@@ -177,18 +180,6 @@ copying an existing resource's shape over hand-crafting one.
   `internal/docs/assets/corpus.gob.gz`, `internal/apiclient/`,
   `internal/handler/tools/schemas/*.json`, or `pkg/*/examples.generated.md`.
 
-## Plans
-
-- For non-trivial or multi-session work, check `plans/` and follow `plans/README.md`: one
-  `plans/YYYY-MM-DD-<slug>.md` per change (`make plan SLUG=<slug>` creates it), committed with
-  the implementation, with no separate context log. Current code, tests, schemas, and `docs/`
-  take precedence over plans.
-- Before a PR leaves draft, mark its plan `Done` with the outcome and verification results, or
-  explain in Outcome why it merges incomplete. The `checks / repo-docs` job fails ready PRs
-  otherwise.
-- Legacy `.context.md` / `.plan.md` pairs are history. Continue in-flight work in its pair and
-  preserve the append-only discussion log. Don't create new pairs or bulk-convert old ones.
-
 ## Git & PR
 
 - Conventional commits and PR titles: `feat:`, `fix:`, `chore:`, `refactor:`, `test:`, `docs:`,
@@ -196,10 +187,16 @@ copying an existing resource's shape over hand-crafting one.
 - Mark a breaking change with `!` after the type or scope, e.g. `feat!:` or `fix(alerts)!:`. The
   release workflows list these commits under "Breaking changes" in `CHANGELOG.md`.
 - One concern per PR. If the description says "also", split it.
+- Push when the change is ready for review or needs CI, not after every commit: each push runs about
+  18 minutes of jobs on shared runners.
+- Remove your worktree (`git worktree remove <path>`) once its PR is merged or closed. Each one
+  holds 200 MB or more once `node_modules` is installed.
+- On one machine, run `make ci`, the e2e suite, and the browser tests one at a time, across all
+  worktrees. Each can use every core.
 - PR body: the problem in a sentence or two, then how you fixed it, then how you verified it. End
   with the model and harness that did the work. Update the body whenever the diff changes.
 - Create GitHub issues in `SigNoz/nerve-pod` by default, and in another repo only when asked.
-  Include a `Context:` line naming the docs or plans an agent should read, e.g.
+  Include a `Context:` line naming the docs an agent should read, e.g.
   `Context: docs/mcp-best-practices.md`.
 - When babysitting a PR, poll checks and comments newer than the last push. Verify each bot
   finding against the source, fix the real ones, and dismiss false positives with a written reason.

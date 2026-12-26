@@ -7,10 +7,6 @@ import (
 	"github.com/SigNoz/signoz-mcp-server/internal/apiclient/apitypes"
 )
 
-// A generated union hides its variants behind an unexported json.RawMessage,
-// so the typed schema must list the variants' JSON types instead of the empty
-// object reflection would produce, or a schema-checking client rejects a
-// variable value such as "checkout".
 func TestWithInputSchema_GeneratedUnionListsItsVariantTypes(t *testing.T) {
 	type args struct {
 		Value    *apitypes.Querybuildertypesv5VariableItem_Value `json:"value"`

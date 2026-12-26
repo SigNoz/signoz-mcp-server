@@ -16,10 +16,10 @@ from fixtures.results import (
     note_blocks,
     query_range_rows,
     result_code,
+    scalar_rows,
 )
 from fixtures.telemetry import seed_service_calls, seed_traces, wait_for
 
-# SigNoz adds these to every explicit search_traces field list.
 ALWAYS_SELECTED_SPAN_FIELDS = {"timestamp", "trace_id", "span_id"}
 
 
@@ -36,8 +36,6 @@ def test_trace_deep_links_shortcut_filters_and_group_by(mcp_client: MCPClient, t
             return []
         return query_range_rows(first_text_block(result))
 
-    # The seeding marks one of the three spans as an error and makes every span
-    # 250ms long, so each shortcut filter below must narrow the rows, not just pass.
     def error_and_ok_rows() -> list[dict]:
         found = search({})
         return found if {r.get("has_error") for r in found} >= {True, False} else []
@@ -71,8 +69,7 @@ def test_trace_deep_links_shortcut_filters_and_group_by(mcp_client: MCPClient, t
         assert all(r.get("has_error") is error for r in filtered_rows), (
             f"error={error} returned rows with another has_error: {[r.get('has_error') for r in filtered_rows]}"
         )
-    # The seeded spans are 250ms long. Each bound below is written in a form the
-    # duration parameters document: a unit string, nanosecond digits, or a JSON number.
+    # Unitless bounds use nanoseconds, including numeric strings.
     for bounds, want_rows in (
         ({"maxDuration": "1000000"}, False),
         ({"maxDuration": "1ms"}, False),
@@ -140,8 +137,6 @@ def test_search_traces_complete_rows_and_select_fields(mcp_client: MCPClient, te
     )
     assert "hasMore" in note_blocks(page), f"expected a completeness note with hasMore: {note_blocks(page)!r}"
 
-    # Each accepted form returns the seeded span attribute e2e.marker as its own
-    # flat key, next to the named fields and the ones SigNoz always adds.
     for select_fields, named in (
         (["e2e.marker"], {"e2e.marker"}),
         (["attribute.e2e.marker", "service.name"], {"e2e.marker", "service.name"}),
@@ -164,8 +159,7 @@ def test_search_traces_complete_rows_and_select_fields(mcp_client: MCPClient, te
     assert invalid.get("isError", False), "non-string selectFields items must be rejected"
     assert "selectFields" in first_text_block(invalid), f"error must name selectFields: {first_text_block(invalid)!r}"
 
-    # An unknown field is never silent: SigNoz either rejects the key or runs the
-    # query and returns a key-not-found warning in the response's data.warning.
+    # SigNoz may reject an unknown key or report it in data.warning on a successful query.
     unknown_key = f"mcp.e2e.absent.{test_id.replace('-', '_')}"
     unknown = mcp_client.call_tool(
         "signoz_search_traces",
@@ -199,7 +193,7 @@ def test_shortcut_filters_narrow_an_or_filter(mcp_client: MCPClient, test_id: st
             return []
         return query_range_rows(first_text_block(result))
 
-    # Wait until both services are visible, so the narrowed search below can fail.
+    # Ingestion lag could hide a service that escaped the filter.
     def both_visible() -> list[dict]:
         rows = search({})
         return rows if {r.get("resource", {}).get("service.name") for r in rows} == {service, other} else []
@@ -258,8 +252,6 @@ def test_trace_details_finds_a_trace_by_id_alone(mcp_client: MCPClient, test_id:
     failures = first_block_json(assert_tool_ok(call({"view": "error_origins"})))
     assert failures["errorOrigins"]["items"][0]["span"]["span_id"] == spans[0]["span_id"], failures
 
-    # Opened by spanId, the span is its complete record: the seeding sets
-    # e2e.marker as a span attribute and service.name as a resource attribute.
     detail = first_block_json(assert_tool_ok(call({"spanId": spans[0]["span_id"], "includeOverview": True})))
     assert detail["traceOverview"]["summary"]["rootServiceName"] == service, detail
     span = detail["span"]
@@ -290,7 +282,7 @@ def test_is_root_selects_root_spans(mcp_client: MCPClient, test_id: str, telemet
             return []
         return query_range_rows(first_text_block(result))
 
-    # Wait until the child spans are visible, so the isRoot search below can fail.
+    # Missing children would let a broken isRoot filter pass.
     wait_for(lambda: len(search({})) == 4, f"root and child spans for {service} visible")
     children = search({"filter": "search('e2e-operation-child')"})
     assert [r.get("name") for r in children] == ["e2e-operation-child"] * 2, children
@@ -301,13 +293,16 @@ def test_is_root_selects_root_spans(mcp_client: MCPClient, test_id: str, telemet
 
 
 ENTRY_SPANS = "isEntryPoint = true OR isRoot = true"
+SERVER_ENTRIES = f"({ENTRY_SPANS}) AND kind_string = 'Server'"
 
 
 def test_entry_spans_count_each_request_once(mcp_client: MCPClient, test_id: str, telemetry: None) -> None:
-    """Pins the request-rate rule the aggregate_traces aggregations parameter and its note teach.
+    """Pins the request-rate, Server-scope, and filter-only scope-selector rules the trace tools teach.
 
     Each request reaches the caller as a root server span with a second server span
-    inside it, and reaches the callee as one server span under a remote parent.
+    inside it, and reaches the callee as one server span under a remote parent. One
+    extra Internal root span on the caller pins why incoming server counts add
+    kind_string = 'Server' to the entry-span filter.
     """
     caller, callee = f"mcp-e2e-{test_id}-web", f"mcp-e2e-{test_id}-api"
     calls = 3
@@ -319,6 +314,7 @@ def test_entry_spans_count_each_request_once(mcp_client: MCPClient, test_id: str
         environment=f"mcp-e2e-{test_id}",
         inner_server_span=True,
     )
+    seed_traces(caller, span_name="e2e-internal-job", count=1, root_kind="internal")
 
     def count(service: str, filter_expr: str | None = None) -> int | None:
         args = {"searchContext": f"request count of {service}", "service": service, "aggregations": "count()"}
@@ -331,21 +327,82 @@ def test_entry_spans_count_each_request_once(mcp_client: MCPClient, test_id: str
         rows = [row for r in payload["data"]["data"]["results"] for row in r.get("data") or []]
         return int(rows[0][-1]) if rows else 0
 
-    # Wait for every span, then for the entry-point index, so both counts below can fail.
-    wait_for(lambda: count(caller) == 3 * calls, f"root, inner server and client spans for {caller}")
+    # The entry-point index can lag behind the spans.
+    wait_for(lambda: count(caller) == 3 * calls + 1, f"root, inner server, client, and internal spans for {caller}")
     wait_for(lambda: count(callee, ENTRY_SPANS) == calls, f"entry spans for {callee}")
 
-    assert count(caller, ENTRY_SPANS) == calls, "the caller's root span is its entry span"
-    assert count(caller, "kind_string = 'Server'") == 2 * calls, "server spans count each request twice"
-    assert count(caller, "isRoot = true") == calls, "each trace starts at the caller"
+    assert count(caller, ENTRY_SPANS) == calls + 1, "entry spans include the Internal root as well as server roots"
+    assert count(caller, SERVER_ENTRIES) == calls, (
+        "adding kind_string = 'Server' keeps only incoming server requests, excluding nested server and Internal roots"
+    )
+    assert count(caller, "kind_string = 'Server'") == 2 * calls, "server spans alone count each request twice"
+    assert count(caller, "isRoot = true") == calls + 1, "isRoot = true matches roots of any span kind"
     assert count(caller, "isEntryPoint = true") == 0, "the caller's root and nested work must stay out of this count"
     assert count(callee, "isRoot = true") == 0, "a span under a remote parent is an entry point, not a root"
     assert count(callee, "isEntryPoint = true") == calls, "each call enters the callee under a remote parent"
 
-    # The all-span count's note names the filter whose count above is the request count.
     args = {"searchContext": "request count", "service": caller, "aggregations": "count()", "timeRange": "1h"}
     all_spans_notes = note_blocks(assert_tool_ok(mcp_client.call_tool("signoz_aggregate_traces", args)))
     assert ENTRY_SPANS in all_spans_notes, all_spans_notes
+
+    for tool_name, tool_args, want_upstream in (
+        (
+            "signoz_aggregate_traces",
+            {
+                "searchContext": "group by isRoot",
+                "service": caller,
+                "aggregations": "count()",
+                "groupBy": "isRoot",
+                "timeRange": "1h",
+            },
+            "can be filtered but not selected or grouped",
+        ),
+        (
+            "signoz_search_traces",
+            {
+                "searchContext": "select isEntryPoint",
+                "service": caller,
+                "selectFields": ["isEntryPoint"],
+                "timeRange": "1h",
+            },
+            "isRoot and isEntryPoint fields are not supported in selectFields",
+        ),
+    ):
+        rejected = mcp_client.call_tool(tool_name, tool_args)
+        assert rejected.get("isError", False), f"{tool_name} should reject filter-only scope selector: {rejected}"
+        assert result_code(rejected) == "VALIDATION_FAILED", rejected
+        text = first_text_block(rejected)
+        assert want_upstream in text, text
+        assert '"isRoot = true"' in text and '"isEntryPoint = true"' in text, text
+
+
+def test_http_requests_exclude_grpc_server_entries(mcp_client: MCPClient, test_id: str, telemetry: None) -> None:
+    """SigNoz derives http_method from both generations of HTTP instrumentation."""
+    service = f"mcp-e2e-{test_id}"
+    seed_traces(service, span_name="GET /cart", root_attributes={"http.request.method": "GET"})
+    seed_traces(service, span_name="POST /cart", root_attributes={"http.method": "POST"})
+    seed_traces(service, span_name="cart.Cart/Get", root_attributes={"rpc.system.name": "grpc"})
+
+    def aggregate(expression: str) -> dict:
+        return mcp_client.call_tool(
+            "signoz_aggregate_traces",
+            {
+                "searchContext": "request count by operation",
+                "service": service,
+                "aggregations": "count()",
+                "groupBy": ["name", "http_method"],
+                "filter": expression,
+                "timeRange": "1h",
+            },
+        )
+
+    def all_visible() -> bool:
+        result = aggregate(SERVER_ENTRIES)
+        return not result.get("isError") and len(scalar_rows(result)) == 3
+
+    wait_for(all_visible, f"HTTP and gRPC operations for {service} visible")
+    rows = scalar_rows(assert_tool_ok(aggregate(f"{SERVER_ENTRIES} AND http_method != ''")))
+    assert {(row["name"], row["http_method"]) for row in rows} == {("GET /cart", "GET"), ("POST /cart", "POST")}
 
 
 def test_span_metrics_count_every_span_and_say_so(mcp_client: MCPClient, test_id: str, telemetry: None) -> None:
@@ -380,13 +437,11 @@ def test_span_metrics_count_every_span_and_say_so(mcp_client: MCPClient, test_id
         rows = [row for r in payload["data"]["data"]["results"] for row in r.get("data") or []]
         return result if rows and rows[0][-1] == 3 * calls else None
 
-    # The collector flushes span metrics on an interval, so wait for all three spans per request.
+    # Periodic metric flushes can delay the count of three spans per request.
     result = wait_for(span_metric_count, f"signoz_calls_total for {caller} counting every span", timeout=300)
-    # The note names signoz_list_services, whose count below is the request count, and the entry-span
-    # filter test_entry_spans_count_each_request_once proves.
     notes = note_blocks(result)
     assert "signoz_list_services" in notes and ENTRY_SPANS in notes, notes
-    # Metric filters read every field context from one label set, which the note's service match relies on.
+    # Metric filters resolve all field contexts against one label set.
     for key in ("attribute.service.name", "resource.service.name"):
         assert span_metric_count(key), f"filter {key} = '{caller}' did not select the same {3 * calls} span calls"
 
@@ -403,7 +458,7 @@ def test_span_metrics_count_every_span_and_say_so(mcp_client: MCPClient, test_id
         entries = services if isinstance(services, list) else services.get("data") or []
         return [entry.get("numCalls") for entry in entries if entry.get("serviceName") == caller]
 
-    # Span metrics can flush before the spans are queryable, so wait for the service to be listed.
+    # Span metrics can flush before the spans are queryable.
     numbers = wait_for(listed_calls, f"{caller} in signoz_list_services")
     assert numbers == [calls], f"signoz_list_services numCalls for {caller}: {numbers}"
 
@@ -434,5 +489,4 @@ def test_group_by_resolves_custom_and_intrinsic_trace_fields(
         return rows if sum(row[-1] for row in rows) == 3 else []
 
     rows = wait_for(grouped, f"grouped spans for {service}")
-    # The seeding sets e2e.marker to the service name and marks one span as an error.
     assert {(row[0], str(row[1]).lower()) for row in rows} == {(service, "true"), (service, "false")}, rows

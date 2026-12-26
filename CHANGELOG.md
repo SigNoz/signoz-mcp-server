@@ -34,7 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 
-## [1.13.0] - 2026-12-22
+## [1.3.0] - 2026-12-23
 
 ### Added
 - manage planned downtime for alert notifications ([#545](https://github.com/SigNoz/signoz-mcp-server/pull/545))
@@ -50,6 +50,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - show the SigNoz server identity during discovery ([#524](https://github.com/SigNoz/signoz-mcp-server/pull/524))
 
 ### Fixed
+- test each MCP release against the latest stable SigNoz ([#547](https://github.com/SigNoz/signoz-mcp-server/pull/547))
 - patch Go HTTP and cross-spawn vulnerabilities ([#544](https://github.com/SigNoz/signoz-mcp-server/pull/544))
 - guide clients after ClickHouse SQL rejections ([#543](https://github.com/SigNoz/signoz-mcp-server/pull/543))
 - correct MCP examples and report silent step increases ([#530](https://github.com/SigNoz/signoz-mcp-server/pull/530))
@@ -63,6 +64,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Documentation
 - rename Cursor to Grok Build, link the benchmark, and fix setup steps ([#519](https://github.com/SigNoz/signoz-mcp-server/pull/519))
+
+### Other
+- perf(ci): speed up PR checks and run them all in the merge queue ([#549](https://github.com/SigNoz/signoz-mcp-server/pull/549))
 
 ## [1.2.0] - 2026-12-16
 
@@ -717,4 +721,4 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 [1.1.0]: https://github.com/SigNoz/signoz-mcp-server/compare/v1.0.1...v1.1.0
 [1.1.1]: https://github.com/SigNoz/signoz-mcp-server/compare/v1.1.0...v1.1.1
 [1.2.0]: https://github.com/SigNoz/signoz-mcp-server/compare/v1.1.1...v1.2.0
-[1.13.0]: https://github.com/SigNoz/signoz-mcp-server/compare/v1.2.0...v1.13.0
+[1.3.0]: https://github.com/SigNoz/signoz-mcp-server/compare/v1.2.0...v1.3.0

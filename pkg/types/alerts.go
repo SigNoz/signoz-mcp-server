@@ -5,7 +5,6 @@ import (
 	"strconv"
 )
 
-// Alert contains only essential information
 type Alert struct {
 	Alertname string `json:"alertname"`
 	RuleID    string `json:"ruleId"`
@@ -16,7 +15,6 @@ type Alert struct {
 	WebURL    string `json:"webUrl,omitempty"`
 }
 
-// AlertRuleSummary contains the fields needed to discover configured rules.
 type AlertRuleSummary struct {
 	RuleID      string            `json:"ruleId"`
 	Alert       string            `json:"alert"`
@@ -32,7 +30,6 @@ type AlertRuleSummary struct {
 	WebURL      string            `json:"webUrl,omitempty"`
 }
 
-// ListAlertsParams contains query parameters for the GET /api/v1/alerts endpoint.
 type ListAlertsParams struct {
 	Active    *bool
 	Filter    []string
@@ -41,7 +38,6 @@ type ListAlertsParams struct {
 	Silenced  *bool
 }
 
-// QueryParams converts the params to url.Values for the HTTP request.
 func (p ListAlertsParams) QueryParams() url.Values {
 	v := url.Values{}
 	if p.Active != nil {

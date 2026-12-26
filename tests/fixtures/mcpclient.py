@@ -83,7 +83,6 @@ class MCPClient:
             self._client_task.cancel()
             raise TimeoutError(f"initialize against {self.mcp_url} timed out")
         if self._client_task.done():
-            # Startup failed before the ready signal; surface the cause.
             self._client_task.result()
         return self._dump(self._init_result)
 

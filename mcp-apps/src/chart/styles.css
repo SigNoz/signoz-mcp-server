@@ -1,7 +1,3 @@
-/*
- * Chart view styles. The theme and the page chrome are in ../shared/theme.css.
- */
-
 .zoom-bar {
 	display: flex;
 	flex-wrap: wrap;
@@ -37,7 +33,7 @@
 	overflow-wrap: anywhere;
 }
 
-/* Text for a reader who gets a cell without its color. */
+/* Screen readers need the threshold meaning conveyed by cell color. */
 .unseen {
 	position: absolute;
 	width: 1px;
@@ -47,7 +43,6 @@
 	white-space: nowrap;
 }
 
-/* Headline numbers. Proportional figures: tabular ones look loose at this size. */
 .stats {
 	display: flex;
 	flex-wrap: wrap;
@@ -79,7 +74,6 @@
 	font-variant-numeric: tabular-nums;
 }
 
-/* The saved threshold a number meets, in words under it. */
 .stat-rule {
 	margin-top: 2px;
 	color: var(--color-text-secondary);
@@ -87,7 +81,6 @@
 	line-height: var(--font-text-xs-line-height);
 }
 
-/* A number whose threshold colors what is behind it. */
 .stat.filled {
 	padding: 8px 12px;
 	border-radius: var(--border-radius-md);
@@ -99,7 +92,6 @@
 	color: inherit;
 }
 
-/* One bar per row. Labels share a column so every bar starts on one baseline. */
 .bars {
 	position: relative;
 	display: grid;
@@ -177,12 +169,10 @@
 	cursor: crosshair;
 }
 
-/* The range a drag selects to zoom to. */
 .plot .u-select {
 	background-color: color-mix(in srgb, var(--color-ring-primary) 18%, transparent);
 }
 
-/* uPlot's own cursor lines, restyled as solid hairlines. */
 .plot .u-cursor-x {
 	border-right: 1px solid var(--color-border-primary);
 }
@@ -242,7 +232,6 @@
 	color: var(--color-text-secondary);
 }
 
-/* A short stroke of the series color: the key for a line, not a filled box. */
 .key {
 	display: inline-block;
 	flex: none;
@@ -252,14 +241,12 @@
 	background-color: var(--key-color, var(--series-rest));
 }
 
-/* A filled mark (a bar or an area) is keyed by a block of its color. */
 .key.block {
 	width: 10px;
 	height: 10px;
 	border-radius: 2px;
 }
 
-/* A block that sits in a line of text, before the value it colors. */
 .key.inline {
 	margin-right: 6px;
 }
@@ -328,7 +315,6 @@
 	white-space: nowrap;
 }
 
-/* A pie chart panel: the donut, then one legend row per slice with its value and share. */
 .donut-svg {
 	display: block;
 	overflow: visible;
@@ -338,7 +324,6 @@
 	transition: opacity 120ms ease;
 }
 
-/* Every slice but the one under the pointer or focus, as in the SigNoz UI. */
 .donut .arc.dimmed {
 	opacity: 0.4;
 }
@@ -360,7 +345,7 @@
 	font-weight: var(--font-weight-semibold);
 }
 
-/* Every slice stays in view: the legend is the one place each share reads without hover. */
+/* Keep every name and share readable without hovering over a slice. */
 .pie-legend {
 	flex-direction: column;
 	flex-wrap: nowrap;
@@ -373,7 +358,6 @@
 	text-align: left;
 }
 
-/* A slice's whole name, so it reads without hover. */
 .pie-item .legend-label {
 	overflow: visible;
 	white-space: normal;
@@ -386,7 +370,6 @@
 	font-variant-numeric: tabular-nums;
 }
 
-/* A list panel: a table of its columns; under 480 px each row is a block of label and value. */
 .list-scroll {
 	overflow-x: auto;
 }
@@ -452,7 +435,7 @@
 		border: 0;
 	}
 
-	/* Tables keep their cells on one line; a column's name wraps here, or it runs into the value beside it. */
+	/* Override the table's nowrap so long column names cannot overlap values. */
 	.list-table td::before {
 		content: attr(data-label);
 		color: var(--color-text-secondary);
@@ -466,7 +449,6 @@
 	}
 }
 
-/* The toggles under a chart share one row; what each opens goes under the row. */
 .extras {
 	margin-top: 12px;
 	font-size: var(--font-text-xs-size);
@@ -548,7 +530,6 @@ td:first-child {
 	text-align: left;
 }
 
-/* A scalar table: names read from the left, numbers line up on the right. */
 table.scalar th,
 table.scalar td {
 	text-align: right;
@@ -597,7 +578,6 @@ tbody tr:last-child td {
 	}
 }
 
-/* A dashed line is keyed by a dashed stroke. */
 .key.dashed {
 	background: repeating-linear-gradient(90deg, var(--key-color, var(--series-rest)) 0 4px, transparent 4px 6px);
 }

@@ -60,7 +60,6 @@ func TestDowntimeEditProtectsRecurrenceAndPreservesOmittedFields(t *testing.T) {
 	})
 	s := newMCPTestServer()
 	h.RegisterDowntimeScheduleHandlers(s)
-	// Changing a bound must not drop the repeat pattern, or vice versa.
 	for field, edit := range map[string]string{
 		"schedule.recurrence": `"endTime":"2030-06-07T02:00:00Z"`,
 		"schedule.endTime":    `"recurrence":{"duration":"2h","repeatType":"daily"}`,

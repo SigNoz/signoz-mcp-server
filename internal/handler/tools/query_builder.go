@@ -17,15 +17,14 @@ import (
 func (h *Handler) RegisterQueryBuilderV5Handlers(s *mcp.Server) {
 	h.logger.Debug("Registering query builder v5 handlers")
 
-	// SigNoz Query Builder v5 tool - LLM builds structured query JSON and executes it
 	executeQuery := mcp.NewTool("signoz_execute_builder_query", "Run a Query Builder query",
 		withReadOnlyToolAnnotations(),
 		mcp.WithDescription(
-			"Use only when dedicated tools cannot express the request, such as PromQL or ClickHouse SQL (one SELECT). "+
-				"Use signoz_query_metrics for metric values and supported formulas. Use signoz_search_logs/signoz_search_traces for raw rows and signoz_aggregate_logs/signoz_aggregate_traces for grouped or top-N results. Discover fields with signoz_get_field_keys. "+
-				"A trace count, rate, or latency for one service covers every matching span unless the filter has "+querybuilder.EntrySpanFilter+". Scalar metric queries reduce one value per step: reduceTo avg of a percentile is not the window's percentile, and reduceTo sum of a rate is not a count. "+
-				"Leave limit unset on each builder_query a formula references, because SigNoz applies it before the formula runs and drops the other series. "+
-				"signoz://query-builder/examples has full requests; signoz://traces/query-builder-guide, signoz://logs/query-builder-guide, signoz://ai/query-builder-guide, signoz://metrics-aggregation-guide, and signoz://promql/instructions have the grammar.",
+			"Use only for queries dedicated tools cannot express, such as PromQL or ClickHouse SQL (one SELECT). "+
+				"Use signoz_query_metrics for metrics and formulas, signoz_search_logs/signoz_search_traces for rows, signoz_aggregate_logs/signoz_aggregate_traces for grouped/top-N stats. Discover fields with signoz_get_field_keys. "+
+				traceRequestScopeGuidance+" Scalar metrics reduce per step. reduceTo avg of a percentile is not the window percentile, and reduceTo sum of a rate is not a count. "+
+				"Omit limit on formula inputs. SigNoz applies it before the formula and drops other series. "+
+				"See signoz://query-builder/examples for requests and signoz://traces/query-builder-guide, signoz://logs/query-builder-guide, signoz://ai/query-builder-guide, signoz://metrics-aggregation-guide, signoz://promql/instructions for syntax.",
 		),
 		mcp.WithInputSchema[types.ExecuteBuilderQueryInput](),
 	)
@@ -119,8 +118,6 @@ func (h *Handler) handleExecuteBuilderQuery(ctx context.Context, req mcp.CallToo
 		return validationError("query", "must be a JSON object"), nil
 	}
 
-	// SigNoz exhausts its memory on a raw query whose start is missing or 0
-	// (SigNoz/nerve-pod#439); this precondition stays until SigNoz rejects it.
 	if start, isNumber := queryObj["start"].(float64); queryObj["start"] == nil || isNumber && start == 0 {
 		return validationError("query.start", `is required: set start and end to Unix milliseconds, for example "start": 1697385600000`), nil
 	}

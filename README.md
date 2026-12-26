@@ -195,10 +195,15 @@ grok mcp doctor
 
 ### SigNoz Cloud Authentication
 
-When you add the hosted MCP URL to your client, the client initiates an authentication flow. You will be prompted to enter:
+Your client opens the SigNoz authorization page. Check the requesting client
+and return destination. Continue only if you started the connection.
 
-1. Your SigNoz instance URL (for example, `your-instance.signoz.cloud`). Protocol-less URLs are accepted; paths, query parameters, and fragments are ignored.
-2. Your API key
+1. Enter your **workspace URL**, the address you use to open SigNoz in your
+   browser (for example, `your-instance.signoz.cloud`). The form accepts
+   addresses without a scheme and ignores paths, query parameters and fragments.
+   The regional MCP server URL belongs in your client.
+2. Enter a **service account API key** and choose **Authorize access**. The client
+   gets the permissions of that account. Keep the key out of chat.
 
 Create an API key in **Settings → Service Accounts** in SigNoz: create a service account, give it a role in its **Overview** tab (**signoz-viewer** for read-only access, or **signoz-editor** so agents can also create dashboards and alerts) and click **Save**, then open its **Keys** tab, and click **Add Key**. By default, only **Admin** users can create keys; an admin can [let viewers create their own read-only keys](https://signoz.io/docs/manage/administrator-guide/iam/user-guides/self-service-api-keys-for-viewers/).
 
@@ -288,6 +293,14 @@ To check which build you have, run `./bin/signoz-mcp-server --version`.
 - A SigNoz API key (Settings → Service Accounts in the SigNoz UI)
 - The `signoz-mcp-server` binary (see [Self-Hosted Installation](#self-hosted-installation))
 
+If a tool or the OAuth sign-in page reports HTML instead of JSON, check the SigNoz URL
+and whether a proxy is serving a login page. OAuth cannot verify an API key from a web
+page, so sign-in stops before the redirect. An older SigNoz release can serve its web app
+for a missing API endpoint even when other tools work. For example, trace search can
+succeed while trace details fail. If the endpoint is missing,
+upgrade SigNoz or pin an [older signoz-mcp-server release](https://github.com/SigNoz/signoz-mcp-server/releases)
+that works with your SigNoz version.
+
 ### Stdio Mode (Claude Desktop / Grok Build / Any MCP Client)
 
 Add this to your MCP client config (`claude_desktop_config.json`, `.cursor/mcp.json`, etc.). Replace the `command` path with the absolute path to your `signoz-mcp-server` binary:
@@ -361,6 +374,25 @@ Client config needs just the URL, no keys:
 ```
 
 The client discovers OAuth endpoints automatically, opens a browser for credentials, and handles token exchange.
+
+By default the browser page asks for a SigNoz instance URL and a service account API key. To let
+people sign in to SigNoz instead, with a password or SSO, register this server as an auth client:
+
+1. On the SigNoz instance, turn on the `use_auth_client` feature flag and set the external URL to
+   the address people open in their browser.
+2. In SigNoz, create an auth client with the redirect URI `<OAUTH_ISSUER_URL>/mcp/oauth/callback` and
+   the `authorization_code` and `refresh_token` grant types.
+3. Set `OAUTH_UPSTREAM_CLIENT_ID` on this server to that client's ID.
+
+The page then offers **Continue with SigNoz** first and keeps the API key as the second option.
+SigNoz handles the login and asks the user to approve access. Tools then run as that user, with
+everything their SigNoz role allows. The identity provider only needs the callback URL it already
+has for SigNoz. When a session is revoked in SigNoz, tools return an unauthorized error, and the
+MCP client asks the user to sign in again when it next refreshes its token.
+
+SigNoz generates the client ID, so it is valid on that instance only. Set it when this server
+connects to a single instance. On any other instance, sign-in stops at an error page from SigNoz,
+and people need to go back and use an API key.
 
 #### Without OAuth (Simple Setup)
 
@@ -920,14 +952,14 @@ Applies an RFC 6902 JSON Patch to a dashboard: a partial update without re-sendi
 
 #### `signoz_list_services`
 
-Answers a service's request rate, error rate, or latency, and lists the APM services with trace activity in a time range, sorted by service name and paginated. It counts each service's requests at its entry spans, so `numCalls` is the request count and `callRate` is requests per second: `numCalls` divided by the whole requested window. `p99` and `avgDuration` are latencies in nanoseconds, and `errorRate` and `fourXXRate` are percentages (0.5 means 0.5%). Absence means no trace activity in that window, not that the same `service.name` never appears in logs; use `signoz_get_field_values` with `signal="logs"` for log values.
+Answers a traced service's request rate, error rate, or latency, and lists the APM services with trace entry/root spans in a time range, sorted by service name and paginated. It counts each service's requests at its entry spans, so `numCalls` is the request count and `callRate` is requests per second: `numCalls` divided by the whole requested window. `p99` and `avgDuration` are latencies in nanoseconds, and `errorRate` and `fourXXRate` are percentages (0.5 means 0.5%). Absence means no matching traced service entries in that window, not that a service sends no metrics or logs: to check metrics-only or log-only traffic over the same window, call `signoz_list_metrics` and group a candidate request metric by `service.name` with `signoz_query_metrics`, or aggregate logs by `service.name` with `signoz_aggregate_logs`. When no traced service entries are active in the window, a note points to those checks.
 
 - **Parameters**:
   - `timeRange` (optional) - Window ending now, as a duration such as '30m', '6h', '7d', or '2w'; units are `s`, `m`, `h`, `d` (24h), and `w` (7d) (default: '6h'; ignored when `start` is set)
   - `start`/`end` (optional) - A fixed window: an RFC 3339 date-time with `Z` or an offset, or Unix epoch milliseconds. With `start`, the window runs from `start` to `end` (default now) and `timeRange` is ignored. `end` without `start` is rejected with the `start` to add.
   - `limit` (optional) - Maximum services per page (default: 50, max: 1000; higher values are clamped)
   - `offset` (optional) - Number of results to skip for pagination (default: 0)
-- **Response**: `data` (services with `webUrl` when available), `pagination` (`total`, `offset`, `limit`, `hasMore`, `nextOffset`), `window` (`start`, `end`, `startMs`, `endMs`), the window queried, and `notes` when the limit was clamped
+- **Response**: `data` (services with `webUrl` when available), `pagination` (`total`, `offset`, `limit`, `hasMore`, `nextOffset`), `window` (`start`, `end`, `startMs`, `endMs`), the window queried, and `notes` when the limit was clamped or when no traced service entries are active in the requested window
 
 #### `signoz_get_service_top_operations`
 
@@ -1160,7 +1192,7 @@ Return individual paginated span rows matching service, operation, error, durati
   - `start`/`end` (optional) - A fixed window: an RFC 3339 date-time with `Z` or an offset, or Unix epoch milliseconds. With `start`, the window runs from `start` to `end` (default now) and `timeRange` is ignored. `end` without `start` is rejected with the `start` to add.
   - `limit` (optional) - Maximum rows to return (default: 20, max: 10000; higher values are clamped; paginate with `offset`)
   - `offset` (optional) - Number of rows to skip (default: 0)
-  - `selectFields` (optional) - Fields to return on each span row instead of the complete record; SigNoz always adds `timestamp`, `trace_id`, and `span_id`. An array of field names or a comma-separated string, at most 50. Names can be span columns (`name`, `duration_nano`), resource attributes (`service.name`, `k8s.pod.name`), or span attributes (`http.route`); a `resource.`, `attribute.`, or `span.` prefix picks the context. The `attributes`, `resource`, and `scope` maps cannot be selected whole. To check whether a key exists, call `signoz_get_field_keys` (`signal="traces"`) with `searchText`; to see everything a span carries, omit `selectFields` and set a small `limit`
+  - `selectFields` (optional) - Fields to return on each span row instead of the complete record; SigNoz always adds `timestamp`, `trace_id`, and `span_id`. An array of field names or a comma-separated string, at most 50. Names can be span columns (`name`, `duration_nano`), resource attributes (`service.name`, `k8s.pod.name`), or span attributes (`http.route`); a `resource.`, `attribute.`, or `span.` prefix picks the context. The `attributes`, `resource`, and `scope` maps cannot be selected whole. Keep `isRoot` and `isEntryPoint` out of `selectFields`; SigNoz rejects them there because they are filter-only, and MCP appends recovery guidance. To check whether a key exists, call `signoz_get_field_keys` (`signal="traces"`) with `searchText`; to see everything a span carries, omit `selectFields` and set a small `limit`
   - **Rows**: with no `selectFields`, each span row is the span's complete record: the span fields plus `attributes` and `resource` maps, `events`, and `links`. With `selectFields`, each named field is a flat row key. To read both `resource.service.name` and `attribute.service.name`, omit `selectFields` and read the two maps
   - `orderBy` (optional) - Row order as `'<expression> <direction>'` (e.g. `'duration_nano desc'`; direction defaults to `desc`). Span rows order by span fields and default to `timestamp desc`. `builder_ai_query` trace rows order by a trace-level field or `trace.last_activity_time`, e.g. `'trace.estimated_total_cost desc'`, and default to latest activity first. `builder_query` trace rows always come back slowest first; SigNoz ignores `orderBy` for them
   - `queryType` (optional) - `builder_query` (default) searches all traces. Set `builder_ai_query` for AI observability queries: it searches AI traces (traces with an LLM, tool, or agent span), its span rows are only those spans, and `filter` also accepts the trace-level fields `trace.llm_call_count`, `trace.tool_call_count`, `trace.distinct_tool_count`, `trace.input_tokens`, `trace.output_tokens`, `trace.total_tokens`, `trace.estimated_total_cost`, and `trace.max_llm_duration_nano`, e.g. `trace.tool_call_count > 10`. An unknown value runs as `builder_query` with an input validation notice
@@ -1171,7 +1203,9 @@ Return individual paginated span rows matching service, operation, error, durati
 
 #### `signoz_aggregate_traces`
 
-Return request counts, rates, latency percentiles, error counts, grouped/top-N breakdowns, or time series over spans rather than individual rows or a full trace hierarchy. SigNoz aggregates every span the filter matches: for a service's requests, filter on `isEntryPoint = true OR isRoot = true`, as `signoz_list_services` does. For one row per trace, such as the most expensive AI traces, use `signoz_search_traces` with `requestType: trace`. For one traced service's built-in operation table ranked by p99, use `signoz_get_service_top_operations`. `signoz://traces/query-builder-guide` has the filter grammar and span fields. For AI cost, token, or call-count statistics per trace, set `queryType: builder_ai_query` (see `signoz://ai/query-builder-guide`).
+Return request counts, rates, latency percentiles, error counts, grouped/top-N breakdowns, or time series over spans rather than individual rows or a full trace hierarchy. SigNoz aggregates every matching span. For a service's requests, use `(isEntryPoint = true OR isRoot = true)` as `signoz_list_services` does. For incoming server calls, add `AND kind_string = 'Server'`. This includes gRPC. For HTTP only, add `AND http_method != ''` if the method distinguishes HTTP from RPC for that service and time range. SigNoz derives `http_method` from `http.request.method` or `http.method`. If methods are missing or overlap with RPC, use another verified HTTP filter or report the limitation.
+
+`isRoot` and `isEntryPoint` are filter-only; SigNoz rejects them in `groupBy` and MCP appends recovery guidance. For one row per trace, such as the most expensive AI traces, use `signoz_search_traces` with `requestType: trace`. For one traced service's built-in operation table ranked by p99, use `signoz_get_service_top_operations`. `signoz://traces/query-builder-guide` has the filter grammar and span fields. For AI cost, token, or call-count statistics per trace, set `queryType: builder_ai_query` (see `signoz://ai/query-builder-guide`).
 
 - **Parameters**:
   - `aggregations` (required) - Aggregation expressions as the Query Builder writes them: `count()`, `count_distinct(name)`, `avg(duration_nano)`, `p99(duration_nano)`, `rate()`, or a conditional such as `countIf(has_error = true)`; `duration_nano` is span latency in nanoseconds. One expression or an array (e.g. `["count()", "p95(duration_nano)", "p99(duration_nano)"]`), with no alias: SigNoz rejects `count() as total`. Results come back as `__result_0`, `__result_1`, ... in that order. SigNoz validates the expressions. The former `aggregation` and `aggregateOn` inputs return a coded error naming this replacement
@@ -1552,7 +1586,7 @@ Lets the agent send feedback to the SigNoz team in two cases. The agent hit a pr
 
 #### `signoz_execute_builder_query`
 
-Use Query Builder v5 only when the dedicated tools cannot express the request, such as PromQL, ClickHouse SQL or a formula combining separate log queries. Use `signoz_query_metrics` for metric values and supported formulas, including ratios of two metrics. Use `signoz_search_logs` / `signoz_search_traces` for rows and `signoz_aggregate_logs` / `signoz_aggregate_traces` for grouped or top-N results. A trace count, rate, or latency for one service covers every matching span unless the filter has `isEntryPoint = true OR isRoot = true`. To compare the two groups, use separate trace queries with `isRoot = true` and `isEntryPoint = true` in `spec.filter.expression`. Neither field supports `spec.groupBy`. Scalar metric queries reduce one value per step: `reduceTo: avg` of a percentile is not the window's percentile, and `reduceTo: sum` of a rate is not a count.
+Use Query Builder v5 only when the dedicated tools cannot express the request, such as PromQL, ClickHouse SQL or a formula combining separate log queries. Use `signoz_query_metrics` for metric values and supported formulas, including ratios of two metrics. Use `signoz_search_logs` / `signoz_search_traces` for rows and `signoz_aggregate_logs` / `signoz_aggregate_traces` for grouped or top-N results. For traced service requests, filter on `(isEntryPoint = true OR isRoot = true)`. Add `AND kind_string = 'Server'` for incoming server calls, including gRPC. For HTTP only, also add `AND http_method != ''` if it distinguishes HTTP from RPC in that service's spans. To compare roots and non-root service entries, use separate trace queries with `isRoot = true` and `isEntryPoint = true` in `spec.filter.expression`. Neither field supports `spec.groupBy` or `spec.selectFields`; SigNoz rejects them there and MCP appends recovery guidance. Scalar metric queries reduce one value per step: `reduceTo: avg` of a percentile is not the window's percentile, and `reduceTo: sum` of a rate is not a count.
 
 - **Parameters**: `query` (required) - the complete `query_range` request. The input schema describes its top-level fields (`start`, `end`, `requestType`, `compositeQuery`, `variables`, `formatOptions`, `noCache`) with the descriptions from the SigNoz OpenAPI spec; the query envelopes inside `compositeQuery.queries` are open objects the guides and `signoz://query-builder/examples` cover.
 - **Query types**: the per-envelope `compositeQuery.queries[i].type` selects the spec shape:
@@ -1598,6 +1632,7 @@ Use Query Builder v5 only when the dedicated tools cannot express the request, s
 | `OAUTH_ACCESS_TOKEN_TTL_MINUTES` | Access token lifetime in minutes (default: 60)                  | No                                  |
 | `OAUTH_REFRESH_TOKEN_TTL_MINUTES` | Refresh token lifetime in minutes (default: 43200 / 30d)      | No                                  |
 | `OAUTH_AUTH_CODE_TTL_SECONDS` | Authorization code lifetime in seconds (default: 600 / 10min)      | No                                  |
+| `OAUTH_UPSTREAM_CLIENT_ID` | ID of the SigNoz auth client for this server. Adds [sign-in with SigNoz](#with-oauth-multi-tenant--cloud) to the authorization page. Unset: API key only. | No |
 | `SIGNOZ_CUSTOM_HEADERS` | Extra HTTP headers added to every API request, useful when SigNoz is behind a reverse proxy requiring auth (e.g. `CF-Access-Client-Id:id.access,CF-Access-Client-Secret:secret`). Format: `Key1:Value1,Key2:Value2` | No |
 | `SIGNOZ_INSTANCE_URL_ALLOWLIST` | Multi-tenant (http) only: comma-separated allowlist of SigNoz backend hosts the server will proxy to. Entries are exact hosts (`signoz.example.com`) or wildcards (`*.us.signoz.cloud`, which matches any subdomain ending in `.us.signoz.cloud`); a scheme/port/path accidentally included in an entry is tolerated and reduced to the bare host. When set, SigNoz instance URLs that do not match are refused at every ingress: the OAuth setup form and `X-SigNoz-URL` header return HTTP 403, the OAuth token endpoint (incl. existing refresh tokens) returns `invalid_grant`, and `/mcp` requests via an OAuth token return 403. All increment a `disallowed_signoz_url`-tagged failure metric for alerting (not logged per-request, to avoid noise from misconfigured/looping clients), and the rejection message points SigNoz Cloud users to their region's MCP URL (`mcp.<region>.signoz.cloud`) with a docs link. Empty/unset allows no host other than `SIGNOZ_URL`, so a server without `SIGNOZ_URL` must set it. The operator's own `SIGNOZ_URL` is always allowed. | No |
 | `ANALYTICS_ENABLED` | Enable product analytics (`true`/`false`; default: `false`) | No |

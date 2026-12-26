@@ -41,15 +41,10 @@ func (h *Handler) claimRegistration(s *mcp.Server, kind registrationKind, key st
 	h.registrations[registration] = struct{}{}
 }
 
-// HasRegisteredTool reports whether name was claimed through the checked
-// registration path for this server. The runtime observer uses this state to
-// keep unknown, attacker-controlled names out of telemetry dimensions.
 func (h *Handler) HasRegisteredTool(s *mcp.Server, name string) bool {
 	return h.hasRegistration(s, registrationTool, name)
 }
 
-// HasRegisteredResource reports whether uri was registered as a resource for
-// this server, so a URI the client made up stays out of span attributes.
 func (h *Handler) HasRegisteredResource(s *mcp.Server, uri string) bool {
 	return h.hasRegistration(s, registrationResource, uri)
 }
@@ -64,11 +59,8 @@ func (h *Handler) hasRegistration(s *mcp.Server, kind registrationKind, key stri
 	return ok
 }
 
-// rememberValidatedTool keeps a tool's handler as it stands behind schema
-// validation and before error coding and panic recovery. A tool that runs
-// another tool's query calls this handler, so the arguments get that tool's
-// validation notices while the outer call still owns the error code, the
-// authorization hint, and the tool name in telemetry.
+// Nested queries need the inner tool's schema validation. The outer call owns
+// error codes, panic recovery, authorization hints, and the tool name in telemetry.
 func (h *Handler) rememberValidatedTool(s *mcp.Server, name string, handler mcp.ToolHandlerFunc) {
 	h.registrationMu.Lock()
 	defer h.registrationMu.Unlock()
@@ -94,8 +86,7 @@ func (h *Handler) addResource(s *mcp.Server, resource mcp.Resource, handler mcp.
 	s.AddResource(&resource, mcp.AdaptResourceHandler(handler))
 }
 
-// RegisterPrompt exposes checked prompt registration to server composition
-// package without letting prompt definitions bypass duplicate detection.
+// RegisterPrompt panics on duplicate registration.
 func (h *Handler) RegisterPrompt(s *mcp.Server, prompt mcp.Prompt, handler mcp.PromptHandlerFunc) {
 	h.claimRegistration(s, registrationPrompt, prompt.Name)
 	s.AddPrompt(&prompt, mcp.AdaptPromptHandler(handler))

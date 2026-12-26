@@ -44,7 +44,6 @@ def test_a_rendered_thread_carries_the_fields_the_conversation_view_reads(
     assert payload["pagination"] == {"hasMore": False}, payload["pagination"]
     assert "omittedMessages" not in payload and "truncatedFieldCount" not in payload, sorted(payload)
 
-    # Totals over the whole trace: the summary's bounds and its ai counts.
     summary = payload["summary"]
     assert summary["endTimestampMillis"] - summary["startTimestampMillis"] == 900, summary
     assert summary["totalErrorSpansCount"] == 0, summary
@@ -53,7 +52,6 @@ def test_a_rendered_thread_carries_the_fields_the_conversation_view_reads(
     assert (ai["tokens"]["input"], ai["tokens"]["output"]) == (700, 50), ai["tokens"]
     assert {"cacheRead", "cacheWrite", "reasoning"} <= set(ai["tokens"]), ai["tokens"]
 
-    # The spans in time order, each with the fields a card shows.
     agent, ask, tool, answer = payload["spans"]
     assert [span["span_id"] for span in payload["spans"]] == [ids["agent"], ids["ask"], ids["tool"], ids["answer"]]
     for span in payload["spans"]:
@@ -63,7 +61,7 @@ def test_a_rendered_thread_carries_the_fields_the_conversation_view_reads(
         assert isinstance(span["status_message"], str) and isinstance(span["formatterWarnings"], list), span
         assert not {"resource", "events", "references", "trace_id"} & set(span), sorted(span)
     assert ask["time_unix"] - agent["time_unix"] == 100 and ask["duration_nano"] == 200_000_000, ask
-    # Only the attributes the view reads are kept. SigNoz may also stamp a cost when a pricing rule matches.
+    # SigNoz may add a cost when a pricing rule matches.
     kept = {
         "gen_ai.request.model",
         "gen_ai.tool.name",
@@ -86,12 +84,10 @@ def test_a_rendered_thread_carries_the_fields_the_conversation_view_reads(
     )
     assert tool["attributes"]["gen_ai.tool.name"] == "lookup_order", tool["attributes"]
 
-    # The messages, as SigNoz formats them: roles, parts by type, and the finish reason it maps.
     lookup = {"type": "tool_call", "id": "call_e2e_1", "name": "lookup_order", "arguments": {"order_id": "ord_7719"}}
     assert [message["role"] for message in ask["formattedInput"]] == ["system", "user"], ask["formattedInput"]
     assert ask["formattedInput"][1]["parts"] == [{"type": "text", "content": "Where is order ord_7719?"}]
     assert ask["formattedOutput"] == [{"role": "assistant", "parts": [lookup], "finish_reason": "tool_call"}], ask
-    # A tool span's call and result carry the call's id, which links them to the model's call.
     assert tool["formattedInput"] == [{"role": "assistant", "parts": [lookup]}], tool["formattedInput"]
     response = {
         "type": "tool_call_response",
@@ -99,7 +95,6 @@ def test_a_rendered_thread_carries_the_fields_the_conversation_view_reads(
         "response": {"order_id": "ord_7719", "status": "shipped"},
     }
     assert tool["formattedOutput"] == [{"role": "tool", "parts": [response]}], tool["formattedOutput"]
-    # The answer sends the first call's input and output again, with the same role and parts.
     replay = _without_finish(answer["formattedInput"])
     assert replay[:3] == _without_finish(ask["formattedInput"] + ask["formattedOutput"]), replay
     assert replay[3] == {"role": "tool", "parts": [response]}, replay

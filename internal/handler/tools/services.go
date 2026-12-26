@@ -25,7 +25,7 @@ func (h *Handler) RegisterServiceHandlers(s *mcp.Server) {
 	listTool := mcp.NewTool("signoz_list_services", "List services",
 		withReadOnlyToolAnnotations(),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
-		mcp.WithDescription("Use this when the user wants a service's request rate, error rate, or latency, or the traced services active in a time window. It counts each service's requests at its entry spans, so numCalls is the request count and callRate is requests per second: numCalls divided by the whole requested window. It returns traced-service records sorted by name and paginated; absence means no trace activity in that window, not that a matching service.name never appears in logs. p99 and avgDuration are latencies in nanoseconds, and errorRate and fourXXRate are percentages (0.5 means 0.5%). For log values use signoz_get_field_values with signal=\"logs\" and name=\"service.name\"; for one service's operations use signoz_get_service_top_operations. Follow pagination.nextOffset until hasMore=false before concluding a traced service is absent."),
+		mcp.WithDescription("Use this when the user wants a traced service's request rate, error rate, or latency, or the services with trace entry/root spans in a time window. It counts requests at each service's entry spans, so numCalls is the request count and callRate is requests per second (numCalls divided by the whole window). Records are sorted by name and paginated; p99 and avgDuration are nanoseconds, and errorRate and fourXXRate are percentages (0.5 means 0.5%). Absence means no matching traced service entries in that window, not that a service sends no metrics or logs: to check metrics-only or log-only traffic over the same window, call signoz_list_metrics and group a request metric by service.name with signoz_query_metrics, or group logs by service.name with signoz_aggregate_logs. Follow pagination.nextOffset until hasMore=false before concluding a traced service is absent; use signoz_get_service_top_operations for one service's operations."),
 		mcp.WithString("timeRange", mcp.DefaultString("6h"), mcp.Description(timeRangeParamDescription("Defaults to last 6 hours if not provided."))),
 		mcp.WithString("start", intOrStringType(), mcp.Description(startParamDescription)),
 		mcp.WithString("end", intOrStringType(), mcp.Description(endParamDescription)),
@@ -73,11 +73,10 @@ const (
 	serviceMapEmptyGraphNote = "note: the graph has no edges for this time range and filters. Edges come from per-minute rollups of traced calls; widen the time range or drop environment, cluster, and namespace before concluding there are no dependencies."
 	// The requested name is not echoed back, so a long argument cannot grow the result.
 	serviceMapNoSuchServiceNote = "note: no edge in this window has the requested service as parent or child. Service names are exact and case-sensitive; check the name with signoz_get_field_values with signal=\"traces\", fieldContext=\"resource\", and name=\"service.name\", or widen the time range."
+	listServicesEmptyNote       = "note: no traced service entries were active in this window. signoz_list_services covers trace entry/root spans only; to check metrics-only or log-only traffic over the same window, list request metrics with signoz_list_metrics and group a candidate metric by service.name with signoz_query_metrics, or aggregate logs by service.name with signoz_aggregate_logs."
 )
 
-// SigNoz builds the dependency graph from a rollup that keeps only these
-// resource keys and skips a filter on any other key without an error, so the
-// tool takes one plain parameter per key instead of SigNoz's tag array.
+// The service map rollup silently ignores filters on other resource keys.
 var serviceMapFilters = []struct{ param, key string }{
 	{"environment", "deployment.environment"},
 	{"cluster", "k8s.cluster.name"},
@@ -171,8 +170,6 @@ func (h *Handler) handleGetServiceMap(ctx context.Context, req mcp.CallToolReque
 	return listResult(ctx, h.logger, resultJSON, limitClamped, append(notes, serviceMapUnitsNote)...), nil
 }
 
-// serviceMapTags builds SigNoz's tag filter from the environment, cluster, and
-// namespace arguments, or returns nil when none is set.
 func serviceMapTags(args map[string]any) (json.RawMessage, *mcp.CallToolResult) {
 	type tagQuery struct {
 		Key          string   `json:"key"`
@@ -200,9 +197,7 @@ func serviceMapTags(args map[string]any) (json.RawMessage, *mcp.CallToolResult) 
 	return body, nil
 }
 
-// decodeServiceMapEdges reads the bare edge array SigNoz returns. Newer SigNoz
-// routes wrap payloads as {"status":..,"data":..}, so it also accepts that form
-// with a WARN; anything else fails loudly rather than reading as an empty graph.
+// The service map returns a bare array. Newer routes use a status/data envelope.
 func (h *Handler) decodeServiceMapEdges(ctx context.Context, raw json.RawMessage) ([]any, bool) {
 	var edges []any
 	if err := json.Unmarshal(raw, &edges); err != nil {
@@ -216,8 +211,7 @@ func (h *Handler) decodeServiceMapEdges(ctx context.Context, raw json.RawMessage
 		h.logger.WarnContext(ctx, "Service map response arrived in a status/data envelope instead of a bare array", slog.Int("edges", len(*envelope.Data)))
 		edges = *envelope.Data
 	}
-	// The service filter and the page order read parent and child, so an edge
-	// without them would drop out of a service's edges without a trace.
+	// An edge missing either endpoint could silently disappear under a service filter.
 	for i, edge := range edges {
 		m, _ := edge.(map[string]any)
 		_, hasParent := m["parent"].(string)
@@ -240,8 +234,7 @@ func serviceMapEdgeEnds(edge any) (parent, child string) {
 	return parent, child
 }
 
-// filterServiceMapEdges keeps the edges of service in direction and reports
-// whether any edge in the graph touches service at all.
+// The boolean distinguishes a missing service from one with edges only in the other direction.
 func filterServiceMapEdges(edges []any, service, direction string) ([]any, bool) {
 	kept := make([]any, 0, len(edges))
 	var touched bool
@@ -316,7 +309,11 @@ func (h *Handler) handleListServices(ctx context.Context, req mcp.CallToolReques
 		return InternalErrorResult("failed to marshal response: " + err.Error()), nil
 	}
 
-	return listResult(ctx, h.logger, resultJSON, limitClamped), nil
+	var notes []string
+	if total == 0 {
+		notes = append(notes, listServicesEmptyNote)
+	}
+	return listResult(ctx, h.logger, resultJSON, limitClamped, notes...), nil
 }
 
 func serviceItemName(item any) string {
@@ -343,8 +340,6 @@ func (h *Handler) handleGetServiceTopOperations(ctx context.Context, req mcp.Cal
 	}
 	start, end := windowNanos(window)
 
-	// tags is passed through to SigNoz verbatim as its tag filter array; an
-	// absent or non-string value means no tag filter.
 	var tags json.RawMessage
 	if t, ok := args["tags"].(string); ok && t != "" {
 		tags = json.RawMessage(t)
@@ -404,7 +399,6 @@ func (h *Handler) handleGetServiceTopOperations(ctx context.Context, req mcp.Cal
 	return resultWithNotes(payload, notes...), nil
 }
 
-// serviceWindow resolves the service tools' window, which defaults to 6h.
 func serviceWindow(ctx context.Context, h *Handler, args map[string]any) (timeutil.Window, *mcp.CallToolResult) {
 	w, err := timeutil.ResolveWindow(args, "6h", time.Now())
 	if err != nil {
@@ -414,8 +408,6 @@ func serviceWindow(ctx context.Context, h *Handler, args map[string]any) (timeut
 	return w, nil
 }
 
-// windowedPage is paginate.Wrap plus the window queried, for the structured
-// service results.
 func windowedPage(page []any, total, offset, limit int, w timeutil.Window) ([]byte, error) {
 	return json.Marshal(struct {
 		paginate.Response
@@ -426,14 +418,11 @@ func windowedPage(page []any, total, offset, limit int, w timeutil.Window) ([]by
 	})
 }
 
-// windowNanos formats w as the service routes take it: Unix nanoseconds in
-// strings.
 func windowNanos(w timeutil.Window) (start, end string) {
 	return strconv.FormatInt(w.StartNs(), 10), strconv.FormatInt(w.EndNs(), 10)
 }
 
 const (
-	topOperationsDefaultLimit = 100
-	// The result is text, so this note reaches clients that read only structured content too.
+	topOperationsDefaultLimit    = 100
 	topOperationsLimitFilledNote = "note: returned the %d operations with the highest p99; the service likely has more. Raise limit, up to %d, to see them, or rank operations by calls or errors with signoz_aggregate_traces."
 )
