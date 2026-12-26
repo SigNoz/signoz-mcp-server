@@ -109,7 +109,7 @@ func TestParseFilterExpressionParam_CanonicalFilterContract(t *testing.T) {
 		}
 	})
 
-	// Stringifying the object turns it into a full-text log search. Dropping it removes the filter.
+	// Stringifying the object turns it into a full-text log search.
 	t.Run("every query tool rejects the filter wire object", func(t *testing.T) {
 		const want = `Parameter validation failed: "filter" takes the expression text as a string, such as "service.name = 'api'", not {"expression": ...}`
 		for _, filter := range []any{

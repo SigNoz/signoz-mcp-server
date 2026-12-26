@@ -34,8 +34,7 @@ const (
 
 	traceRenderListLimit = 200
 	// Use SigNoz's largest page to reach as far up the parent chain as possible.
-	traceRenderAncestorLimit = 1000
-	// Reserve space for next calls before fitting spans.
+	traceRenderAncestorLimit  = 1000
 	traceRenderPaginationRoom = 1_024
 )
 

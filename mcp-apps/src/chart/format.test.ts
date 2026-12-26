@@ -132,7 +132,6 @@ test("a locale or zone the runtime rejects falls back instead of throwing", () =
 
 test("axis ticks use the tooltip's clock and name the date at midnight", () => {
 	const utc = { locale: "en-US", timeZone: "UTC" };
-	// 2026-12-06T16:53:00Z
 	assert.equal(formatTick(1_796_575_980, 60, utc), "16:53");
 	assert.equal(formatTick(1_796_575_980, 60, { locale: "en-US", timeZone: "Asia/Kolkata" }), "22:23");
 	assert.equal(formatTick(1_796_575_985, 5, utc), "16:53:05");

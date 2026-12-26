@@ -36,7 +36,6 @@ var (
 	}
 )
 
-// New creates a JSON slog logger that matches the Zeus field naming convention.
 func New(level string) *slog.Logger {
 	var slogLevel slog.Level
 	switch strings.ToLower(level) {
@@ -54,6 +53,7 @@ func New(level string) *slog.Logger {
 	baseHandler := slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{
 		Level:     slogLevel,
 		AddSource: true,
+		// Match the field names used by Zeus.
 		ReplaceAttr: func(_ []string, a slog.Attr) slog.Attr {
 			switch a.Key {
 			case slog.SourceKey:
@@ -126,8 +126,7 @@ func truncAnyAt(v any, limit int) string {
 }
 
 // RedactedTruncAny masks credential fields at any depth and all arguments of
-// secret-bearing tools. Request captures allow 1 MiB, compared with 4 KiB for
-// ordinary body and error logs.
+// secret-bearing tools.
 func RedactedTruncAny(v any) string {
 	b, err := json.Marshal(v)
 	if err != nil {

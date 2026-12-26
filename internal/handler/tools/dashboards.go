@@ -123,7 +123,6 @@ func (h *Handler) normalizeDashboardResponse(ctx context.Context, data []byte, b
 		dashboardBody["systemName"] = ref.SystemName
 		dashboardBody["readOnly"] = true
 	} else if ref.ID == "" {
-		// For creates and imports, only the response knows the new id.
 		ref.ID, _ = dashboardBody["id"].(string)
 		if ref.ID == "" {
 			ref.ID, _ = response["id"].(string)
@@ -502,7 +501,6 @@ func (h *Handler) handleListDashboardTemplates(ctx context.Context, req mcp.Call
 	h.logger.DebugContext(ctx, "Tool called: signoz_list_dashboard_templates", slog.String("searchText", searchText))
 
 	entries := searchDashboardTemplates(searchText)
-	// MCP requires a JSON object for structuredContent.
 	body, err := json.Marshal(map[string]any{"templates": entries, "total": len(entries)})
 	if err != nil {
 		return InternalErrorResult(fmt.Sprintf("failed to encode templates: %s", err.Error())), nil

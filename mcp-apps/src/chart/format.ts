@@ -29,7 +29,6 @@ function numberFormat(locale: string | undefined, options: Intl.NumberFormatOpti
 	return formatter;
 }
 
-/** Threshold text uses "exact" regardless of panel rounding. */
 type Digits = Decimals | "exact";
 
 function rounding(decimals: Digits | undefined, significant: number): Intl.NumberFormatOptions {
@@ -200,7 +199,6 @@ function formatData(value: number, unit: { base: 1000 | 1024; scale: number; suf
 	return `${numberFormat(locale, rounding(decimals, 3)).format(scaled)} ${prefixes[step]}${unit.suffix}`;
 }
 
-/** Unknown units are labels only and never rescale the value. */
 export function formatValue(value: number | null, unit: Unit, locale?: string, decimals?: Digits): string {
 	if (value === null) {
 		return "–";
@@ -229,7 +227,6 @@ export function formatExact(value: number, unit: Unit, locale?: string): string 
 	return formatValue(value, unit, locale, "exact");
 }
 
-/** Scalar tables need the digits that compact labels leave out. */
 export function formatTableValue(value: number | null, unit: Unit, locale?: string, decimals?: Decimals): string {
 	if (value === null || !isPlainUnit(unit)) {
 		return formatValue(value, unit, locale, decimals);
@@ -254,7 +251,6 @@ function dateFormat(where: Locale, options: Intl.DateTimeFormatOptions): Intl.Da
 	try {
 		return new Intl.DateTimeFormat(where.locale, { ...options, timeZone: where.timeZone });
 	} catch {
-		// An unknown locale tag or zone name falls back to the browser's own.
 		return new Intl.DateTimeFormat(undefined, options);
 	}
 }

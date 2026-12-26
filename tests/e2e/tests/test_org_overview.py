@@ -72,12 +72,10 @@ def test_org_overview(mcp_client: MCPClient, signoz: SigNoz) -> None:
             f"incomplete group lacks recovery metadata: {group}"
         )
 
-    # This deployment has a root user and uses SQLite.
     assert data["users"]["count"] >= 1
     assert isinstance(data["signals"]["logs"]["available"], bool)
     assert data["configuration"]["sqlStoreProvider"] == "sqlite"
 
-    # This foundry installation advertises no public collector. Its API is reachable.
     config = signoz.api("GET", "/api/v1/global/config")
     assert config.status_code == 200
     assert config.json()["data"]["ingestion_url"] in ("", "<unset>", "//<unset>", "//%3Cunset%3E")

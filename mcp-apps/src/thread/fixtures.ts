@@ -118,12 +118,10 @@ export function conversation(): Json[] {
 	];
 }
 
-/** Simulate instrumentation with message capture disabled. */
 export function silent(): Json[] {
 	return conversation().map((each) => ({ ...each, formattedInput: [], formattedOutput: [] }));
 }
 
-/** The page starts mid-turn, after the user's prompt. */
 export function midway(): Json[] {
 	return [
 		span({ id: "tool9", name: "execute_tool lookup_order", at: 0, took: 80, attributes: { "gen_ai.tool.name": "lookup_order" }, input: [message("assistant", call("call_9", "lookup_order", { order_id: "ord_7719" }))], output: [message("tool", answer("call_9", ORDER))] }),

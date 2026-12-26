@@ -51,13 +51,12 @@ def test_a_rendered_trace_carries_the_tree_and_span_fields_the_waterfall_reads(
     assert child["parent_span_id"] == root["span_id"], f"child span: {child}"
     assert "attributes" not in root and "events" not in root, f"a compact span: {root}"
 
-    # Start times use Unix milliseconds and durations use nanoseconds. The child runs from 50 to 150 ms.
+    # Start times use Unix milliseconds and durations use nanoseconds.
     assert child["time_unix"] - root["time_unix"] == 50, (root, child)
     assert summary["startTimestampMillis"] == root["time_unix"]
     assert summary["endTimestampMillis"] - summary["startTimestampMillis"] == 250, summary
     assert (root["duration_nano"], child["duration_nano"]) == (250_000_000, 100_000_000)
     assert (root["kind_string"], child["kind_string"]) == ("Server", "Internal")
-    # The seeding marks the root as an error and the child as OK.
     assert (root["has_error"], child["has_error"]) == (True, False)
     assert (root["status_code_string"], child["status_code_string"]) == ("Error", "Ok")
     assert isinstance(root["status_message"], str)
@@ -117,7 +116,6 @@ def test_a_trace_too_large_to_draw_whole_highlights_its_deep_error_and_where_tim
     assert group["sameNameSiblings"]["spanCount"] == 140, group
     assert group["sameNameSiblings"]["ownTimeNano"] == 281_000_000, group
 
-    # This fixture has no unmarked failures.
     assert isinstance(highlights["unmarkedFailures"]["items"], list), highlights["unmarkedFailures"]
     assert isinstance(highlights["unmarkedFailures"]["total"], int), highlights["unmarkedFailures"]
     notes = payload["notes"]

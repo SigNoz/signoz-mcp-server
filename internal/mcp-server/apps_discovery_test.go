@@ -404,7 +404,6 @@ func TestAppsDiscovery_RoutingLineOnlyReachesClientsThatListTheTools(t *testing.
 	}
 }
 
-// Before 2026-07-28 only the session's initialize can declare capabilities.
 func TestAppsDiscovery_ReadsCapabilitiesWhereTheRequestsEraPutsThem(t *testing.T) {
 	m, s := seriesServer(t)
 	confirmed := appsExtension(map[string]any{"mimeTypes": []any{mcpapps.ResourceMIMEType}})

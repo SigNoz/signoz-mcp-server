@@ -356,7 +356,7 @@ func TestUpstreamError_UnauthorizedHTTPStatus(t *testing.T) {
 		t.Fatalf("structured content no longer carries assistant-compatible auth code: %s", payload)
 	}
 
-	// A 403 is a permissions issue. Treating it as a 401 would prompt unnecessary re-authentication.
+	// Treating a 403 as a 401 would prompt unnecessary re-authentication.
 	forbidden := resultStructuredMap(t, upstreamError(&signozclient.HTTPStatusError{
 		StatusCode: http.StatusForbidden,
 		Body:       `{"status":"error","error":{"type":"forbidden","code":"forbidden","message":"permission denied","errors":[],"suggestions":[]}}`,

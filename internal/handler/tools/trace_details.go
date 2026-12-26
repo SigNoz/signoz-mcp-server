@@ -23,7 +23,6 @@ import (
 )
 
 const (
-	// traceResultLimit is counted on the text as a client counts it: JSON-escaped.
 	traceResultLimit = 40_000
 	// Notes appear twice in a result: in its structured content and as text blocks.
 	traceNoteRoom           = 4_000

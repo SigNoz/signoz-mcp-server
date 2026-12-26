@@ -15,7 +15,6 @@ func withReadOnlyToolAnnotations() mcp.ToolOption {
 	}
 }
 
-// Retrying a create can add a duplicate without overwriting existing data.
 func withCreateToolAnnotations() mcp.ToolOption {
 	return func(t *mcp.Tool) {
 		mcp.WithReadOnlyHintAnnotation(false)(t)
@@ -24,7 +23,6 @@ func withCreateToolAnnotations() mcp.ToolOption {
 	}
 }
 
-// Repeating a full-replacement PUT leaves the resource in the same state.
 func withUpdateToolAnnotations() mcp.ToolOption {
 	return func(t *mcp.Tool) {
 		mcp.WithReadOnlyHintAnnotation(false)(t)

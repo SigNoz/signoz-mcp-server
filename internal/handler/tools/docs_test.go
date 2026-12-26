@@ -64,7 +64,6 @@ func TestDocsHandlers(t *testing.T) {
 	})
 
 	t.Run("search docs prefers searchText over legacy query", func(t *testing.T) {
-		// Only searchText matches any docs, so a hit shows which argument won.
 		result, err := h.handleSearchDocs(ctx, makeToolRequest("signoz_search_docs", map[string]any{
 			"searchText": "docker collector logs",
 			"query":      "qqxxzzqq-no-such-term",

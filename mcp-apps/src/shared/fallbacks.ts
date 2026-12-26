@@ -38,7 +38,7 @@ export function stateReadout(readout: HTMLElement): (state: string) => void {
 export const FAULT_LABEL = "Display error";
 export const FAULT_TEXT = "Part of this view could not be drawn, so what is shown may be incomplete. The tool result still has the data.";
 
-/** ResizeObserver loop notices have no error object. Leave those to the console. */
+/** ResizeObserver loop notices have no error object. */
 export function watchFaults(onFault: () => void): void {
 	window.addEventListener("error", (event) => {
 		if (event.error !== null && event.error !== undefined) {

@@ -156,7 +156,6 @@ func TestRenderTrace_SaysWhenItHoldsTheWholeTrace(t *testing.T) {
 
 func TestRenderTrace_CentersOnASpan(t *testing.T) {
 	spans := testTraceBase + "/spans/" + testSpanID
-	// SigNoz lists the parent first.
 	ancestors := traceJSON(map[string]any{"total": 2, "items": []any{listItem("03ad10a0d89b4150", "9720b2d6d4ac4b5c", 1, 8, "ArchiveService.archive"), listItem("9720b2d6d4ac4b5c", "", 0, 9, "POST /api/documents/{id}/archive")}})
 	below := traceJSON(map[string]any{"total": 1, "items": []any{listItem("c3", testSpanID, 3, 0, "retry lock")}})
 	server, requests, _ := renderTraceServer(t, map[string]traceRoute{
@@ -367,7 +366,6 @@ func TestRenderTrace_KeepsEveryDetailThatFitsBesideOneTooLarge(t *testing.T) {
 		attributes[name] = fmt.Sprintf("value %02d", i)
 	}
 	require.Len(t, attributes, 19)
-	// The prompt fits uncut once the vector is omitted.
 	prompt := strings.Repeat("summarize the document. ", 12)
 	attributes["gen_ai.operation.name"] = prompt
 	embedded := fixtureData(t, "span.json")

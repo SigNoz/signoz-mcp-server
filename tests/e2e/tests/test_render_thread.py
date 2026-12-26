@@ -88,7 +88,6 @@ def test_a_rendered_thread_carries_the_fields_the_conversation_view_reads(
     assert [message["role"] for message in ask["formattedInput"]] == ["system", "user"], ask["formattedInput"]
     assert ask["formattedInput"][1]["parts"] == [{"type": "text", "content": "Where is order ord_7719?"}]
     assert ask["formattedOutput"] == [{"role": "assistant", "parts": [lookup], "finish_reason": "tool_call"}], ask
-    # The call ID links the tool span and its response to the model's request.
     assert tool["formattedInput"] == [{"role": "assistant", "parts": [lookup]}], tool["formattedInput"]
     response = {
         "type": "tool_call_response",

@@ -159,7 +159,6 @@ func cloneSchemaValue(schema any) any {
 	return append(json.RawMessage(nil), b...)
 }
 
-// AddTool lets tests register tools with the same validation and recovery as built-ins.
 func (h *Handler) AddTool(s *mcp.Server, tool mcp.Tool, handler mcp.ToolHandlerFunc) {
 	h.addTool(s, tool, handler)
 }
@@ -394,7 +393,6 @@ func diagnoseValidationMismatch(schema *compiledToolSchema, value any, nilAsObje
 	return validationMismatch{parameters: parameters, path: "<multiple>", constraint: constraint}
 }
 
-// A schema mismatch can still work if the handler normalizes the input.
 func inputValidationNotice(mismatch validationMismatch) string {
 	var detail string
 	switch len(mismatch.parameters) {

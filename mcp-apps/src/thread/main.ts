@@ -1,4 +1,3 @@
-// The sandboxed iframe renders only the tool result the host sends over postMessage.
 // Treat messages as untrusted text. Never load attachments or fetch more data.
 // Forward webUrl unchanged only on a click and only if the host advertised openLinks.
 
@@ -539,7 +538,7 @@ watchFaults(fault);
 function render(): void {
 	faulted = false;
 	try {
-		// Redrawing the same result replaces the button. Preserve keyboard focus and scroll position.
+		// Redrawing the same result replaces the button.
 		const onButton = result === drawnFor && document.activeElement?.classList.contains("open-button") === true;
 		draw();
 		drawnFor = result;
@@ -599,7 +598,6 @@ function draw(): void {
 let tallest: number | null = null;
 
 // A temporary scrollbar reflows text twice while the host resizes the iframe.
-// Show it only when the content exceeds the host's height limit.
 function fitScrollbar(): void {
 	const height = Math.ceil(root.getBoundingClientRect().height);
 	document.documentElement.classList.toggle("scrolls", tallest !== null && height > tallest);
@@ -619,7 +617,7 @@ function applyHostContext(context: McpUiHostContext | undefined): boolean {
 	if (context.styles?.variables) {
 		applyHostStyleVariables(context.styles.variables);
 	}
-	// Skip host font CSS because it can trigger network requests. Use local fallbacks for --font-sans.
+	// Skip host font CSS because it can trigger network requests.
 	if (context.locale) {
 		where = { ...where, locale: context.locale };
 	}

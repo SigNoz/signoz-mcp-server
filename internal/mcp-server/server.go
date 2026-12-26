@@ -159,8 +159,7 @@ func (m *MCPServer) analyticsEnabled() bool {
 // Feedback submitted inside a tool handler needs the calling client's identity.
 type requestContextKey struct{}
 
-// EnableFeedback turns signoz_submit_feedback on and sends its reports to
-// sink, which is separate from the usage analytics passed to NewMCPServer.
+// Feedback uses a separate sink from usage analytics.
 func (m *MCPServer) EnableFeedback(sink analytics.Analytics) {
 	m.feedback = sink
 	m.handler.SetFeedbackSink(m.recordFeedback)
@@ -377,14 +376,12 @@ func (m *MCPServer) Run(ctx context.Context) error {
 		slog.String("server_name", "SigNozMCPServer"),
 		slog.String("transport_mode", m.config.TransportMode))
 
-	// Avoid starting a docs build that would outlive a canceled Run.
 	if err := ctx.Err(); err != nil {
 		m.logger.InfoContext(ctx, "Shutdown signaled before startup; exiting early")
 		return nil
 	}
 
-	// Start listening while the index builds. Until the first swap, docs
-	// tools return INDEX_NOT_READY.
+	// A placeholder lets the server listen while the index builds.
 	placeholderRegistry, err := docsindex.NewPlaceholderRegistry(ctx)
 	if err != nil {
 		return fmt.Errorf("initialize placeholder docs registry: %w", err)
@@ -602,8 +599,7 @@ func eraCapabilities(request mcp.Request, meta map[string]any) *mcp.ClientCapabi
 	return nil
 }
 
-// Shutdown closes the active HTTP listener. Cancel Run's context first
-// so it cannot start a listener after Shutdown returns.
+// Cancel Run's context first so it cannot start a listener after Shutdown returns.
 func (m *MCPServer) Shutdown(ctx context.Context) error {
 	if m.config.TransportMode != "http" {
 		return nil
@@ -662,7 +658,6 @@ func methodErrorLogLevel(err error) slog.Level {
 	return logpkg.LevelForError(err)
 }
 
-// Keep method-specific metric attributes low-cardinality.
 func (m *MCPServer) completeMethodObservation(ctx context.Context, method string, started time.Time, err error, metricAttrs ...attribute.KeyValue) {
 	ctx = context.WithoutCancel(ctx)
 	span := trace.SpanFromContext(ctx)
@@ -796,7 +791,6 @@ func (m *MCPServer) receivingMiddleware(isRegisteredTool, isRegisteredResource f
 	}
 }
 
-// Stateless HTTP can't recover Apps support declared only during initialize.
 func clientAppsSupport(request mcp.Request) mcpapps.Support {
 	declared, ok := request.(interface {
 		ClientCapabilities() *mcp.ClientCapabilities

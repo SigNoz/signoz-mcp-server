@@ -20,7 +20,6 @@ import (
 )
 
 // Text-only clients use these prefixes to distinguish invalid arguments from upstream failures.
-
 const (
 	validationErrorPrefix = "Parameter validation failed:"
 
@@ -42,7 +41,6 @@ const (
 
 	CodePermissionDenied = toolerrors.CodePermissionDenied
 
-	// Rediscover the resource ID before retrying a failed lookup.
 	CodeNotFound = toolerrors.CodeNotFound
 
 	CodeConflict = toolerrors.CodeConflict
@@ -57,7 +55,6 @@ const (
 
 	CodeTimeout = toolerrors.CodeTimeout
 
-	// Callers cannot fix a local serialization failure by changing arguments.
 	CodeInternalError = toolerrors.CodeInternalError
 )
 
@@ -112,10 +109,9 @@ func errorWithStructuredContent(code, message string, fields map[string]any) *mc
 	return res
 }
 
-// Codex and VS Code may show the model only StructuredContent, so it must include the error text.
 const errorMessageKey = "message"
 
-// Mirror again after changing the text so structured clients see the same recovery guidance.
+// Codex and VS Code may show the model only StructuredContent, so it must include the error text.
 func mirrorErrorMessage(res *mcp.CallToolResult) {
 	if res == nil || !res.IsError {
 		return
@@ -463,7 +459,6 @@ func telemetryDenial(err error) (queryType string, denied bool) {
 	return "", true
 }
 
-// A scoped role may allow the query once it names an authorized service or environment.
 func telemetryDenialGuidance(queryType, signal string) string {
 	switch queryType {
 	case "promql", "clickhouse_sql":

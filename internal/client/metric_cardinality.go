@@ -10,9 +10,7 @@ import (
 	"github.com/SigNoz/signoz-mcp-server/internal/apiclient"
 )
 
-// GetMetricCardinality returns each attribute's value count and samples,
-// highest cardinality first, for the caller to classify. SigNoz requires
-// metricName in the query string, where names can contain slashes.
+// Metric names can contain slashes, so keep them in the query string.
 func (s *SigNoz) GetMetricCardinality(ctx context.Context, name string, start, end int64) (json.RawMessage, error) {
 	params := &apiclient.GetMetricAttributesParams{MetricName: name, Start: ptr(int(start)), End: ptr(int(end))}
 	s.logger.DebugContext(s.ensureTenantContext(ctx), "Fetching metric cardinality", slog.String("metric", name))

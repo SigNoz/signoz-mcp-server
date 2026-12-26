@@ -141,7 +141,7 @@ func TestRenderThread_KeepsWholeSpansAndCutsLongValues(t *testing.T) {
 		thread + "?limit=100":      traceJSON(map[string]any{"spans": spans}),
 		thread:                     traceJSON(map[string]any{"spans": []any{}}),
 	}
-	// SigNoz's cursor identifies the last span returned. The next two spans fit on one details page.
+	// SigNoz's cursor identifies the last span returned.
 	for n := 1; n < len(spans); n++ {
 		routes[fmt.Sprintf("%s?limit=%d", thread, n)] = traceJSON(map[string]any{"spans": spans[:n], "nextCursor": fmt.Sprintf("after-s%02d", n-1)})
 		routes[fmt.Sprintf("%s?after=after-s%02d", thread, n-1)] = traceJSON(map[string]any{"spans": spans[n:min(n+2, len(spans))]})

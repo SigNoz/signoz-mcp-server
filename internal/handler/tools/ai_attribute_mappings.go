@@ -29,7 +29,6 @@ type aiMappingGroupFailure struct {
 	Message string `json:"message"`
 }
 
-// Preserve unknown fields when returning saved groups with their mappers.
 type mappingGroupSummary struct {
 	ID        string          `json:"id"`
 	Name      string          `json:"name"`
@@ -240,6 +239,7 @@ func (h *Handler) listMappingGroups(ctx context.Context, client signozclient.Cli
 	return resp.Data.Items, nil
 }
 
+// Return the original group alongside the summary so adding mappers preserves unknown fields.
 func (h *Handler) decodeMappingGroup(ctx context.Context, raw json.RawMessage) (map[string]json.RawMessage, mappingGroupSummary, bool) {
 	var group map[string]json.RawMessage
 	var summary mappingGroupSummary

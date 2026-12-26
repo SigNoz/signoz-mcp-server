@@ -23,7 +23,7 @@ import (
 	otelpkg "github.com/SigNoz/signoz-mcp-server/pkg/otel"
 )
 
-// SigNoz reports the applied step by query name. The fake uses a 60s minimum.
+// SigNoz reports the applied step by query name.
 func notesHandler(t *testing.T, metadata string) (*Handler, *sdkmetric.ManualReader) {
 	return notesHandlerWithMeta(t, metadata, "")
 }

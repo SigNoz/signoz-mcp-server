@@ -76,7 +76,6 @@ def _wait_ready(
 
 def _build_image() -> str:
     """Build the MCP server image from the working tree unless E2E_SKIP_IMAGE_BUILD=1."""
-    # Dockerfile.e2e avoids BuildKit-only features for legacy builder support.
     if os.environ.get("E2E_SKIP_IMAGE_BUILD") == "1":
         try:
             docker.from_env().images.get(IMAGE)
@@ -115,7 +114,6 @@ def _run_container(signoz: SigNoz, image: str) -> Iterator[MCPServer]:
             "OTEL_TRACES_EXPORTER": "none",
             "OTEL_METRICS_EXPORTER": "none",
         },
-        # None lets Docker allocate the host port.
         ports={f"{CONTAINER_PORT}/tcp": ("127.0.0.1", None)},
         extra_hosts={"host.docker.internal": "host-gateway"},
     )

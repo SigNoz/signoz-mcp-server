@@ -5,7 +5,6 @@ import (
 	"time"
 )
 
-// SignozSession is a user's SigNoz session, issued by the instance's own OAuth server.
 type SignozSession struct {
 	SignozURL    string    `json:"signoz_url"`
 	AccessToken  string    `json:"access_token,omitempty"`
@@ -76,8 +75,7 @@ func decryptSessionToken(token string, blobType byte, secret []byte) (sessionTok
 	return p, expiredErr(p.ExpiresAt)
 }
 
-// EncryptSessionAccessToken seals a session for the MCP client, without the
-// refresh token: the access token goes out on every request.
+// The access token travels with every request, so exclude the refresh token.
 func EncryptSessionAccessToken(session SignozSession, clientID string, expiresAt time.Time, secret []byte) (string, error) {
 	session.RefreshToken = ""
 	return encryptTypedBlob(blobTypeSessionAccessToken, sessionTokenPayload{
@@ -92,7 +90,6 @@ func encryptSessionRefreshToken(session SignozSession, clientID string, expiresA
 	}, secret)
 }
 
-// Credential holds the upstream authorization for an MCP access token.
 type Credential struct {
 	SignozURL  string
 	AuthHeader string
@@ -112,11 +109,9 @@ func sessionCredential(s SignozSession) Credential {
 	return Credential{SignozURL: s.SignozURL, AuthHeader: authorizationHeader, Value: "Bearer " + s.AccessToken}
 }
 
-// IsUserSession distinguishes SigNoz users from service accounts.
 func (c Credential) IsUserSession() bool { return c.AuthHeader == authorizationHeader }
 
-// ResolveAccessToken decrypts an access token issued by this server. With
-// ErrExpiredToken the credential is still returned, to attribute the failure.
+// Return the credential with ErrExpiredToken so telemetry can attribute the failure.
 func ResolveAccessToken(token string, secret []byte) (Credential, error) {
 	apiKey, signozURL, _, _, err := DecryptToken(token, secret)
 	if err == nil || errors.Is(err, ErrExpiredToken) {

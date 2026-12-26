@@ -23,7 +23,6 @@ func aggregateStepNote(ctx context.Context, logger *slog.Logger, tool string, re
 	applied := responseStepIntervals(ctx, logger, tool, payload)["A"]
 	switch {
 	case applied == 0:
-		// SigNoz normally reports a step for every query.
 		logger.WarnContext(ctx, "qb response has no step interval for query A", slog.String("tool", tool))
 		return ""
 	case applied < requested:

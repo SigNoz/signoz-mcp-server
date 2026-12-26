@@ -43,8 +43,7 @@ var (
 	// messages already cover the raw message attributes.
 	threadAttributes   = []string{"gen_ai.request.model", "gen_ai.tool.name", "gen_ai.agent.name", "gen_ai.usage.input_tokens", "gen_ai.usage.output_tokens", "gen_ai.usage.cache_read.input_tokens", "gen_ai.usage.cache_creation.input_tokens", "gen_ai.usage.reasoning.output_tokens", "signoz.gen_ai.usage.tokens.cost"}
 	threadMessageSides = []string{"formattedInput", "formattedOutput"}
-	// Start with the full message and shorten values before dropping spans.
-	threadValueLimits = []int{traceResultLimit, 4000, 2000, 1000, traceValueCut}
+	threadValueLimits  = []int{traceResultLimit, 4000, 2000, 1000, traceValueCut}
 )
 
 func (h *Handler) RegisterThreadViewHandlers(s *mcp.Server) {

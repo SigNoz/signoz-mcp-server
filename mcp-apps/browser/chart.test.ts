@@ -45,7 +45,7 @@ test("a stacked bar panel and a percent area panel fill their plots with their s
 			const call = chartFixture(name);
 			const shown = await draw(chartIn(frame), call);
 			await waitForInk(shown.frame, 0, 1000);
-			// These fixtures have no saved colors. Blend each slot color with the surface at the model's opacity.
+			// These fixtures have no saved colors.
 			const view = modelOf(call) as Extract<View, { kind: "chart" }>;
 			const [panel] = view.panels;
 			const fills = new Map(plotPanel(panel, new Set()).series.map((series) => [panel.series[series.index].key, series.fill]));
@@ -57,7 +57,6 @@ test("a stacked bar panel and a percent area panel fill their plots with their s
 			const whole = [...sums.values()].reduce((sum, value) => sum + value, 0);
 			const ink = await plotInk(shown.frame, 0, bands);
 			assert.ok(ink, `${label} ${name}: no plot`);
-			// A stack should cover much more of the plot than lines alone.
 			assert.ok(ink.painted > ink.area * 0.25, `${label} ${name}: ${ink.painted} of ${ink.area} plot pixels painted`);
 			const banded = ink.near.reduce((sum, count) => sum + count, 0);
 			assert.ok(banded > ink.painted * 0.5, `${label} ${name}: ${banded} of ${ink.painted} painted pixels are a band's color`);

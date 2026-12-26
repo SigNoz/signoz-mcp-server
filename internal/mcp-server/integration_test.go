@@ -544,7 +544,6 @@ func TestIntegration_InitializeListAndReadResources(t *testing.T) {
 			if resource.MIMEType != wantMIME {
 				t.Errorf("resource MIME type = %q, want %s", resource.MIMEType, wantMIME)
 			}
-			// TestE2EDocsSearchFetchAndSitemap covers reads with an initialized index.
 			if resource.URI == "signoz://docs/sitemap" {
 				t.Skip("requires initialized docs index")
 			}

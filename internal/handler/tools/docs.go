@@ -27,7 +27,6 @@ func (h *Handler) RegisterDocsHandlers(s *mcp.Server) {
 		mcp.WithDescription("Search official SigNoz documentation and return ranked pages with URLs and snippets for product, setup, instrumentation, configuration, API, deployment, or troubleshooting questions. Send 2 to 6 keywords for one topic and keep product and technology names as the user wrote them; split multi-intent questions into separate calls. If the top result is off-topic, retry with fewer or different terms. Do not use for live tenant data; use signoz_fetch_doc for the full content of a selected result or exact docs URL."),
 		// Requiring searchText in the schema would break the permanent query alias.
 		mcp.WithString("searchText", mcp.Description(`Required. 2 to 6 keywords for one topic, for example "Kubernetes pod logs". Keep product and technology names as the user wrote them.`)),
-		// The result cap bounds memory per search on the shared Bleve index.
 		mcp.WithString("limit", mcp.DefaultString("10"), intOrStringType(), mcp.Description("Maximum results to return. Default: 10, max: 25 (capped to bound the docs index's memory footprint).")),
 		mcp.WithString("section_slug", mcp.Description(`Optional exact top-level docs section filter, for example "setup", "logs-management", "apm-distributed-tracing", "metrics", "alerts", "dashboards", "signoz-apis", "querying", or "collection-agents". Reuse the section_slug from an earlier result when narrowing; an unknown slug returns zero results.`)),
 	)

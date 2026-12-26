@@ -1,5 +1,4 @@
-// The sandboxed iframe renders only the tool result the host sends over postMessage.
-// It cannot fetch additional spans.
+// The sandboxed iframe cannot fetch additional spans.
 
 import { App, applyDocumentTheme, applyHostStyleVariables } from "@modelcontextprotocol/ext-apps";
 import type { McpUiHostContext } from "@modelcontextprotocol/ext-apps";
@@ -217,7 +216,6 @@ function renderTrace(trace: Trace, title: string): () => void {
 		focused = rows[shown.from]?.span.index ?? focused;
 		drawRows();
 		readout.textContent = more.textContent ?? "";
-		// The pressed button keeps focus unless paging hides it.
 		const pressed = step === 1 ? later : earlier;
 		(pressed.hidden ? (step === 1 ? earlier : later) : pressed).focus();
 	}
@@ -359,7 +357,6 @@ function renderTrace(trace: Trace, title: string): () => void {
 		if (span.parentNotLoaded) {
 			name.append(badge("orphan-badge", "↑", "Its parent span is not loaded"));
 		}
-		// Unloaded descendants cannot expand. Show their count without a toggle.
 		const unloaded = unloadedWords(span, where.locale);
 		if (unloaded) {
 			const count = span.unloaded === null ? "+" : `+${formatNumber(span.unloaded, where.locale)}`;
@@ -589,7 +586,7 @@ function applyHostContext(context: McpUiHostContext | undefined): boolean {
 	if (context.styles?.variables) {
 		applyHostStyleVariables(context.styles.variables);
 	}
-	// Skip host font CSS because it can trigger network requests. Use local fallbacks for --font-sans.
+	// Skip host font CSS because it can trigger network requests.
 	if (context.locale) {
 		where = { ...where, locale: context.locale };
 	}

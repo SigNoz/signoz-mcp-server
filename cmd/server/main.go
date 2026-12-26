@@ -72,7 +72,6 @@ func runServer() {
 		slog.String("log_level", cfg.LogLevel),
 		slog.String("transport_mode", cfg.TransportMode))
 
-	// A failed detector can still leave a usable partial resource.
 	res, err := otelpkg.NewResource(ctx, version.Version)
 	if err != nil {
 		logger.WarnContext(ctx, "OpenTelemetry resource detection partially failed; continuing with available attributes", logpkg.ErrAttr(err))

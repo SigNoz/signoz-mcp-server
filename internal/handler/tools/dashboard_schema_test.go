@@ -93,7 +93,6 @@ func extractJSONObjects(text string) []string {
 	return out
 }
 
-// New upstream plugins need a matching dry-run envelope in the widget guide.
 func TestWidgetsDryRunGuideCoversEverySchemaQueryPlugin(t *testing.T) {
 	var schema struct {
 		Defs map[string]struct {

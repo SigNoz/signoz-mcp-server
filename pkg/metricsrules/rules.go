@@ -22,9 +22,8 @@ type ResolvedAggregation struct {
 	Warnings         []string
 }
 
-// ApplyDefaults fills missing time and space aggregations. Only the caller knows
-// whether to reduce a scalar to the latest value, peak, or total. SigNoz validates
-// combinations, including rate with sum on histogram buckets.
+// Only the caller knows whether a scalar needs the latest value, peak or total.
+// SigNoz validates combinations, including rate with sum on histogram buckets.
 func ApplyDefaults(p MetricQueryParams, requestType string) (ResolvedAggregation, error) {
 	r := ResolvedAggregation{}
 

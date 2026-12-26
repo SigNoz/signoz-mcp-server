@@ -338,7 +338,6 @@ func (h *Handler) handleGetAlert(ctx context.Context, req mcp.CallToolRequest) (
 	return structuredResult(respJSON), nil
 }
 
-// Deep links must preserve large int64 values and leave unparseable responses intact.
 func (h *Handler) enrichAlertWebURL(ctx context.Context, base string, data []byte, ruleID string) []byte {
 	return util.InjectWebURL(data, base, "alert", ruleID)
 }
@@ -396,7 +395,6 @@ func (h *Handler) handleGetAlertHistory(ctx context.Context, req mcp.CallToolReq
 		}
 	}
 
-	// Omit empty query parameters to preserve SigNoz defaults.
 	historyReq := &apiclient.GetRuleHistoryTimelineParams{Start: start, End: end}
 	if state != "" {
 		historyReq.State = ptr(apitypes.RuletypesAlertState(state))
@@ -538,7 +536,6 @@ func (h *Handler) handleDeleteAlert(ctx context.Context, req mcp.CallToolRequest
 	return structuredResult([]byte(fmt.Sprintf(`{"status":"success","ruleId":%q}`, ruleID))), nil
 }
 
-// Only SigNoz validates alert rule fields. Its coded errors reach clients via upstreamError.
 func alertPayloadJSON(ctx context.Context, rawConfig map[string]any) ([]byte, *mcp.CallToolResult) {
 	delete(rawConfig, "searchContext")
 	markForwardedArguments(ctx, rawConfig)

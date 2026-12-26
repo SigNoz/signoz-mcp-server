@@ -1,5 +1,3 @@
-// The harness bundles this test host separately from the sandboxed view.
-
 import { AppBridge, PostMessageTransport } from "@modelcontextprotocol/ext-apps/app-bridge";
 import type { McpUiHostCapabilities, McpUiHostContext } from "@modelcontextprotocol/ext-apps/app-bridge";
 
@@ -48,7 +46,6 @@ async function load(spec: Load): Promise<void> {
 			shown.style.height = `${Math.ceil(height)}px`;
 		}
 	};
-	// Full-screen tests expect a response even when the host keeps the current mode.
 	bridge.onrequestdisplaymode = async () => {
 		asked.push("ui/request-display-mode");
 		return { mode: spec.context.displayMode ?? "inline" };

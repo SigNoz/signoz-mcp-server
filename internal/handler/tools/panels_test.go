@@ -188,7 +188,6 @@ func TestQueryPanel_SendsTheRequestTheUISendsForEachPanelKind(t *testing.T) {
 		// A table asks SigNoz to merge its queries into one set of rows.
 		{"service-summary", "scalar", `{"fillGaps":false,"formatTableResultForUI":true}`, []string{"builder_query", "builder_query"},
 			func(t *testing.T, specs []map[string]any) { require.EqualValues(t, 20, specs[0]["limit"]) }},
-		// The UI breaks timestamp ties with id when paging through logs.
 		{"recent-errors", "raw", `{"fillGaps":false,"formatTableResultForUI":false}`, []string{"builder_query"},
 			func(t *testing.T, specs []map[string]any) {
 				require.EqualValues(t, 25, specs[0]["limit"])
@@ -311,7 +310,6 @@ func TestQueryPanel_FillsTheDashboardsVariables(t *testing.T) {
 			for name, want := range tc.want {
 				requireJSONEqual(t, want, sent[name])
 			}
-			// Only regional-requests needs host, which has no saved default.
 			if tc.panel != "regional-requests" {
 				require.NotContains(t, sent, "host")
 			}
@@ -726,7 +724,7 @@ func TestQueryPanel_ListPanelStaysWithinTheSizeLimitWithItsNotes(t *testing.T) {
 
 // The SigNoz UI requests whole records, flattens nested maps one level, then selects columns.
 func TestQueryPanel_ListPanelRowsHoldThePanelsColumns(t *testing.T) {
-	// The full record exceeds the size limit. Its attributes deliberately collide with record fields.
+	// The full record exceeds the size limit.
 	attributes := map[string]string{"service.name": "attribute-svc", "id": "invoice-123", "timestamp": "yesterday", "body": "an attribute"}
 	for i := range 96 {
 		attributes[fmt.Sprintf("attr.%02d", i)] = strings.Repeat("x", 620)
@@ -923,7 +921,6 @@ func TestQueryPanel_ListPanelSaysHowManyRowsCameBack(t *testing.T) {
 	order := (*sent)[0]["compositeQuery"].(map[string]any)["queries"].([]any)[0].(map[string]any)["spec"].(map[string]any)["order"]
 	requireJSONEqual(t, `[{"key":{"name":"severity_text"},"direction":"asc"},{"key":{"name":"id"},"direction":"asc"}]`, order)
 
-	// A renamed rows field could make an unreadable response look like an empty list.
 	h, moved, _ := panelCatalogAnswering(t, dashboard, `{"status":"success","data":{"type":"raw","meta":{},"data":{"results":[{"queryName":"A","items":[]}]}}}`)
 	var logs bytes.Buffer
 	h.logger = slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelWarn}))

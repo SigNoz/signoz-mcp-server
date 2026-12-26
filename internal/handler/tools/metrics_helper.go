@@ -18,7 +18,7 @@ const metricsLegacyQueryAliasError = `parameter validation failed: "query" is no
 type metricsQueryRequest struct {
 	MetricName       string
 	MetricType       string
-	IsMonotonic      *bool // nil when the caller did not send it, so a false is theirs
+	IsMonotonic      *bool
 	Temporality      string
 	TimeAggregation  string
 	SpaceAggregation string

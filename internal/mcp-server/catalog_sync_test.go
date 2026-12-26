@@ -99,7 +99,6 @@ var (
 	readmeCodeNameRE    = regexp.MustCompile("`([A-Za-z_]\\w*)`")
 )
 
-// Description accuracy still needs review (CMP-3 in docs/mcp-best-practices.md).
 func TestIntegration_ReadmeDocumentsEveryToolAndParameter(t *testing.T) {
 	raw, err := os.ReadFile("../../README.md")
 	if err != nil {

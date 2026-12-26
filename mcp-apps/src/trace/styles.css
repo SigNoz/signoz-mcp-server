@@ -50,7 +50,6 @@
 	font-variant-numeric: tabular-nums;
 }
 
-/* Flip the label to keep it inside the lane. */
 .tick.end {
 	padding-left: 0;
 	padding-right: 3px;
@@ -98,7 +97,6 @@
 	align-items: center;
 	gap: 5px;
 	min-width: 0;
-	/* Cap indentation so names stay readable in deep trees. */
 	padding: 3px 6px 3px min(calc(var(--depth) * 12px + 2px), 33%);
 	font-size: var(--font-text-xs-size);
 	line-height: var(--font-text-xs-line-height);

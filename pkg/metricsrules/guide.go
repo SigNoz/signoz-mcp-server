@@ -1,6 +1,5 @@
 package metricsrules
 
-// MetricsGuide is served at signoz://metrics-aggregation-guide.
 const MetricsGuide = `# Metrics Aggregation Guide
 
 ## Pre-Query Checklist

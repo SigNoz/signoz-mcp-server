@@ -137,7 +137,6 @@ func (h *Handler) fieldListResult(ctx context.Context, toolName string, result j
 	var envelope struct {
 		Data map[string]json.RawMessage `json:"data"`
 	}
-	// A pointer, because json.Unmarshal leaves a bool false on null.
 	var complete *bool
 	err := json.Unmarshal(result, &envelope)
 	if err == nil {

@@ -129,7 +129,6 @@ def test_create_alert_unknown_channel_rejected(mcp_client: MCPClient, test_id: s
         },
     )
     if not result.get("isError", False):
-        # Unexpected acceptance must not leak a rule into reused environments.
         leaked = (first_block_json(result).get("data") or {}).get("id")
         if isinstance(leaked, str) and leaked:
             delete_rule(mcp_client, leaked)

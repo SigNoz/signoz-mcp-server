@@ -1,6 +1,5 @@
 package dashboard
 
-// Basics is served at signoz://dashboard/instructions.
 const Basics = `
 Follow these rules and examples; refer to the links below when required
 

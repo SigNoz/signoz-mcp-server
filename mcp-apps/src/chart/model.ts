@@ -1,5 +1,6 @@
-// SigNoz can return series and points in any order. Timestamps use Unix milliseconds,
-// while stepIntervals uses seconds. A saved panel wraps the query response in result.
+// SigNoz can return results, series and points in any order, even a formula before its inputs.
+// Timestamps use Unix milliseconds, while stepIntervals uses seconds.
+// A saved panel wraps the query response in result.
 
 import { convertUnit, formatExact, formatValue, formatWindow } from "./format.ts";
 import type { Decimals, Locale, Unit } from "./format.ts";
@@ -83,7 +84,6 @@ export interface Panel {
 	stack: Stack;
 	/** Data notes survive a failed plot. */
 	remarks: string[];
-	/** Only show these notes when the plot renders. */
 	drawingRemarks: string[];
 	stepSeconds: number | null;
 	groupKeys: string[];
@@ -122,9 +122,8 @@ export interface Section {
 	/** Rows keep server order up to MAX_ROWS. */
 	rows: Cell[][];
 	totalRows: number;
-	/** Thresholds align with rows and cells. */
+	/** Thresholds and saved colors align with rows and cells. */
 	paints: (Paint | null)[][];
-	/** Saved bar and slice colors align with rows and cells. */
 	colors: (string | null)[][];
 	remarks: string[];
 	pie?: PieChart;
@@ -154,9 +153,7 @@ export type View =
 			panels: Panel[];
 			colorOrder: string[];
 			omittedPanels: number;
-			/** Dashboard title for saved panels. */
 			context: string;
-			/** Contents of the Query disclosure. */
 			details: string[];
 			warnings: string[];
 			notes: string[];
@@ -166,7 +163,6 @@ export type View =
 			kind: "scalar";
 			title: string;
 			sections: Section[];
-			/** Extra values from a number panel appear only in the data table. */
 			tables: Section[];
 			context: string;
 			details: string[];
@@ -350,7 +346,6 @@ interface RawSeries {
 	/** Defer color lookup until after ranking and truncation. */
 	color?: () => string | null;
 	points: Map<number, { value: number | null; partial: boolean }>;
-	/** Disambiguates queries sharing a panel. */
 	label?: string;
 	key?: string;
 }
@@ -415,7 +410,6 @@ function readListed(listed: unknown[]): { series: RawSeries[]; unread: number } 
 	return { series, unread };
 }
 
-/** Without column metadata every row is unreadable. */
 function unreadRows(entry: Json): number {
 	const rows = asArray(entry.data);
 	return asArray(entry.columns).some(isObject) ? rows.filter((row) => !Array.isArray(row)).length : rows.length;
@@ -644,7 +638,6 @@ export function plotPanel(panel: Panel, hidden: ReadonlySet<string> = new Set())
 
 	let fill: PlotFill = { kind: "none" };
 	if (line && line.fill !== "none") {
-		// Overlapping areas need transparency to keep other lines visible.
 		fill = { kind: line.fill, opacity: line.opacity, opaque: stacked };
 	} else if (bars) {
 		fill = { kind: "solid", opacity: 1, opaque: true };
@@ -895,7 +888,6 @@ function buildSection(entry: Json, expressions: Map<string, string[]>, saved?: S
 		}
 		return { label, role: "value", unit, decimals: saved?.decimals ?? null };
 	});
-	// Query names distinguish identical expressions.
 	const seen = new Map<string, number>();
 	for (const column of columns) {
 		seen.set(column.label, (seen.get(column.label) ?? 0) + 1);
@@ -997,7 +989,6 @@ function buildScalarView(call: ToolInput, requestedTitle: string, data: Json, wa
 	);
 	const built = entries.map((entry) => ({ entry, section: buildSection(entry, expressions, saved) }));
 	const sections = built.flatMap(({ section }) => (section ? [section] : []));
-	// Results come back in no fixed order (a formula's inputs can follow it).
 	sections.sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
 
 	const savedTitle = saved?.title ?? "";
@@ -1038,7 +1029,6 @@ function buildScalarView(call: ToolInput, requestedTitle: string, data: Json, wa
 }
 
 // Match PieChartPanel/prepareData.ts. Use all rows in server order, even beyond the table cap.
-// Each positive finite value becomes a slice whose name determines its saved color.
 export function pieSlices(entries: Json[], saved: Saved): { slices: PieSlice[]; dropped: number } {
 	const slices: PieSlice[] = [];
 	let dropped = 0;
@@ -1092,7 +1082,6 @@ const PIE_LABEL_CHAR = 5.5;
 export interface DonutArc {
 	/** Folded slices share the key "Other". */
 	key: string;
-	/** The displayed name includes the folded count. */
 	name: string;
 	value: number;
 	/** Fraction of the visible total. */
@@ -1335,7 +1324,6 @@ interface Saved {
 	queries: Map<string, { legend: string; sql: boolean; aggregations: unknown[] }>;
 	/** Only builder queries count toward SigNoz's series naming rules. */
 	builders: Json[];
-	/** Keys use the SigNoz UI's series names. */
 	colors: Map<string, string>;
 	thresholds: Json[];
 	barColor: string;
@@ -1545,8 +1533,7 @@ function unitless(unit: Unit): boolean {
 	return unit === "" || unit === "none";
 }
 
-// SigNoz uses the first matching rule. Convert to the rule's unit if compatible,
-// otherwise compare the raw numbers.
+// SigNoz uses the first matching rule.
 function paintFor(value: number | null, unit: Unit, rules: Rule[]): Paint | null {
 	if (value === null) {
 		return null;
@@ -1627,7 +1614,6 @@ function signozColumnName(column: Json, saved: Saved): string {
 	return query?.sql ? asString(column.name) : legend || queryName;
 }
 
-/** Skip and report thresholds that cannot be converted to the chart's axis unit. */
 function thresholdLines(saved: Saved, axisUnit: Unit, remarks: string[]): Threshold[] {
 	const lines: Threshold[] = [];
 	let unconverted = 0;
@@ -1934,7 +1920,6 @@ export function zoomText(panels: Panel[], zoom: Zoom, where: Locale): { bar: str
 export type DisplayMode = "inline" | "fullscreen" | "pip";
 
 // MCP Apps requires checking the host's available modes before each request.
-// Keep previously refused modes hidden.
 export function screenControl(mode: DisplayMode, available: readonly string[] | undefined, refused: ReadonlySet<DisplayMode>): { target: DisplayMode; label: string } | null {
 	const target: DisplayMode = mode === "fullscreen" ? "inline" : "fullscreen";
 	if (!available?.includes(target) || refused.has(target)) {
@@ -2182,7 +2167,6 @@ export function buildView(input: ToolInput | undefined, result: ToolResult): Vie
 			}
 		}
 	}
-	// Results come back in no fixed order (a formula's inputs can follow it).
 	panels.sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
 
 	if (panels.length === 0) {

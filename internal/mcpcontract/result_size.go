@@ -6,8 +6,7 @@ import (
 	"unicode/utf8"
 )
 
-// SerializedResultBytes returns the length of result as JSON. Text blocks can be tens of megabytes,
-// so they are measured in chunks and only the rest of the result is encoded whole.
+// Measure text in chunks to avoid encoding tens of megabytes at once.
 func SerializedResultBytes(result *CallToolResult) (int64, error) {
 	if result == nil {
 		return 0, nil

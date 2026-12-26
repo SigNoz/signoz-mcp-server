@@ -11,13 +11,11 @@ import { FAULT_LABEL, FAULT_TEXT, LATE_RESULT, guarded, resultWait, stateReadout
 import { MAX_PANELS, TABLE_COLUMNS, bridgeNote, buildView, chartLabel, cursorBucket, donut, donutTotalSize, emptyMessage, listCellText, listRowsNote, emptyNote, modeAfterChange, modeAnswered, nextBucket, notDrawnText, partialNote, pendingTitle, plotPanel, ruleText, screenControl, shareText, timeAxisRange, unreadNote, verdictText, zoomText, zoomTo } from "./model.ts";
 import type { DisplayMode, LineStyle, Paint, Panel, PanelState, PlotFill, Section, ToolInput, ToolResult, Unread, View, Zoom } from "./model.ts";
 
-/** Series beyond the theme's color slots share gray. */
 const SERIES_SLOTS = 8;
 const PANEL_HEIGHT = 240;
 const PANEL_HEIGHT_STACKED = 180;
 const PANEL_HEIGHT_FULL = 480;
 const PANEL_HEIGHT_STACKED_FULL = 320;
-/** Shorter drags count as clicks. */
 const ZOOM_MIN_DRAG = 6;
 const TOOLTIP_ROWS = 10;
 // Keep marks in CSS pixels. SigNoz draws thresholds two canvas pixels wide,
@@ -100,7 +98,6 @@ function savedColor(color: string | null): string | null {
 	return color !== null && color !== "" && CSS.supports("color", color) ? paintable(color) : null;
 }
 
-/** Saved colors do not consume palette slots. */
 function seriesColors(view: Extract<View, { kind: "chart" }>): { colors: Map<string, string>; saved: number } {
 	const own = new Map<string, string>();
 	for (const panel of view.panels) {
@@ -418,7 +415,6 @@ function tint(color: string, surface: string, share: number): string {
 	if (!paint || !to) {
 		return color;
 	}
-	// Composite translucent colors over the surface before tinting.
 	const from = over(paint, to);
 	return `rgb(${[0, 1, 2].map((index) => Math.round(from[index] * share + to[index] * (1 - share))).join(", ")})`;
 }
@@ -429,7 +425,6 @@ interface SharedAxis {
 	charts: Set<uPlot>;
 }
 
-/** Clean up partial plots and their unit notes if setup or the first paint fails. */
 function drawPanel(panel: Panel, host: HTMLElement, initialHeight: number, palette: Map<string, string>, shared: SharedAxis, zooming: ZoomControl): Plot | null {
 	let height = initialHeight;
 	const tooltip = el("div", "tooltip");
@@ -462,10 +457,8 @@ function drawPanel(panel: Panel, host: HTMLElement, initialHeight: number, palet
 	// Start nonnegative data at zero to avoid exaggerating small changes.
 	const fit: uPlot.Range.Config = { min: { pad: 0.1, soft: 0, mode: 1 }, max: { pad: 0.1, soft: 0, mode: 1 } };
 	const lines: uPlot.Axis.Grid & uPlot.Axis.Border = { show: true, stroke: grid, width: GRID_WIDTH };
-	// Cap the shared axis width to leave room for the plot on narrow screens.
 	const axisRoom = 17;
 	const axisCap = (self: uPlot): number => Math.max(64, Math.floor(self.width * 0.4));
-	// Proportional digits make character counts unreliable.
 	const widest = (self: uPlot, labels: string[]): number => {
 		self.ctx.font = `${12 * uPlot.pxRatio}px ${family}`;
 		return Math.ceil(Math.max(0, ...labels.map((label) => self.ctx.measureText(label).width)) / uPlot.pxRatio);
@@ -490,7 +483,6 @@ function drawPanel(panel: Panel, host: HTMLElement, initialHeight: number, palet
 		}
 		return Math.min(axisCap(self), shared.width);
 	};
-	// Move long unit labels below the plot when they exceed the axis width.
 	const droppable = panel.stack !== "percent" && isWrittenOut(panel.unit);
 	const unitNote = el("p", "panel-note", `Values are in ${unitLabel(panel.unit)}.`);
 	unitNote.hidden = true;
@@ -901,7 +893,6 @@ function drawPanel(panel: Panel, host: HTMLElement, initialHeight: number, palet
 	};
 }
 
-/** Only drawn charts can contribute legend controls. */
 function legend(view: Extract<View, { kind: "chart" }>, drawn: Panel[], plots: Plot[], palette: Map<string, string>): HTMLElement | null {
 	const labels = new Map<string, string>();
 	for (const panel of drawn) {
@@ -1000,7 +991,6 @@ function extras(entries: (Extra | null)[]): HTMLElement | null {
 		section.hidden = true;
 		toggle.setAttribute("aria-controls", section.id);
 		const show = (open: boolean): void => {
-			// Defer large tables until the first open.
 			if (open && section.childElementCount === 0) {
 				section.append(...entry.build());
 			}
@@ -1643,7 +1633,6 @@ const waiting = resultWait(() => {
 
 let faulted = false;
 
-/** Report only the first fault per render and keep the content drawn so far. */
 function fault(): void {
 	if (faulted) {
 		return;

@@ -53,13 +53,10 @@ export interface Span {
 	resource: [string, string][];
 	events: SpanEvent[];
 	links: SpanLink[];
-	/** Only the requested span carries details. Compact list items omit them. */
 	detailsLoaded: boolean;
-	/** Index in Trace.spans. Top-level rows can still have a parentId. */
 	parent: number | null;
 	/** Only for level-zero spans that still name a parent. */
 	rootReason: "missing" | "loop" | "unknown" | null;
-	/** The parent exists above the loaded page. */
 	parentNotLoaded: boolean;
 	outside: "before" | "after" | "both" | null;
 	/** Indexes into Trace.spans, in tree order. */
@@ -69,7 +66,6 @@ export interface Span {
 	/** One-based sibling position for aria-posinset. */
 	position: number;
 	siblings: number;
-	/** Count missing descendants only at the cut in the tree. Null means the count is unknown. */
 	unloaded: number | null;
 }
 
@@ -85,14 +81,12 @@ export interface Trace {
 	/** Falls back to the loaded count if SigNoz supplies no total. */
 	totalSpans: number;
 	partial: boolean;
-	/** Initial selection as an index in spans. */
 	focus: number | null;
 	focusCut: FocusCut | null;
 	/** Continuation requires a nextCall as well as hasMore. */
 	listContinues: boolean;
 	ancestorsContinue: boolean;
 	notes: string[];
-	/** Highlights can refer to spans outside the loaded page. */
 	highlights: Highlights | null;
 	/** SigNoz can fail to return highlights without failing the trace request. */
 	highlightsUnread: boolean;
@@ -148,7 +142,6 @@ export type View =
 	| { kind: "error"; title: string; message: string }
 	| { kind: "unsupported"; title: string; message: string };
 
-/** Bound the number of DOM rows without limiting keyboard navigation through the trace. */
 export const MAX_ROWS = 500;
 
 export const MAX_ATTRIBUTES = 200;
@@ -255,7 +248,7 @@ interface MarkedSpans {
 	lists: HighlightList[];
 }
 
-/** A span can appear in multiple views. Keep one row with every reason and preserve each list's count. */
+/** A span can appear in multiple views. */
 function readHighlights(value: unknown): MarkedSpans | null {
 	if (!isObject(value)) {
 		return null;
@@ -332,8 +325,7 @@ function buildTrace(envelope: Json, inputTraceId: string): View {
 	entries.push(...ancestors);
 	const below = finiteNumber(envelope.descendantCount);
 	if (focusData) {
-		// SigNoz can return an empty ancestor page with a positive count. The focused span
-		// still belongs below those unloaded parents.
+		// SigNoz can return an empty ancestor page with a positive count.
 		const parent = ancestors.at(-1);
 		const level = parent ? parent.level + 1 : (finiteNumber(envelope.ancestorCount) ?? 0);
 		entries.push({ span: focusData, level, subtree: below, unmarkedFailure: "", detailsLoaded: true });
@@ -543,7 +535,7 @@ function buildTrace(envelope: Json, inputTraceId: string): View {
 	return { kind: "trace", title, trace };
 }
 
-/** Hosts mount the view even for failed calls. Return a displayable error instead of throwing. */
+/** Hosts mount the view even for failed calls. */
 export function buildView(input: ToolInput | undefined, result: ToolResult): View {
 	const inputTraceId = asString(input?.traceId);
 	const title = pendingTitle(input);
@@ -920,7 +912,7 @@ export function spanDetails(span: Span, trace: Trace, locale?: string): [string,
 	}
 	const unloaded = unloadedWords(span, locale);
 	if (unloaded) {
-		// Rendering the focused span again would repeat the first page. Continue with the details call.
+		// Rendering the focused span again would repeat the first page.
 		const where =
 			span.index === trace.focus
 				? trace.listContinues

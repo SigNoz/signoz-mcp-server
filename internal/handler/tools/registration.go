@@ -41,12 +41,10 @@ func (h *Handler) claimRegistration(s *mcp.Server, kind registrationKind, key st
 	h.registrations[registration] = struct{}{}
 }
 
-// HasRegisteredTool lets telemetry exclude unknown tool names from metric dimensions.
 func (h *Handler) HasRegisteredTool(s *mcp.Server, name string) bool {
 	return h.hasRegistration(s, registrationTool, name)
 }
 
-// HasRegisteredResource lets telemetry exclude unknown URIs from span attributes.
 func (h *Handler) HasRegisteredResource(s *mcp.Server, uri string) bool {
 	return h.hasRegistration(s, registrationResource, uri)
 }

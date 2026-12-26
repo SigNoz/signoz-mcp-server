@@ -109,7 +109,6 @@ func (h *Handler) handleListMetrics(ctx context.Context, req mcp.CallToolRequest
 		return upstreamError(err), nil
 	}
 
-	// This tool has no offset, so a paging hint would repeat the same results.
 	returnedRows, rowsKnown := countDataArrayRows(result, "metrics")
 	note := limitOnlyCompletenessNote(returnedRows, limit, rowsKnown, `searchText, a tighter time range, or source`)
 	return resultWithNotes(result, windowNote(start, end), note), nil

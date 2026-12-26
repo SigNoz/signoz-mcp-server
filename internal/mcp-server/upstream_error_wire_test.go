@@ -19,7 +19,6 @@ func TestProductionHTTPUpstreamErrorGuidanceWire(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The client and handler tests already cover field mapping and guidance for this fixture.
 	const unrecognizedCanary = "wire-proxy-secret-canary"
 	tests := []struct {
 		name         string

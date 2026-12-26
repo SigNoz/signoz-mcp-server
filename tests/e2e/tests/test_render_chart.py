@@ -75,7 +75,7 @@ def test_chart_result_has_every_field_the_view_reads(mcp_client: MCPClient, test
                 assert point.get("partial", False) in (True, False), f"values[].partial is not a boolean: {point}"
         assert labels == set(services), f"series labels do not name the seeded services: {labels}"
 
-    # Each seeded span lasts 250 ms. SigNoz reports p99 in nanoseconds.
+    # Each seeded span lasts 250 ms.
     latency = [point["value"] for series in aggregations[1]["series"] for point in series["values"]]
     assert all(200_000_000 <= value <= 300_000_000 for value in latency), (
         f"p99(duration_nano) is not nanoseconds: {latency}"

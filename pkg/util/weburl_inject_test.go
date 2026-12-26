@@ -86,7 +86,6 @@ func TestInjectWebURL_MalformedReturnsOriginal(t *testing.T) {
 	}
 }
 
-// The v5 raw response uses trace_id as the selected column alias.
 func rawTracesBody() []byte {
 	return []byte(`{"status":"success","data":{"type":"raw","data":{"results":[{"queryName":"A","rows":[` +
 		`{"timestamp":"2026-06-19T10:00:00Z","data":{"trace_id":"abc-123","duration_nano":9007199254740993,"name":"GET /cart"}},` +

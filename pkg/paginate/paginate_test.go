@@ -31,7 +31,6 @@ func TestParseParamsClamped(t *testing.T) {
 
 func TestParseParamsClampedRejectsInvalidValues(t *testing.T) {
 	for _, field := range []string{"limit", "offset"} {
-		// Overflowing digits followed by junk are unparseable, not saturated.
 		for _, raw := range []any{"abc", float64(1.5), "1.5", float64(-1), "-1", "18446744073709551616ms", true} {
 			_, _, _, err := ParseParamsClamped(map[string]any{field: raw})
 			paramErr, ok := errors.AsType[*ParamError](err)

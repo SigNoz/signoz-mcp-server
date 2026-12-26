@@ -59,7 +59,7 @@ export interface ResultPart {
 	id: string;
 	result: ToolResultView;
 	callName: string;
-	/** A conflicting result stays in place. Only matching results can be replaced with a marker. */
+	/** A conflicting result stays in place. */
 	shownWithCall: boolean;
 }
 
@@ -109,7 +109,6 @@ export interface Card {
 	duration: number;
 	error: boolean;
 	statusMessage: string;
-	/** Keep the matching prefix available as expandable context. */
 	repeated: Message[];
 	input: Message[];
 	output: Message[];
@@ -154,7 +153,6 @@ export interface Thread {
 	cards: Card[];
 	turns: Turn[];
 	totals: Totals;
-	/** When available, pagination.nextCall lets the assistant read later spans via signoz_get_trace_details. */
 	more: boolean;
 	/** Includes unreadable spans on this page. */
 	spanCount: number;
@@ -256,7 +254,6 @@ function resultView(value: unknown): ToolResultView {
 	return { content, inline: !content.json && content.text.length <= MAX_INLINE_RESULT_LENGTH };
 }
 
-/** Describe media without loading blobs, files or URIs. */
 function mediaWords(part: Json, locale?: string): string {
 	const type = asString(part.type);
 	const modality = asString(part.modality) || "content";
@@ -729,7 +726,7 @@ export function linkTarget(value: unknown): string | null {
 	}
 }
 
-/** Hosts mount the view even for failed calls. Return a displayable error instead of throwing. */
+/** Hosts mount the view even for failed calls. */
 export function buildView(input: ToolInput | undefined, result: ToolResult, locale?: string): View {
 	const blocks = textBlocks(result);
 	let title = pendingTitle(input);
@@ -993,7 +990,6 @@ function stepOfCall(thread: Thread, call: CallPart, turnFrom: number | null, loc
 		parts: [],
 		messages: [],
 		context: null,
-		// Merged spans have no separate row for their warnings.
 		notes: ran ? cardNotes(ran, locale).filter((note) => note !== NO_MESSAGES_NOTE) : [],
 	};
 }
@@ -1027,8 +1023,8 @@ export function workSteps(thread: Thread, turn: Turn, locale?: string): Step[] {
 		}
 		steps.push({ ...base, kind: card.kind === "agent" ? "agent" : "span", facts: cardFacts(card, locale), messages: [...card.repeated, ...card.input, ...card.output] });
 	}
-	// Sort overlapping calls by start time. Untimed calls inherit the preceding step's
-	// sort key so they stay in order without inventing a displayed offset.
+	// Untimed calls inherit the preceding step's sort key so they stay in order
+	// without inventing a displayed offset.
 	let latest = Number.NEGATIVE_INFINITY;
 	const timed = steps.map((step) => {
 		latest = step.offset ?? latest;
@@ -1140,7 +1136,7 @@ export interface PartialBanner {
 	lines: string[];
 }
 
-/** A partial page gives no total for the conversation. Report only how many spans arrived and how many render. */
+/** A partial page gives no total for the conversation. */
 export function partialBanner(thread: Thread, linkable: boolean, locale?: string): PartialBanner | null {
 	if (!thread.more) {
 		return null;

@@ -125,7 +125,7 @@ func TestStructuredResult_FailsOpenOnTrailingData(t *testing.T) {
 
 // Adding a notice re-encodes block 0, which can round numbers or HTML-escape "<".
 func TestNoticeOnAStructuredResultKeepsExactNumbersAndText(t *testing.T) {
-	const bigInt = "9007199254740993" // 2^53 + 1, which float64 rounds to ...992
+	const bigInt = "9007199254740993"
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"status":"success","data":{"id":"rule-1","alert":"cpu < 90%","version":` + bigInt + `}}`))

@@ -54,7 +54,6 @@ func TestGlossaryExpansion(t *testing.T) {
 	require.Equal(t, []string{"infrastructure"}, glossaryExpansions("infra monitoring"))
 	require.Empty(t, glossaryExpansions("kubernetes node memory"))
 	require.Equal(t, []string{"amazon web services"}, glossaryExpansions("monitor aws infrastructure"))
-	// The analyzer reduces ".net" to "net", which also occurs in "net/http".
 	require.Equal(t, []string{".net"}, glossaryExpansions("dotnet tracing"))
 	require.Empty(t, glossaryExpansions("net/http instrumentation"))
 	require.Equal(t, []string{"mute", "silence"}, glossaryExpansions("planned maintenance window"))

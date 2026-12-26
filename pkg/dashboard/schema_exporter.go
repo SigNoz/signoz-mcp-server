@@ -94,7 +94,6 @@ type TableSchema struct {
 	Engine  any
 }
 
-// GetClickHouseSchema derives the logs, metrics or traces schema from the bundled migrations.
 func GetClickHouseSchema(signal string) string {
 	var buf bytes.Buffer
 

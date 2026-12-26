@@ -36,8 +36,6 @@ func (s *SigNoz) GetTraceSpan(ctx context.Context, traceID, spanID string) (json
 	})
 }
 
-// ListTraceSpans accepts a scope of children, ancestors, or descendants
-// (the default) when spanID is set.
 func (s *SigNoz) ListTraceSpans(ctx context.Context, traceID, spanID, scope, view, query string, selectFields []string, offset, limit int) (json.RawMessage, error) {
 	params := &apiclient.ListTraceSpansParams{
 		View:   optEnum[apitypes.SpantypesSpanListView](view),

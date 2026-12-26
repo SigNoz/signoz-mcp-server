@@ -6,7 +6,7 @@ import (
 
 type CreateViewInput struct {
 	apitypes.SavedviewtypesPostableSavedView
-	// The handler supplies v2, so the generated required field is optional here.
+	// Both view handlers supply v2, so the required schemaVersion can be omitted.
 	SchemaVersion string `json:"schemaVersion,omitempty" jsonschema:"The version of the spec shape. Always v2; filled in when omitted."`
 	SearchContext string `json:"searchContext,omitempty" jsonschema:"Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses."`
 }
@@ -18,7 +18,6 @@ type UpdateViewInput struct {
 	SearchContext string            `json:"searchContext,omitempty" jsonschema:"Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses."`
 }
 
-// UpdatableViewBody makes schemaVersion optional because the handler supplies v2.
 type UpdatableViewBody struct {
 	apitypes.SavedviewtypesUpdatableSavedView
 	SchemaVersion string `json:"schemaVersion,omitempty" jsonschema:"The version of the spec shape. Always v2; filled in when omitted."`

@@ -77,8 +77,7 @@ var OfficialServerAliases = []string{"signoz", "signoz-mcp-server", "SigNozMCP"}
 // only schemas allowed above MaxTopLevelProperties. Adding or changing an
 // entry requires explicit guardrail review.
 var GrandfatheredWideSchemaProperties = map[string][]string{
-	// source takes aggregate to 16 on purpose: a separate audit aggregate tool
-	// would repeat every other parameter.
+	// source lets audit and application logs share the same aggregation parameters.
 	"signoz_aggregate_logs": {
 		"aggregations",
 		"end",
@@ -97,8 +96,7 @@ var GrandfatheredWideSchemaProperties = map[string][]string{
 		"stepInterval",
 		"timeRange",
 	},
-	// queryType takes aggregate to 18 on purpose: a separate AI aggregate tool
-	// would repeat every other parameter.
+	// queryType lets AI traces share aggregation parameters with other traces.
 	"signoz_aggregate_traces": {
 		"aggregations",
 		"end",
@@ -158,9 +156,7 @@ var GrandfatheredWideSchemaProperties = map[string][]string{
 		"timeAggregation",
 		"timeRange",
 	},
-	// orderBy, queryType, and requestType take search to 16 on purpose: a
-	// separate trace-list or AI search tool would repeat the filter, time, and
-	// paging parameters.
+	// orderBy, queryType and requestType let trace-list and AI searches reuse filters and paging.
 	"signoz_search_traces": {
 		"end",
 		"error",
@@ -203,7 +199,6 @@ var GrandfatheredWideSchemaProperties = map[string][]string{
 var ParameterVocabulary = map[string]string{
 	"searchContext": "the user's original request, verbatim (SCH-5)",
 
-	// Paging and order.
 	"limit":   "the most rows, groups, or entries to return",
 	"offset":  "how many results to skip before the page starts",
 	"cursor":  "the continuation value a previous result returned",
@@ -211,19 +206,16 @@ var ParameterVocabulary = map[string]string{
 	"order":   "the sort direction, asc or desc, beside sort",
 	"orderBy": "result order as '<key> <direction>' on query tools",
 
-	// Time window.
 	"start":     "the start of a fixed time window",
 	"end":       "the end of a fixed time window",
 	"timeRange": "a window ending now, as a duration such as 30m",
 
-	// Matching.
 	"filter":      "a filter expression of keys, operators, and values",
 	"searchText":  "plain text or a substring to match, with no operators",
 	"searchScope": "which fields searchText matches",
 	"query":       "the complete query_range request on signoz_execute_builder_query. Grandfathered on signoz_list_notification_channels as a display-name match, which is searchText elsewhere",
 	"name":        "the exact name of the field whose values signoz_get_field_values returns. Grandfathered on signoz_list_views as a partial match, which is searchText elsewhere",
 
-	// The record or page a tool reads.
 	"id":           "the ID of the one record the tool reads",
 	"traceId":      "the ID of the trace to open",
 	"keyId":        "the public ID of the ingestion key that owns a list of limits",
@@ -233,7 +225,6 @@ var ParameterVocabulary = map[string]string{
 	"heading":      "a heading within a docs page",
 	"section_slug": "a top-level docs section to search within. Grandfathered casing: parameter names are camelCase",
 
-	// A value matched against one well-known field.
 	"service":     "a service name to match",
 	"severity":    "a log severity to match",
 	"operation":   "a span name to match",
@@ -254,7 +245,6 @@ var ParameterVocabulary = map[string]string{
 	"direction":   "which of a service's edges to keep: upstream, downstream, or both",
 	"tags":        "a JSON-encoded tag filter on signoz_get_service_top_operations",
 
-	// What to query and the shape of the result.
 	"signal":        "the telemetry signal: metrics, traces, or logs",
 	"source":        "the data source within a signal or Explorer, such as audit or meter",
 	"queryType":     "builder_query, or builder_ai_query for AI traces",
@@ -269,7 +259,6 @@ var ParameterVocabulary = map[string]string{
 	"fieldContext":  "the one field context to list: resource, attribute, and so on",
 	"fieldDataType": "the one field data type to list",
 
-	// Metric queries.
 	"formula":          "an expression over named metric queries",
 	"formulaQueries":   "the extra named metric queries a formula references",
 	"metricType":       "the metric type, such as gauge or sum",
@@ -279,16 +268,13 @@ var ParameterVocabulary = map[string]string{
 	"spaceAggregation": "how series are aggregated together",
 	"reduceTo":         "how a series is reduced to one value for a scalar result",
 
-	// AI attribute mapping test.
 	"groups": "the mapping groups to test in place of the saved ones",
 	"spans":  "the sample spans a mapping test runs against",
 
-	// Trace details.
 	"spanId":          "the span within a trace to open or use as the starting point for a list",
 	"scope":           "which spans in the trace tree to list relative to the selected span, or all spans",
 	"includeOverview": "whether to include the trace overview alongside a single span",
 
-	// Charts and saved panels.
 	"queryTool":      "the query tool whose call signoz_render_chart runs and draws",
 	"queryArguments": "the arguments of that query tool's call",
 	"title":          "the title shown above a chart",

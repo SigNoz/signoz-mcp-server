@@ -16,7 +16,7 @@ from fixtures.telemetry import seed_traces, wait_for
 # seed_traces makes each root span 250 ms long and each child span 100 ms.
 ROOT_SPAN_NS = 250_000_000
 CHILD_SPAN_NS = 100_000_000
-WINDOW_SECONDS = 3600  # list_services asks for timeRange 1h
+WINDOW_SECONDS = 3600
 
 
 def list_services(mcp_client: MCPClient, limit: int, offset: int = 0) -> dict:
@@ -81,7 +81,6 @@ def test_top_operations_keep_the_slowest_within_limit(mcp_client: MCPClient, tes
     service = f"mcp-e2e-{test_id}"
     seed_traces(service, count=2, child_kind="internal")
 
-    # Top operations come from a table SigNoz fills after the spans are queryable.
     def both_operations() -> list[dict]:
         operations = first_block_json(top_operations(mcp_client, service))
         return operations if len(operations) == 2 else []

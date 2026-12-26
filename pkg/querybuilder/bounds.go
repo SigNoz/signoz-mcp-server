@@ -9,7 +9,6 @@ import (
 	"github.com/SigNoz/signoz-mcp-server/internal/apiclient/apitypes"
 )
 
-// AppliedBounds lets callers report which defaults changed the request.
 type AppliedBounds struct {
 	QueryIndex     int
 	QueryName      string
@@ -46,9 +45,8 @@ type queryView struct {
 	expression  string
 }
 
-// ApplyBounds normalizes string limits and offsets and fills missing bounds in place.
-// Formula inputs keep only explicit bounds because SigNoz applies limits before
-// evaluating formulas. Other fields pass through for SigNoz to validate.
+// ApplyBounds mutates the request in place. Leave formula inputs unbounded by
+// default because SigNoz applies limits before evaluating formulas.
 func ApplyBounds(request map[string]any) []AppliedBounds {
 	composite, _ := request["compositeQuery"].(map[string]any)
 	queries, _ := composite["queries"].([]any)
@@ -250,8 +248,7 @@ type LimitedFormulaInput struct {
 	Limit     int
 }
 
-// LimitedFormulaInputs reports limits SigNoz applies before evaluating formulas.
-// Call it after ApplyBounds normalizes string limits.
+// Call LimitedFormulaInputs after ApplyBounds normalizes string limits.
 func LimitedFormulaInputs(request map[string]any) []LimitedFormulaInput {
 	views := requestViews(request)
 	inputs := formulaInputNames(views)

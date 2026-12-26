@@ -46,7 +46,6 @@ SEARCH_CONTEXT = {
 SCHEMA_PREFIX = "#/components/schemas/"
 DEFS_PREFIX = "#/$defs/"
 
-# OAS-only keywords that are not valid JSON Schema 2020-12 vocabulary.
 OAS_ONLY_KEYWORDS = ("xml", "externalDocs", "nullable", "example")
 
 
@@ -193,8 +192,7 @@ def dashboard_schemas(spec: Spec) -> dict[str, dict]:
     create.setdefault("properties", {})["searchContext"] = SEARCH_CONTEXT
     create["$defs"] = spec.build_defs("DashboardtypesPostableDashboardV2")
 
-    # Canonical `id` is advertised and not schema-required: the handler
-    # validates presence. No `uuid` alias is generated.
+    # Canonical `id` is advertised and not schema-required: the handler validates presence.
     uroot = spec.root_schema("DashboardtypesUpdatableDashboardV2")
     update = {"$schema": draft, "type": "object", "properties": {}, "required": []}
     update["properties"]["id"] = {"type": "string", "description": "Dashboard id (UUID) to update."}

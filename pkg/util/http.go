@@ -28,7 +28,6 @@ func HTTPClientAddress(r *http.Request) string {
 	return NormalizeCallerCorrelationValue(r.RemoteAddr)
 }
 
-// HTTPServerAddress returns the host handling the request without a port.
 func HTTPServerAddress(r *http.Request) string {
 	if r == nil {
 		return ""

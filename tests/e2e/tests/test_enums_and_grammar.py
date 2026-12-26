@@ -10,7 +10,6 @@ from fixtures.mcpclient import MCPClient, assert_tool_ok
 from fixtures.results import first_block_json, first_text_block, result_code, scalar_rows
 from fixtures.telemetry import seed_traces, wait_for
 
-# Only SigNoz validates the grammar of these tool description examples.
 AGGREGATIONS = [
     "count()",
     "count_distinct(name)",
@@ -63,7 +62,6 @@ def test_service_top_operations_lists_the_seeded_operation(
     service = f"mcp-e2e-{test_id}"
     seed_traces(service, count=2)
 
-    # Top operations come from a table SigNoz fills after the spans are queryable.
     def visible() -> bool:
         result = mcp_client.call_tool(
             "signoz_get_service_top_operations", {"searchContext": "top operations", "service": service}
@@ -143,6 +141,5 @@ def test_order_keys_the_guides_teach(mcp_client: MCPClient, test_id: str, teleme
     wrong = ordered("A desc")
     assert wrong.get("isError", False), first_text_block(wrong)[:300]
     assert result_code(wrong) == "VALIDATION_FAILED"
-    # SigNoz may suggest additional keys.
     _, _, keys = first_text_block(wrong).partition("Valid keys are: ")
     assert "p99(duration_nano)" in keys and "name" in keys, first_text_block(wrong)[:500]

@@ -173,7 +173,6 @@ def test_scalar_requires_an_explicit_reduce_to(mcp_client: MCPClient, test_id: s
 
 
 # For nine fast minutes and one slow minute, SigNoz reports a mean per-minute p95 of 24.687 ms.
-# The p95 across all 1,000 observations is 68.75 ms.
 HISTOGRAM_BOUNDS = [10.0, 50.0, 100.0, 500.0]
 HISTOGRAM_MINUTES = [[94, 6, 0, 0, 0]] * 9 + [[0, 20, 80, 0, 0]]
 WINDOW_P95 = 68.75
@@ -275,7 +274,7 @@ def test_window_percentile_is_not_the_mean_of_step_percentiles(
             per_group[(row[names.index("service.name")], row[names.index("le")])] = row[-1]
     assert per_group[(service, "50")] == 920 and per_group[(service, "+Inf")] == 1000, f"grouped counts: {per_group}"
 
-    # SigNoz aligns steps to the Unix epoch. Straddle a 300 s boundary with samples on both sides.
+    # SigNoz aligns steps to the Unix epoch.
     # The cumulative histogram skips the first partial step because it lacks a prior sample.
     # The delta histogram includes that step, which starts before the window.
     first_s = first_minute_ns // 1_000_000_000
@@ -335,7 +334,6 @@ def test_counter_reducers_say_what_they_measured(mcp_client: MCPClient, test_id:
     summed = scalar(None, "sum")
     step = _reported_step(summed)
     assert f"{step}s" in note_blocks(summed), f"the note must name the {step}s step SigNoz reported"
-    # Summed rates equal the total increase divided by the step length in seconds.
     # Allow one step's rate in case the calls cross a minute boundary.
     summed_rates = _scalar_values(first_text_block(summed))[0]
     assert summed_rates == pytest.approx(total / step, abs=0.5), f"summed per-step rates {summed_rates}, count {total}"

@@ -34,17 +34,14 @@ const (
 	DefaultQueryTimeout   = 600 * time.Second
 	DashboardWriteTimeout = 30 * time.Second
 
-	// analyticsIdentityCacheTTL keeps /me out of the hot analytics path;
-	// identity rarely changes, so 10 min is long enough to absorb bursts.
+	// Identity rarely changes, so bursts of events can share one /me lookup.
 	analyticsIdentityCacheTTL = 10 * time.Minute
 	errorEnvelopeWarning      = "SigNoz error envelope drift or unsafe guidance detected"
 )
 
 var (
 	ErrUnauthorized = errors.New("signoz credentials rejected")
-	// ErrInstanceNotFound means the URL resolves but no SigNoz API answers.
-	// A live API returns JSON even on a validation 404. An expired workspace's
-	// ingress serves HTML.
+	// An expired workspace serves an HTML 404. A JSON 404 can be transient.
 	ErrInstanceNotFound = errors.New("no signoz instance found at URL")
 	defaultUserAgent    = version.UserAgent()
 )
@@ -89,8 +86,6 @@ func (e *HTTPStatusError) Error() string {
 	}
 }
 
-// AnalyticsIdentity uses the service account's ID and name for API keys
-// and the SigNoz user's ID and displayName for auth tokens.
 type AnalyticsIdentity struct {
 	OrgID     string
 	UserID    string
@@ -186,8 +181,6 @@ func (s *SigNoz) setRequestHeaders(ctx context.Context, req *http.Request, warnR
 	}
 }
 
-// ValidateCredentials checks the service-account API key and instance URL
-// before the OAuth flow redirects back to the MCP client.
 func (s *SigNoz) ValidateCredentials(ctx context.Context) error {
 	ctx = s.ensureTenantContext(ctx)
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -205,8 +198,6 @@ func (s *SigNoz) ValidateCredentials(ctx context.Context) error {
 	return s.evaluateValidationResponse(ctx, status, body)
 }
 
-// GetAnalyticsIdentity caches successful /me lookups across concurrent calls per client.
-// Auth tokens require /api/v2/users/me because v1 omits orgId.
 func (s *SigNoz) GetAnalyticsIdentity(ctx context.Context) (*AnalyticsIdentity, error) {
 	ctx = s.ensureTenantContext(ctx)
 	s.identityMu.Lock()
@@ -244,6 +235,7 @@ func (s *SigNoz) fetchAnalyticsIdentity(ctx context.Context) (*AnalyticsIdentity
 	newRequest := apiclient.NewGetMyServiceAccountRequest
 	principal := "service_account"
 	if strings.EqualFold(s.authHeaderName, "Authorization") {
+		// Auth tokens require /api/v2/users/me because v1 omits orgId.
 		newRequest = apiclient.NewGetMyUserRequest
 		principal = "user"
 	}
@@ -260,8 +252,7 @@ func (s *SigNoz) fetchAnalyticsIdentity(ctx context.Context) (*AnalyticsIdentity
 		if status == http.StatusNotFound && isHTMLBody(body) {
 			return nil, fmt.Errorf("%w: status %d", ErrInstanceNotFound, status)
 		}
-		// A typed status error, not the credential-check sentinel, so a tool
-		// can code 401 and 403 from the status.
+		// Tools need the status to distinguish 401 from 403.
 		return nil, newHTTPStatusError(status, body)
 	}
 
@@ -389,7 +380,6 @@ func (s *SigNoz) doRequest(ctx context.Context, method, reqURL string, body []by
 	return s.doRequestWithReplayPolicy(ctx, method, reqURL, body, timeout, isReplaySafeMethod(method))
 }
 
-// Only read-only queries may opt into POST retries.
 func (s *SigNoz) doReplaySafePost(ctx context.Context, reqURL string, body []byte, timeout time.Duration) (json.RawMessage, error) {
 	return s.doRequestWithReplayPolicy(ctx, http.MethodPost, reqURL, body, timeout, true)
 }
@@ -460,8 +450,7 @@ func (s *SigNoz) ListMetrics(ctx context.Context, start, end int64, limit int, s
 	})
 }
 
-// GetMetricMetadata returns one metric's type, temporality, and monotonicity
-// by exact name. SigNoz answers 404 when it has no metadata for the name.
+// SigNoz returns 404 for a metric with no metadata.
 func (s *SigNoz) GetMetricMetadata(ctx context.Context, metricName string) (json.RawMessage, error) {
 	params := &apiclient.GetMetricMetadataParams{MetricName: metricName}
 	s.logger.DebugContext(s.ensureTenantContext(ctx), "Fetching metric metadata", slog.String("metricName", metricName))
@@ -470,7 +459,6 @@ func (s *SigNoz) GetMetricMetadata(ctx context.Context, metricName string) (json
 	})
 }
 
-// ListAlerts adds Alertmanager filters missing from the SigNoz spec.
 func (s *SigNoz) ListAlerts(ctx context.Context, params types.ListAlertsParams) (json.RawMessage, error) {
 	query := params.QueryParams().Encode()
 	s.logger.DebugContext(s.ensureTenantContext(ctx), "Fetching alerts from SigNoz", slog.String("query", query))
@@ -479,8 +467,7 @@ func (s *SigNoz) ListAlerts(ctx context.Context, params types.ListAlertsParams) 
 	})
 }
 
-// ListAlertRules returns one page. SigNoz clamps the limit, so the handler
-// may need several pages to fill the requested window.
+// SigNoz clamps the limit, so the handler may need several pages to fill the window.
 func (s *SigNoz) ListAlertRules(ctx context.Context, params *apiclient.ListRulesV3Params) (json.RawMessage, error) {
 	s.logger.DebugContext(s.ensureTenantContext(ctx), "Fetching alert rules from SigNoz")
 	return s.callAPI(ctx, DefaultQueryTimeout, func(ctx context.Context, api *apiclient.Client) (*http.Response, error) {
@@ -495,7 +482,6 @@ func (s *SigNoz) GetAlertByRuleID(ctx context.Context, ruleID string) (json.RawM
 	})
 }
 
-// ListDashboards expects the v2 API's query syntax for filter.
 func (s *SigNoz) ListDashboards(ctx context.Context, limit, offset int, filter, sort, order string) (json.RawMessage, error) {
 	params := &apiclient.ListDashboardsV2Params{
 		Query:  optString(filter),
@@ -534,7 +520,6 @@ func (s *SigNoz) ListServices(ctx context.Context, start, end string) (json.RawM
 	return s.doReplaySafePost(ctx, s.baseURL+"/api/v2/services", bodyBytes, DefaultQueryTimeout)
 }
 
-// TopOperationsLimit caps how many p99-ranked operations the tool requests.
 const TopOperationsLimit = 5000
 
 func (s *SigNoz) GetServiceTopOperations(ctx context.Context, start, end, service string, tags json.RawMessage, limit int) (json.RawMessage, error) {
@@ -545,8 +530,7 @@ func (s *SigNoz) GetServiceTopOperations(ctx context.Context, start, end, servic
 	return s.doReplaySafePost(ctx, s.baseURL+"/api/v2/service/top_operations", bodyBytes, DefaultQueryTimeout)
 }
 
-// GetServiceMap follows the UI's read-only POST to an endpoint missing from
-// the SigNoz spec. It uses nanosecond epoch strings and an empty array for absent tags.
+// The UI's undocumented service map endpoint expects Unix nanoseconds as strings.
 func (s *SigNoz) GetServiceMap(ctx context.Context, start, end string, tags json.RawMessage) (json.RawMessage, error) {
 	if len(tags) == 0 {
 		tags = json.RawMessage("[]")

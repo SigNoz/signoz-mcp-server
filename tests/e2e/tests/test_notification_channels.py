@@ -91,7 +91,6 @@ def test_every_provider_config_round_trips_and_update_preserves_it(
         returned_spec = returned_config["spec"]
         credentials = {field: returned_spec[field] for field in CREDENTIAL_FIELDS.get(kind, ())}
 
-        # SigNoz accepts the full fetched config, including credentials, on update.
         replacement = {"kind": returned_config["kind"], "spec": dict(returned_spec)}
         update_field, updated_value = UPDATE_FIELDS[kind]
         replacement["spec"][update_field] = updated_value

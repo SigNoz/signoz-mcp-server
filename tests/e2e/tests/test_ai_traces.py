@@ -42,9 +42,9 @@ PER_TRACE_COLUMNS = {
 
 class Seeded(NamedTuple):
     service: str
-    looping: str  # two LLM calls and twelve tool calls: the expensive, slowest trace
-    cheap: str  # one LLM call and two tool calls
-    plain: str  # one span, no gen_ai attributes
+    looping: str
+    cheap: str
+    plain: str
 
 
 @pytest.fixture(scope="module")

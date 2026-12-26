@@ -21,11 +21,8 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** A terminal client returns to a loopback address. */
 export const Default: Story = {};
 
-/** Without an OAuth client at SigNoz, only a service account key can authorize. */
 export const APIKeyOnly: Story = { args: { signIn: false } };
 
-/** The workspace address stays editable while the key is cleared. */
 export const WrongWorkspaceURL: Story = { args: { wrongURL: true } };

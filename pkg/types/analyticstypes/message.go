@@ -26,7 +26,6 @@ func NewProperties() Properties {
 	return segment.NewProperties()
 }
 
-// NewPropertiesFromMap replaces dots in keys with underscores for Segment.
 func NewPropertiesFromMap(m map[string]any) Properties {
 	properties := NewProperties()
 	for k, v := range m {
@@ -35,7 +34,6 @@ func NewPropertiesFromMap(m map[string]any) Properties {
 	return properties
 }
 
-// NewTraitsFromMap replaces dots in keys with underscores for Segment.
 func NewTraitsFromMap(m map[string]any) Traits {
 	traits := NewTraits()
 	for k, v := range m {

@@ -23,7 +23,6 @@ func countQueryRangeRows(payload []byte) (int, bool) {
 	return results.rows, results.known
 }
 
-// A missing or malformed collection must never imply hasMore=false.
 func countDataArrayRows(payload []byte, key string) (int, bool) {
 	var resp struct {
 		Data map[string]arrayLength `json:"data"`
@@ -34,9 +33,6 @@ func countDataArrayRows(payload []byte, key string) (int, bool) {
 	array := resp.Data[key]
 	return array.elements, array.known
 }
-
-// Responses reach 64 MiB. Counting in place avoids copying rows into
-// a json.RawMessage at every level.
 
 // In QB v5, null data.data.results means zero rows. A missing or malformed
 // rows field in any result invalidates the whole count.
@@ -80,6 +76,7 @@ func (a *arrayLength) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// Responses reach 64 MiB. Counting in place avoids copying rows into json.RawMessage.
 type skippedJSON struct{}
 
 func (*skippedJSON) UnmarshalJSON([]byte) error { return nil }

@@ -115,7 +115,7 @@ func TestServiceMapPagesEdgesWithNextOffset(t *testing.T) {
 	assert.False(t, second.Pagination.HasMore)
 }
 
-// "Orders" differs from "orders" only in case. "inventory" is a leaf with no callees.
+// "inventory" has callers but no callees.
 func TestServiceMapNotesWhenNoEdgeTouchesTheService(t *testing.T) {
 	h, _ := serviceMapUpstream(t, serviceMapGraph)
 

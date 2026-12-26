@@ -7,7 +7,6 @@ import (
 )
 
 // ResourceWebURL accepts a normalized browser base, including a path prefix.
-// Omit the link if the resource has no supported route or its ID is empty.
 func ResourceWebURL(base, resourceType, id string) (string, bool) {
 	base = strings.TrimRight(strings.TrimSpace(base), "/")
 	if base == "" || strings.TrimSpace(id) == "" {

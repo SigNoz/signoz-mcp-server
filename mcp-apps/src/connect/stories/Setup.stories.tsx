@@ -7,7 +7,6 @@ import { chooseClient, type SetupArgs } from "./setup.play";
 
 const regions = remotes.map(({ url }) => new URL(url).hostname.split(".")[1].toUpperCase());
 
-/** The /mcp region controls the endpoint, commands and install links. */
 const meta = {
 	title: "Pages/Setup/MCP Server",
 	tags: ["play"],
@@ -29,5 +28,4 @@ type Story = StoryObj<SetupArgs>;
 
 export const Default: Story = {};
 
-/** Switching clients updates the command without leaving the selected region. */
 export const ClaudeCode: Story = { args: { client: "claude" } };

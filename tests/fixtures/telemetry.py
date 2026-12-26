@@ -13,7 +13,6 @@ from fixtures.logger import setup_logger
 
 logger = setup_logger(__name__)
 
-# Foundry publishes the collector's OTLP/HTTP port on the host.
 OTLP_ENDPOINT = "http://localhost:4318"
 
 POLL_TIMEOUT = 180.0

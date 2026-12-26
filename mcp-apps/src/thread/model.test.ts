@@ -11,7 +11,6 @@ function thread(view: View): Thread {
 	return (view as Extract<View, { kind: "thread" }>).thread;
 }
 
-// Fix the locale so the host machine cannot change expected number formatting.
 function draw(spans: Record<string, unknown>[], extra: Record<string, unknown> = {}): Thread {
 	return thread(buildView({ traceId: TRACE }, result({ spans, ...extra }), "en-US"));
 }
@@ -238,7 +237,6 @@ test("without the trace's start, steps show no offsets and the work no duration;
 });
 
 test("a call without an id takes no result outside a tool span", () => {
-	// The incoming result predates the outgoing call, even though both lack IDs.
 	const view = draw([
 		span({
 			id: "a",
@@ -300,7 +298,6 @@ test("a tool run again with the same arguments, or again under the same call id,
 	const tool = { "gen_ai.tool.name": "lookup_order" };
 	const run = (view: Thread): unknown[] => workSteps(view, view.turns[0], "en-US").filter((step) => step.kind === "tool").map((step) => [step.facts, step.failed, step.call?.result?.content.text, step.messages.length]);
 
-	// Two model requests reuse the same ID and arguments.
 	const polled = draw([
 		span({ id: "a", name: "chat", at: 0, took: 10, attributes: llm(1, 1), input: [ask], output: [output("tool_call", poll())] }),
 		span({ id: "t1", name: "execute_tool lookup_order", at: 20, took: 30, attributes: tool, input: [message("assistant", poll())], output: [message("tool", answer("0", "pending"))] }),
@@ -313,7 +310,7 @@ test("a tool run again with the same arguments, or again under the same call id,
 	]);
 	assert.deepEqual(workSummary(polled, polled.turns[0], workSteps(polled, polled.turns[0], "en-US")).tools.map((each) => each.state), ["done", "failed"]);
 
-	// One model request triggers three attempts. Only the last result is replayed.
+	// Only the last result is replayed.
 	const sent = [ask, message("assistant", poll()), message("tool", answer("0", "shipped"))];
 	const retried = draw([
 		span({ id: "a", name: "chat", at: 0, took: 10, attributes: llm(1, 1), input: [ask], output: [output("tool_call", poll())] }),
@@ -467,7 +464,6 @@ test("a span with no messages, warnings from SigNoz, and messages left out to fi
 	);
 
 	assert.deepEqual(cardNotes(byId(view, "agent"), "en-US"), ["This span has no input or output messages recorded."]);
-	// Omitted messages still count as recorded.
 	const emptied = draw([span({ id: "c", name: "chat", at: 0, took: 5, attributes: llm(1, 1) })], { omittedMessages: { spanId: "c", formattedInput: 3 } });
 	assert.deepEqual(cardNotes(byId(emptied, "c"), "en-US"), ["To fit, this span leaves out its 3 earliest input messages. To see them, ask the assistant to read span c in full."]);
 	assert.deepEqual(cardNotes(byId(view, "b"), "en-US"), [

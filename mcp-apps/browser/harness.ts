@@ -66,7 +66,6 @@ export interface Show {
 	theme: Theme;
 	/** Runs in the view before its own scripts. */
 	breakFrame?: string;
-	/** The fake clock covers every frame. */
 	clock?: boolean;
 	host?: HostOptions;
 }
@@ -78,7 +77,6 @@ export interface Shown {
 	result(result: Record<string, unknown>): Promise<void>;
 	cancel(reason?: string): Promise<void>;
 	change(context: Record<string, unknown>): Promise<void>;
-	/** Includes browser errors, network traffic and unexpected host requests. */
 	problems(): Promise<string[]>;
 	opened(): Promise<string[]>;
 	/** Indexes opened() and waits for the view to handle the answer. */
@@ -105,7 +103,6 @@ async function within<T>(work: Promise<T>, what: string): Promise<T> {
 /** Returns after the handshake, before tool input or results. */
 export async function show(spec: Show): Promise<Shown> {
 	const [html, host] = await Promise.all([Promise.resolve(readFileSync(resolve(PAGES, `${spec.view}.html`), "utf8")), hostHtml()]);
-	// Fix the viewport and pixel density and reduce motion for repeatable pixel checks.
 	const context = await (await browser()).newContext({ viewport: { width: spec.width + 40, height: 900 }, deviceScaleFactor: 1, colorScheme: spec.theme, reducedMotion: "reduce" });
 	try {
 		context.setDefaultTimeout(WAIT_MS);
@@ -137,7 +134,6 @@ export async function show(spec: Show): Promise<Shown> {
 				problems.push(`console.error: ${message.text()}`);
 			}
 		});
-		// Catch sockets that bypass routing.
 		page.on("websocket", (socket) => problems.push(`websocket opened: ${socket.url()}`));
 		await page.goto(HOST);
 		// A broken page can leave the host waiting indefinitely for the handshake.
@@ -205,7 +201,6 @@ export async function settle(shown: Shown, label: string, caused: { errors?: Reg
 }
 
 // After an iframe resize Chrome can still send clicks and drags to the host.
-// Wait for the view to register the hover before pressing.
 export async function pointAt(shown: Shown, selector: string, x: number, y: number): Promise<void> {
 	const end = Date.now() + WAIT_MS;
 	do {
@@ -323,7 +318,6 @@ interface Announcing {
 	before: Element | null | undefined;
 }
 
-// Count changes inside live regions and new regions that already contain text.
 // Replacing the first child of #app signals that the redraw finished.
 export async function announcedDuring(frame: PageFrame, change: () => Promise<void>): Promise<string[]> {
 	await frame.evaluate((live) => {

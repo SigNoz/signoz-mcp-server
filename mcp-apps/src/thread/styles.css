@@ -112,7 +112,6 @@ html:not(.scrolls) {
 	user-select: all;
 }
 
-/* Matching dashed rules mark both edges of a partial transcript. */
 .partial {
 	display: grid;
 	grid-template-columns: fit-content(40%) minmax(0, 1fr);

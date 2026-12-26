@@ -120,10 +120,8 @@ test("the page shows no scrollbar while the host sizes the frame to it, and its 
 		await shown.frame.waitForSelector(".turn");
 		const bar = (): Promise<string> => shown.frame.evaluate(() => getComputedStyle(document.documentElement).scrollbarWidth);
 		const becomes = (width: string): Promise<unknown> => shown.frame.waitForFunction((want) => getComputedStyle(document.documentElement).scrollbarWidth === want, width);
-		// The conversation fits within the host's limit. A scrollbar would flash while the iframe grows.
 		assert.equal(await bar(), "none", label);
 
-		// Only the expanded system message should exceed the limit.
 		const height = await shown.frame.$eval("#app", (app) => Math.ceil(app.getBoundingClientRect().height));
 		await shown.change({ containerDimensions: { width: frame.width, maxHeight: height + 20 } });
 		assert.equal(await bar(), "none", label);
@@ -342,7 +340,6 @@ test("only the latest press on the result shown has an outcome: an older answer 
 		const shown = await draw(threadIn(frame, { host: { openLink: "hold" } }), { input, result: linked });
 		await shown.frame.waitForSelector(".open-button");
 
-		// A refusal after a redraw must reach the new live region.
 		await shown.frame.focus(".open-button");
 		await shown.page.keyboard.press("Enter");
 		await shown.page.waitForFunction(() => window.host.opened().length === 1);
@@ -357,7 +354,6 @@ test("only the latest press on the result shown has an outcome: an older answer 
 		assert.deepEqual(await texts(shown.frame, `${live} .link-address`), [WEB_URL], label);
 		assert.equal(await shown.frame.$$eval(".link-kept", (nodes) => nodes.length), 0, `${label}: a first refusal is shown outside the live region`);
 
-		// An older refusal must stay hidden in either response order.
 		await shown.frame.click(".open-button");
 		await shown.frame.click(".open-button");
 		await shown.page.waitForFunction(() => window.host.opened().length === 3);

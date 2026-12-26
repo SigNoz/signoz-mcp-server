@@ -36,7 +36,6 @@ def test_trace_deep_links_shortcut_filters_and_group_by(mcp_client: MCPClient, t
             return []
         return query_range_rows(first_text_block(result))
 
-    # Only one of the three seeded spans has an error. Both outcomes must be visible to test filtering.
     def error_and_ok_rows() -> list[dict]:
         found = search({})
         return found if {r.get("has_error") for r in found} >= {True, False} else []
@@ -70,7 +69,7 @@ def test_trace_deep_links_shortcut_filters_and_group_by(mcp_client: MCPClient, t
         assert all(r.get("has_error") is error for r in filtered_rows), (
             f"error={error} returned rows with another has_error: {[r.get('has_error') for r in filtered_rows]}"
         )
-    # Seeded spans last 250 ms. Unitless bounds use nanoseconds, including numeric strings.
+    # Unitless bounds use nanoseconds, including numeric strings.
     for bounds, want_rows in (
         ({"maxDuration": "1000000"}, False),
         ({"maxDuration": "1ms"}, False),
@@ -253,7 +252,6 @@ def test_trace_details_finds_a_trace_by_id_alone(mcp_client: MCPClient, test_id:
     failures = first_block_json(assert_tool_ok(call({"view": "error_origins"})))
     assert failures["errorOrigins"]["items"][0]["span"]["span_id"] == spans[0]["span_id"], failures
 
-    # The fixture puts the same service name in a span attribute and a resource attribute.
     detail = first_block_json(assert_tool_ok(call({"spanId": spans[0]["span_id"], "includeOverview": True})))
     assert detail["traceOverview"]["summary"]["rootServiceName"] == service, detail
     span = detail["span"]
@@ -347,7 +345,6 @@ def test_entry_spans_count_each_request_once(mcp_client: MCPClient, test_id: str
     all_spans_notes = note_blocks(assert_tool_ok(mcp_client.call_tool("signoz_aggregate_traces", args)))
     assert ENTRY_SPANS in all_spans_notes, all_spans_notes
 
-    # SigNoz allows span scope selectors only in filters. MCP suggests separate filtered queries.
     for tool_name, tool_args, want_upstream in (
         (
             "signoz_aggregate_traces",
@@ -492,5 +489,4 @@ def test_group_by_resolves_custom_and_intrinsic_trace_fields(
         return rows if sum(row[-1] for row in rows) == 3 else []
 
     rows = wait_for(grouped, f"grouped spans for {service}")
-    # The seeding sets e2e.marker to the service name and marks one span as an error.
     assert {(row[0], str(row[1]).lower()) for row in rows} == {(service, "true"), (service, "false")}, rows

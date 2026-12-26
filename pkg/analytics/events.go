@@ -1,8 +1,7 @@
 package analytics
 
-// Events follow "MCP <Subsection>: <Action>". The "MCP" prefix keeps these
-// distinct from main-app SigNoz events in shared destinations. IDs go in
-// attributes, never in the event name — cardinality stays bounded.
+// The MCP prefix distinguishes these events from SigNoz events in shared destinations.
+// Keep IDs in attributes to bound event name cardinality.
 const (
 	EventClientInitialized           = "MCP Client: Initialized"
 	EventToolCalled                  = "MCP Tool: Called"
@@ -13,8 +12,6 @@ const (
 	EventFeedbackSubmitted           = "MCP Feedback: Submitted"
 )
 
-// camelCase for analytics destinations. OTel span attrs use the dotted
-// semantic-convention form and live in pkg/otel.
 const (
 	AttrOrgID                = "orgId"
 	AttrPrincipal            = "principal"

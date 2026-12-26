@@ -58,7 +58,6 @@ func (a InstanceURLAllowlist) AllowsHost(host string) bool {
 	return false
 }
 
-// AllowsURL checks only the host of a normalized origin.
 func (a InstanceURLAllowlist) AllowsURL(rawURL string) bool {
 	parsed, err := url.Parse(rawURL)
 	if err != nil {

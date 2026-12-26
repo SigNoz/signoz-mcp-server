@@ -325,7 +325,6 @@ def test_dashboard_web_urls_follow_global_config_and_keep_request_backend_routin
             assert created["spec"]["display"]["name"] == title
             assert_persisted(created)
 
-            # Both origins share the external URL setting. Without it, links use each caller's origin.
             for label, client, origin in routes:
                 web_url = f"{origin}/dashboard/{dashboard_id}"
                 fetched = _data(first_json(assert_tool_ok(client.call_tool("signoz_get_dashboard", args))))

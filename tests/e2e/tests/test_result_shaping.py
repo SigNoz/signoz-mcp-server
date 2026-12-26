@@ -71,7 +71,6 @@ def test_aggregate_logs_several_aggregations_and_having(mcp_client: MCPClient, t
     columns, rows = aggregate_columns_and_row_count(first_text_block(result))
     assert "__result_0" in columns and "__result_1" in columns, f"both aggregations must be returned: {columns}"
     assert rows == 1, f"having must keep only the service with more than one log: {first_text_block(result)[:600]}"
-    # The tool has no separate alias field.
     aliased = _aggregate_logs(mcp_client, aggregations="count() as total", filter=scope)
     assert aliased.get("isError", False), first_text_block(aliased)[:300]
     assert "aliasing is not allowed in expression" in first_text_block(aliased)
@@ -133,7 +132,6 @@ def test_aggregate_logs_time_shift_reads_an_earlier_window(
 ) -> None:
     """timeShift reads the window its argument in seconds earlier, on scalar and time_series requests alike."""
     service = f"mcp-e2e-{test_id}"
-    # At 90 minutes old, these logs fall midway through the shifted hour.
     seed_logs(service, f"marker-{test_id}", count=3, age_seconds=5400)
     seed_logs(service, f"marker-{test_id}", count=1)
     shift = [{"name": "timeShift", "args": [{"value": 3600}]}]

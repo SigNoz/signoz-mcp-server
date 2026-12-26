@@ -173,7 +173,6 @@ func TestNotificationChannelMutations_AreSingleAttempt(t *testing.T) {
 	}
 }
 
-// Recovery needs the caller's channel ID when the response is unreadable.
 func TestUpdateNotificationChannel_ParseFailureSurfacesCommittedID(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, `not-json`)

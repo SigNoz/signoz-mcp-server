@@ -177,7 +177,6 @@ func comparedValues(tokens []filterToken) (values []string, length int, ok bool)
 }
 
 var (
-	// SigNoz also accepts the singular CONTAIN and EXIST.
 	filterOperators = []string{"IN", "NOT", "LIKE", "ILIKE", "BETWEEN", "EXISTS", "EXIST", "REGEXP", "CONTAINS", "CONTAIN"}
 	filterKeywords  = append([]string{"AND", "OR"}, filterOperators...)
 )
@@ -231,7 +230,6 @@ func hasFilterKey(keys []filterKey, contexts []string, names ...string) bool {
 	return slices.ContainsFunc(keys, func(key filterKey) bool { return key.is(contexts, names...) })
 }
 
-// Only suggest a service-specific query for an unambiguous match.
 // OR and NOT can widen the filter beyond the service it names.
 func filterService(filter string, contexts []string) string {
 	tokens := tokenizeFilter(filter)

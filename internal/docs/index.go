@@ -443,7 +443,6 @@ func minimumMatchClauses(raw string, titleBoost, bodyBoost float64) []bleveQuery
 		if seen[term] {
 			continue
 		}
-		// The original clauses still apply without this expansion.
 		if len(terms) == maxDistinctTerms {
 			return nil
 		}

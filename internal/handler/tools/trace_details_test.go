@@ -43,7 +43,6 @@ func traceJSON(data any) traceRoute {
 	return traceRoute{http.StatusOK, string(body)}
 }
 
-// A path?query fixture takes precedence over a path-only fixture.
 func traceUpstream(t *testing.T, routes map[string]traceRoute) (*Handler, *[]string) {
 	t.Helper()
 	var requests []string
@@ -413,7 +412,6 @@ func TestGetTraceDetails_SigNozErrorsReachTheAgent(t *testing.T) {
 		retyped + "/spans":            traceJSON(map[string]any{"total": 3, "items": map[string]any{}}),
 	})
 
-	// SigNoz defines the valid views.
 	res, out := callTraceDetails(t, h, map[string]any{"traceId": testTraceID, "scope": "all", "view": "slowest"})
 	assert.Equal(t, CodeValidationFailed, traceErrorCode(t, res))
 	assert.Contains(t, out.text, "expected one of error_origins, unmarked_failures, time_spent, ai_usage, links")

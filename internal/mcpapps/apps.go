@@ -9,7 +9,6 @@ import (
 )
 
 const (
-	// Clients advertise MCP Apps support under capabilities.extensions.
 	ExtensionID = "io.modelcontextprotocol/ui"
 
 	// Hosts reject ui:// resources served with any other MIME type.
@@ -25,8 +24,6 @@ const (
 	legacyResourceURIKey = "ui/resourceUri"
 )
 
-// `make apps` inlines scripts and styles so the views need no external origins.
-//
 //go:embed assets/chart.html
 var ChartHTML string
 
@@ -69,8 +66,8 @@ const (
 	SupportPresent
 )
 
-// SupportFrom treats a declared extension as supported unless its MIME list
-// excludes the view. A false negative tells users a visible chart is missing.
+// Assume support when a host declares the extension without a MIME list.
+// A false negative tells users a visible chart is missing.
 func SupportFrom(extensions map[string]any, known bool) Support {
 	if !known {
 		return SupportUnknown

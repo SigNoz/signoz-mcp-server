@@ -194,8 +194,7 @@ func isMetricUsageAuthzError(err error) bool {
 	return statusErr.StatusCode == http.StatusUnauthorized || statusErr.StatusCode == http.StatusForbidden
 }
 
-// isMetricNotFound404 accepts only the live SigNoz metric-not-found envelope,
-// not generic route/proxy 404s.
+// A proxy or missing route can also return 404.
 func isMetricNotFound404(err error) bool {
 	if err == nil {
 		return false

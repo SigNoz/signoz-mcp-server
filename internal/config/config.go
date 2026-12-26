@@ -26,8 +26,7 @@ type Config struct {
 	AccessTokenTTL   time.Duration
 	RefreshTokenTTL  time.Duration
 	AuthCodeTTL      time.Duration
-	// OAuthUpstreamClientID is this server's OAuth client ID at the SigNoz
-	// instances it serves. Empty => only API keys can authorize.
+	// Without an upstream client ID, only API keys can authorize.
 	OAuthUpstreamClientID string
 
 	ClientCacheSize int
@@ -35,22 +34,19 @@ type Config struct {
 
 	CustomHeaders map[string]string
 
-	// InstanceURLAllowlist restricts which SigNoz backend hosts the
-	// (multi-tenant) server will proxy to. Empty => only URL is allowed.
+	// An empty allowlist permits only the configured instance.
 	InstanceURLAllowlist util.InstanceURLAllowlist
 
 	AnalyticsEnabled bool
 	SegmentKey       string
 
-	// Feedback is agent feedback from signoz_submit_feedback. It goes to
-	// SegmentKey when that is set, and does not depend on AnalyticsEnabled.
+	// Feedback uses SegmentKey independently of AnalyticsEnabled.
 	Feedback analytics.FeedbackConfig
 
 	DocsRefreshInterval time.Duration
 	DocsRefreshDisabled bool
 	SkillsDisabled      bool
 
-	// MaxRequestBytes caps the size of an inbound MCP HTTP request body.
 	MaxRequestBytes int
 
 	OpenAIAppsChallengeToken string
@@ -217,9 +213,7 @@ func getEnvRefreshInterval(key string, defaultValue time.Duration) (time.Duratio
 	return defaultValue, false
 }
 
-// ResolveInstanceURL returns URL for a client-supplied SigNoz URL of the
-// operator's own instance, path included, so every later comparison and
-// request uses the configured value. Any other URL is returned unchanged.
+// Keep the configured path prefix on requests to the operator's own instance.
 func (c *Config) ResolveInstanceURL(signozURL string) string {
 	if util.SameSigNozOrigin(signozURL, c.URL) {
 		return c.URL
@@ -227,9 +221,6 @@ func (c *Config) ResolveInstanceURL(signozURL string) string {
 	return signozURL
 }
 
-// AllowsInstanceURL reports whether a client-supplied SigNoz origin may be
-// proxied to: the operator's own URL always, any other host only through the
-// allowlist.
 func (c *Config) AllowsInstanceURL(signozURL string) bool {
 	return util.SameSigNozOrigin(signozURL, c.URL) || c.InstanceURLAllowlist.AllowsURL(signozURL)
 }

@@ -6,7 +6,6 @@ import (
 	"encoding/base64"
 )
 
-// ValidatePKCE validates the PKCE code verifier against the challenge using S256.
 // Per RFC 7636 section 4.1, the verifier must be 43-128 characters from [A-Z a-z 0-9 - . _ ~].
 func ValidatePKCE(codeVerifier, codeChallenge, method string) bool {
 	if method != "S256" || codeVerifier == "" || codeChallenge == "" {

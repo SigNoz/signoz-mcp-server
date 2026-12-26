@@ -246,17 +246,13 @@ func TestOAuthAuthorizationFlow(t *testing.T) {
 	}
 }
 
-// The cloud ingress returns an HTML 404 for a deactivated workspace.
-// A JSON 404 can be transient.
 func TestAuthorizeSubmitInstanceFailureGuidance(t *testing.T) {
 	tests := []struct {
-		name        string
-		status      int
-		contentType string
-		body        string
-		// issuerIsServer makes the instance URL the MCP server's own origin.
-		issuerIsServer bool
-		// signozOnIssuerOrigin also sets SIGNOZ_URL to that origin.
+		name                 string
+		status               int
+		contentType          string
+		body                 string
+		issuerIsServer       bool
 		signozOnIssuerOrigin bool
 		wantStatus           int
 		wantBody             string

@@ -209,8 +209,7 @@ func parseAggregateLogsArgs(args map[string]any) (*AggregateRequest, error) {
 }
 
 type SearchLogsRequest struct {
-	FilterExpression string
-	// A valid scope without searchText has no effect, so the search can proceed.
+	FilterExpression   string
 	SearchScopeIgnored bool
 	// Recovery for an empty body-only search depends on the log source.
 	BodyOnlySearchText bool
@@ -329,7 +328,6 @@ func parseLogSelectFields(raw any) ([]querybuilder.FieldKey, error) {
 
 var logContainsPatternEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
 
-// Escape ILIKE metacharacters before quoting the value for Query Builder.
 func quoteLogContainsLiteral(value string) string {
 	return querybuilder.QuoteFilterLiteral(logContainsPatternEscaper.Replace(value))
 }
@@ -365,7 +363,6 @@ func severityPredicate(severity string) string {
 	return "severity_text ILIKE " + querybuilder.QuoteFilterLiteral(logContainsPatternEscaper.Replace(severity)+"%")
 }
 
-// Body searches use the cheaper CONTAINS predicate. An unscoped search() covers all fields.
 var logSearchScopes = []string{"body", "attribute", "resource", "all"}
 
 func validateLogSearchScope(scope string) error {
@@ -379,6 +376,7 @@ const searchScopeIgnoredNote = "note: searchScope was ignored because searchText
 
 const bodyOnlySearchTextNote = "note: searchText searched only the log body. Set searchScope to attribute to search attribute values, or all to search every searchable field; those scopes scan more, so narrow the time range if SigNoz rejects the query."
 
+// An unscoped search() scans every field, so default to body CONTAINS.
 func logSearchTextPredicate(searchText, scope string) string {
 	switch scope {
 	case "", "body":

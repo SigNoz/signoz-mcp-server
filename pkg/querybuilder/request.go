@@ -59,7 +59,6 @@ func GroupByKeys(keys []FieldKey) *[]apitypes.Querybuildertypesv5GroupByKey {
 	return &groupBy
 }
 
-// MetricAggregation always sends metricName and spaceAggregation, even when empty.
 func MetricAggregation(metricName, temporality, timeAggregation, spaceAggregation, reduceTo string) apitypes.Querybuildertypesv5MetricAggregation {
 	return apitypes.Querybuildertypesv5MetricAggregation{
 		MetricName:       new(metricName),
@@ -147,7 +146,6 @@ func logsSearchOrder(opts RawSearchOptions) []orderBy {
 	}
 }
 
-// LogsSearch defaults to descending timestamp and ID.
 func LogsSearch(start, end int64, filter string, limit, offset int, opts RawSearchOptions) (Request, error) {
 	envelope, err := builderEnvelope(func(spec *apitypes.Querybuildertypesv5BuilderQuerySpec) error {
 		return spec.FromQuerybuildertypesv5QueryBuilderQueryGithubComSigNozSignozPkgTypesQuerybuildertypesQuerybuildertypesv5LogAggregation(logQuery{
@@ -184,7 +182,6 @@ type TraceSearchOptions struct {
 	OrderDir     string
 }
 
-// SpanSearch requests one row per span, newest first by default.
 func SpanSearch(start, end int64, opts TraceSearchOptions) (Request, error) {
 	order := newOrderBy("timestamp", "desc")
 	if opts.OrderExpr != "" {
@@ -209,7 +206,6 @@ func SpanSearch(start, end int64, opts TraceSearchOptions) (Request, error) {
 	return newRequest(start, end, "raw", []apitypes.Querybuildertypesv5QueryEnvelope{envelope}), nil
 }
 
-// TraceList requests one row per trace with server-defined ordering unless OrderExpr is set.
 func TraceList(start, end int64, opts TraceSearchOptions) (Request, error) {
 	query := traceQuery{
 		Name:     new("A"),
@@ -252,8 +248,6 @@ func traceEnvelope(queryType string, query traceQuery) (apitypes.Querybuildertyp
 
 type Function = apitypes.Querybuildertypesv5Function
 
-// AggregateSpec accepts log or trace aggregation expressions. RequestType defaults
-// to scalar and a nil StepInterval lets SigNoz choose the step.
 type AggregateSpec struct {
 	Signal       string
 	Start, End   int64
@@ -264,7 +258,7 @@ type AggregateSpec struct {
 	OrderDir     string
 	Limit        int
 	RequestType  string
-	StepInterval *int64
+	StepInterval *int64 // nil lets SigNoz choose the step
 	Having       string
 	Functions    []Function
 	QueryType    string
@@ -376,9 +370,7 @@ func (q MetricsQuery) order() *[]orderBy {
 	return &[]orderBy{newOrderBy(q.OrderKey, q.OrderDir)}
 }
 
-// MetricsJSON builds the signoz_query_metrics request and applies the same
-// result bounds signoz_execute_builder_query applies. source selects a metrics
-// store such as "meter" for Cost Meter; pass "" for the default store.
+// Use source "meter" for Cost Meter or "" for the default metrics store.
 func MetricsJSON(start, end, stepInterval int64, queries []MetricsQuery, requestType, source string) ([]byte, error) {
 	if requestType == "" {
 		requestType = "time_series"

@@ -51,7 +51,7 @@ const (
 	MCPResultNoteRuleKey = attribute.Key("mcp.result_note.rule")
 	// Count the full JSON result, including structuredContent.
 	MCPToolResultBytesKey = attribute.Key("mcp.tool.result.size_bytes")
-	// Client source is normalized for metrics. Keep assistant IDs on spans only.
+
 	MCPClientSourceKey         = attribute.Key("mcp.client_source")
 	MCPAssistantThreadIDKey    = attribute.Key("mcp.assistant.thread_id")
 	MCPAssistantExecutionIDKey = attribute.Key("mcp.assistant.execution_id")

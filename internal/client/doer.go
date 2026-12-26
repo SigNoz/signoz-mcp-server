@@ -135,8 +135,7 @@ func (d doer) Do(req *http.Request) (*http.Response, error) {
 			break
 		}
 
-		// Read one byte past the cap to detect (and reject, not truncate) an
-		// over-limit response. Oversize is terminal, not retried.
+		// The extra byte distinguishes an oversized response from an exact fit.
 		respBody, readErr := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
 		_ = resp.Body.Close()
 

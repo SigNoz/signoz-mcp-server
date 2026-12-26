@@ -701,7 +701,6 @@ test("a saved panel's line options are read as the panel saves them", () => {
 });
 
 test("a stacked series adds nothing where it has no value or is hidden, and is drawn across only the buckets no series has", () => {
-	// Only series 1 has bucket 2. Neither series has bucket 4.
 	const series: [number, number][][] = [
 		[[0, 90], [60, 90], [180, 90], [300, 90]],
 		[[0, 10], [60, 10], [120, 10], [180, 10], [300, 10]],
@@ -734,7 +733,6 @@ test("a stacked series adds nothing where it has no value or is hidden, and is d
 });
 
 test("a saved gap duration draws lines across shorter gaps only, and never across another series' value", () => {
-	// Only the last gap contains a sample from another series.
 	const buckets = [[0, 2, 6, 7, 9], [8]];
 	const below = savedLines({ spanGaps: { fillOnlyBelow: true, fillLessThan: "2m" } }, buckets);
 	assert.equal(below.line?.spans, 120);
@@ -775,7 +773,6 @@ test("a saved gap duration breaks a line between two values further apart, also 
 	assert.deepEqual(unstepped.series[0].values, [5, null, 5, null, 5]);
 	assert.deepEqual(unstepped.series[0].isolated, [0, 2, 4]);
 
-	// The final offset forces an irregular grid.
 	const irregular = plotPanel(savedPanel({ appearance: twoMinutes }, [[[0, 5], [60, 5], [300, 5], [330, 5]]]));
 	assert.deepEqual(irregular.buckets, [0, 1, -1, 2, 3]);
 	assert.deepEqual(irregular.series[0].values, [5, 5, null, 5, 5]);
@@ -1361,7 +1358,6 @@ test("a converted value is compared as SigNoz's arithmetic gives it, and the pai
 			}),
 		).sections[0].paints[0][0];
 
-	// SigNoz's floating-point conversion puts 0.07 just above 7%.
 	assert.equal(at(0.07, "percentunit", { value: 7, unit: "percent", operator: "above" })?.compared, 7.000000000000001);
 	assert.equal(at(0.07, "percentunit", { value: 7, unit: "percent", operator: "equal" }), null);
 	assert.equal(at(0.03, "{req}/s", { value: 0.03, unit: "reqps", operator: "below" }), null);
@@ -1603,7 +1599,6 @@ test("slices at or under 1% of the total, or past the 14th largest, fold into Ot
 	const other = many.arcs.at(-1) as DonutArc;
 	assert.equal(other.name, "Other (6)");
 	assert.equal(other.index, null);
-	// The cap folds two larger slices in with the four below 1%.
 	assert.deepEqual(
 		other.members.map((member) => member.label),
 		["s1", "s0", "s16", "s17", "s18", "s19"],

@@ -43,7 +43,6 @@
 	white-space: nowrap;
 }
 
-/* Tabular figures look too loose at headline sizes. */
 .stats {
 	display: flex;
 	flex-wrap: wrap;
@@ -93,7 +92,6 @@
 	color: inherit;
 }
 
-/* A shared label column keeps all bars on the same baseline. */
 .bars {
 	position: relative;
 	display: grid;

@@ -44,7 +44,6 @@ def _panel(title: str, kind: str, options: dict, request_type: str, plugin: dict
 
 
 # Nondefault colors, threshold units and line options expose settings lost on save.
-# SigNoz defaults the bar color to #4E74F8.
 TOP_LIST_BAR_COLOR = "#9C27B0"
 
 TIME_SERIES_LINES = {
@@ -96,7 +95,6 @@ def _dashboard(title: str, small: str, large: str) -> dict:
             {
                 "visualization": {"timePreference": "global_time", "fillSpans": False},
                 "formatting": {"unit": "none"},
-                # SigNoz keys colors by the full grouped series name.
                 "legend": {"position": "bottom", "customColors": {_series_name(small): "#eccd03"}},
                 "thresholds": [{"value": 4, "color": "#F1575F", "label": "Busy", "unit": "ms"}],
                 "chartAppearance": TIME_SERIES_LINES,
@@ -409,7 +407,6 @@ def test_saved_panels_run_with_the_dashboards_variables(mcp_client: MCPClient, t
         )
         assert share["panel"]["options"]["visualization"]["stack"] == "normal"
 
-        # Top lists default to ten rows when the panel omits the limit.
         top = first_block_json(assert_tool_ok(_render(mcp_client, dashboard_id, "top")))
         assert top["query"]["compositeQuery"]["queries"][0]["spec"]["limit"] == 10
         (top_query,) = top["result"]["data"]["data"]["results"]
@@ -479,7 +476,6 @@ def test_saved_panels_run_with_the_dashboards_variables(mcp_client: MCPClient, t
             "the continuation repeated row 1"
         )
 
-        # The seeded 250 ms spans report durations in nanoseconds.
         spans = first_block_json(assert_tool_ok(_render(mcp_client, dashboard_id, "slow-spans")))
         assert spans["query"]["compositeQuery"]["queries"][0]["spec"]["limit"] == 3
         span_rows = spans["result"]["data"]["data"]["results"][0]["rows"]

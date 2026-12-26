@@ -1,6 +1,4 @@
-// Package mcpcontract contains the small set of descriptor builders and request
-// adapters used by the SigNoz tool catalog. Protocol execution is delegated to
-// the official MCP Go SDK.
+// Package mcpcontract adapts the SigNoz tool catalog to the official MCP Go SDK.
 package mcpcontract
 
 import (
@@ -80,9 +78,8 @@ func CacheToolArguments(ctx context.Context, raw json.RawMessage) (context.Conte
 	return context.WithValue(ctx, toolArgumentsKey{}, decodedToolArguments{value: decoded, raw: raw}), decoded
 }
 
-// RawToolArguments returns the tool call's arguments as the client sent them,
-// for handlers that forward values verbatim: the decoded map holds numbers as
-// float64, which rounds integers above 2^53.
+// Forward raw arguments when precision matters. The decoded map uses float64,
+// which rounds integers above 2^53.
 func RawToolArguments(ctx context.Context) json.RawMessage {
 	cached, _ := ctx.Value(toolArgumentsKey{}).(decodedToolArguments)
 	return cached.raw
@@ -250,8 +247,6 @@ func Items(item map[string]any) PropertyOption {
 	return func(schema map[string]any) { schema["items"] = item }
 }
 
-// FromSchema copies every key of source onto the property, so a property can
-// take its shape from a Go type (see SchemaFor) and then add a description.
 func FromSchema(source map[string]any) PropertyOption {
 	return func(schema map[string]any) {
 		for key, value := range source {

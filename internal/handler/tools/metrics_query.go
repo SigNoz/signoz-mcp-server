@@ -239,8 +239,6 @@ func (h *Handler) handleQueryMetrics(ctx context.Context, req mcp.CallToolReques
 	warnBackendWarnings(ctx, h.logger, "signoz_query_metrics", backendWarnings)
 	warnUnparsedWarningEnvelope(ctx, h.logger, "signoz_query_metrics", result, len(backendWarnings))
 
-	// The Query Builder response shape varies, so keep it as raw JSON in
-	// block zero and put the notes in separate text blocks.
 	notes := []string{windowNote(startTime, endTime)}
 	if mqr.Formula == "" {
 		notes = append(notes, h.recordMeasurementNotes(ctx, "signoz_query_metrics", metricMeasurementNotes(metricMeasurement{
@@ -408,7 +406,6 @@ func parseExactMetricMetadata(data json.RawMessage) *metricMetadata {
 	}
 }
 
-// Pointers distinguish omitted fields from valid false or empty values.
 type metricMetadataRow struct {
 	MetricName  string  `json:"metricName"`
 	Type        string  `json:"type"`

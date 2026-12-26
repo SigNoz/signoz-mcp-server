@@ -33,8 +33,7 @@
 	--shadow-md: 0 4px 12px rgb(0 0 0 / 0.16);
 
 	/* Before changing colors or order, validate that adjacent slots stay distinct in both themes
-	 * under protan, deutan and tritan simulation. Reserve red for errors and thresholds.
-	 * Series after the eighth share --series-rest. */
+	 * under protan, deutan and tritan simulation. Reserve red for errors and thresholds. */
 	--series-1: light-dark(#257de0, #338ced);
 	--series-2: light-dark(#f47230, #e76624);
 	--series-3: light-dark(#00b894, #00a888);

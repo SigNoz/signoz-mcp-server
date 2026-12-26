@@ -13,9 +13,8 @@ import (
 	"github.com/SigNoz/signoz-mcp-server/pkg/types"
 )
 
-// notificationChannelWrite is the single-attempt boundary for every channel
-// mutation. PUT and DELETE are replay-safe by method, but these endpoints have
-// no idempotency key and a lost response can follow a commit.
+// Disable retries even for PUT and DELETE. A lost response can follow a commit,
+// and channel writes have no idempotency key.
 func (s *SigNoz) notificationChannelWrite(ctx context.Context, call apiCall) (json.RawMessage, error) {
 	return s.callAPI(withReplaySafe(ctx, false), ChannelWriteTimeout, call)
 }
@@ -118,7 +117,6 @@ var unsetReadbackFields = map[string][]string{
 	"telegram": {"apiUrl"},
 }
 
-// tests/e2e/tests/test_notification_channels.py checks round trips for each provider.
 // Remove this workaround and unsetReadbackFields once SigNoz/pulse-pod#761 is fixed.
 func dropUnsetSpecFields(data json.RawMessage) json.RawMessage {
 	var channel, config, spec map[string]json.RawMessage

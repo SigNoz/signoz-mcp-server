@@ -42,9 +42,8 @@ func TestRenderChart_ReturnsWhatTheQueryToolReturns(t *testing.T) {
 	const builderQuery = `{"query":{"schemaVersion":"v1","start":1796575980000,"end":1796576880000,"requestType":"time_series","compositeQuery":{"queries":[{"type":"builder_query","spec":{"name":"A","signal":"traces","aggregations":[{"expression":"count()"}]}}]}}}`
 	scalarBuilderQuery := strings.Replace(builderQuery, `"time_series"`, `"scalar"`, 1)
 	tests := []struct {
-		name      string
-		queryTool string
-		// Omitting requestType exercises the chart's time_series default.
+		name            string
+		queryTool       string
 		arguments       string
 		directArgs      string
 		wantSignal      string
@@ -255,7 +254,6 @@ func TestMCPAppsSupportFromClientExtensions(t *testing.T) {
 		{"another extension only", map[string]any{"io.modelcontextprotocol/events": map[string]any{}}, true, mcpapps.SupportAbsent},
 		{"the extension with the view MIME type", map[string]any{mcpapps.ExtensionID: map[string]any{"mimeTypes": mime}}, true, mcpapps.SupportPresent},
 		{"the extension with another MIME type", map[string]any{mcpapps.ExtensionID: map[string]any{"mimeTypes": []any{"text/uri-list"}}}, true, mcpapps.SupportAbsent},
-		// A host can support charts without listing MIME types.
 		{"the extension with no settings", map[string]any{mcpapps.ExtensionID: map[string]any{}}, true, mcpapps.SupportPresent},
 		{"the extension as a non-object", map[string]any{mcpapps.ExtensionID: true}, true, mcpapps.SupportPresent},
 		{"the extension with an empty MIME type list", map[string]any{mcpapps.ExtensionID: map[string]any{"mimeTypes": []any{}}}, true, mcpapps.SupportAbsent},

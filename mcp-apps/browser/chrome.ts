@@ -1,5 +1,3 @@
-// Browser tests use an installed Chrome and never download one.
-
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
