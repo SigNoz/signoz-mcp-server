@@ -97,7 +97,7 @@
           "description": "Read this to build the optional filter argument of signoz_list_dashboards. It documents the server-side metadata filter DSL: grammar (terms, AND/OR/NOT, free-text search), the filterable keys (name, description, created_by, created_at, updated_at, locked, and tag keys) with their operators and value formats, and worked examples.",
           "mimeType": "text/markdown",
           "name": "Dashboard List Filter Guide",
-          "size": 3600,
+          "size": 3594,
           "uri": "signoz://dashboard/list-filter-guide"
         },
         {

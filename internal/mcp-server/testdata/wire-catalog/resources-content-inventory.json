@@ -150,8 +150,8 @@
         "kind": "text",
         "uri": "signoz://dashboard/list-filter-guide",
         "mimeType": "text/markdown",
-        "serializedLength": 3782,
-        "sha256": "226f37b3b1252736f8f305fc7d391da519c5d470a27f2c3853f22108e8bf38f5"
+        "serializedLength": 3776,
+        "sha256": "3595456a36b59e9c17bebca23d4f618fb5988e7d1d15d75e25e281dc15bacc24"
       }
     ]
   },

@@ -53,7 +53,7 @@ Examples
 - locked = true AND created_by = 'a@b.com'
 - (locked = true OR locked = false) AND created_by = 'a@b.com'
 - NOT team = 'pulse' AND name = 'overview'
-- name CONTAINS 'overview' AND created_by = 'naman.verma@signoz.io' AND database = 'mongo'
+- name CONTAINS 'overview' AND created_by = 'ada@example.com' AND database = 'mongo'
 
 Tips
 - To find a dashboard by a word in its title, description, or tags, just pass that word as free text.

@@ -119,8 +119,8 @@ func (h *Handler) handleExecuteBuilderQuery(ctx context.Context, req mcp.CallToo
 		return validationError("query", "must be a JSON object"), nil
 	}
 
-	// SigNoz exhausts its memory on a raw query whose start is missing or 0
-	// (SigNoz/nerve-pod#439); this precondition stays until SigNoz rejects it.
+	// A query needs an explicit time range, so a missing or 0 start is rejected
+	// before the request is sent.
 	if start, isNumber := queryObj["start"].(float64); queryObj["start"] == nil || isNumber && start == 0 {
 		return validationError("query.start", `is required: set start and end to Unix milliseconds, for example "start": 1697385600000`), nil
 	}
