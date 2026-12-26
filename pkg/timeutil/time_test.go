@@ -16,8 +16,6 @@ func mustTime(t *testing.T, s string) time.Time {
 	return v
 }
 
-// TestResolveWindowAcceptsEquivalentForms pins that every accepted way of
-// writing the same hour resolves to the same bounds against a fixed clock.
 func TestResolveWindowAcceptsEquivalentForms(t *testing.T) {
 	now := mustTime(t, "2026-11-19T10:00:00Z")
 	want := Window{Start: mustTime(t, "2026-11-19T09:00:00Z"), End: now}
@@ -64,8 +62,6 @@ func TestResolveWindowAcceptsEquivalentForms(t *testing.T) {
 	}
 }
 
-// TestResolveWindowCalendarEdges pins relative ranges across a year boundary and
-// explicit offsets across a daylight-saving change.
 func TestResolveWindowCalendarEdges(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -95,8 +91,6 @@ func TestResolveWindowCalendarEdges(t *testing.T) {
 	}
 }
 
-// TestResolveWindowRejectionsNameTheFix pins each rejection and the fix its
-// message names.
 func TestResolveWindowRejectionsNameTheFix(t *testing.T) {
 	now := mustTime(t, "2026-11-19T10:00:00Z")
 	const maxExactFloat = float64(1<<53 - 1)
@@ -177,15 +171,12 @@ func TestParseDuration(t *testing.T) {
 	}
 }
 
-// TestNormalizeEpochToUnit pins the magnitude auto-detect bands directly. A
-// fixed instant (2024-03-22T16:00:00Z) is expressed at every magnitude and must
-// normalize back to the same canonical value.
 func TestNormalizeEpochToUnit(t *testing.T) {
 	const (
-		sec    = int64(1711123200)          // seconds
-		millis = int64(1711123200000)       // ms
-		micros = int64(1711123200000000)    // µs
-		nanos  = int64(1711123200000000000) // ns
+		sec    = int64(1711123200)
+		millis = int64(1711123200000)
+		micros = int64(1711123200000000)
+		nanos  = int64(1711123200000000000)
 	)
 
 	tests := []struct {
@@ -214,17 +205,10 @@ func TestNormalizeEpochToUnit(t *testing.T) {
 	}
 }
 
-// TestNormalizeEpochToUnit_BandCeilingsNoOverflow pins that values near each
-// band ceiling (1e11 seconds / 1e14 millis / 1e17 micros) convert without
-// int64 overflow, for both ms and ns targets. The seconds-near-ceiling × 1e9
-// case is the one that overflowed when conversion went through a nanosecond
-// intermediate; it must now produce a correct, positive result (ms) or a
-// clamped, still-positive value (ns).
 func TestNormalizeEpochToUnit_BandCeilingsNoOverflow(t *testing.T) {
-	// Just below each ceiling — these stay in the lower band.
-	secNearCeil := secondsUpperBound - 1 // detected as seconds
-	msNearCeil := millisUpperBound - 1   // detected as millis
-	usNearCeil := microsUpperBound - 1   // detected as micros
+	secNearCeil := secondsUpperBound - 1
+	msNearCeil := millisUpperBound - 1
+	usNearCeil := microsUpperBound - 1
 
 	tests := []struct {
 		name string
@@ -232,17 +216,11 @@ func TestNormalizeEpochToUnit_BandCeilingsNoOverflow(t *testing.T) {
 		unit string
 		want int64
 	}{
-		// seconds → ms: ×1000, no overflow.
 		{"sec ceiling -> ms", secNearCeil, UnitMillis, secNearCeil * 1000},
-		// seconds → ns: ×1e9 leaves int64 range (1e11×1e9 = 1e20) → clamp, never wrap.
 		{"sec ceiling -> ns clamps", secNearCeil, UnitNanos, maxInt64},
-		// millis → ms: identity.
 		{"ms ceiling -> ms", msNearCeil, UnitMillis, msNearCeil},
-		// micros → ms: /1000.
 		{"us ceiling -> ms", usNearCeil, UnitMillis, usNearCeil / 1000},
-		// millis → ns: ×1e6, stays in int64 (1e14×1e6 = 1e20 > maxInt64 → clamp).
 		{"ms ceiling -> ns clamps", msNearCeil, UnitNanos, maxInt64},
-		// micros → ns: ×1e3 (1e17×1e3 = 1e20 > maxInt64 → clamp).
 		{"us ceiling -> ns clamps", usNearCeil, UnitNanos, maxInt64},
 	}
 	for _, tt := range tests {
@@ -258,13 +236,6 @@ func TestNormalizeEpochToUnit_BandCeilingsNoOverflow(t *testing.T) {
 	}
 }
 
-// TestNormalizeEpochToUnit_ExactBoundaries pins that each band ceiling is
-// EXCLUSIVE: a value EXACTLY equal to a boundary falls into the NEXT (finer)
-// band, because the magnitude switch uses strict `<`.
-//
-//	raw == secondsUpperBound (1e11) → millis band (NOT seconds)
-//	raw == millisUpperBound  (1e14) → micros band (NOT millis)
-//	raw == microsUpperBound  (1e17) → nanos  band (NOT micros)
 func TestNormalizeEpochToUnit_ExactBoundaries(t *testing.T) {
 	tests := []struct {
 		name string
@@ -272,12 +243,8 @@ func TestNormalizeEpochToUnit_ExactBoundaries(t *testing.T) {
 		unit string
 		want int64
 	}{
-		// 1e11 is treated as MILLIS → ms target is identity (NOT ×1000).
 		{"1e11 is millis -> ms identity", secondsUpperBound, UnitMillis, secondsUpperBound},
-		// If 1e11 were (wrongly) seconds, ms would be 1e14; assert it is NOT.
-		// 1e14 is treated as MICROS → ms target divides by 1000.
 		{"1e14 is micros -> ms /1000", millisUpperBound, UnitMillis, millisUpperBound / 1000},
-		// 1e17 is treated as NANOS → ms target divides by 1e6, ns is identity.
 		{"1e17 is nanos -> ms /1e6", microsUpperBound, UnitMillis, microsUpperBound / 1_000_000},
 		{"1e17 is nanos -> ns identity", microsUpperBound, UnitNanos, microsUpperBound},
 	}

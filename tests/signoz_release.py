@@ -13,8 +13,8 @@ LATEST = "https://api.github.com/repos/SigNoz/signoz/releases/latest"
 TAGS = "https://hub.docker.com/v2/namespaces/signoz/repositories/signoz/tags"
 VERSION = r"v[0-9]+\.[0-9]+\.[0-9]+"
 DIGEST = r"sha256:[0-9a-f]{64}"
-# Match the backend pair as one unit. Preserve comments, formatting and the
-# independently versioned collector, and fail if the casting layout changes.
+# Preserve comments, formatting and the independently versioned collector,
+# and fail if the casting layout changes.
 PIN = re.compile(rf"^      image: signoz/signoz@{DIGEST}\n      version: (?P<tag>{VERSION})$", re.MULTILINE)
 
 

@@ -18,8 +18,6 @@ import (
 	logpkg "github.com/SigNoz/signoz-mcp-server/pkg/log"
 )
 
-// topOperationsUpstream answers like SigNoz's top-operations route: it returns
-// up to the requested limit of n operations and records each limit it was sent.
 func topOperationsUpstream(t *testing.T, n int) (*Handler, *[]int) {
 	t.Helper()
 	var limits []int
@@ -49,8 +47,7 @@ func callTopOperations(t *testing.T, h *Handler, args map[string]any) (int, []st
 	require.False(t, res.IsError, "unexpected error result: %s", textContent(t, res))
 	var ops []map[string]any
 	require.NoError(t, json.Unmarshal([]byte(textContent(t, res)), &ops), "the result stays a bare array")
-	// The window report every time-windowed result carries is pinned in
-	// time_window_test.go; these tests cover the limit notes.
+	// time_window_test.go covers the window note shared by all time-windowed tools.
 	var notes []string
 	for _, block := range res.Content[1:] {
 		if text, ok := mcp.AsTextContent(block); ok && !strings.HasPrefix(text.Text, "window queried: ") {
@@ -60,8 +57,7 @@ func callTopOperations(t *testing.T, h *Handler, args map[string]any) (int, []st
 	return len(ops), notes
 }
 
-// SigNoz ranks by p99 before applying the limit, so the tool sends the limit
-// upstream instead of trimming a larger result.
+// SigNoz ranks operations by p99 before applying the limit.
 func TestTopOperationsSendsTheLimitToSigNoz(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -85,8 +81,6 @@ func TestTopOperationsSendsTheLimitToSigNoz(t *testing.T) {
 	}
 }
 
-// A result that fills the limit must say that more operations exist, and below
-// the maximum it must say how to see them.
 func TestTopOperationsNotesWhenTheLimitIsFilled(t *testing.T) {
 	h, _ := topOperationsUpstream(t, 5)
 

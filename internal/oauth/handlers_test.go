@@ -19,8 +19,7 @@ import (
 	"golang.org/x/net/html/atom"
 )
 
-// Submit the form the client actually received. Only the workspace and key
-// come from the user. The page must carry the OAuth request through every retry.
+// The page must preserve the OAuth request across retries.
 func authorizationPost(t *testing.T, page *httptest.ResponseRecorder, workspace, key string) *http.Request {
 	t.Helper()
 	req := formPost(t, page, func(fields url.Values) bool { return fields.Has("signoz_url") && fields.Has("api_key") })
@@ -32,7 +31,6 @@ func authorizationPost(t *testing.T, page *httptest.ResponseRecorder, workspace,
 	return rebuildPost(req, fields)
 }
 
-// formPost returns the submission of the page's first form that matches.
 func formPost(t *testing.T, page *httptest.ResponseRecorder, matches func(url.Values) bool) *http.Request {
 	t.Helper()
 	doc, err := html.Parse(bytes.NewReader(page.Body.Bytes()))
@@ -248,22 +246,13 @@ func TestOAuthAuthorizationFlow(t *testing.T) {
 	}
 }
 
-// TestAuthorizeSubmitInstanceFailureGuidance pins the recovery page for an
-// instance that does not answer service_accounts/me with an identity. An
-// expired or deactivated cloud workspace (the ingress's HTML 404) is permanent
-// and must point at workspace status, not "try again"; a JSON 404 or a 503
-// stays a retryable 502. Either way validation makes exactly one call. The MCP
-// server's own address is rejected before any probe, unless SigNoz itself is
-// served on that origin.
 func TestAuthorizeSubmitInstanceFailureGuidance(t *testing.T) {
 	tests := []struct {
-		name        string
-		status      int
-		contentType string
-		body        string
-		// issuerIsServer makes the instance URL the MCP server's own origin.
-		issuerIsServer bool
-		// signozOnIssuerOrigin also sets SIGNOZ_URL to that origin.
+		name                 string
+		status               int
+		contentType          string
+		body                 string
+		issuerIsServer       bool
 		signozOnIssuerOrigin bool
 		wantStatus           int
 		wantBody             string
@@ -695,7 +684,6 @@ func TestRefreshTokenGrantRejectsDisallowedInstanceURL(t *testing.T) {
 
 	handler := NewHandler(logpkg.New("error"), cfg, nil, nil)
 
-	// A long-lived refresh token issued for a SigNoz instance that is no longer allowed.
 	refreshToken, err := EncryptRefreshToken("api-key", "https://selfhosted.example.com", "client-123",
 		time.Now().UTC().Add(time.Hour), []byte(cfg.OAuthTokenSecret))
 	if err != nil {

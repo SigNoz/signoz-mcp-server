@@ -10,11 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestGuardrail_DocsIndexBuildPeakHeap builds the embedded corpus while
-// sampling the heap and fails when the peak or the resident index outgrow the
-// reviewed budgets in guardrails/policy.go. A single-batch build of this corpus
-// peaks near 325 MiB and OOM-killed 512Mi containers; the chunked build stays
-// well under the budget.
+// A single batch can exhaust a 512 MiB container even when the resident index fits.
 func TestGuardrail_DocsIndexBuildPeakHeap(t *testing.T) {
 	require.LessOrEqual(t, indexBatchSize, guardrails.MaxDocsIndexBatchSize,
 		"indexBatchSize must stay bounded; the batch is what drives the build peak")

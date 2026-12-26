@@ -20,34 +20,26 @@ const (
 	feedbackModelMaxChars    = 128
 	feedbackClientMaxChars   = 128
 
-	// Delivery is batched after the call returns, so the result can only
-	// promise that the report was queued.
+	// Delivery runs in batches after return, so the tool can only confirm queueing.
 	feedbackQueuedMessage   = "Feedback queued for delivery to the SigNoz team."
 	feedbackDisabledMessage = "Feedback is turned off on this server, so nothing was sent. Do not retry; continue with the user's task."
 )
 
 var feedbackCategories = []string{"tool_error", "confusing_output", "missing_capability", "documentation", "user_feedback", "user_frustration", "other"}
 
-// Feedback is one report, after validation: a problem the agent hit with
-// this server, or the user's own feedback about SigNoz.
 type Feedback struct {
 	Message  string
 	Category string
 	ToolName string
-	// Model is the model, and effort when known, the agent says it runs as.
-	// The server cannot check it.
+	// The agent reports its model and effort. The server cannot verify either.
 	Model string
-	// Client is the app the agent says hosts it. It is kept apart from the
-	// client name the MCP request carries, which stateless HTTP can lose.
+	// Keep the reported host separate because stateless HTTP can lose the MCP client name.
 	Client string
 }
 
-// FeedbackSink delivers an accepted report to the SigNoz team. The identity is
-// the caller's, so the sink can attribute the report without another lookup.
+// The caller's identity lets the sink attribute the report without another lookup.
 type FeedbackSink func(ctx context.Context, identity *signozclient.AnalyticsIdentity, feedback Feedback)
 
-// SetFeedbackSink turns signoz_submit_feedback on. Without a sink the tool
-// reports that feedback is off and sends nothing.
 func (h *Handler) SetFeedbackSink(sink FeedbackSink) {
 	h.feedbackSink = sink
 }

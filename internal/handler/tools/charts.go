@@ -25,27 +25,22 @@ const (
 
 	renderChartTitleParamDescription = "Chart heading, such as \"Checkout p99 latency\". Defaults to the metric or aggregation. Leave out the time range; the chart shows it."
 
-	// chartNotShownNote goes on a result sent to a client that declared its
-	// capabilities without MCP Apps. A client that declared nothing gets no
-	// note: most HTTP clients cannot declare capabilities per request, and
-	// many of them do render the chart.
+	// Only explicit capabilities can rule out MCP Apps. Many HTTP clients
+	// render charts without declaring capabilities on each request.
 	chartNotShownNote = "note: this client did not declare MCP Apps support, so it shows no chart for this result. Give the user the values; do not say a chart is displayed."
 
-	// chartShownRule stops a host with its own chart tool (Claude Desktop) from
-	// drawing the data twice: the model cannot see whether the view was drawn.
-	// It is in the descriptions so that it reaches clients that declare nothing.
+	// The model cannot see whether the host drew the chart. Put the rule in
+	// the description so clients without declared capabilities avoid duplicate charts.
 	chartShownRule = "Treat the chart as shown unless a note in the result says the client shows none or the user says none appeared: do not draw the same data again with another chart tool."
 )
 
-// DrawsOnly reports whether a tool only draws what a tool without a view
-// returns, so hiding it costs a client that draws no views nothing.
-// signoz_query_dashboard_panel is not one: no other tool runs a saved panel.
+// DrawsOnly reports whether clients can hide the tool and still query its data.
+// Only signoz_query_dashboard_panel runs saved panels.
 func DrawsOnly(toolName string) bool {
 	return toolName == renderChartToolName || toolName == renderTraceToolName || toolName == renderThreadToolName
 }
 
-// chartQueryTools are the tools signoz_render_chart can run: the ones that
-// return the SigNoz query-range envelope the chart view reads.
+// The chart view requires the SigNoz query-range envelope.
 var chartQueryTools = []string{
 	"signoz_query_metrics",
 	"signoz_aggregate_traces",
@@ -53,10 +48,6 @@ var chartQueryTools = []string{
 	builderQueryTool,
 }
 
-// RegisterChartHandlers registers signoz_render_chart and the MCP Apps view
-// that draws its result. Only this tool and signoz_query_dashboard_panel link
-// the view: a host mounts it on every call of a linked tool, so the tools a
-// chart's query runs through stay unlinked and an agent asks for a chart here.
 func (h *Handler) RegisterChartHandlers(s *mcp.Server) {
 	h.logger.Debug("Registering chart handlers")
 
@@ -97,9 +88,7 @@ func (h *Handler) RegisterChartHandlers(s *mcp.Server) {
 	})
 }
 
-// handleRenderChart runs the query named by queryTool through that tool's own
-// handler and returns its result unchanged, so a client without MCP Apps
-// still gets the data and the view reads one result shape.
+// Keep the query payload intact so clients without MCP Apps still receive the data.
 func (h *Handler) handleRenderChart(ctx context.Context, req mcp.CallToolRequest, queryHandler func(string) mcp.ToolHandlerFunc) (*mcp.CallToolResult, error) {
 	args, errResult := requireArgsMap(req.Params.Arguments)
 	if errResult != nil {
@@ -138,9 +127,8 @@ func (h *Handler) handleRenderChart(ctx context.Context, req mcp.CallToolRequest
 
 	h.logger.DebugContext(ctx, "Tool called: signoz_render_chart", slog.String("queryTool", queryTool))
 
-	// The query tool reads its arguments from the request and, for values it
-	// forwards verbatim, from the raw arguments cached in ctx; both now hold
-	// queryArguments instead of this tool's own arguments.
+	// The query handler reads decoded arguments from the request and verbatim values
+	// from the context. Both must refer to the nested queryArguments.
 	queryCtx, decoded := mcp.CacheToolArguments(ctx, rawQueryArgs)
 	result, err := next(queryCtx, mcp.CallToolRequest{Params: mcp.CallToolParams{Name: queryTool, Arguments: decoded}})
 	if err != nil || result == nil || result.IsError {
@@ -153,8 +141,6 @@ func (h *Handler) handleRenderChart(ctx context.Context, req mcp.CallToolRequest
 	return result, nil
 }
 
-// openObject declares an object whose keys this tool does not define, in the
-// form the catalog's other open objects use: no properties, any additional key.
 func openObject() mcp.PropertyOption {
 	return func(property map[string]any) {
 		delete(property, "properties")
@@ -162,15 +148,10 @@ func openObject() mcp.PropertyOption {
 	}
 }
 
-// chartEnvelopeDriftMarker is the static log marker for a result the chart
-// view cannot draw; grep it in production logs.
 const chartEnvelopeDriftMarker = "chart query result is not the envelope of its request type; the chart view shows nothing for it"
 
-// warnUnchartableResult logs when a successful query did not come back in the
-// envelope the view reads (data.type equal to the request type, with
-// data.data.results[]). The result still goes to the caller unchanged. The view
-// runs in the user's browser and cannot report that SigNoz changed the shape,
-// so this log is the only production signal.
+// The browser view cannot report response shape changes. Log them here
+// while still returning the query result.
 func (h *Handler) warnUnchartableResult(ctx context.Context, queryTool, requestType string, result *mcp.CallToolResult) {
 	var envelope struct {
 		Data struct {
@@ -197,9 +178,7 @@ func (h *Handler) warnUnchartableResult(ctx context.Context, queryTool, requestT
 		slog.Bool("json", err == nil))
 }
 
-// rawChartQueryArguments returns queryArguments as the client wrote it, so a
-// number the query tool forwards keeps its digits. A handler called without
-// the server's argument cache falls back to re-encoding the decoded value.
+// Raw JSON preserves the precision of numbers forwarded by the query tool.
 func rawChartQueryArguments(ctx context.Context, queryArgs map[string]any) (json.RawMessage, error) {
 	var outer map[string]json.RawMessage
 	if raw := mcp.RawToolArguments(ctx); len(raw) > 0 {
@@ -210,10 +189,7 @@ func rawChartQueryArguments(ctx context.Context, queryArgs map[string]any) (json
 	return json.Marshal(queryArgs)
 }
 
-// chartRequestType returns the request type the query will run with. It
-// rejects a type the view cannot draw and fills time_series where the caller
-// left the type out. The builder tool takes a whole query body, so its request
-// type is checked in place and never filled in.
+// The builder accepts a complete query body, so its nested requestType has no chart default.
 func chartRequestType(queryTool string, queryArgs map[string]any, raw json.RawMessage) (json.RawMessage, string, *mcp.CallToolResult) {
 	if queryTool == builderQueryTool {
 		query, _ := queryArgs["query"].(map[string]any)

@@ -14,8 +14,8 @@ import (
 	"github.com/SigNoz/signoz-mcp-server/pkg/util"
 )
 
-// aiSummary is the recorded trace summary with the ai totals SigNoz adds when
-// any span carries a gen_ai key (GettableTraceSummary in trace_summary.go).
+// The recorded summary lacks the AI totals SigNoz adds when any span has a gen_ai key
+// (GettableTraceSummary in trace_summary.go).
 func aiSummary(t *testing.T) traceRoute {
 	t.Helper()
 	summary := fixtureData(t, "summary.json")
@@ -40,7 +40,6 @@ func renderThread(t *testing.T, server *mcp.Server, ctx any, args map[string]any
 	return result, payload
 }
 
-// threadMessage is one message as SigNoz formats it: a role and its parts.
 func threadMessage(role string, parts ...map[string]any) map[string]any {
 	list := make([]any, len(parts))
 	for i, part := range parts {
@@ -61,7 +60,7 @@ func textPart(content string) map[string]any {
 	return map[string]any{"type": "text", "content": content}
 }
 
-// threadSpanOf is a thread span as SigNoz returns it, with every attribute.
+// SigNoz's thread route includes all span attributes.
 func threadSpanOf(id, name string, input, output []any) map[string]any {
 	return map[string]any{
 		"span_id": id, "trace_id": testTraceID, "parent_span_id": "root", "name": name, "kind_string": "Client",
@@ -73,31 +72,24 @@ func threadSpanOf(id, name string, input, output []any) map[string]any {
 	}
 }
 
-// With traceId alone, the result holds SigNoz's summary with its AI totals and
-// the conversation's spans in time order, each with its messages and the
-// attributes the view reads. The spans after them are one
-// signoz_get_trace_details call away, with a cursor that tool takes.
 func TestRenderThread_DrawsTheConversationOfATrace(t *testing.T) {
 	server, requests, logs := renderTraceServer(t, map[string]traceRoute{
 		testTraceBase + "/summary": aiSummary(t),
 		testTraceBase + "/thread":  traceFixture(t, "thread.json"),
 	})
 
-	// A traceparent header is read as the trace it names, as on the other trace tools.
 	result, payload := renderThread(t, server, nil, map[string]any{"traceId": "00-" + testTraceID + "-00f067aa0ba902b7-01", "searchContext": "show me the agent conversation"})
 
 	require.False(t, result.IsError, allTextBlocks(result))
 	require.Equal(t, []string{testTraceBase + "/summary?", testTraceBase + "/thread?limit=100"}, *requests)
 	require.Equal(t, testTraceID, payload["traceId"])
 	require.EqualValues(t, 812, payload["summary"].(map[string]any)["ai"].(map[string]any)["tokens"].(map[string]any)["input"])
-	// The link opens the trace on its Thread tab, where SigNoz draws this conversation.
 	require.Equal(t, "https://signoz.example.com/trace/"+testTraceID+"?tab=thread", payload["webUrl"])
 	require.Empty(t, logs.String(), "a result the view reads logged a warning")
 
 	spans := payload["spans"].([]any)
 	require.Len(t, spans, 2)
 	recorded := fixtureData(t, "thread.json")["spans"].([]any)[1].(map[string]any)
-	// The LLM call keeps what a conversation card shows: its messages, model, and tokens, and nothing else.
 	requireJSONEqual(t, `{
 		"span_id":"08be8b22ee174b3b","parent_span_id":"7be8e12fce5c4dd9","name":"chat gpt-4o","kind_string":"Client","service.name":"support-agent",
 		"time_unix":1795684405631,"duration_nano":1900000000,"has_error":false,"status_code_string":"Ok","status_message":"",
@@ -110,7 +102,6 @@ func TestRenderThread_DrawsTheConversationOfATrace(t *testing.T) {
 	require.Contains(t, notes, threadSpanNote)
 	require.Contains(t, allTextBlocks(result), threadSpanNote)
 
-	// SigNoz has more spans: the next call reads them through the details tool, from SigNoz's own cursor.
 	pagination := payload["pagination"].(map[string]any)
 	require.Equal(t, true, pagination["hasMore"])
 	next := pagination["nextCall"].(map[string]any)
@@ -120,7 +111,6 @@ func TestRenderThread_DrawsTheConversationOfATrace(t *testing.T) {
 	require.False(t, read.IsError, allTextBlocks(read))
 	require.Equal(t, []string{testTraceBase + "/thread?after=" + fixtureData(t, "thread.json")["nextCursor"].(string)}, *requests)
 
-	// Without a SigNoz address for the tenant there is no link, and the conversation still comes back.
 	bare := callTool(testCtx(), t, server, renderThreadToolName, `{"traceId":"`+testTraceID+`"}`)
 	require.False(t, bare.IsError, allTextBlocks(bare))
 	var unlinked map[string]any
@@ -129,9 +119,6 @@ func TestRenderThread_DrawsTheConversationOfATrace(t *testing.T) {
 	require.Len(t, unlinked["spans"], 2)
 }
 
-// Every span of a result is whole: long message values are cut, not whole
-// messages or spans, and a large tool payload is cut as its JSON text. The
-// spans that do not fit start the next call, which SigNoz gives a cursor for.
 func TestRenderThread_KeepsWholeSpansAndCutsLongValues(t *testing.T) {
 	spans := make([]any, 30)
 	for i := range spans {
@@ -154,8 +141,7 @@ func TestRenderThread_KeepsWholeSpansAndCutsLongValues(t *testing.T) {
 		thread + "?limit=100":      traceJSON(map[string]any{"spans": spans}),
 		thread:                     traceJSON(map[string]any{"spans": []any{}}),
 	}
-	// SigNoz's cursor after a shorter page names the last span on it, and reading after it returns the spans that
-	// follow (two, which fit the details tool's page whole).
+	// SigNoz's cursor identifies the last span returned.
 	for n := 1; n < len(spans); n++ {
 		routes[fmt.Sprintf("%s?limit=%d", thread, n)] = traceJSON(map[string]any{"spans": spans[:n], "nextCursor": fmt.Sprintf("after-s%02d", n-1)})
 		routes[fmt.Sprintf("%s?after=after-s%02d", thread, n-1)] = traceJSON(map[string]any{"spans": spans[n:min(n+2, len(spans))]})
@@ -169,7 +155,7 @@ func TestRenderThread_KeepsWholeSpansAndCutsLongValues(t *testing.T) {
 	kept := payload["spans"].([]any)
 	require.NotEmpty(t, kept)
 	require.Less(t, len(kept), len(spans))
-	// SigNoz is asked again for only the spans kept, so its cursor starts after the last of them.
+	// Re-fetching just the visible spans prevents the cursor from skipping omitted ones.
 	require.Equal(t, []string{testTraceBase + "/summary?", thread + "?limit=100", fmt.Sprintf("%s?limit=%d", thread, len(kept))}, *requests)
 	for i, raw := range kept {
 		span := raw.(map[string]any)
@@ -196,8 +182,6 @@ func TestRenderThread_KeepsWholeSpansAndCutsLongValues(t *testing.T) {
 	require.Equal(t, []string{fmt.Sprintf("s%02d", len(kept)), fmt.Sprintf("s%02d", len(kept)+1)}, threadSpanIDs(rest["spans"]), "the next call starts at the first span the render left out")
 }
 
-// A conversation that fits one result keeps its messages whole: values are cut
-// only as far as the spans need to fit, down to the cut of the other trace results.
 func TestRenderThread_KeepsMessagesWholeWhenTheConversationFits(t *testing.T) {
 	long := strings.Repeat("a long answer. ", 200)
 	input := make([]any, 64)
@@ -231,9 +215,7 @@ func TestRenderThread_KeepsMessagesWholeWhenTheConversationFits(t *testing.T) {
 	}
 }
 
-// A first span too long for one result even with its values cut keeps its
-// latest messages: its earliest input messages are left out and counted, so
-// the result still holds a span the view can draw.
+// The view needs at least one span, even when shortening individual values isn't enough.
 func TestRenderThread_CutsAFirstSpanTooLongForOneResult(t *testing.T) {
 	input := make([]any, 900)
 	for i := range input {
@@ -262,8 +244,6 @@ func TestRenderThread_CutsAFirstSpanTooLongForOneResult(t *testing.T) {
 	require.Equal(t, map[string]any{"hasMore": false}, payload["pagination"])
 }
 
-// A trace without AI spans has no conversation: a successful result that says
-// so, as signoz_get_trace_details returns an empty thread for it.
 func TestRenderThread_SaysWhenATraceHasNoAISpans(t *testing.T) {
 	server, requests, logs := renderTraceServer(t, map[string]traceRoute{
 		testTraceBase + "/summary": traceFixture(t, "summary.json"),
@@ -280,9 +260,6 @@ func TestRenderThread_SaysWhenATraceHasNoAISpans(t *testing.T) {
 	require.Empty(t, logs.String(), "a summary without ai totals is expected when the thread is empty")
 }
 
-// SigNoz's errors reach the caller as they do on signoz_get_trace_details:
-// the summary is read first, so an unknown trace is NOT_FOUND and nothing more
-// is asked; a 401 or 403 on either route is the coded upstream error.
 func TestRenderThread_ReportsSigNozErrorsAsTheDetailsToolDoes(t *testing.T) {
 	forbidden := traceRoute{http.StatusForbidden, `{"status":"error","error":{"code":"forbidden","message":"this key cannot read traces"}}`}
 	unauthorized := traceRoute{http.StatusUnauthorized, `{"status":"error","error":{"code":"unauthenticated","message":"invalid api key"}}`}
@@ -311,15 +288,13 @@ func TestRenderThread_ReportsSigNozErrorsAsTheDetailsToolDoes(t *testing.T) {
 		})
 	}
 
-	// The same codes as the details tool gives for the same answer.
 	server, _, _ := renderTraceServer(t, map[string]traceRoute{testTraceBase + "/summary": notFound})
 	drawn, _ := renderThread(t, server, nil, map[string]any{"traceId": testTraceID})
 	read := callTool(testCtx(), t, server, traceDetailsToolName, `{"traceId":"`+testTraceID+`"}`)
 	require.Equal(t, resultCode(t, read), resultCode(t, drawn))
 }
 
-// A late span can change the thread between the page and the shorter page:
-// no cursor is safe then, so the next call reads the thread from its start.
+// A late span can shift the page boundary between reads and invalidate the cursor.
 func TestRenderThread_ReadsAgainFromTheStartWhenTheThreadChangesWhileRead(t *testing.T) {
 	spans := make([]any, 12)
 	for i := range spans {
@@ -344,7 +319,6 @@ func TestRenderThread_ReadsAgainFromTheStartWhenTheThreadChangesWhileRead(t *tes
 	pagination := payload["pagination"].(map[string]any)
 	require.Equal(t, true, pagination["hasMore"])
 	require.Equal(t, map[string]any{"traceId": testTraceID, "view": "thread"}, pagination["nextCall"].(map[string]any)["arguments"])
-	// One note, which says the call reads again, not that it reads on.
 	notes := structuredNotes(t, result)
 	require.Contains(t, notes, fmt.Sprintf("spans holds the first %d spans of the conversation, in time order; more follow. %s", len(payload["spans"].([]any)), threadChangedNote))
 	require.NotContains(t, strings.Join(notes, "\n"), "reads the spans after them")
@@ -380,8 +354,6 @@ func TestRenderThread_SaysWhenTheClientShowsNoConversation(t *testing.T) {
 	}
 }
 
-// The view runs in the user's browser and cannot report a result it could not
-// read, so the server logs one; the result still goes out.
 func TestRenderThread_WarnsWhenTheViewCannotReadTheResult(t *testing.T) {
 	recorded := fixtureData(t, "thread.json")
 	withSpan := func(change func(span map[string]any)) traceRoute {

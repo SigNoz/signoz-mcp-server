@@ -8,16 +8,11 @@ import (
 	"testing"
 )
 
-// TestWarnUnparsedWarningEnvelope pins that QB warning-envelope drift
-// is detectable: a body that mentions "warning" but from which we extract zero
-// structured messages emits a WARN with the distinctive marker. A body with no
-// "warning" substring, or one we parsed successfully, stays silent.
+// A renamed message field can silently hide Query Builder warnings.
 func TestWarnUnparsedWarningEnvelope(t *testing.T) {
 	t.Run("entry present but message field drifted emits WARN", func(t *testing.T) {
 		var logs bytes.Buffer
 		logger := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelWarn}))
-		// The warnings array carries an entry, but its message field was renamed
-		// (message -> msg), so extraction returns nothing — genuine drift.
 		drifted := []byte(`{"data":{"warning":{"warnings":[{"msg":"deprecated key"}]}}}`)
 		warnUnparsedWarningEnvelope(context.Background(), logger, "signoz_search_logs", drifted, 0)
 		got := logs.String()
@@ -34,8 +29,6 @@ func TestWarnUnparsedWarningEnvelope(t *testing.T) {
 		}
 	})
 	t.Run("empty or degenerate envelope stays silent", func(t *testing.T) {
-		// A normal no-warnings response (empty array), an empty warning object, or
-		// degenerate empty entries must NOT be mistaken for drift.
 		var logs bytes.Buffer
 		logger := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelWarn}))
 		for _, body := range []string{

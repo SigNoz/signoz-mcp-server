@@ -73,8 +73,6 @@ func callTestToolFromJSONRPC(ctx context.Context, t *testing.T, server *mcp.Serv
 	return result
 }
 
-// newTestHandler returns a Handler whose GetClient always returns the given mock.
-// No real HTTP client or cache is created.
 func newTestHandler(mock signozclient.Client) *Handler {
 	return &Handler{
 		logger:         logpkg.New("error"),
@@ -82,8 +80,6 @@ func newTestHandler(mock signozclient.Client) *Handler {
 	}
 }
 
-// makeToolRequest builds a mcp.CallToolRequest with the given tool name and
-// string arguments. This mirrors what the MCP framework delivers to handlers.
 func makeToolRequest(toolName string, args map[string]any) mcp.CallToolRequest {
 	return mcp.CallToolRequest{
 		Params: mcp.CallToolParams{
@@ -93,13 +89,11 @@ func makeToolRequest(toolName string, args map[string]any) mcp.CallToolRequest {
 	}
 }
 
-// testCtx returns a background context suitable for handler tests.
-// Because we use clientOverride, no API key or URL is needed in the context.
+// With clientOverride, the context needs no API key or URL.
 func testCtx() context.Context {
 	return context.Background()
 }
 
-// textContent extracts the first text content block from a tool result.
 func textContent(t *testing.T, r *mcp.CallToolResult) string {
 	t.Helper()
 	if len(r.Content) == 0 {

@@ -85,8 +85,6 @@ func (h *Handler) handleGetAIPricing(ctx context.Context, req mcp.CallToolReques
 	return listResult(ctx, h.logger, payload, limitClamped), nil
 }
 
-// listAIPricingRules assembles the requested window from as many upstream
-// pages as it spans, because SigNoz serves at most 100 rules per call.
 func (h *Handler) listAIPricingRules(ctx context.Context, client signozclient.Client, searchText string, offset, limit int) (aiPricingOutput, *mcp.CallToolResult) {
 	items := make([]json.RawMessage, 0, min(limit, aiPricingRulesUpstreamPageSize))
 	total := 0
@@ -109,8 +107,7 @@ func (h *Handler) listAIPricingRules(ctx context.Context, client signozclient.Cl
 			return aiPricingOutput{}, upstreamResponseError("failed to parse AI pricing rules response: " + err.Error())
 		}
 		if resp.Data == nil || resp.Data.Total == nil || resp.Data.Items == nil {
-			// Without items and a total the page cannot be read or paged, so the
-			// result would look complete when it is not.
+			// A missing total would make a partial page look complete.
 			h.logger.WarnContext(ctx, "Unexpected response shape from the pricing rules endpoint; upstream contract may have changed",
 				slog.String("response", logpkg.TruncBody(body)))
 			return aiPricingOutput{}, upstreamResponseError("SigNoz returned AI pricing rules without data.items and data.total; retry, and report it if it persists")
@@ -129,8 +126,7 @@ func (h *Handler) listAIPricingRules(ctx context.Context, client signozclient.Cl
 	}, nil
 }
 
-// listUnpricedAIModels pages and filters locally: SigNoz returns the whole
-// unpriced list in one response and has no search parameter for it.
+// SigNoz returns all unpriced models in one response and has no search parameter.
 func (h *Handler) listUnpricedAIModels(ctx context.Context, client signozclient.Client, searchText string, offset, limit int) (aiPricingOutput, *mcp.CallToolResult) {
 	body, err := client.ListUnpricedAIModels(ctx)
 	if err != nil {

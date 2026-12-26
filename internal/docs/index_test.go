@@ -14,9 +14,7 @@ import (
 )
 
 func TestIndexSearchFetchAndSwap(t *testing.T) {
-	// bleve's AnalysisQueue starts long-lived worker goroutines that don't
-	// exit when an Index is closed (library-owned global). They are not a
-	// real leak in our code, so filter them out of the goleak check.
+	// Bleve's global AnalysisQueue workers outlive individual indexes.
 	defer goleak.VerifyNone(t,
 		goleak.IgnoreTopFunction("github.com/blevesearch/bleve_index_api.AnalysisWorker"),
 	)

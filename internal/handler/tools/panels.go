@@ -23,8 +23,6 @@ import (
 const (
 	queryPanelToolName = "signoz_query_dashboard_panel"
 
-	// panelDefaultRange is the window when neither the call, the panel, nor the
-	// dashboard gives one. It is the default of the query tools.
 	panelDefaultRange = "1h"
 
 	queryPanelPanelParamDescription = "The panel to run: its id (its key under spec.panels in signoz_get_dashboard) or its exact title. Time series, area chart, bar chart, number, table, top list, pie chart, and list panels of logs or traces run. When nothing matches, the error lists the dashboard's panels."
@@ -35,41 +33,27 @@ const (
 
 	panelUnknownReferenceMarker = "panel filter refers to a variable with no value in the request"
 
-	// panelRowsDriftMarker logs a list panel's result whose rows this tool cannot find.
 	panelRowsDriftMarker = "list panel result has no rows array where SigNoz's raw result keeps one"
 
-	// panelListLimit caps the panels and values an error text lists.
 	panelListLimit = 40
 
-	// panelRowPageSize is the page a list panel shows when its query saves no
-	// limit: the SigNoz UI's first page size (DEFAULT_LIST_PAGE_SIZE).
+	// Match the SigNoz UI's DEFAULT_LIST_PAGE_SIZE when no limit is saved.
 	panelRowPageSize = 25
-	// panelRowCap is the most rows a list panel's request asks for.
-	panelRowCap = 100
-	// panelRowValueCut is the most characters of one value a list row keeps.
+	panelRowCap      = 100
 	panelRowValueCut = traceValueCut
 )
 
-// panelDrawing is how the SigNoz UI queries one kind of panel.
 type panelDrawing struct {
-	requestType string
-	// joinsRows asks SigNoz to merge every query's rows into one table.
-	joinsRows bool
-	// fillsGaps reads visualization.fillSpans into formatOptions.fillGaps.
-	fillsGaps bool
-	// bucketedStep gives builder queries with no step a step sized so that the
-	// window holds about 80 bars.
+	requestType  string
+	joinsRows    bool
+	fillsGaps    bool
 	bucketedStep bool
-	// defaultLimit is the row limit of a lone builder query that sets none.
 	defaultLimit int
-	// rows pages a list of logs or spans as the UI's list panel does.
-	rows bool
+	rows         bool
 }
 
-// panelDrawings are the panel kinds this tool draws, with the request the UI
-// sends for each (frontend DashboardContainer/Panels/kinds/*/definition.ts at
-// the pinned SigNoz release). Histogram, heatmap, scatter plot, geo map, and
-// text panels are left out: the chart view has no mark for them.
+// Match DashboardContainer/Panels/kinds/*/definition.ts in SigNoz for
+// panel kinds the chart view can render.
 var panelDrawings = map[string]panelDrawing{
 	"signoz/TimeSeriesPanel": {requestType: timeSeriesRequest, fillsGaps: true},
 	"signoz/AreaChartPanel":  {requestType: timeSeriesRequest, fillsGaps: true},
@@ -83,8 +67,6 @@ var panelDrawings = map[string]panelDrawing{
 
 const supportedPanelKinds = "time series, area chart, bar chart, number, table, top list, and pie chart panels, and list panels of logs or traces"
 
-// panelTimePreferences are the fixed ranges a panel can be saved with. A panel
-// on global_time follows the dashboard's range.
 var panelTimePreferences = map[string]string{
 	"last_5_min":   "5m",
 	"last_15_min":  "15m",
@@ -97,8 +79,6 @@ var panelTimePreferences = map[string]string{
 	"last_1_month": "30d",
 }
 
-// panelQueryEnvelopes are the query_range envelope types of the saved query
-// kinds that hold one complete query.
 var panelQueryEnvelopes = map[string]string{
 	"signoz/BuilderQuery":   "builder_query",
 	"signoz/AIBuilderQuery": "builder_ai_query",
@@ -106,9 +86,6 @@ var panelQueryEnvelopes = map[string]string{
 	"signoz/ClickHouseSQL":  "clickhouse_sql",
 }
 
-// The parts of a saved dashboard this tool reads, filled from SigNoz's
-// generated dashboard types by decodeSavedDashboard. The saved query and panel
-// options are kept as stored.
 type savedDashboard struct {
 	Spec struct {
 		Display   struct{ Name string }
@@ -155,13 +132,12 @@ type savedVariable struct {
 	}
 }
 
-// panelOptions are the saved display options that change the request or the result.
 type panelOptions struct {
 	Visualization struct {
 		TimePreference string `json:"timePreference"`
 		FillSpans      bool   `json:"fillSpans"`
 	} `json:"visualization"`
-	// SelectFields are a list panel's columns. The UI applies them to whole records, after the query.
+	// The UI projects panel columns after fetching whole records.
 	SelectFields []struct {
 		Name string `json:"name"`
 	} `json:"selectFields"`
@@ -181,33 +157,25 @@ type panelResultPanel struct {
 	Options     json.RawMessage `json:"options,omitempty"`
 }
 
-// panelResult is the result of signoz_query_dashboard_panel: the panel, the
-// request that ran, and SigNoz's answer to it as returned.
 type panelResult struct {
-	Dashboard panelResultDashboard `json:"dashboard"`
-	Panel     panelResultPanel     `json:"panel"`
-	Query     json.RawMessage      `json:"query"`
-	Result    json.RawMessage      `json:"result"`
-	// Pagination says how many rows of a list panel the result holds, and where the next ones start.
-	Pagination      *panelRowPagination `json:"pagination,omitempty"`
-	TruncatedFields traceCuts           `json:"truncatedFields,omitempty"`
-	TruncatedCount  int                 `json:"truncatedFieldCount,omitempty"`
+	Dashboard       panelResultDashboard `json:"dashboard"`
+	Panel           panelResultPanel     `json:"panel"`
+	Query           json.RawMessage      `json:"query"`
+	Result          json.RawMessage      `json:"result"`
+	Pagination      *panelRowPagination  `json:"pagination,omitempty"`
+	TruncatedFields traceCuts            `json:"truncatedFields,omitempty"`
+	TruncatedCount  int                  `json:"truncatedFieldCount,omitempty"`
 }
 
-// panelRowPagination bounds a list panel's rows: what came back, what fit the
-// size limit, and the offset of the first row not shown.
 type panelRowPagination struct {
-	HasMore      bool `json:"hasMore"`
-	RowsReturned int  `json:"rowsReturned"`
-	RowsShown    int  `json:"rowsShown"`
-	Limit        int  `json:"limit"`
-	NextOffset   int  `json:"nextOffset,omitempty"`
-	// FirstRowOmittedFields counts the fields left out of a first row too long to fit the result whole.
-	FirstRowOmittedFields int `json:"firstRowOmittedFields,omitempty"`
+	HasMore               bool `json:"hasMore"`
+	RowsReturned          int  `json:"rowsReturned"`
+	RowsShown             int  `json:"rowsShown"`
+	Limit                 int  `json:"limit"`
+	NextOffset            int  `json:"nextOffset,omitempty"`
+	FirstRowOmittedFields int  `json:"firstRowOmittedFields,omitempty"`
 }
 
-// RegisterPanelHandlers registers signoz_query_dashboard_panel, which runs one
-// panel of a saved dashboard and links the chart view of signoz_render_chart.
 func (h *Handler) RegisterPanelHandlers(s *mcp.Server) {
 	h.logger.Debug("Registering panel handlers")
 
@@ -228,9 +196,6 @@ func (h *Handler) RegisterPanelHandlers(s *mcp.Server) {
 	h.addTool(s, queryPanelTool, h.handleQueryPanel)
 }
 
-// handleQueryPanel builds the query_range request the SigNoz UI sends for a
-// saved panel, runs it as signoz_execute_builder_query would, and returns
-// SigNoz's result beside the panel it belongs to.
 func (h *Handler) handleQueryPanel(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	args, errResult := requireArgsMap(req.Params.Arguments)
 	if errResult != nil {
@@ -323,7 +288,7 @@ func (h *Handler) handleQueryPanel(ctx context.Context, req mcp.CallToolRequest)
 	if len(variables) > 0 {
 		request["variables"] = variables
 	}
-	// The builder handler reads a request as a client sends it: plain JSON values.
+	// The builder expects the same plain JSON values it gets from MCP clients.
 	query, err := plainJSONObject(request)
 	if err != nil {
 		return InternalErrorResult("failed to encode the panel's request: " + err.Error()), nil
@@ -339,7 +304,7 @@ func (h *Handler) handleQueryPanel(ctx context.Context, req mcp.CallToolRequest)
 	h.warnUnchartableResult(ctx, queryPanelToolName, drawing.requestType, inner)
 
 	envelope, innerNotes := splitResultBlocks(inner)
-	// The handler filled in limits and orders; the result shows the request as it ran.
+	// Marshal after the builder adds its limits and ordering so callers can replay the query.
 	ranQuery, err := json.Marshal(query)
 	if err != nil {
 		return InternalErrorResult("failed to encode the panel's request: " + err.Error()), nil
@@ -375,8 +340,7 @@ func (h *Handler) handleQueryPanel(ctx context.Context, req mcp.CallToolRequest)
 		return structuredResultWithNotes(ctx, h.logger, payload, append(notes, trailing...)...), nil
 	}
 
-	// The rows are fitted against the finished result, notes included: a row
-	// fewer each time until it fits, and a first row too long by itself is a preview.
+	// Notes count against the same size budget as the rows.
 	var res *mcp.CallToolResult
 	for most := panelRowCap; ; {
 		fitted, rowNotes, readable := fitListRows(result, rowPage, most)
@@ -402,8 +366,6 @@ func (h *Handler) handleQueryPanel(ctx context.Context, req mcp.CallToolRequest)
 	return res, nil
 }
 
-// decodeSavedDashboard reads the dashboard out of SigNoz's response, with or
-// without the data wrapper, through the generated dashboard types.
 func decodeSavedDashboard(data []byte) (savedDashboard, error) {
 	var wrapped struct {
 		Data json.RawMessage `json:"data"`
@@ -453,8 +415,7 @@ func decodeSavedDashboard(data []byte) (savedDashboard, error) {
 	return dashboard, nil
 }
 
-// readSavedPlugin splits a plugin into its kind and its spec as stored. The
-// generated plugin types are unions that hold the stored JSON.
+// Generated plugin unions retain the original JSON.
 func readSavedPlugin(plugin json.Marshaler) (savedPlugin, error) {
 	stored, err := plugin.MarshalJSON()
 	if err != nil {
@@ -529,8 +490,6 @@ func readSavedVariable(source apitypes.DashboardtypesVariable) (savedVariable, e
 	return variable, nil
 }
 
-// findPanel resolves the caller's panel to one panel of the dashboard: by id
-// first, then by title, compared without case or surrounding space.
 func findPanel(dashboard savedDashboard, name string) (string, savedPanel, *mcp.CallToolResult) {
 	panels := dashboard.Spec.Panels
 	if len(panels) == 0 {
@@ -561,7 +520,6 @@ func findPanel(dashboard savedDashboard, name string) (string, savedPanel, *mcp.
 	}
 }
 
-// describePanels lists panels as id, title, and kind, for an error text.
 func describePanels(panels map[string]savedPanel, ids []string) string {
 	shown := ids
 	if len(shown) > panelListLimit {
@@ -587,9 +545,7 @@ func undrawnPanelError(panel savedPanel) *mcp.CallToolResult {
 	return validationErrorf("panel", "%q is a %s, which this tool does not run. It runs %s", panel.Spec.Display.Name, kind, supportedPanelKinds)
 }
 
-// panelEnvelopes turns a panel's saved query into query_range envelopes, the
-// way the UI does: a composite query already holds envelopes, and any other
-// kind is one query to wrap. The saved spec is forwarded as stored.
+// Composite queries already contain query_range envelopes.
 func panelEnvelopes(panel savedPanel) ([]map[string]any, *mcp.CallToolResult) {
 	if len(panel.Spec.Queries) == 0 {
 		return nil, validationErrorf("panel", "%q saves no query, so there is nothing to run", panel.Spec.Display.Name)
@@ -618,8 +574,6 @@ func panelEnvelopes(panel savedPanel) ([]map[string]any, *mcp.CallToolResult) {
 	return []map[string]any{{"type": envelopeType, "spec": spec}}, nil
 }
 
-// panelWindow resolves the window to query. A range in the call wins, then
-// the panel's own saved range, then the dashboard's, then panelDefaultRange.
 func (h *Handler) panelWindow(ctx context.Context, args map[string]any, dashboard savedDashboard, options panelOptions) (timeutil.Window, []string, *mcp.CallToolResult) {
 	var notes []string
 	defaultRange := panelDefaultRange
@@ -667,9 +621,8 @@ func hasArgument(args map[string]any, key string) bool {
 	}
 }
 
-// bucketedStepSeconds is the step the UI gives a bar chart: 60 s up to an
-// hour, 120 s up to three, 180 s up to five, and past that about 80 buckets,
-// rounded up to five minutes.
+// Beyond five hours the UI targets about 80 bars, rounding the interval
+// up to a multiple of five minutes.
 func bucketedStepSeconds(startMs, endMs int64) int64 {
 	minutes := float64(endMs-startMs) / 60_000
 	switch {
@@ -685,8 +638,6 @@ func bucketedStepSeconds(startMs, endMs int64) int64 {
 	return int64(math.Ceil(interval/5)) * 5 * 60
 }
 
-// applyBucketedStep sets the bar chart step on builder queries that save none.
-// PromQL, ClickHouse SQL, and formulas keep their own.
 func applyBucketedStep(envelopes []map[string]any, startMs, endMs int64) {
 	for _, envelope := range envelopes {
 		if envelope["type"] != "builder_query" && envelope["type"] != "builder_ai_query" {
@@ -700,8 +651,6 @@ func applyBucketedStep(envelopes []map[string]any, startMs, endMs int64) {
 	}
 }
 
-// applyDefaultRowLimit gives a lone builder query that saves no limit the
-// panel kind's own.
 func applyDefaultRowLimit(envelopes []map[string]any, limit int) {
 	if len(envelopes) != 1 || envelopes[0]["type"] != "builder_query" {
 		return
@@ -712,7 +661,7 @@ func applyDefaultRowLimit(envelopes []map[string]any, limit int) {
 	}
 }
 
-// unsetJSONValue reports a value the UI treats as not set: absent, null, 0, or "".
+// The UI treats zero as an unset limit or step.
 func unsetJSONValue(value any) bool {
 	switch typed := value.(type) {
 	case nil:
@@ -725,8 +674,6 @@ func unsetJSONValue(value any) bool {
 	return false
 }
 
-// panelVariableArguments validates the variables argument: an object whose
-// values are scalars or non-empty arrays of scalars.
 func panelVariableArguments(raw any) (map[string]any, *mcp.CallToolResult) {
 	if raw == nil {
 		return nil, nil
@@ -757,15 +704,11 @@ func panelVariableArguments(raw any) (map[string]any, *mcp.CallToolResult) {
 	return values, nil
 }
 
-// allVariableValues is how the UI saves "every value" as a variable's default.
 const allVariableValues = "__ALL__"
 
-// dynamicAllValues is what SigNoz reads as "every value" of a dynamic
-// variable: it drops the filter condition that names the variable.
+// The UI saves "__ALL__". SigNoz expects "__all__" to drop the filter.
 const dynamicAllValues = "__all__"
 
-// SigNoz can return no data for an unresolved reference, so ask for a value
-// only when this panel actually needs the variable.
 func resolvePanelVariables(saved []savedVariable, caller map[string]any, refs panelVariableRefs) (map[string]any, *mcp.CallToolResult) {
 	declared := make([]string, 0, len(saved))
 	byName := make(map[string]savedVariable, len(saved))
@@ -826,9 +769,6 @@ func panelVariableType(variable savedVariable) string {
 	return "dynamic"
 }
 
-// savedVariableSelection is the value a variable has before anyone picks one.
-// It returns a nil value for a variable with nothing to send, and a reason
-// when the UI would need the variable's options to choose.
 func savedVariableSelection(variable savedVariable) (value any, missing string) {
 	spec := variable.Spec
 	if variable.Kind == "TextVariable" {
@@ -949,7 +889,6 @@ func (refs panelVariableRefs) addFilter(expression string) {
 	}
 }
 
-// Match longer template variable names before their prefixes.
 func referencedVariables(queryText string, declared []string) map[string]bool {
 	if queryText == "" {
 		return nil
@@ -985,8 +924,6 @@ func (h *Handler) undeclaredReferenceNotes(ctx context.Context, filters map[stri
 	return []string{fmt.Sprintf("note: the panel's filter refers to $%s, which this request gave no value for, so the filter may give unexpected results. Check the saved filter and variable names with signoz_get_dashboard.", strings.Join(unknown, ", $"))}
 }
 
-// plainJSONObject returns value as the generic JSON object a client request
-// decodes to.
 func plainJSONObject(value any) (map[string]any, error) {
 	encoded, err := json.Marshal(value)
 	if err != nil {
@@ -999,8 +936,6 @@ func plainJSONObject(value any) (map[string]any, error) {
 	return object, nil
 }
 
-// splitResultBlocks returns a result's first text block and the text of the
-// blocks after it.
 func splitResultBlocks(result *mcp.CallToolResult) (first string, rest []string) {
 	for index, block := range result.Content {
 		text, ok := mcp.AsTextContent(block)
@@ -1016,7 +951,6 @@ func splitResultBlocks(result *mcp.CallToolResult) (first string, rest []string)
 	return first, rest
 }
 
-// nonNullJSON drops a stored null so the field is left out.
 func nonNullJSON(raw json.RawMessage) json.RawMessage {
 	if trimmed := bytes.TrimSpace(raw); len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
 		return nil
@@ -1024,23 +958,18 @@ func nonNullJSON(raw json.RawMessage) json.RawMessage {
 	return raw
 }
 
-// panelRowPage is the page of rows a list panel's request asks for.
 type panelRowPage struct {
-	signal string
-	limit  int
-	offset int
-	// columns are the panel's saved columns, by name; a row keeps only these and its identity fields.
+	signal  string
+	limit   int
+	offset  int
 	columns []string
-	// selects is set when the panel's first query saves its own selectFields, so it returns those fields, not whole records.
+	// The query's selectFields can restrict the record before panel projection.
 	selects bool
 	notes   []string
 }
 
-// pageListPanel sends a list panel's request as the SigNoz UI does
-// (ListPanel/definition.ts, usePanelQuery.ts, buildQueryRangeRequest.ts): raw
-// rows of one logs or traces builder query, logs in a total order that ends
-// in id, and the panel's page under panelRowCap: the limit its query saves, or
-// the UI's first page from offset 0.
+// Match list pagination in ListPanel/definition.ts, usePanelQuery.ts and
+// buildQueryRangeRequest.ts in the SigNoz UI.
 func pageListPanel(panel savedPanel, envelopes []map[string]any) (panelRowPage, *mcp.CallToolResult) {
 	page := panelRowPage{limit: panelRowPageSize}
 	for i, envelope := range envelopes {
@@ -1067,7 +996,6 @@ func pageListPanel(panel savedPanel, envelopes []map[string]any) (panelRowPage, 
 		case saved > 0:
 			spec["limit"] = int(saved)
 		default:
-			// With no saved limit the UI pages on the server, from the first page.
 			spec["limit"], spec["offset"] = panelRowPageSize, 0
 		}
 		if i == 0 {
@@ -1081,9 +1009,8 @@ func pageListPanel(panel savedPanel, envelopes []map[string]any) (panelRowPage, 
 	return page, nil
 }
 
-// orderListByID gives a logs list a total order, as the UI's
-// withListOrderTiebreaker does: timestamp desc when the query saves no order,
-// then id in the first key's direction, so an offset never repeats or skips a row.
+// The UI's withListOrderTiebreaker adds id to prevent offset pagination
+// from skipping or repeating rows with equal sort keys.
 func orderListByID(spec map[string]any) {
 	order, _ := spec["order"].([]any)
 	for _, entry := range order {
@@ -1099,17 +1026,10 @@ func orderListByID(spec map[string]any) {
 	spec["order"] = append(order, map[string]any{"key": map[string]any{"name": "id"}, "direction": direction})
 }
 
-// panelRowIdentity are the fields a row keeps beside the panel's columns: what
-// names the record, and when it happened.
 var panelRowIdentity = map[string][]string{"logs": {"id", "timestamp"}, "traces": {"trace_id", "span_id", "timestamp"}}
 
-// fitListRows keeps a list panel's result within the trace details budget. A
-// panel's rows hold its saved columns and their identity fields (projectListRow);
-// each value is cut to panelRowValueCut characters, and the leading rows that
-// fit are kept, at most most of them. A first row too long by itself is a
-// preview (fitListPreview). The result says how many rows came back and gives
-// one way to the next ones, nextOffset; SigNoz's cursors are dropped, because
-// a cursor starts after the last row SigNoz returned, past any row left out.
+// SigNoz cursors resume after the last row returned, skipping rows that
+// did not fit. Resume by offset from the last row shown instead.
 func fitListRows(result panelResult, page panelRowPage, most int) (panelResult, []string, bool) {
 	if _, known := countQueryRangeRows(result.Result); !known {
 		return result, []string{"This list panel's result does not hold its rows where SigNoz's raw result keeps them, so this tool cannot say how many came back."}, false
@@ -1149,9 +1069,8 @@ func fitListRows(result panelResult, page panelRowPage, most int) (panelResult, 
 		}
 	}
 	result.Result = encodeJSON(envelope)
-	// Room for the rows: the budget less the rest of the result and its pagination.
 	result.Pagination = &panelRowPagination{HasMore: true, RowsReturned: returned, RowsShown: returned, Limit: page.limit, NextOffset: page.offset + returned, FirstRowOmittedFields: returned}
-	// The sample of cut values is added after the rows are fitted; it takes at most a sixth of the note room.
+	// Reserve a sixth of the note budget for the truncation sample added later.
 	room := traceResultLimit - traceNoteRoom - traceNoteRoom/6 - clientLen(encodeJSON(result))
 	var cut traceCuts
 	shown, size, omitted, previewCut := 0, 0, 0, 0
@@ -1184,7 +1103,6 @@ func fitListRows(result panelResult, page panelRowPage, most int) (panelResult, 
 			kept = append(kept, row)
 			shown++
 		}
-		// The rows kept so far are saved before the loop ends, whichever limit ended it.
 		if entry.query != nil && kept != nil {
 			entry.query["rows"] = kept
 		}
@@ -1232,9 +1150,6 @@ func fitListRows(result panelResult, page panelRowPage, most int) (panelResult, 
 	return result, notes, true
 }
 
-// readsOn says what signoz_execute_builder_query returns for the result's
-// query, which the notes name as the way to more rows: the fields the panel's
-// query selects, or whole records, which are long, with how to ask for fewer.
 func (page panelRowPage) readsOn(columns bool) string {
 	switch {
 	case page.selects:
@@ -1245,7 +1160,6 @@ func (page panelRowPage) readsOn(columns bool) string {
 	return `returns whole records, every field of each, often over 1,000 characters a record; to read fewer fields, also set compositeQuery.queries[0].spec.selectFields to their keys, such as [{"name":"body"}]`
 }
 
-// listWords names up to most items, then says how many more there are.
 func listWords(items []string, most int) string {
 	if len(items) <= most {
 		return strings.Join(items, ", ")
@@ -1253,7 +1167,6 @@ func listWords(items []string, most int) string {
 	return fmt.Sprintf("%s, and %d more", strings.Join(items[:most], ", "), len(items)-most)
 }
 
-// identityWords names the identity fields a row holds beside the panel's columns.
 func identityWords(signal string, columns []string) string {
 	var extra []string
 	for _, name := range panelRowIdentity[signal] {
@@ -1276,20 +1189,13 @@ func identityWords(signal string, columns []string) string {
 	return " and " + owner + strings.Join(extra[:len(extra)-1], ", ") + ", and " + extra[len(extra)-1]
 }
 
-// panelLegacyTraceColumns are trace columns a panel can save under the names
-// SigNoz used before it renamed them, with the name a raw row carries now.
-// SigNoz's migration of saved views (141_rename_saved_view_deprecated_trace_fields)
-// maps them so; dashboards were not migrated.
+// SigNoz migration 141_rename_saved_view_deprecated_trace_fields updated
+// saved views but left dashboards with the old column names.
 var panelLegacyTraceColumns = map[string]string{"serviceName": "service.name", "durationNano": "duration_nano", "httpMethod": "http_method", "responseStatusCode": "response_status_code"}
 
-// projectListRow lays a row out as the SigNoz UI's prepareRawTable does before
-// it applies the panel's columns: the children of the record's maps lifted one
-// level, the maps in name order (the order SigNoz writes a record's keys in),
-// beside the record's own fields and the row's timestamp. Unlike the UI, a
-// field of the record wins over a map's child of the same name: a span's name
-// is not its scope's, and an attribute named id does not name the record. It
-// keeps the fields keep names. A span's column saved under a legacy name that
-// the row lacks is read from the current name, and kept under the saved one.
+// Match prepareRawTable's key order, but let the record's own fields win
+// collisions. A scope name must never replace the span name or an attribute
+// overwrite the record ID.
 func projectListRow(row any, keep []string, signal string) any {
 	obj, ok := row.(map[string]any)
 	if !ok {
@@ -1323,12 +1229,8 @@ func projectListRow(row any, keep []string, signal string) any {
 	return projected
 }
 
-// fitListPreview shortens a row too long to fit room by itself, as
-// fitTraceSpan shortens a span: its values are cut shorter, down to
-// traceValueFloor characters, and then fields are left out, the identity
-// fields last and the others by name. original is the row before any cut, so
-// each cut keeps the length SigNoz returned. It returns the row, its cuts,
-// the length its values are cut to, and how many fields it left out.
+// Start each cut from the original row to preserve reported value lengths.
+// If fields must go, retain the identity fields longest.
 func fitListPreview(original []byte, path string, room int, identity []string) (any, traceCuts, int, int) {
 	limit := panelRowValueCut
 	for limit > traceValueFloor {

@@ -9,31 +9,20 @@ import (
 	"github.com/SigNoz/signoz-mcp-server/pkg/querybuilder"
 )
 
-// Shared descriptions for the result-shaping parameters the query tools expose.
 const (
-	// functionsIgnoredOnScalarNote tells the caller why functions had no effect.
-	// timeshift is the exception: SigNoz moves a scalar request's window too.
 	functionsIgnoredOnScalarNote = "note: functions other than timeshift were not applied: SigNoz applies them to time_series results only. Set requestType to time_series to use them."
 
-	// Notes on builder_ai_query results: what the AI values mean and why a
-	// window can hide them, which agents otherwise misreport.
 	aiTraceRowsNote     = "note: AI trace rows: filters, orderBy, and the limit use spans inside the time window, while each row's values cover the whole trace. estimated_total_cost is an estimate in USD from SigNoz's pricing rules, null for unpriced models (list them with signoz_get_ai_pricing, view=unpriced_models), and total_tokens already includes cache tokens."
 	aiAggregateNote     = "note: AI aggregations count only spans inside the time window. Cost is an estimate in USD from SigNoz's pricing rules (null for unpriced models), and total tokens already include cache tokens."
 	aiCostAggregateNote = "note: cost comes from SigNoz's pricing rules, so a null or 0 cost means a model has no price; list those models with signoz_get_ai_pricing (view=unpriced_models)."
 	aiNoRowsNote        = "note: no AI traces matched in this time window. Widen it: move start earlier, or, without start, lengthen timeRange; if the app's spans use other model or tool keys (such as llm.model_name), find them with signoz_get_field_keys on the default queryType, check signoz_list_ai_attribute_mappings for a mapping to gen_ai.*, and if none exists, add one on the Attribute Mapping tab of AI Observability."
 
-	// maxSelectFields bounds how many columns one raw search can request.
 	maxSelectFields = 50
 
-	// defaultSearchLimit is the page size of signoz_search_logs and
-	// signoz_search_traces. Rows default to complete records of about 2 KB each,
-	// so a default page stays near 40 KB.
+	// At about 2 KB per full record, a default page stays near 40 KB.
 	defaultSearchLimit = 20
 )
 
-// functionsProperty advertises the functions parameter: an array of the
-// generated Function type, or a JSON-encoded string of that array for clients
-// that stringify nested values.
 func functionsProperty(description string) mcp.ToolOption {
 	return mcp.WithArray("functions",
 		stringOrArrayType(),
@@ -41,9 +30,7 @@ func functionsProperty(description string) mcp.ToolOption {
 		mcp.Description(description))
 }
 
-// decodeJSONArg decodes a nested argument that arrives as JSON (an array or an
-// object) or as a JSON-encoded string into dst. present is false when the
-// argument is absent or an empty string.
+// Some MCP clients encode nested arguments as JSON strings.
 func decodeJSONArg(name string, raw any, dst any) (present bool, err error) {
 	switch v := raw.(type) {
 	case nil:
@@ -68,8 +55,7 @@ func decodeJSONArg(name string, raw any, dst any) (present bool, err error) {
 	}
 }
 
-// parseFunctionsArg reads the functions parameter into the generated Function
-// type. Only the shape is checked here; SigNoz validates names and args.
+// SigNoz validates function names and arguments.
 func parseFunctionsArg(raw any) ([]querybuilder.Function, error) {
 	var functions []querybuilder.Function
 	present, err := decodeJSONArg("functions", raw, &functions)
@@ -87,8 +73,6 @@ func parseFunctionsArg(raw any) ([]querybuilder.Function, error) {
 	return functions, nil
 }
 
-// parseOrderBy splits "<key> <direction>" into its parts. A missing direction
-// means desc.
 func parseOrderBy(raw string) (key, direction string) {
 	text := strings.TrimSpace(raw)
 	lower := strings.ToLower(text)
@@ -102,15 +86,10 @@ func parseOrderBy(raw string) (key, direction string) {
 	}
 }
 
-// parseFieldNameList reads a field-name list parameter given as an array of
-// strings, a JSON-encoded string of one, or a comma-separated string. Blank
-// names are dropped.
 func parseFieldNameList(param string, raw any) ([]string, error) {
 	return parseStringList(param, raw, "field name", "http.route", "db.statement")
 }
 
-// parseStringList reads a list parameter of item strings in any of the forms
-// parseFieldNameList accepts; the two examples appear in its error messages.
 func parseStringList(param string, raw any, item, example1, example2 string) ([]string, error) {
 	commaForm := fmt.Sprintf(`pass an array of %ss or a comma-separated string, e.g. "%s, %s"`, item, example1, example2)
 	var names []string
@@ -150,9 +129,7 @@ func parseStringList(param string, raw any, item, example1, example2 string) ([]
 	return cleaned, nil
 }
 
-// selectFieldCollision rejects a selected field whose name a field of another
-// context already holds: SigNoz keys each row by field name alone, so only one
-// of them could come back. An unprefixed name defers to the held field.
+// SigNoz keys rows by name alone, so only one field can survive a context collision.
 func selectFieldCollision(item, name, heldContext, context string) error {
 	if heldContext == "" || context == "" || heldContext == context {
 		return nil

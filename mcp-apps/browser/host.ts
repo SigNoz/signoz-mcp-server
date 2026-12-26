@@ -1,25 +1,12 @@
-// The host side of a browser test: what an MCP Apps host does to show a view.
-// It puts the page's HTML in a sandboxed iframe with no origin of its own,
-// talks to it through the AppBridge of @modelcontextprotocol/ext-apps, and
-// sends it the call's arguments and result. harness.ts bundles this file and
-// serves it as the page the view's frame sits in; it is never part of a view.
-
 import { AppBridge, PostMessageTransport } from "@modelcontextprotocol/ext-apps/app-bridge";
 import type { McpUiHostCapabilities, McpUiHostContext } from "@modelcontextprotocol/ext-apps/app-bridge";
 
-/**
- * How the host answers a view that asks it to open a link: refuse (the
- * default: the ask is recorded as a problem and throws, so a view that must
- * not ask fails its case), open it, answer isError, throw, or hold each ask
- * until the test answers it with answer(). Every mode but refuse records the
- * URL in opened() instead.
- */
+// By default, opening a link fails the test. Other modes record the URL in
+// opened(), and "hold" defers the response until the test calls answer().
 export type OpenLink = "refuse" | "open" | "isError" | "throw" | "hold";
-/** How a held ask ends. */
 export type Answer = "open" | "isError" | "throw";
 
 export interface HostOptions {
-	/** The capabilities the host declares. Default: every capability a view could use. */
 	capabilities?: McpUiHostCapabilities;
 	openLink?: OpenLink;
 }
@@ -31,14 +18,11 @@ export interface Load {
 	host?: HostOptions;
 }
 
-/** Every capability a view could use, so a view that tries one reaches a handler that records it. */
+/** Advertise every capability so unexpected requests reach the recording handlers. */
 const EVERY_CAPABILITY: McpUiHostCapabilities = { openLinks: {}, downloadFile: {}, serverTools: {}, serverResources: {}, logging: {}, message: {}, updateModelContext: {} };
 
-/** What the view asked of the host beyond showing itself: a view sends nothing anywhere, so a test expects none. */
 const asked: string[] = [];
-/** The URLs a view asked the host to open, in a case that lets it. */
 const opened: string[] = [];
-/** The asks a holding host has not answered yet, in the order they came. */
 const held: ((answer: Answer) => void)[] = [];
 let bridge: AppBridge | undefined;
 let frame: HTMLIFrameElement | undefined;
@@ -62,7 +46,6 @@ async function load(spec: Load): Promise<void> {
 			shown.style.height = `${Math.ceil(height)}px`;
 		}
 	};
-	// Answered, so a view that asks goes on, and recorded: a case that asks for full screen on purpose expects it.
 	bridge.onrequestdisplaymode = async () => {
 		asked.push("ui/request-display-mode");
 		return { mode: spec.context.displayMode ?? "inline" };
@@ -106,7 +89,7 @@ const host = {
 	load,
 	asked: () => [...asked],
 	opened: () => [...opened],
-	// Resolves once the view has handled the answer: the host sends it, then a ping, and the view answers the ping after it.
+	// The ping completes only after the view has processed the answer.
 	answer: async (at: number, answer: Answer) => {
 		held[at](answer);
 		await new Promise((sent) => setTimeout(sent, 0));

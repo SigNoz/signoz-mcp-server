@@ -10,23 +10,14 @@ import (
 	"github.com/SigNoz/signoz-mcp-server/pkg/dashboard"
 )
 
-// TestWidgetExamplesValidateAgainstCreateSchema is the cross-contract guard tying
-// the widgets-examples resource to the embedded create schema. Every worked panel
-// served at signoz://dashboard/widgets-examples must satisfy the schema clients
-// are handed. This specifically pins the discriminated-union contract: the Perses
-// query/panel/variable unions rely on OAS `discriminator`, which JSON-Schema
-// validators ignore, so tools/specgen/specgen.py narrows each branch's discriminator to
-// a `const`. If a future regen drops that, the signoz/CompositeQuery examples
-// (multiple builder queries + a formula) stop validating here — failing the test
-// instead of silently shipping a schema that rejects the very pattern the docs teach.
+// JSON Schema validators ignore OpenAPI discriminators. Without specgen's
+// const constraints, signoz/CompositeQuery examples fail to validate.
 func TestWidgetExamplesValidateAgainstCreateSchema(t *testing.T) {
 	var full jsonschema.Schema
 	if err := json.Unmarshal(createDashboardSchema, &full); err != nil {
 		t.Fatalf("create schema does not parse: %v", err)
 	}
-	// Each example block is a single panel — the object placed in spec.panels — so
-	// validate it against the DashboardtypesPanel definition, resolved with the
-	// full create-schema $defs so all internal $refs resolve.
+	// A widget example is one spec.panels entry. Its references need the dashboard's $defs.
 	panelSchema := &jsonschema.Schema{
 		Ref:  "#/$defs/DashboardtypesPanel",
 		Defs: full.Defs,
@@ -52,9 +43,6 @@ func TestWidgetExamplesValidateAgainstCreateSchema(t *testing.T) {
 	}
 }
 
-// TestDashboardExamplesValidateAgainstCreateSchema ties the dashboard-examples
-// resource to the embedded create schema: every complete dashboard served at
-// signoz://dashboard/examples must validate as a create payload clients are handed.
 func TestDashboardExamplesValidateAgainstCreateSchema(t *testing.T) {
 	var full jsonschema.Schema
 	if err := json.Unmarshal(createDashboardSchema, &full); err != nil {
@@ -80,11 +68,8 @@ func TestDashboardExamplesValidateAgainstCreateSchema(t *testing.T) {
 	}
 }
 
-// extractJSONObjects pulls every top-level, brace-balanced JSON object (a line
-// beginning with '{' through its matching '}') out of a text blob — the panel
-// blocks embedded in the widgets-examples resource. It relies on the blocks being
-// pretty-printed with the outer braces in column 0 and any in-string braces (e.g.
-// legend "{{key}}" placeholders) being locally balanced.
+// This assumes outer braces start in column zero and braces inside strings
+// balance locally, as in the legend placeholder "{{key}}".
 func extractJSONObjects(text string) []string {
 	var out []string
 	lines := strings.Split(text, "\n")
@@ -108,8 +93,6 @@ func extractJSONObjects(text string) []string {
 	return out
 }
 
-// TestWidgetsDryRunGuideCoversEverySchemaQueryPlugin catches a new upstream
-// query plugin that the widget guide's dry-run envelope mapping does not name.
 func TestWidgetsDryRunGuideCoversEverySchemaQueryPlugin(t *testing.T) {
 	var schema struct {
 		Defs map[string]struct {

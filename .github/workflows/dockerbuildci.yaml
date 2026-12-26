@@ -19,8 +19,7 @@ jobs:
       PRIMUS_REF: main
       GO_BUILD_CONTEXT: ./cmd/server
       GO_VERSION: 1.26
-      # FEEDBACK_SEGMENT_KEY is the Segment write key for agent feedback. An
-      # unset variable leaves the key empty and feedback off.
+      # Leaving FEEDBACK_SEGMENT_KEY unset disables feedback.
       GO_BUILD_FLAGS: >-
         -ldflags='-X github.com/SigNoz/signoz-mcp-server/pkg/version.Version=$($MAKE info-version)
         -X github.com/SigNoz/signoz-mcp-server/pkg/analytics.feedbackKey=${{ vars.FEEDBACK_SEGMENT_KEY }}'
@@ -29,15 +28,7 @@ jobs:
       DOCKER_MANIFEST: true
       DOCKER_PROVIDERS: 'dockerhub gcp'
 
-  # Publish the committed server.json to the official MCP Registry (registry.modelcontextprotocol.io).
-  # The prereleaser (.github/workflows/pre-release.yaml) bumps server.json's version and pinned OCI
-  # image tag in a PR that is merged before tagging, so the tagged commit already carries the exact
-  # file to publish — this job publishes it as-is (it does not rewrite it).
-  # `needs: build` guarantees the multi-arch image manifest is pushed first — the registry verifies
-  # ownership by pulling the OCI image at the identifier tag and reading its
-  # io.modelcontextprotocol.server.name label, so the image must exist before we publish.
-  # Gated to stable v* tags: skips `main` branch pushes and pre-release tags (e.g. v1.2.3-rc.0)
-  # so release candidates do not land in the public registry listing.
+  # The registry verifies ownership from the image label, so the tagged image must exist first.
   publish-mcp-registry:
     name: Publish to MCP Registry
     needs: build
@@ -54,9 +45,6 @@ jobs:
         id: meta
         run: |
           set -euo pipefail
-          # Source of truth is the committed server.json (bumped by the prereleaser PR). Assert it
-          # matches the tag and fail loud — pointing at the prereleaser — rather than silently
-          # publishing a stale version if someone tagged without running it first.
           TAG="${GITHUB_REF_NAME}"
           VERSION="$(jq -r '.version' server.json)"
           IMAGE="$(jq -r '.packages[0].identifier' server.json)"
@@ -80,9 +68,7 @@ jobs:
           IMAGE: ${{ steps.meta.outputs.image }}
         run: |
           set -euo pipefail
-          # needs:build already finished, but allow for manifest/registry propagation lag
-          # before the registry pulls this image for ownership verification. Inspect the
-          # remote manifest (no pull); fail loudly if it never appears.
+          # The manifest can take time to propagate after the build completes.
           for i in 1 2 3 4 5 6; do
             if docker buildx imagetools inspect "$IMAGE" >/dev/null 2>&1; then
               echo "found $IMAGE"
@@ -101,9 +87,7 @@ jobs:
           NAME: io.github.SigNoz/signoz-mcp-server
         run: |
           set -euo pipefail
-          # Fail open: only skip when we POSITIVELY confirm this version exists, so a query
-          # hiccup falls through to publish (which fails loudly on a true duplicate) rather
-          # than silently skipping a real release. Makes benign workflow re-runs green.
+          # On lookup failure, try publishing. A duplicate fails visibly, while a skipped release would go unnoticed.
           if curl -fsS "https://registry.modelcontextprotocol.io/v0/servers?search=${NAME}" \
                | jq -e --arg v "$VERSION" --arg n "$NAME" \
                    '[.servers[]?.server | select(.name==$n and .version==$v)] | length > 0' >/dev/null 2>&1; then
@@ -122,8 +106,7 @@ jobs:
           ./mcp-publisher login github-oidc
           ./mcp-publisher publish
 
-  # Opens the chart bump PR on SigNoz/charts once the image is pushed. It pushes with the app token,
-  # not GITHUB_TOKEN, so the PR's checks run.
+  # Using the app token lets the chart PR trigger checks.
   charts:
     needs: build
     if: github.ref_type == 'tag'

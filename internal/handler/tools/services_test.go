@@ -12,8 +12,7 @@ import (
 	logpkg "github.com/SigNoz/signoz-mcp-server/pkg/log"
 )
 
-// When no traced services are active in the window, signoz_list_services must
-// point callers to metrics and logs before concluding the workspace has no traffic.
+// A workspace without traced services can still have traffic in metrics and logs.
 func TestListServicesEmptyResultNotesMetricsAndLogs(t *testing.T) {
 	body := `{"status":"success","data":[]}`
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

@@ -6,16 +6,12 @@ import (
 	"log/slog"
 )
 
-// SigNoz raises a logs or traces step below the window's minimum to it: the
-// window over 1500 points, at least 5 s. tests/e2e/tests/test_applied_step.py
-// pins both.
+// For logs and traces, SigNoz sets a minimum step of window / 1500 with a 5-second floor.
 const (
 	minLogTraceStepSeconds = 5
 	logTraceMaxPoints      = 1500
 )
 
-// aggregateStepNote is the note a time_series aggregate gets when SigNoz ran
-// it at a wider step than the caller asked for, and "" otherwise.
 func aggregateStepNote(ctx context.Context, logger *slog.Logger, tool string, reqData *AggregateRequest, payload []byte) string {
 	if reqData.RequestType != "time_series" || reqData.StepInterval == nil {
 		return ""
@@ -27,7 +23,6 @@ func aggregateStepNote(ctx context.Context, logger *slog.Logger, tool string, re
 	applied := responseStepIntervals(ctx, logger, tool, payload)["A"]
 	switch {
 	case applied == 0:
-		// Fail open: SigNoz reports the step of every query these tools send.
 		logger.WarnContext(ctx, "qb response has no step interval for query A", slog.String("tool", tool))
 		return ""
 	case applied < requested:
@@ -46,8 +41,7 @@ func aggregateStepNote(ctx context.Context, logger *slog.Logger, tool string, re
 		target = minLogTraceStepSeconds
 	}
 	if applied > target {
-		// Any window up to logTraceMaxPoints buckets of target seconds allows
-		// target; round down to whole hours.
+		// Round down so the suggested window still fits the bucket limit.
 		hours := target * logTraceMaxPoints / 3600
 		note += fmt.Sprintf(" For %d s buckets, query a window of %d hours or less.", target, hours)
 	}

@@ -20,22 +20,16 @@ import (
 const (
 	renderThreadToolName = "signoz_render_thread"
 
-	// threadNotShownNote is traceNotShownNote for the conversation view.
 	threadNotShownNote = "note: this client did not declare MCP Apps support, so it shows no conversation for this result. Give the user the messages; do not say a conversation is displayed."
 
-	// threadShownRule is traceShownRule for the conversation view.
 	threadShownRule = "Treat the conversation as shown unless a note in the result says the client shows none or the user says none appeared: do not draw the same trace again with another tool."
 
-	// threadRenderDriftMarker is the static log marker for a thread result the
-	// conversation view cannot read; grep it in production logs.
 	threadRenderDriftMarker = "thread render result is missing fields the thread view reads; the view may draw part of it"
 
-	// threadRenderLimit is the page asked of SigNoz's thread route: its largest,
-	// as the SigNoz UI asks. The size budget decides how many spans the result keeps.
+	// Use the largest thread page SigNoz allows, as its UI does.
 	threadRenderLimit = 100
 
-	// threadCursorRoom stands in for the next call's cursor while the spans are
-	// fitted: SigNoz gives the cursor only once the count of spans is known.
+	// Reserve space until SigNoz returns a cursor for the number of spans that fit.
 	threadCursorRoom = 256
 
 	threadEmptyNote   = "This trace has no AI spans (no span has gen_ai.request.model, gen_ai.tool.name, or gen_ai.agent.name), so it has no conversation to draw."
@@ -44,24 +38,14 @@ const (
 )
 
 var (
-	// threadDrawingFields are the thread span fields the conversation view
-	// reads. A span keeps these, its service.name, and threadAttributes.
 	threadDrawingFields = []string{"span_id", "parent_span_id", "name", "kind_string", "time_unix", "duration_nano", "has_error", "status_code_string", "status_message", "formattedInput", "formattedOutput", "formatterWarnings"}
-	// threadAttributes are the attributes the SigNoz UI reads for a span's
-	// model, tool, agent, tokens, and cost (GEN_AI_KEYS in its aiTraceUtils.ts).
-	// The raw message attributes stay out: formattedInput and formattedOutput hold them.
+	// Follow GEN_AI_KEYS in the SigNoz UI's aiTraceUtils.ts. Formatted
+	// messages already cover the raw message attributes.
 	threadAttributes   = []string{"gen_ai.request.model", "gen_ai.tool.name", "gen_ai.agent.name", "gen_ai.usage.input_tokens", "gen_ai.usage.output_tokens", "gen_ai.usage.cache_read.input_tokens", "gen_ai.usage.cache_creation.input_tokens", "gen_ai.usage.reasoning.output_tokens", "signoz.gen_ai.usage.tokens.cost"}
 	threadMessageSides = []string{"formattedInput", "formattedOutput"}
-	// threadValueLimits are the lengths a value is cut at, longest first. The
-	// first cuts nothing a result could hold; traceValueCut is the cut of the
-	// other trace results.
-	threadValueLimits = []int{traceResultLimit, 4000, 2000, 1000, traceValueCut}
+	threadValueLimits  = []int{traceResultLimit, 4000, 2000, 1000, traceValueCut}
 )
 
-// RegisterThreadViewHandlers registers signoz_render_thread and the MCP Apps
-// view that draws its result as a conversation. As with the trace view, it is
-// the only tool linked to its view: signoz_get_trace_details stays unlinked,
-// because a host mounts the view on every call of a linked tool.
 func (h *Handler) RegisterThreadViewHandlers(s *mcp.Server) {
 	h.logger.Debug("Registering thread view handlers")
 
@@ -97,9 +81,6 @@ func (h *Handler) RegisterThreadViewHandlers(s *mcp.Server) {
 	})
 }
 
-// handleRenderThread reads the conversation of one trace through the routes
-// signoz_get_trace_details reads: the summary, then the first page of the
-// thread, as many whole spans as fit its size budget, long values cut.
 func (h *Handler) handleRenderThread(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	args, errResult := requireArgsMap(req.Params.Arguments)
 	if errResult != nil {
@@ -121,7 +102,7 @@ func (h *Handler) handleRenderThread(ctx context.Context, req mcp.CallToolReques
 	}
 	webURL, _ := util.ResourceWebURL(signozURL, "thread", traceID)
 
-	// The summary first: as on the other trace tools, its 404 is an unknown trace.
+	// A summary 404 distinguishes an unknown trace from an empty thread.
 	summary, errResult := h.fetchTrace(ctx, traceID, "summary", nil, func() (json.RawMessage, error) {
 		return client.GetTraceSummary(ctx, traceID)
 	})
@@ -189,8 +170,6 @@ func (h *Handler) handleRenderThread(ctx context.Context, req mcp.CallToolReques
 		cut.record(payload)
 		return h.traceRenderResult(ctx, payload, webURL, notes)
 	}
-	// fits measures the finished result, notes included, with a stand-in for
-	// the cursor: SigNoz gives the cursor only once the count of spans is known.
 	fits := func(shown int) bool {
 		pagination := map[string]any{"hasMore": false}
 		if shown < len(spans) || next != "" {
@@ -199,9 +178,7 @@ func (h *Handler) handleRenderThread(ctx context.Context, req mcp.CallToolReques
 		return traceResultTextSize(build(shown, pagination)) <= traceResultLimit
 	}
 
-	// Values keep the longest cut that lets every span of the page fit, so a
-	// short conversation reads whole. At the shortest cut the result gives up
-	// spans from the end, and a first span too long alone gives up messages.
+	// Keep at least one span on a nonempty page so the cursor can advance.
 	shown := len(spans)
 	whole := false
 	for _, limit := range threadValueLimits {
@@ -250,9 +227,6 @@ func (h *Handler) handleRenderThread(ctx context.Context, req mcp.CallToolReques
 	return res, nil
 }
 
-// threadNextCall is the signoz_get_trace_details call that reads the thread
-// after SigNoz's cursor, with that cursor inside one of the tool's own, or
-// from its first span when there is no cursor.
 func threadNextCall(traceID, cursor string) map[string]any {
 	args := map[string]any{"traceId": traceID, "view": traceThreadView}
 	if cursor != "" {
@@ -261,17 +235,13 @@ func threadNextCall(traceID, cursor string) map[string]any {
 	return map[string]any{"tool": traceDetailsToolName, "arguments": args}
 }
 
-// threadSpan is a span as the result holds it, with the values cut to fit and
-// its size as a client counts it.
 type threadSpan struct {
 	value any
 	cut   traceCuts
 	size  int
 }
 
-// compactThreadSpan keeps what the conversation view reads of a thread span:
-// threadDrawingFields, service.name, and threadAttributes in attributes. A
-// span of another shape passes as it is, for the view to count.
+// Pass malformed spans through so the view can count them.
 func compactThreadSpan(raw any) any {
 	span, ok := raw.(map[string]any)
 	if !ok {
@@ -299,11 +269,6 @@ func compactThreadSpan(raw any) any {
 	return compact
 }
 
-// cutThreadSpan is a compact copy of a thread span with its long values cut
-// at limit, without its dropIn earliest input messages and dropOut last
-// output messages. An object or list in a message part whose JSON is longer
-// than limit becomes that JSON as text first, so a large tool payload is cut
-// as one value instead of passing whole.
 func cutThreadSpan(raw any, path string, limit, dropIn, dropOut int) threadSpan {
 	value := decodeTraceValue(encodeJSON(compactThreadSpan(raw)))
 	if span, ok := value.(map[string]any); ok {
@@ -329,8 +294,7 @@ func cutThreadSpan(raw any, path string, limit, dropIn, dropOut int) threadSpan 
 	return threadSpan{value: value, cut: cut, size: clientLen(encodeJSON(value))}
 }
 
-// flattenLongPayloads writes each object or list value of a message part
-// whose JSON is longer than limit characters as that JSON text.
+// A large tool payload can contain many small values that escape individual truncation.
 func flattenLongPayloads(part any, limit int) {
 	object, ok := part.(map[string]any)
 	if !ok {
@@ -346,10 +310,7 @@ func flattenLongPayloads(part any, limit int) {
 	}
 }
 
-// fitFirstThreadSpan cuts the first span of a thread that does not fit room
-// with its values cut at traceValueCut: its values are cut at traceValueFloor,
-// then its earliest input messages, then its last output messages, are left
-// out until it fits. omitted counts the messages left out, or is nil.
+// Drop the oldest inputs before dropping any outputs so recent context survives.
 func fitFirstThreadSpan(raw any, room int) (threadSpan, map[string]any) {
 	const path = "spans[0]"
 	span := cutThreadSpan(raw, path, traceValueFloor, 0, 0)
@@ -382,7 +343,6 @@ func fitFirstThreadSpan(raw any, room int) (threadSpan, map[string]any) {
 	return cutThreadSpan(raw, path, traceValueFloor, dropIn, dropOut), omitted
 }
 
-// omittedMessagesNote says which messages the first span left out to fit and where they are.
 func omittedMessagesNote(omitted map[string]any) string {
 	var left []string
 	if n, ok := omitted["formattedInput"].(int); ok {
@@ -394,7 +354,6 @@ func omittedMessagesNote(omitted map[string]any) string {
 	return fmt.Sprintf("The first span is too long for one result even with its values cut, so it leaves out %s, as omittedMessages counts. signoz_get_trace_details with traceId and its spanId returns the span with the attributes its messages were read from.", joinWords(left))
 }
 
-// decodeTraceValue is decodeTraceObject for a JSON value of any kind.
 func decodeTraceValue(data []byte) any {
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.UseNumber()
@@ -403,10 +362,8 @@ func decodeTraceValue(data []byte) any {
 	return value
 }
 
-// warnUnreadableThread logs when a thread result lacks fields the view reads:
-// the view runs in the user's browser and cannot report it. A summary with AI
-// spans in its thread and no ai totals counts too: SigNoz sets ai whenever a
-// span carries one of the keys the thread is made of.
+// The browser cannot report missing fields. SigNoz includes AI totals
+// whenever the thread contains spans.
 func (h *Handler) warnUnreadableThread(ctx context.Context, traceID string, summary map[string]any, spans []any) {
 	bounds := jsonKind(summary["startTimestampMillis"]) == "number" && jsonKind(summary["endTimestampMillis"]) == "number"
 	ai, _ := summary["ai"].(map[string]any)

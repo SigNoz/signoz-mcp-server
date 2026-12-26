@@ -1,7 +1,3 @@
-// The thread page as a reader sees it in a host: the conversation it draws,
-// the totals over it, and what it says when it cannot draw one. Each case
-// runs in a 700 px frame in the light theme and a 360 px frame in the dark one.
-
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { after, test } from "node:test";
@@ -27,23 +23,18 @@ test("the conversation reads as a chat: a dated turn, the prompt on the right, t
 		const shown = await draw(threadIn(frame), call);
 		await shown.frame.waitForSelector(".turn");
 		assert.deepEqual(await texts(shown.frame, ".chat-header .title"), ["support-agent"], label);
-		// Turns are an ordered list, named for assistive tech, with a time between them for the eye.
 		assert.deepEqual(await shown.frame.$$eval(".turn > h2.sr-only", (nodes) => nodes.map((node) => node.textContent)), ["Turn 1, Dec 14, 10:00:00", "Turn 2, Dec 14, 10:00:07"], label);
 		assert.deepEqual(await texts(shown.frame, ".divider-time"), ["Dec 14, 10:00:00", "Dec 14, 10:00:07"], label);
-		// The system message is a closed pill; the user's words are a bubble that says who speaks.
 		assert.deepEqual(await texts(shown.frame, ".turn:nth-child(1) > .pill > summary"), ["System prompt"], label);
 		assert.equal(await shown.frame.$eval(".turn:nth-child(1) > .pill", (node) => (node as HTMLDetailsElement).open), false, label);
 		assert.deepEqual(await shown.frame.$$eval(".turn:nth-child(1) > .row.user .bubble", (nodes) => nodes.map((node) => node.textContent)), ["User:I was charged twice for order ord_7719, please refund the duplicate charge."], label);
 		const prompt = await shown.frame.$eval(".turn:nth-child(1) > .row.user .bubble", (node) => node.getBoundingClientRect());
 		const reply = await shown.frame.$eval(".turn:nth-child(1) > .reply .bubble", (node) => node.getBoundingClientRect());
 		assert.ok(prompt.right > reply.right - 1 && prompt.left > reply.left, `${label}: the prompt sits right of the reply`);
-		// The work is one line: how long, and each tool with its mark; a failed step opens it.
 		assert.deepEqual(await texts(shown.frame, ".turn:nth-child(1) .work > summary"), ["Worked for 6.66 slookup_order✓ donerefund_payment✕ failedfailed"], label);
 		assert.equal(await shown.frame.$eval(".turn:nth-child(1) .work", (node) => (node as HTMLDetailsElement).open), true, label);
-		// The reply: its words, and a quiet receipt under them.
 		assert.deepEqual(await texts(shown.frame, ".turn:nth-child(1) > .reply .bubble .text"), ["I could not refund the duplicate charge: the card network timed out. Please try again in a few minutes."], label);
 		assert.deepEqual(await texts(shown.frame, ".turn:nth-child(1) > .reply .receipt"), ["gpt-4o · answered in 1.2 s · 1,180 in / 61 out tokens"], label);
-		// What the reply was sent again stays behind a small disclosure, not above it.
 		assert.deepEqual(await texts(shown.frame, ".turn:nth-child(1) > .reply .context > summary"), ["Context sent with this reply: 5 earlier messages sent again, 1 new message"], label);
 		assert.deepEqual(await texts(shown.frame, ".turn > .moved, .turn > .row > .column > .moved"), [], `${label}: a moved-result line sits above a reply`);
 		await settle(shown, label);
@@ -72,18 +63,15 @@ test("on the rail, each tool call sits with its result and the span that ran it,
 			label,
 		);
 		assert.equal(steps[4].error, "card network timeout", label);
-		// The failed step opens on its arguments and result; a step that went well keeps them closed.
 		assert.equal(await shown.frame.$eval(".rail > .step.failed .io-box", (node) => (node as HTMLDetailsElement).open), true, label);
 		assert.deepEqual(await texts(shown.frame, ".rail > .step.failed .io .inline-result"), ["error: card network timeout"], label);
 		await shown.frame.click(".rail > .step:nth-child(3) .io-box > summary");
 		await shown.frame.waitForSelector(".rail > .step:nth-child(3) .io-box[open] .result-body");
 		assert.ok((await texts(shown.frame, ".rail > .step:nth-child(3) .result-body .json"))[0].includes(`"order_id": "ord_7719"`), label);
-		// What the second model call was sent again, and the result it received that is drawn with its call, are inside its step.
 		await shown.frame.click(".rail > .step:nth-child(4) .context > summary");
 		await shown.frame.waitForSelector(".rail > .step:nth-child(4) .context[open]");
 		assert.deepEqual(await texts(shown.frame, ".rail > .step:nth-child(4) .context > summary"), ["Input: 3 earlier messages sent again, 1 new message"], label);
 		assert.deepEqual(await texts(shown.frame, ".rail > .step:nth-child(4) .context > .quiet-message > .moved"), ["Result of lookup_order: shown with its call."], label);
-		// The calls the context sent again keep the span that ran them.
 		assert.deepEqual(await texts(shown.frame, ".rail > .step:nth-child(4) .context .call .ran"), ["ran in execute_tool lookup_order, 120 ms"], label);
 		await settle(shown, label);
 	});
@@ -97,7 +85,6 @@ test("a result captured from SigNoz draws its prompt, its tool call with the res
 		assert.deepEqual(await texts(shown.frame, ".chat-header .title"), ["e2e-agent"], label);
 		assert.deepEqual(await texts(shown.frame, ".row.user .bubble .text"), ["Where is order ord_7719?"], label);
 		assert.deepEqual(await texts(shown.frame, ".reply .bubble .text"), ["Order ord_7719 has shipped."], label);
-		// All went well, so the work is closed.
 		assert.equal(await shown.frame.$eval(".work", (node) => (node as HTMLDetailsElement).open), false, label);
 		await shown.frame.click(".work > summary");
 		await shown.frame.waitForSelector(".work[open] .rail");
@@ -133,10 +120,8 @@ test("the page shows no scrollbar while the host sizes the frame to it, and its 
 		await shown.frame.waitForSelector(".turn");
 		const bar = (): Promise<string> => shown.frame.evaluate(() => getComputedStyle(document.documentElement).scrollbarWidth);
 		const becomes = (width: string): Promise<unknown> => shown.frame.waitForFunction((want) => getComputedStyle(document.documentElement).scrollbarWidth === want, width);
-		// The test host lets the frame grow to 6000px, which the conversation fits: a scrollbar here would only flash while the frame catches up.
 		assert.equal(await bar(), "none", label);
 
-		// A limit just over the page: opening the system message makes the page taller than the frame gets, and closing it fits again.
 		const height = await shown.frame.$eval("#app", (app) => Math.ceil(app.getBoundingClientRect().height));
 		await shown.change({ containerDimensions: { width: frame.width, maxHeight: height + 20 } });
 		assert.equal(await bar(), "none", label);
@@ -150,10 +135,9 @@ test("the page shows no scrollbar while the host sizes the frame to it, and its 
 		await shown.change({ safeAreaInsets: { top: 0, right: 0, bottom: 0, left: 0 } });
 		await becomes("none");
 
-		// A fixed height under the page scrolls; a host that names no height does not.
 		await shown.change({ containerDimensions: { width: frame.width, height: height - 20 } });
 		await becomes("auto");
-		// The test host grows the frame whatever limit it names, so the case holds the frame to that height itself: the wheel then reaches what is under its edge.
+		// The test host ignores its own height limit, so constrain the iframe here.
 		await shown.page.$eval("iframe", (node, limit) => (node.style.maxHeight = `${limit}px`), height - 20);
 		// The wheel goes to the host page until the frame's own layout has the smaller height.
 		await shown.frame.waitForFunction(() => document.documentElement.scrollHeight > window.innerHeight);
@@ -211,7 +195,6 @@ test("work that went well starts closed and opens on a failed step", async () =>
 		const quiet = await draw(threadIn(frame), { input, result: result({ spans: calm }) as Record<string, unknown> });
 		await quiet.frame.waitForSelector(".turn");
 		assert.equal(await quiet.frame.$eval(".work", (node) => (node as HTMLDetailsElement).open), false, label);
-		// The disclosure opens from the keyboard.
 		await quiet.frame.focus(".work > summary");
 		await quiet.page.keyboard.press("Enter");
 		await quiet.frame.waitForSelector(".work[open] .rail");
@@ -226,25 +209,23 @@ test("work that went well starts closed and opens on a failed step", async () =>
 });
 
 const MORE = { hasMore: true, nextCall: { tool: "signoz_get_trace_details", arguments: { traceId: TRACE, view: "thread", cursor: "c" } } };
-// Written as a URL parser would not: the view must send the host the server's address, not a rewritten one.
+// Mixed case and the default port expose any normalization of the server's URL.
 const WEB_URL = `HTTPS://SigNoz.Example.com:443/trace/${TRACE}?tab=thread`;
 const NO_LINKS = "#app img, #app a, #app script, #app [src], #app [href]";
 
-// The words are the model's (model.test.ts pins them); these cases check where and when the page draws them.
+// Model tests pin the wording. Browser tests check where it appears.
 function modelOf(sent: Record<string, unknown>): Thread {
 	const view = buildView(input, sent, "en-US");
 	assert.equal(view.kind, "thread");
 	return (view as Extract<typeof view, { kind: "thread" }>).thread;
 }
 
-/** The banner's heading and lines as the model words them for this result, never empty. */
 function bannerOf(sent: Record<string, unknown>, linkable: boolean): string[] {
 	const words = partialBanner(modelOf(sent), linkable, "en-US");
 	assert.ok(words, "the model has no banner for a partial result");
 	return [words.heading, ...words.lines];
 }
 
-/** The partial banner's heading and lines as the page shows them, or [] when it shows none. */
 async function banner(shown: Awaited<ReturnType<typeof draw>>): Promise<string[]> {
 	return texts(shown.frame, "section.partial > *");
 }
@@ -255,7 +236,6 @@ test("a partial conversation opens with a banner between the totals and the firs
 		const partial = await draw(threadIn(frame), { input, result: more });
 		await partial.frame.waitForSelector(".turn");
 		assert.deepEqual(await banner(partial), bannerOf(more, false), label);
-		// A region named by its heading, between the totals and the first turn.
 		assert.equal(await partial.frame.$eval("section.partial", (node) => document.getElementById(node.getAttribute("aria-labelledby") ?? "")?.textContent), "Partial conversation", label);
 		const [totals, box, first] = await Promise.all([".totals", "section.partial", ".turn"].map((selector) => partial.frame.$eval(selector, (node) => node.getBoundingClientRect().toJSON() as DOMRect)));
 		assert.ok(totals.bottom <= box.top && box.bottom <= first.top, `${label}: the banner is not between the totals and the first turn`);
@@ -298,7 +278,6 @@ test("a host that opens links gets a button that asks it to open the server's ad
 		const shown = await draw(threadIn(frame, { host: { openLink: "open" } }), { input, result: linked });
 		await shown.frame.waitForSelector(".open-button");
 		assert.deepEqual(await texts(shown.frame, "header button"), [OPEN_LABEL], label);
-		// The banner points at the button.
 		assert.deepEqual(await banner(shown), bannerOf(linked, true), label);
 		assert.equal(await shown.frame.$$eval(NO_LINKS, (nodes) => nodes.length), 0, `${label}: the button is a link`);
 		await shown.frame.click(".open-button");
@@ -343,12 +322,10 @@ test("a host that will not open the link: the page says so, shows the address to
 			assert.deepEqual(await texts(shown.frame, "[role=status].link-status"), [`${OPEN_FAILED} ${WEB_URL}`], name);
 			assert.deepEqual(await texts(shown.frame, ".link-address"), [WEB_URL], name);
 			assert.equal(await shown.frame.$$eval(NO_LINKS, (nodes) => nodes.length), 0, `${name}: the address is a link`);
-			// Still a button to press, and pressing it asks again.
 			await shown.frame.click(".open-button");
 			await shown.page.waitForFunction(() => window.host.opened().length === 2);
 			assert.deepEqual(await shown.opened(), [WEB_URL, WEB_URL], name);
 			await shown.frame.waitForSelector("[role=status].link-status .link-address");
-			// A redraw for a new locale keeps the address in sight and does not announce the refusal again.
 			assert.deepEqual(await announcedDuring(shown.frame, () => shown.change({ locale: "en-GB" })), [], `${name}: announced again after a locale change`);
 			assert.deepEqual(await texts(shown.frame, ".open-link .link-address"), [WEB_URL], name);
 			await settle(shown, name, { errors: /as the test asked/ });
@@ -363,11 +340,10 @@ test("only the latest press on the result shown has an outcome: an older answer 
 		const shown = await draw(threadIn(frame, { host: { openLink: "hold" } }), { input, result: linked });
 		await shown.frame.waitForSelector(".open-button");
 
-		// A redraw between a press by keyboard and the refusal: the reader stays on the button, and the refusal fills the live region now on the page, so it is announced.
 		await shown.frame.focus(".open-button");
 		await shown.page.keyboard.press("Enter");
 		await shown.page.waitForFunction(() => window.host.opened().length === 1);
-		// The host sizes the frame to the view after it draws: scroll once the page is tall enough to.
+		// The host resizes the iframe asynchronously after the view draws.
 		await shown.page.waitForFunction(() => document.documentElement.scrollHeight - window.innerHeight >= 100);
 		await shown.page.evaluate(() => window.scrollTo(0, 100));
 		assert.equal(await shown.page.evaluate(() => window.scrollY), 100, label);
@@ -378,7 +354,6 @@ test("only the latest press on the result shown has an outcome: an older answer 
 		assert.deepEqual(await texts(shown.frame, `${live} .link-address`), [WEB_URL], label);
 		assert.equal(await shown.frame.$$eval(".link-kept", (nodes) => nodes.length), 0, `${label}: a first refusal is shown outside the live region`);
 
-		// Two presses: the first is refused after the second, which opens. Nothing says the link failed, in either order of answers.
 		await shown.frame.click(".open-button");
 		await shown.frame.click(".open-button");
 		await shown.page.waitForFunction(() => window.host.opened().length === 3);
@@ -392,7 +367,6 @@ test("only the latest press on the result shown has an outcome: an older answer 
 		await shown.answer(4, "open");
 		await shown.answer(3, "throw");
 		assert.deepEqual(await texts(shown.frame, ".link-address"), [], `${label}: an earlier press's refusal shows after a later one opened`);
-		// The later press is refused, then the earlier one opens: the refusal is the outcome, and stays.
 		await shown.frame.click(".open-button");
 		await shown.frame.click(".open-button");
 		await shown.page.waitForFunction(() => window.host.opened().length === 7);
@@ -400,13 +374,12 @@ test("only the latest press on the result shown has an outcome: an older answer 
 		await shown.answer(5, "open");
 		assert.deepEqual(await texts(shown.frame, `${live} .link-address`), [WEB_URL], `${label}: an earlier press that opened took away the later press's refusal`);
 
-		// The host replaces the result while that refusal shows: the new drawing starts without it.
 		await shown.frame.$eval(".open-button", (button) => button.setAttribute("data-replaced", ""));
 		await shown.result(linked);
 		await shown.frame.waitForSelector(".open-button:not([data-replaced])");
 		assert.deepEqual(await texts(shown.frame, ".link-address"), [], `${label}: the new result keeps the old result's refusal`);
 
-		// A press by keyboard on a result the host then replaces, with no new input before it: the new drawing does not take focus, and the old press's refusal leaves it as the reader has it.
+		// The host can replace a result without sending new input, even while a link request is pending.
 		await shown.frame.focus(".open-button");
 		await shown.page.keyboard.press("Enter");
 		await shown.page.waitForFunction(() => window.host.opened().length === 8);
@@ -505,12 +478,10 @@ test("a host that connects and sends no result gets a late message, and the conv
 	await inEachFrame(async (frame, label) => {
 		const shown = await show(threadIn(frame, { clock: true }));
 		await shown.frame.waitForSelector(".pending");
-		// While it waits, the agent is typing: dots for the eye, words for assistive tech.
 		assert.equal(await shown.frame.$$eval(".pending .typing-dot", (dots) => dots.length), 3, label);
 		assert.deepEqual(await liveTexts(shown.frame), ["Reading the conversation…"], label);
 		await shown.page.clock.runFor(RESULT_WAIT_MS + 1_000);
 		assert.deepEqual(await texts(shown.frame, "p.message"), [LATE_RESULT], label);
-		// One live region says it, and a redraw for a new locale does not say it again.
 		assert.deepEqual(await liveTexts(shown.frame), [LATE_RESULT], label);
 		assert.deepEqual(await announcedDuring(shown.frame, () => shown.change({ locale: "en-GB" })), [], `${label}: announced again after a locale change`);
 		await shown.input(input);
@@ -522,7 +493,6 @@ test("a host that connects and sends no result gets a late message, and the conv
 });
 
 test("an error while the conversation is drawn ends in a visible message, and the title stays", async () => {
-	// Drawing the work's rail fails.
 	const failingCard = `
 const real = Element.prototype.setAttribute;
 Element.prototype.setAttribute = function (name, value) {

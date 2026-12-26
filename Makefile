@@ -12,10 +12,9 @@ GOLANGCI_LINT_VERSION ?= v2.12.2
 LINT_GOTOOLCHAIN ?= go$(shell sed -n 's/^go //p' go.mod)
 GOLANGCI_LINT ?= GOTOOLCHAIN=$(LINT_GOTOOLCHAIN) go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
 
-# Tracked and untracked Go files, skipping ignored paths such as .claude/worktrees.
 GO_FILES = $(wildcard $(shell git ls-files -co --exclude-standard '*.go'))
 
-.PHONY: fmt goimports install-goimports require-goimports build test ci check-fmt lint check-deps check-build test-race \
+.PHONY: fmt goimports install-goimports require-goimports build test ci check-fmt check-comments lint check-deps check-build test-race \
 	check-guardrails mcp-ci-install check-protocol check-conformance check-e2e-style skills-update
 
 fmt:
@@ -50,7 +49,6 @@ test:
 ci: check-fmt lint check-deps check-build test-race check-guardrails check-protocol check-conformance check-apps check-apps-browser check-e2e-style check-e2e-update
 	@echo "✅ All PR-gate checks passed."
 
-# Read-only: lists files that fmt or goimports would rewrite.
 check-fmt: require-goimports
 	@echo "🧹 Checking formatting..."
 	@out=$$(gofmt -s -l $(GO_FILES); $(GOIMPORTS) -l $(GO_FILES)); \
@@ -60,7 +58,13 @@ check-fmt: require-goimports
 		exit 1; \
 	fi
 
-lint:
+COMMENT_LINT := uv run --no-project --with ast-grep-py==0.51.4 python -IB
+
+check-comments:
+	@$(COMMENT_LINT) -m unittest discover -s tools/commentlint
+	@$(COMMENT_LINT) tools/commentlint/check_comments.py
+
+lint: check-comments
 	@echo "🔍 Running golangci-lint $(GOLANGCI_LINT_VERSION)..."
 	@$(GOLANGCI_LINT) run --timeout 10m0s
 
@@ -103,7 +107,6 @@ check-conformance: mcp-ci-install
 apps-install:
 	@npm ci --ignore-scripts --no-audit --no-fund --prefix $(APPS_DIR) >/dev/null
 
-# Type-checks and tests frontend code, then compares the embedded files with a fresh build.
 check-apps: apps-install
 	@echo "🖼️  Checking MCP Apps views and connection pages..."
 	@npm --prefix $(APPS_DIR) run --silent typecheck
@@ -116,8 +119,7 @@ check-apps: apps-install
 		exit 1; \
 	fi
 
-# Checks the committed MCP Apps views and the hosted connection pages in headless Chrome.
-# Uses the Chrome installed on the machine, or the one CHROME_PATH names; it downloads none.
+# Requires a local Chrome installation. Set CHROME_PATH to override it.
 check-apps-browser: apps-install
 	@echo "🖥️  Checking MCP Apps views and hosted pages in Chrome..."
 	@npm --prefix $(APPS_DIR) run --silent test:browser
@@ -149,7 +151,6 @@ test-e2e: ## Runs the e2e suite against a freshly cast SigNoz, tearing it down a
 	@echo "🧪 Running e2e suite..."
 	@cd tests && uv sync && uv run pytest --basetemp=./tmp/ e2e/tests $(E2E_FLAGS)
 
-# Tests marked serial run alone afterwards. Both passes always run, and either one can fail the target.
 # pytest exits 5 when E2E_FLAGS leaves a pass without tests, which fails only if both passes are empty.
 test-e2e-reuse: export E2E_SKIP_IMAGE_BUILD := 1
 test-e2e-reuse: ## Runs the e2e suite in parallel, reusing the cached SigNoz environment.
@@ -178,13 +179,11 @@ docs-index:
 
 ##@ MCP Apps views and hosted pages
 
-# The assets in $(APPS_ASSETS) are built from $(APPS_DIR) and embedded in the server binary.
 APPS_DIR := mcp-apps
 APPS_ASSETS := internal/mcpapps/assets internal/connectui/assets
 
 .PHONY: apps apps-install check-apps check-apps-browser
 
-# Rebuilds the views. Run after changing anything under $(APPS_DIR), and commit the result with it.
 apps: apps-install
 	@npm --prefix $(APPS_DIR) run --silent build
 	@echo "✅ Pages rebuilt in $(APPS_ASSETS). Commit them with the source change."
@@ -213,9 +212,7 @@ $(SKAFF):
 	tar -xzf "$$tmp/$$asset.tar.gz" -C "$$tmp" && \
 	mv "$$tmp/$$asset/bin/skaff" $@ && chmod +x $@
 
-# Everything derived from the pinned SigNoz spec: the API client (skaff), the dashboard
-# input schemas, and the examples resources (tools/specgen). apitypes takes several minutes,
-# so this runs per spec or skaff bump, not in `make ci`.
+# apitypes takes several minutes, so run this on spec or skaff bumps.
 gen: gen-client gen-spec
 	@echo "✅ Generated the client, schemas, and examples from SigNoz $(SIGNOZ_SPEC_REF). Commit them with skaff.yml and the version pins."
 
@@ -232,14 +229,13 @@ gen-client: $(SKAFF)
 		--output $(APICLIENT_DIR)/zz_generated_client.go --package apiclient \
 		--apitypes-import github.com/SigNoz/signoz-mcp-server/$(APITYPES_DIR)
 
-# Needs no skaff or gh login: regenerates the dashboard schemas and the examples resources.
+# This subset needs no skaff or gh login.
 gen-spec:
 	@echo ">> Generating the dashboard schemas and examples resources from SigNoz $(SIGNOZ_SPEC_REF)"
 	@tmp=$$(mktemp -d) && trap 'rm -rf "$$tmp"' EXIT && \
 	curl -sSfL $(SIGNOZ_SPEC_URL) -o "$$tmp/openapi.yml" && \
 	$(SPECGEN) --openapi "$$tmp/openapi.yml" --repo-root .
 
-# Fails when a committed generated file differs from a fresh generation (hand edits or stale output).
 GENERATED_PATHS := $(APICLIENT_DIR) internal/handler/tools/schemas pkg/alert/examples.generated.md \
 	pkg/views/examples.generated.md pkg/dashboard/examples.generated.md \
 	pkg/notificationchannel/examples.generated.md pkg/querybuilder/examples.generated.md

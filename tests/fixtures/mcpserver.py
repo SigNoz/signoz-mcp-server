@@ -76,9 +76,6 @@ def _wait_ready(
 
 def _build_image() -> str:
     """Build the MCP server image from the working tree unless E2E_SKIP_IMAGE_BUILD=1."""
-    # Build via the docker CLI, like the signoz repo tests: plain build with
-    # the repo root as context. Dockerfile.e2e deliberately uses no
-    # BuildKit-only features so both builders work everywhere.
     if os.environ.get("E2E_SKIP_IMAGE_BUILD") == "1":
         try:
             docker.from_env().images.get(IMAGE)
@@ -108,8 +105,6 @@ def _run_container(signoz: SigNoz, image: str) -> Iterator[MCPServer]:
             # be reachable through the docker proxy.
             "MCP_SERVER_HOST": "0.0.0.0",
             "MCP_SERVER_PORT": str(CONTAINER_PORT),
-            # The cast SigNoz publishes 8080 on the host; containers reach the
-            # host through the gateway alias.
             "SIGNOZ_URL": signoz.endpoint.replace("localhost", "host.docker.internal").replace(
                 "127.0.0.1", "host.docker.internal"
             ),
@@ -119,9 +114,6 @@ def _run_container(signoz: SigNoz, image: str) -> Iterator[MCPServer]:
             "OTEL_TRACES_EXPORTER": "none",
             "OTEL_METRICS_EXPORTER": "none",
         },
-        # An empty HostPort makes the docker daemon assign a free host port;
-        # read it back with client.api.port below (docker-py's free-port
-        # mechanism, the same one testcontainers' get_exposed_port wraps).
         ports={f"{CONTAINER_PORT}/tcp": ("127.0.0.1", None)},
         extra_hosts={"host.docker.internal": "host-gateway"},
     )

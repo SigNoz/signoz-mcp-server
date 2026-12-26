@@ -13,37 +13,25 @@ import (
 	logpkg "github.com/SigNoz/signoz-mcp-server/pkg/log"
 )
 
-// resultNotesKey is the StructuredContent field that carries a structured
-// result's notes beside its payload fields.
 const resultNotesKey = "notes"
 
-// resultNotesDescription documents resultNotesKey on every object output schema.
 const resultNotesDescription = "Advisory notes about this result, such as a clamped limit or an argument the tool ignored. Omitted when there are none."
 
-// resultWithNotes wraps a raw JSON payload as a tool result. The JSON is always
-// the first (parseable) content block; notes are appended as separate blocks
-// rather than prepended into the JSON.
+// Keep the first block parseable as JSON for clients that read only the payload.
 func resultWithNotes(payload []byte, notes ...string) *mcp.CallToolResult {
 	res := mcp.NewToolResultText(string(payload))
-	// A text-only result has no StructuredContent, so appendNotes never logs.
 	appendNotes(context.Background(), nil, res, notes...)
 	return res
 }
 
-// structuredResultWithNotes is structuredResult plus notes. For code-controlled
-// tools that must surface a human-readable warning (e.g. a post-create
-// test-send failure) without dropping the stable StructuredContent shape.
 func structuredResultWithNotes(ctx context.Context, logger *slog.Logger, payload []byte, notes ...string) *mcp.CallToolResult {
 	res := structuredResult(payload)
 	appendNotes(ctx, logger, res, notes...)
 	return res
 }
 
-// appendNotes is the only place a tool result gains blocks after its first.
-// Each non-blank note becomes a trailing text block. A successful structured
-// result also lists the notes in its StructuredContent "notes" array, with
-// block 0 re-serialized to match, because some clients (Claude Code) show the
-// model only StructuredContent and drop every text block.
+// Some clients, including Claude Code, show the model only StructuredContent.
+// Mirror notes there and keep the first text block in sync.
 func appendNotes(ctx context.Context, logger *slog.Logger, res *mcp.CallToolResult, notes ...string) {
 	kept := make([]string, 0, len(notes))
 	for _, note := range notes {
@@ -60,14 +48,11 @@ func appendNotes(ctx context.Context, logger *slog.Logger, res *mcp.CallToolResu
 		if logger == nil {
 			logger = slog.Default()
 		}
-		// Fail open: the notes still reach clients that read the text blocks.
 		logger.WarnContext(ctx, "Structured result keeps its notes only as text blocks", logpkg.ErrAttr(err))
 	}
 }
 
-// addStructuredNotes adds notes to the result's StructuredContent object and
-// rewrites block 0 as that object's JSON. Numbers stay json.Number so large
-// integers keep their exact digits in both representations.
+// Use json.Number to preserve large integers in both representations.
 func addStructuredNotes(res *mcp.CallToolResult, notes []string) error {
 	block0, ok := mcp.AsTextContent(res.Content[0])
 	if !ok {
@@ -106,11 +91,6 @@ func addStructuredNotes(res *mcp.CallToolResult, notes []string) error {
 	return nil
 }
 
-// rawSearchResult is the result wrapper for raw row tools (search_logs /
-// search_traces), which support offset pagination. It appends a completeness
-// note (hasMore + nextOffset) inferred from the returned row count so callers
-// never silently assume a truncated page is complete. A non-empty emptyNote is
-// appended when the first page has no rows.
 func rawSearchResult(ctx context.Context, logger *slog.Logger, toolName string, payload []byte, limit, offset int, limitClamped bool, emptyNote string, extraNotes ...string) *mcp.CallToolResult {
 	notes := append([]string(nil), extraNotes...)
 	if limitClamped {

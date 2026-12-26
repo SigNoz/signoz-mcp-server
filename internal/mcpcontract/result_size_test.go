@@ -6,8 +6,6 @@ import (
 	"testing"
 )
 
-// Large text is measured in chunks, so what JSON escapes, and what a chunk boundary can split, must
-// still add up to the serialized size.
 func TestSerializedResultBytesCountsTextAcrossChunks(t *testing.T) {
 	for name, text := range map[string]string{
 		"escaped":                         "\"\\\n\t\x00\x7f<>&\u2028\u2029",

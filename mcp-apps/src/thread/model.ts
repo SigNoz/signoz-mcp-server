@@ -1,42 +1,6 @@
-// Turns a signoz_render_thread call (its arguments and its result) into the
-// conversation the page draws. Plain data in and out, so it runs under
-// `node --test`.
-//
-// The result holds SigNoz's thread route as signoz_get_trace_details reads it
-// (pkg/types/spantypes thread.go and pkg/types/aiobservabilitytypes at the
-// pinned release), each span cut to what this view reads:
-//
-//   traceId                     the trace, as the server cleaned the argument
-//   summary                     GET /traces/{id}/summary
-//     .startTimestampMillis, .endTimestampMillis   the whole trace, Unix milliseconds
-//     .totalErrorSpansCount
-//     .ai                       present when any span is an AI span: the whole trace's
-//       .llmCallCount, .toolCallCount, .tokens{input, output, cacheRead, cacheWrite, reasoning}, .totalCost
-//   spans[]                     the trace's AI spans in time order: LLM calls, tool calls, agent spans
-//     .span_id, .name, service.name, .time_unix (Unix ms), .duration_nano,
-//     .has_error, .status_code_string, .status_message
-//     .attributes               only gen_ai.request.model, gen_ai.tool.name, gen_ai.agent.name,
-//                               the gen_ai.usage.* token counts, and signoz.gen_ai.usage.tokens.cost
-//     .formattedInput[]         messages: {role, name?, parts[]}
-//     .formattedOutput[]        messages: {role, name?, parts[], finish_reason?}
-//     .formatterWarnings[]      what SigNoz could not read of the span's messages
-//   pagination                  hasMore, and nextCall: the signoz_get_trace_details call that
-//                               reads the spans after the last one
-//   omittedMessages             set when the first span left messages out to fit:
-//                               {spanId, formattedInput?, formattedOutput?} counts
-//   truncatedFieldCount         how many values were cut short; each ends in "… [cut: N characters]"
-//   webUrl                      the trace's Thread tab in SigNoz, absent when the server knows no SigNoz address
-//
-// A part is {type, ...}: text {content}, reasoning {content}, compaction
-// {content?}, tool_call {id?, name, arguments}, tool_call_response {id?,
-// response}, server_tool_call {id?, name, server_tool_call},
-// server_tool_call_response {id?, server_tool_call_response}, blob {modality,
-// content (base64), mime_type?}, file {modality, file_id, mime_type?}, uri
-// {modality, uri, mime_type?}, or any other type as sent.
-//
-// Message text is the user's data: this file returns it as strings, and the
-// page puts strings into text nodes only. No part is ever loaded: a blob, a
-// file, or a URI is named in words.
+// signoz_render_thread returns AI spans in time order, with time_unix in milliseconds
+// and duration_nano in nanoseconds. summary.ai covers the whole trace even on a partial page.
+// Only the first span can lose messages to the size limit (omittedMessages).
 
 import { formatDuration, formatNumber } from "../chart/format.ts";
 
@@ -50,35 +14,27 @@ export interface ToolResult {
 	isError?: unknown;
 }
 
-/** How a finish reason reads: SigNoz's tones (FINISH_REASON_TONES in its AIThreadMessage/utils.ts). */
+/** Match FINISH_REASON_TONES in SigNoz's AIThreadMessage/utils.ts. */
 export type Tone = "success" | "warning" | "error" | "info";
 
-/** Text longer than this shows its start and a control for the rest, as the SigNoz UI does (MAX_TEXT_LENGTH). */
+/** Keep these preview limits in sync with the SigNoz thread UI. */
 export const MAX_TEXT_LENGTH = 1000;
-/** A tool result this short, and not JSON, sits on its label line (SigNoz's MAX_INLINE_RESULT_LENGTH). */
 export const MAX_INLINE_RESULT_LENGTH = 80;
-/** Lines of a JSON value shown before a control for the rest; the SigNoz UI clamps a JSON tree at 10 rows. */
 export const MAX_JSON_LINES = 10;
 
-/** Text to show, with what of it is shown before the reader asks for the rest. */
 export interface Text {
 	text: string;
-	/** The start shown first, or null when the whole text is short enough to show. */
 	preview: string | null;
-	/** How long the value was when the server cut it to fit the result, or null when it is whole. */
+	/** Original character count before server truncation, independent of the local preview. */
 	cutFrom: number | null;
-	/** Whether the text is JSON, written out with indentation. */
 	json: boolean;
 }
 
 export interface ToolResultView {
-	/** What the tool returned, as text. */
 	content: Text;
-	/** Whether it is short and plain enough to sit on the label line. */
 	inline: boolean;
 }
 
-/** A tool span that ran a call, drawn on the call. */
 export interface ToolRun {
 	card: number;
 	name: string;
@@ -93,7 +49,6 @@ export interface CallPart {
 	id: string;
 	name: string;
 	args: Text | null;
-	/** The call's result, from wherever in the conversation it was recorded, or null. */
 	result: ToolResultView | null;
 	ran: ToolRun | null;
 }
@@ -103,9 +58,8 @@ export interface ResultPart {
 	server: boolean;
 	id: string;
 	result: ToolResultView;
-	/** The name of the call it answers, when that call is shown. */
 	callName: string;
-	/** Whether the result is drawn with its call, so only a mark stays here. */
+	/** A conflicting result stays in place. */
 	shownWithCall: boolean;
 }
 
@@ -120,7 +74,6 @@ export type Part =
 
 export interface Message {
 	role: string;
-	/** SigNoz's label for the role, or the role as sent when SigNoz has none. */
 	label: string;
 	name: string;
 	finishReason: string;
@@ -140,7 +93,6 @@ export interface Tokens {
 	reasoning: number | null;
 }
 
-/** One span of the conversation. */
 export interface Card {
 	index: number;
 	id: string;
@@ -157,61 +109,54 @@ export interface Card {
 	duration: number;
 	error: boolean;
 	statusMessage: string;
-	/** Leading input messages that repeat a conversation shown above, kept for a reader who opens them. */
 	repeated: Message[];
 	input: Message[];
 	output: Message[];
 	warnings: string[];
-	/** False when the span has no input or output messages at all. */
+	/** True even when the server omitted every recorded message to fit the result. */
 	recorded: boolean;
-	/** A tool span drawn on the call it ran, not as a card of its own. */
+	/** Merged spans appear on their tool call and must not get a second row. */
 	merged: boolean;
-	/** Messages the result left out of this span to fit, by side. */
 	omitted: { input: number; output: number };
-	/** Messages of the span not in a shape this view reads, in whole or in part. */
+	/** Count each malformed message once, even if several parts are unreadable. */
 	unread: number;
 }
 
 export interface Turn {
-	/** The user's messages that start the turn, and the system messages sent with them. */
+	/** Includes the system and developer messages sent with a new prompt. */
 	prompt: Message[];
-	/** The cards before the answer: model steps, tool calls, agent spans. */
 	work: Card[];
-	/** The model call whose output answers the turn, or null when no call in it does. */
 	answer: Card | null;
 }
 
 export interface Totals {
-	/** "trace" when the counts are SigNoz's for the whole trace, "shown" when they are added up from the spans shown. */
+	/** Without summary.ai, token, cost and call totals cover only the displayed spans. */
 	scope: "trace" | "shown";
 	more: boolean;
 	llmCalls: number;
 	toolCalls: number;
 	tokens: Tokens;
 	cost: number | null;
-	/** Nanoseconds from the trace's first start to its last end, or null. */
+	/** Whole trace duration in nanoseconds. */
 	duration: number | null;
-	/** Error spans in the whole trace, AI or not, or null when the summary gives none. */
+	/** Includes errors on non-AI spans. */
 	traceErrors: number | null;
 	shownErrors: number;
-	/** Models of the spans shown, in first-use order. */
+	/** Shown spans only, in first-use order. */
 	models: string[];
 }
 
 export interface Thread {
 	traceId: string;
-	/** The trace's start in Unix milliseconds, from the summary, or null. Card starts count from it. */
+	/** Unix milliseconds. Card offsets use this origin. */
 	startMillis: number | null;
 	cards: Card[];
 	turns: Turn[];
 	totals: Totals;
-	/** Whether more spans follow the ones in this result (pagination.hasMore): later messages, the final reply among them, may be missing. */
 	more: boolean;
-	/** How many spans the result holds, those this view cannot read among them: the banner says how many of them are shown, and a note says what is left out. */
+	/** Includes unreadable spans on this page. */
 	spanCount: number;
-	/** The server's link to the conversation in SigNoz, as sent, when it is an absolute http or https URL; else null. */
 	webUrl: string | null;
-	/** Notes for the reader above the conversation: values shortened, entries this view cannot read. */
 	notes: string[];
 }
 
@@ -235,7 +180,7 @@ function asString(value: unknown): string {
 	return typeof value === "string" ? value : typeof value === "number" || typeof value === "boolean" ? String(value) : "";
 }
 
-/** A number as the SigNoz UI reads an attribute: Number() of it, when finite. */
+/** Match the SigNoz UI's numeric coercion of span attributes. */
 function asNumber(value: unknown): number | null {
 	if (value === undefined || value === null || value === "" || typeof value === "boolean") {
 		return null;
@@ -252,7 +197,6 @@ function textBlocks(result: ToolResult): string[] {
 	return asArray(result.content).flatMap((block) => (isObject(block) && block.type === "text" && typeof block.text === "string" ? [block.text] : []));
 }
 
-/** An object or a list parsed from JSON text, or null. */
 function parseJsonValue(text: string): object | null {
 	try {
 		const parsed: unknown = JSON.parse(text);
@@ -262,23 +206,22 @@ function parseJsonValue(text: string): object | null {
 	}
 }
 
-/** A trace ID as signoz_render_thread reads it: lower case, without dashes, or the trace ID of a traceparent header. */
+/** Match signoz_render_thread, including W3C traceparent input. */
 export function cleanTraceId(raw: string): string {
 	const value = raw.trim().toLowerCase();
 	const header = /^[0-9a-f]{2}-([0-9a-f]{32})-[0-9a-f]{16}-[0-9a-f]{2}$/.exec(value);
 	return header ? header[1] : value.replaceAll("-", "");
 }
 
-/** The mark the server puts at the end of a value it cut to fit the result. */
+/** The server appends this suffix when a value exceeds the result budget. */
 const CUT_MARK = /… \[cut: (\d+) characters\]$/;
 
-/** Text as the view shows it: JSON objects and lists written out, long text with its start first. */
 export function textOf(value: unknown): Text {
 	let text = typeof value === "string" ? value : value === undefined || value === null ? "" : (JSON.stringify(value, null, 2) ?? "");
 	const cut = CUT_MARK.exec(text);
 	let json = typeof value === "object" && value !== null;
 	if (typeof value === "string") {
-		// JSON text reads as a value: the SigNoz UI draws it as a tree.
+		// The SigNoz UI also expands objects and arrays encoded as JSON strings.
 		const parsed = parseJsonValue(text);
 		if (parsed !== null) {
 			text = JSON.stringify(parsed, null, 2);
@@ -301,7 +244,7 @@ const ROLE_LABELS: Record<string, string> = { system: "System", developer: "Deve
 
 const FINISH_TONES: Record<string, Tone> = { stop: "success", tool_call: "success", length: "warning", content_filter: "warning", compaction: "info", error: "error" };
 
-/** The key that links a tool result to its call: server and client calls can share an id, so the kind is part of it. */
+/** Client and server tools can reuse the same call ID. */
 function callKey(id: string, server: boolean): string {
 	return `${server ? "server" : "client"}:${id}`;
 }
@@ -311,14 +254,13 @@ function resultView(value: unknown): ToolResultView {
 	return { content, inline: !content.json && content.text.length <= MAX_INLINE_RESULT_LENGTH };
 }
 
-/** Words for a part that holds or points at a file: never loaded, named instead. */
 function mediaWords(part: Json, locale?: string): string {
 	const type = asString(part.type);
 	const modality = asString(part.modality) || "content";
 	const mime = asString(part.mime_type);
 	const kind = `${modality.charAt(0).toUpperCase()}${modality.slice(1)}${mime ? ` (${mime})` : ""}`;
 	if (type === "blob") {
-		// A blob cut to fit says the length SigNoz recorded, not the length left after the cut.
+		// The cut marker preserves the original base64 length.
 		const data = asString(part.content);
 		const cut = CUT_MARK.exec(data);
 		return `${kind}: ${formatNumber(cut ? Number(cut[1]) : data.length, locale, "exact")} characters of inline base64 data, not shown.`;
@@ -329,7 +271,6 @@ function mediaWords(part: Json, locale?: string): string {
 	return `${kind} at ${asString(part.uri) || "an address not recorded"}, not loaded.`;
 }
 
-/** A part as the view draws it, or null when it is not an object with a type. */
 function readPart(raw: unknown, locale?: string): Part | null {
 	if (!isObject(raw) || typeof raw.type !== "string") {
 		return null;
@@ -369,7 +310,6 @@ function readPart(raw: unknown, locale?: string): Part | null {
 	}
 }
 
-/** A message as the view draws it, or null when it has no role or no list of parts. */
 function readMessage(raw: unknown, locale?: string): { message: Message; unreadParts: number } | null {
 	if (!isObject(raw) || typeof raw.role !== "string" || !Array.isArray(raw.parts)) {
 		return null;
@@ -380,7 +320,7 @@ function readMessage(raw: unknown, locale?: string): { message: Message; unreadP
 	return {
 		message: {
 			role: raw.role,
-			// Own keys only: a role or a finish reason is text from the trace, and "constructor" is not a label.
+			// Trace data can name inherited properties such as "constructor".
 			label: Object.hasOwn(ROLE_LABELS, raw.role) ? ROLE_LABELS[raw.role] : raw.role,
 			name: asString(raw.name),
 			finishReason,
@@ -392,7 +332,7 @@ function readMessage(raw: unknown, locale?: string): { message: Message; unreadP
 	};
 }
 
-/** A message's identity for spotting a repeat: its role and parts, keys in order, without finish_reason or name. */
+/** Replayed messages can omit name and finish_reason or reorder object keys. */
 function fingerprint(raw: unknown): string {
 	const sorted = (value: unknown): unknown => {
 		if (Array.isArray(value)) {
@@ -410,7 +350,7 @@ function fingerprint(raw: unknown): string {
 	return isObject(raw) ? JSON.stringify([raw.role, sorted(raw.parts)]) : JSON.stringify(raw) ?? "";
 }
 
-/** The SigNoz UI's order (getAiSpanKind): a tool name makes a tool span, an agent name an agent span, a model or token count an LLM call. */
+/** Preserve the precedence of getAiSpanKind in the SigNoz UI. */
 function kindOf(attributes: Json): CardKind {
 	if (attributes["gen_ai.tool.name"] !== undefined) {
 		return "tool";
@@ -433,18 +373,14 @@ function tokensOf(attributes: Json): Tokens | null {
 	return Object.values(tokens).some((value) => value !== null) ? tokens : null;
 }
 
-/**
- * Input tokens with cache reads and writes counted once, as the SigNoz UI
- * counts them (getTotalInputTokens): a provider that counts the cache inside
- * the input reports more input than cache, one that counts it apart less.
- */
+// Some providers include cached tokens in input. Follow SigNoz's getTotalInputTokens
+// heuristic and add the cache only when it exceeds the reported input.
 export function totalInputTokens(tokens: Tokens): number {
 	const input = tokens.input ?? 0;
 	const cache = (tokens.cacheRead ?? 0) + (tokens.cacheWrite ?? 0);
 	return input < cache ? input + cache : input;
 }
 
-/** The longest run of leading messages `input` shares with one of the conversations shown before it. */
 function repeatedPrefix(input: string[], seen: string[][]): number {
 	let longest = 0;
 	for (const conversation of seen) {
@@ -463,14 +399,8 @@ interface ReadSpans {
 	unreadMessages: number;
 }
 
-/**
- * Reads the spans into cards, in the result's time order. A span's leading
- * input messages that repeat the start of a conversation shown before it (an
- * earlier span's input and output, in order) are kept apart as repeated: an
- * LLM call usually sends the whole conversation so far again. Only an exact
- * run from the first message counts, so a message is never hidden for
- * looking like another.
- */
+// Model calls often resend the conversation. Fold only an exact prefix of an earlier
+// span's input and output so a matching message later in the input stays visible.
 function readCards(spans: unknown[], startMillis: number | null, omitted: Json | null, locale?: string): ReadSpans {
 	const cards: Card[] = [];
 	const seen: string[][] = [];
@@ -486,7 +416,7 @@ function readCards(spans: unknown[], startMillis: number | null, omitted: Json |
 		const rawOutput = asArray(raw.formattedOutput);
 		const prints = rawInput.map(fingerprint);
 		const kind = kindOf(attributes);
-		// A tool span holds its own call, never the conversation again: the same tool run twice with the same arguments is two runs.
+		// Identical tool spans still represent distinct executions.
 		const repeatedCount = kind === "tool" ? 0 : repeatedPrefix(prints, seen);
 		seen.push([...prints, ...rawOutput.map(fingerprint)]);
 		let unread = 0;
@@ -539,31 +469,19 @@ function partsOf(messages: Message[]): Part[] {
 	return messages.flatMap((message) => message.parts);
 }
 
-/**
- * Puts each tool result with its call, across the whole conversation: the
- * SigNoz UI links a result only to a call in its own span. A result whose call
- * is shown earlier moves under that call and leaves a mark where it was, unless
- * the call already has a result that reads differently. A tool span that only
- * repeats a call shown earlier and returns its result is drawn on that call.
- *
- * An id names a call only in its place: some agents use one again. A call in
- * a model's output is always a new call. A model's input sends the
- * conversation again in order, so the nth call of an id in it is the nth call
- * recorded with that id; a tool span runs the latest. A result answers the
- * call of its id last met in its own span, else the latest recorded.
- */
+// Agents reuse IDs. Calls in model output are new, while replayed inputs match calls
+// by occurrence. Tool spans run the latest matching call. Results prefer a match in
+// their own span, then the most recent match across the conversation.
 function linkCalls(cards: Card[]): void {
 	const recorded = new Map<string, CallPart[]>();
-	// A call sent again, folded or not, with the call it repeats.
 	const replays: [CallPart, CallPart][] = [];
-	// Calls a model call made. Each is a row of the turn's work, which has a place for its span's notes.
 	const byModel = new Set<CallPart>();
-	// Calls a tool span has run, drawn on the call or as a row of its own. A call takes one span: a later run under its id, such as a retry, is a run of its own.
+	// A call can absorb only one tool span. Retries need separate rows.
 	const spanned = new Set<CallPart>();
 	for (const card of cards) {
 		const asked = partsOf(card.input);
 		const answered = partsOf(card.output);
-		// SigNoz's tool formatter leaves the id out when a tool span has none: its one call and its one result go together.
+		// SigNoz can omit the call ID. Only an unambiguous pair within a tool span is safe to link.
 		const looseCalls = asked.filter((part): part is CallPart => part.kind === "call" && part.id === "");
 		const looseResults = answered.filter((part): part is ResultPart => part.kind === "result" && part.id === "");
 		if (card.kind === "tool" && looseCalls.length === 1 && looseResults.length === 1 && looseCalls[0].server === looseResults[0].server) {
@@ -573,7 +491,7 @@ function linkCalls(cards: Card[]): void {
 		}
 		const only = asked.length === 1 && asked[0].kind === "call" && asked[0].id !== "" ? asked[0] : null;
 		const ran = only ? recorded.get(callKey(only.id, only.server))?.at(-1) : undefined;
-		// A span with notes of its own is drawn on its call only where the call's row can show them: a call recorded in an agent span or an input has no row.
+		// Only calls in model output have a row that can preserve a merged span's warnings.
 		const placed = ran !== undefined && (byModel.has(ran) || (card.warnings.length === 0 && card.unread === 0));
 		if (card.kind === "tool" && placed && only && ran && !spanned.has(ran) && ran.name === only.name && card.repeated.length === 0 && answered.every((part) => part.kind === "result" && part.id === only.id && part.server === only.server)) {
 			card.merged = true;
@@ -616,8 +534,7 @@ function linkCalls(cards: Card[]): void {
 				const known = card.kind === "tool" ? calls?.at(-1) : calls?.[nth];
 				const same = known !== undefined && known.name === part.name;
 				if (card.kind === "tool" && calls && same && spanned.has(known)) {
-					// A later run of a call a span already ran. It takes the call's place, so the conversation
-					// sent again after it pairs with this run's result, and the calls after it keep their order.
+					// Replace the prior attempt so replays see the retry's result without shifting later calls.
 					calls[calls.length - 1] = part;
 					current.set(key, part);
 					spanned.add(part);
@@ -648,42 +565,31 @@ function linkCalls(cards: Card[]): void {
 			}
 		}
 	}
-	// A call sent again reads as the one it repeats, result included, so the mark its result leaves points at something.
+	// Resolve replays after all spans so they include results recorded later.
 	for (const [part, known] of replays) {
 		part.result = known.result;
 		part.ran = known.ran;
 	}
 }
 
-/** Whether a message is the user's own words: a user message with something other than tool results. */
+/** Some agents send tool results under the user role. Those alone do not start a turn. */
 function isPrompt(message: Message): boolean {
 	return message.role === "user" && message.parts.some((part) => part.kind !== "result");
 }
 
-/** Whether a call's output answers the turn: text, and no tool call to wait on. */
+/** A model can emit text while still waiting for a tool. */
 function answers(card: Card): boolean {
 	const parts = partsOf(card.output);
 	return card.kind === "llm" && parts.some((part) => part.kind === "text") && !parts.some((part) => part.kind === "call");
 }
 
-/**
- * Lays the cards out by turn. A turn starts at a card whose new input holds
- * user's words not lifted before, once the turn before it has a prompt or a
- * model call; that prompt, and the system messages sent with it, are lifted
- * out of the card. Words lifted before do not start a turn: a call whose
- * input does not repeat the one before from its first message (a system
- * message with the time in it) sends them again. The same words are new
- * when a card's input holds them more times than they were asked before
- * ("Continue" twice). Its answer is its last
- * model call whose output is text with no tool call; the cards before that
- * are its work. A tool span drawn on its call is in no turn's list.
- */
+// A changing system prompt can prevent prefix folding. Count prior prompts even in
+// folded history so a replay stays in its turn but a second “Continue” starts a new one.
 function layTurns(cards: Card[]): Turn[] {
 	const groups: { prompt: Message[]; cards: Card[] }[] = [];
 	const asked = new Map<string, number>();
 	const said = (message: Message): string => JSON.stringify([message.role, message.parts]);
 	for (const card of cards) {
-		// The nth time a card's input holds some words, folded history included, they are new if asked fewer than n times before.
 		const met = new Map<string, number>();
 		const count = (message: Message): number => {
 			const times = (met.get(said(message)) ?? 0) + 1;
@@ -762,16 +668,13 @@ function readTotals(summary: Json, cards: Card[], more: boolean): Totals {
 	};
 }
 
-/** What the view says when the result has not come within the wait. src/shared/fallbacks.ts holds the other views' words. */
 export const LATE_RESULT = "The result has not arrived yet. It may still come, and the conversation draws when it does. If it does not, ask for the thread again.";
 
-/** What a result that draws no conversation adds when more spans follow it. */
 const MORE_UNSHOWN = "More spans follow these: ask the assistant to read the rest of this thread.";
 
-/** What the view says of a trace with no AI spans, after the SigNoz UI's words (ThreadNoAiSpans). */
+/** Match the SigNoz UI's ThreadNoAiSpans empty state. */
 export const NO_AI_SPANS = "This trace has no spans from AI-related actions, so it has no conversation to show.";
 
-/** The title to show while the conversation is still being read. */
 export function pendingTitle(input: ToolInput | undefined): string {
 	const traceId = cleanTraceId(asString(input?.traceId));
 	return traceId === "" ? "Thread" : `Thread of trace ${traceId}`;
@@ -810,11 +713,7 @@ function buildThread(envelope: Json, title: string, locale?: string): View {
 	};
 }
 
-/**
- * The server's link, unchanged, when it is an absolute http or https URL, or
- * null. The page hands it to the host to open and never builds or edits one,
- * so a relative path or another scheme (javascript:, data:) is no link at all.
- */
+/** Validate absolute HTTP(S) links without normalizing the server's URL before handing it to the host. */
 export function linkTarget(value: unknown): string | null {
 	if (typeof value !== "string") {
 		return null;
@@ -827,10 +726,7 @@ export function linkTarget(value: unknown): string | null {
 	}
 }
 
-/**
- * Builds the view for a finished call. It never throws: a host mounts the view
- * for every call, including ones that failed.
- */
+/** Hosts mount the view even for failed calls. */
 export function buildView(input: ToolInput | undefined, result: ToolResult, locale?: string): View {
 	const blocks = textBlocks(result);
 	let title = pendingTitle(input);
@@ -849,11 +745,7 @@ export function buildView(input: ToolInput | undefined, result: ToolResult, loca
 	return buildThread(envelope, title, locale);
 }
 
-/**
- * Tokens as a card or the totals show them: in and out, then the reasoning
- * count SigNoz has. A card adds its cache counts; the totals give them an
- * entry of their own (cacheWords).
- */
+/** Totals show the cache separately. Individual cards include it inline. */
 export function tokenWords(tokens: Tokens, locale?: string, cache = true): string {
 	const words: string[] = [];
 	if (tokens.input !== null || tokens.cacheRead !== null || tokens.cacheWrite !== null) {
@@ -875,7 +767,7 @@ export function tokenWords(tokens: Tokens, locale?: string, cache = true): strin
 	return `${words.join(" / ")}${extra.length > 0 ? ` (${extra.join(", ")})` : ""}`;
 }
 
-/** The cache counts SigNoz has, zeros too: the totals then say that nothing was read from the cache or written to it. */
+/** A reported zero is distinct from a missing cache count. */
 export function cacheWords(tokens: Tokens, locale?: string): string {
 	const words: string[] = [];
 	if (tokens.cacheRead !== null) {
@@ -887,7 +779,7 @@ export function cacheWords(tokens: Tokens, locale?: string): string {
 	return words.join(" / ");
 }
 
-/** A cost in US dollars, with the digits a fraction of a cent needs. */
+/** Significant digits preserve costs below one cent. */
 export function costWords(cost: number, locale?: string): string {
 	const options: Intl.NumberFormatOptions = { style: "currency", currency: "USD", maximumSignificantDigits: 4 };
 	try {
@@ -898,7 +790,6 @@ export function costWords(cost: number, locale?: string): string {
 	}
 }
 
-/** What a card's header says after its name: model, tool, or agent, then duration, tokens, cost. */
 export function cardFacts(card: Card, locale?: string): string[] {
 	const facts: string[] = [];
 	const what = card.model || (card.kind === "tool" ? card.toolName : card.kind === "agent" ? card.agentName : "");
@@ -915,7 +806,6 @@ export function cardFacts(card: Card, locale?: string): string[] {
 	return facts;
 }
 
-/** The totals over the conversation, as label and value pairs. */
 export function totalsRows(totals: Totals, locale?: string): [string, string][] {
 	const scope = totals.scope === "trace" ? "" : " (spans shown)";
 	const rows: [string, string][] = [
@@ -947,7 +837,6 @@ export function totalsRows(totals: Totals, locale?: string): [string, string][] 
 	return rows;
 }
 
-/** What a card says of messages it does not show in full: none recorded, messages left out, and messages it could not read. */
 export function cardNotes(card: Card, locale?: string): string[] {
 	const notes: string[] = [];
 	if (!card.recorded) {
@@ -972,34 +861,25 @@ export function cardNotes(card: Card, locale?: string): string[] {
 	return notes;
 }
 
-/** What a mark says where a tool result was, when the result is drawn with its call. */
 export function movedResultWords(part: ResultPart): string {
 	return `Result of ${part.callName || "the tool call"}: shown with its call.`;
 }
 
-/** What a value cut to fit the result says. */
 export function cutWords(content: Text, locale?: string): string | null {
 	return content.cutFrom === null ? null : `Shortened to fit: ${formatNumber(content.cutFrom, locale, "exact")} characters in all.`;
 }
 
-// The chat layout. Everything below derives what the page draws from a built
-// thread: who speaks, when a turn starts, the agent's work as a timeline, and
-// the receipt under a reply. It reads the cards and turns and changes neither.
+// Layout helpers must leave the parsed cards and turns intact.
 
-/** What a span with no messages says, on its card and in the chat. */
 export const NO_MESSAGES_NOTE = "This span has no input or output messages recorded.";
 
-/** What the chat says once when no span of the result has a message to show. */
 export const SILENT_NOTE = "These spans record no messages, so there is no conversation text to show. This is what the agent did.";
 
-/** Who the conversation is with: the agent's name, else the service's, else the title. */
 export interface Persona {
 	name: string;
-	/** One or two letters for the avatar. */
 	initials: string;
 }
 
-/** One or two capital letters from a name: the first letters of its first two words, else its first two letters. */
 export function initials(name: string): string {
 	const words = name
 		.replace(/([a-z])([A-Z])/g, "$1 $2")
@@ -1012,39 +892,34 @@ export function initials(name: string): string {
 	return letters.join("").toUpperCase();
 }
 
-/** The agent of the first agent span, else the first span's service, else the fallback (the page's title). */
 export function persona(thread: Thread, fallback: string): Persona {
 	const name = thread.cards.find((card) => card.kind === "agent" && card.agentName)?.agentName || thread.cards.find((card) => card.service)?.service || fallback;
 	return { name, initials: initials(name) };
 }
 
-/** The cards a turn holds, the tool spans drawn on its calls included. */
 function turnCards(thread: Thread, turn: Turn): Card[] {
 	const own = [...turn.work, ...(turn.answer ? [turn.answer] : [])];
-	// Only calls a card made: a call in its input is the conversation sent again, and its span ran in an earlier turn.
+	// Input can replay earlier turns. Only output calls contribute tool spans to this turn.
 	const ran = own.flatMap((card) => card.output.flatMap((message) => message.parts)).flatMap((part) => (part.kind === "call" && part.ran ? [thread.cards[part.ran.card]] : []));
 	return [...own, ...ran].filter((card): card is Card => card !== undefined);
 }
 
-/** When a turn starts: its earliest span, in nanoseconds from the start of the trace, or null for a turn with no span. */
+/** Nanoseconds from trace start. */
 export function turnStart(thread: Thread, turn: Turn): number | null {
 	const cards = turnCards(thread, turn);
 	return cards.length === 0 ? null : cards.reduce((earliest, card) => Math.min(earliest, card.start), Number.POSITIVE_INFINITY);
 }
 
-/** The clock time a turn starts, in Unix seconds, for the divider above it, or null when the trace's start is not known. */
+/** Unix seconds, as expected by formatTimestamp. */
 export function turnClock(thread: Thread, turn: Turn): number | null {
 	const start = turnStart(thread, turn);
 	return thread.startMillis === null || start === null ? null : (thread.startMillis + start / 1e6) / 1000;
 }
 
-/** Where a message sits in the chat, and who it is from in words. */
 export interface Speaker {
-	/** user: a bubble on the right; agent: a bubble on the left; system: a closed pill in the middle. */
 	side: "user" | "agent" | "system";
-	/** Who speaks, for assistive tech: "User", "Assistant", or the role as sent. */
+	/** Screen reader label, independent of the sender's name. */
 	who: string;
-	/** The sender's own name, shown small above the bubble, or "". */
 	name: string;
 }
 
@@ -1053,44 +928,34 @@ export function speaker(message: Message): Speaker {
 	return { side, who: message.label || "Unknown sender", name: message.name };
 }
 
-/** What a closed system or developer message says on its pill. */
 export function pillLabel(message: Message): string {
 	return message.role === "developer" ? "Developer message" : message.role === "system" ? "System prompt" : `${message.label} message`;
 }
 
 export type StepKind = "model" | "tool" | "agent" | "span";
 
-/** One row of the agent's work: a model call, a tool call, or another span. */
 export interface Step {
 	kind: StepKind;
-	/** Nanoseconds from the start of the turn, or null when no span gives a time. */
+	/** Nanoseconds from turn start, unknown for calls without timing. */
 	offset: number | null;
 	name: string;
-	/** What the row says after its name: model, duration, tokens, cost. */
 	facts: string[];
 	failed: boolean;
-	/** Whether a span of the result ran this step: a call with none is only what the model asked for. */
+	/** A model can request a tool without a recorded execution span. */
 	ran: boolean;
-	/** The span's status message, shown when it failed. */
 	error: string;
-	/** For a tool step, the call with its arguments and its result, or null. */
 	call: CallPart | null;
-	/** For a model step, what it said and did other than call tools, in order. */
 	parts: Part[];
-	/** Messages of the span drawn on the row: a lone tool span's that are not its call. */
 	messages: Message[];
-	/** The messages a model call sent again or received from above, folded behind a disclosure, or null. */
 	context: Context | null;
 	notes: string[];
 }
 
-/** The input a model call sent that the chat has already shown: the conversation again, and results drawn with their calls. */
 export interface Context {
 	words: string;
 	messages: Message[];
 }
 
-/** The input of a model call that the chat shows elsewhere, or null when it sent nothing more than its prompt. */
 export function contextOf(card: Card, locale?: string): Context | null {
 	const messages = [...card.repeated, ...card.input];
 	if (messages.length === 0) {
@@ -1106,7 +971,6 @@ export function contextOf(card: Card, locale?: string): Context | null {
 	return { words: words.join(", "), messages };
 }
 
-/** A span's name on a tool's row, unless it only repeats the tool's name, as the usual "execute_tool name" does. */
 function spanFacts(spanName: string, toolName: string): string[] {
 	return spanName === "" || spanName === toolName || spanName === `execute_tool ${toolName}` ? [] : [`span ${spanName}`];
 }
@@ -1126,33 +990,23 @@ function stepOfCall(thread: Thread, call: CallPart, turnFrom: number | null, loc
 		parts: [],
 		messages: [],
 		context: null,
-		// The span drawn on this call has no card of its own: what SigNoz could not read of it is said here.
 		notes: ran ? cardNotes(ran, locale).filter((note) => note !== NO_MESSAGES_NOTE) : [],
 	};
 }
 
-/**
- * The agent's work in a turn, as rows in time order: each model call, then
- * each tool it called (at the time the tool span started, with its result
- * and its error), and each other span. A tool span that is a card of its own
- * is one tool row with its call when it holds one call. In a thread where no
- * span records messages, the rows do not each say so: the chat says it once.
- */
 export function workSteps(thread: Thread, turn: Turn, locale?: string): Step[] {
-	// Without the trace's start no span has a time, so no step has an offset.
 	const from = thread.startMillis === null ? null : turnStart(thread, turn);
 	const silent = silentThread(thread);
-	// An agent span rarely records messages, and a silent thread says it once: neither repeats the note on its row.
+	// Agent spans rarely record messages. Silent threads already explain missing messages once.
 	const notesOf = (card: Card): string[] => cardNotes(card, locale).filter((note) => !((silent || card.kind === "agent") && note === NO_MESSAGES_NOTE));
 	const steps: Step[] = [];
 	for (const card of turn.work) {
 		const base = { offset: from === null ? null : card.start - from, name: card.name, failed: card.error, ran: true, error: card.error ? card.statusMessage : "", call: null, parts: [], messages: [], context: null, notes: notesOf(card) };
 		if (card.kind === "llm") {
 			const outputParts = card.output.flatMap((message) => message.parts);
-			// A step cut short or filtered says so on its row, as a reply does under its bubble.
 			const stopped = card.output.flatMap((message) => finishWarning(message) ?? []);
 			const calls = outputParts.filter((part): part is CallPart => part.kind === "call");
-			// A model that calls a tool often sends an empty text beside the call: that is not "no content".
+			// Empty text often accompanies a tool call and would trigger a spurious “No content” label.
 			const said = outputParts.filter((part) => part.kind !== "call" && !(part.kind === "empty" && calls.length > 0));
 			steps.push({ ...base, kind: "model", facts: [...cardFacts(card, locale), ...finishFacts(card)], parts: said, context: contextOf(card, locale), notes: [...base.notes, ...stopped] });
 			steps.push(...calls.map((part) => stepOfCall(thread, part, from, locale)));
@@ -1163,15 +1017,14 @@ export function workSteps(thread: Thread, turn: Turn, locale?: string): Step[] {
 			const call = calls.length === 1 ? calls[0] : null;
 			const messages = [...card.repeated, ...card.input, ...card.output].filter((message) => !(call && message.parts.every((part) => part === call || (part.kind === "result" && part.shownWithCall))));
 			const name = card.toolName || call?.name || card.name;
-			// The row is named for the tool, so its facts do not open with the tool's name again.
 			const facts = cardFacts(card, locale);
 			steps.push({ ...base, kind: "tool", name, facts: [...(call?.server ? ["server tool"] : []), ...spanFacts(card.name, name), ...(facts[0] === name ? facts.slice(1) : facts)], call, messages });
 			continue;
 		}
 		steps.push({ ...base, kind: card.kind === "agent" ? "agent" : "span", facts: cardFacts(card, locale), messages: [...card.repeated, ...card.input, ...card.output] });
 	}
-	// The rail reads in time order: tools called at once, and model calls that overlap, are listed as they
-	// started. A step with no time (a call no span ran) stays after the step it followed.
+	// Untimed calls inherit the preceding step's sort key so they stay in order
+	// without inventing a displayed offset.
 	let latest = Number.NEGATIVE_INFINITY;
 	const timed = steps.map((step) => {
 		latest = step.offset ?? latest;
@@ -1180,30 +1033,26 @@ export function workSteps(thread: Thread, turn: Turn, locale?: string): Step[] {
 	return timed.sort((a, b) => a.at - b.at).map(({ step }) => step);
 }
 
-/** A tool as the work's one-line summary names it: done, failed, or with no result in the spans shown. */
 export interface ToolMark {
 	name: string;
 	state: "done" | "failed" | "unknown";
-	/** The mark to draw, so color is not the only sign. */
+	/** Distinguish states without relying on color. */
 	mark: string;
-	/** The state in words, for assistive tech. */
 	words: string;
 }
 
 export interface WorkSummary {
-	/** How long the agent worked before its reply, or before its last step ended, in nanoseconds, or null. */
+	/** Nanoseconds until the reply starts, or until the last step ends if there is no reply. */
 	worked: number | null;
 	tools: ToolMark[];
-	/** Model calls among the steps. */
 	models: number;
 	failed: number;
-	/** Failed steps that are not tools: no tool mark shows them, so the line then counts every failed step in words. */
+	/** Tool marks cannot convey other failures, so include a count when any occur. */
 	failedOther: number;
-	/** The work starts open when a step failed or when no reply follows it. */
 	open: boolean;
 }
 
-// "In the spans shown": when more spans follow, the result may be in one of them.
+// A missing result may still appear on a later page.
 const MARKS: Record<ToolMark["state"], [string, string]> = { done: ["✓", "done"], failed: ["✕", "failed"], unknown: ["…", "no result in the spans shown"] };
 
 export function workSummary(thread: Thread, turn: Turn, steps: Step[]): WorkSummary {
@@ -1218,7 +1067,7 @@ export function workSummary(thread: Thread, turn: Turn, steps: Step[]): WorkSumm
 	const tools = steps
 		.filter((step) => step.kind === "tool")
 		.map((step): ToolMark => {
-			// A tool span that ended without an error ran; a call with no span and no result recorded is not known.
+			// A successful span proves execution even without a recorded result.
 			const state = step.failed ? "failed" : step.call?.result || step.ran ? "done" : "unknown";
 			const [mark, words] = MARKS[state];
 			return { name: step.name, state, mark, words };
@@ -1228,14 +1077,12 @@ export function workSummary(thread: Thread, turn: Turn, steps: Step[]): WorkSumm
 	return { worked, tools, models: steps.filter((step) => step.kind === "model").length, failed, failedOther, open: failed > 0 || turn.answer === null };
 }
 
-/** The words of the work's one-line summary before its tools: how long, and what ran when no tool did. */
 export function workWords(summary: WorkSummary, locale?: string): string {
 	const time = summary.worked === null ? "Worked" : `Worked for ${formatDuration(summary.worked, locale)}`;
 	const what = summary.tools.length === 0 && summary.models > 0 ? `: ${plural(summary.models, "model call", "model calls", locale)}` : "";
 	return `${time}${what}${summary.failedOther > 0 ? `, ${plural(summary.failed, "step", "steps", locale)} failed` : ""}`;
 }
 
-/** A step's offset from the start of its turn, as the rail shows it: "+1.9 s". */
 export function offsetWords(offset: number | null, locale?: string): string {
 	if (offset === null) {
 		return "";
@@ -1243,12 +1090,10 @@ export function offsetWords(offset: number | null, locale?: string): string {
 	return offset <= 0 ? "+0" : `+${formatDuration(offset, locale)}`;
 }
 
-/** The step's kind in words, for assistive tech and the rail's row name. */
 export function stepKindWords(kind: StepKind): string {
 	return { model: "Model call", tool: "Tool call", agent: "Agent span", span: "Span" }[kind];
 }
 
-/** The quiet line under a reply: model, how long the call took, tokens, cost. */
 export function replyReceipt(card: Card, locale?: string): string[] {
 	const facts: string[] = [];
 	if (card.model) {
@@ -1264,12 +1109,11 @@ export function replyReceipt(card: Card, locale?: string): string[] {
 	return [...facts, ...finishFacts(card)];
 }
 
-/** A finish reason that is neither an ordinary stop nor a warning, such as one this view does not know: shown as sent, quietly. */
+/** Preserve unknown finish reasons verbatim as informational text. */
 function finishFacts(card: Card): string[] {
 	return card.output.flatMap((message) => (message.finishReason && message.tone === "info" ? [`finish reason ${message.finishReason}`] : []));
 }
 
-/** What a reply says of how it ended, only when it did not end in an ordinary stop: a cut-off answer, a filter, an error. */
 export function finishWarning(message: Message): string | null {
 	if (!message.finishReason || (message.tone !== "warning" && message.tone !== "error")) {
 		return null;
@@ -1279,33 +1123,24 @@ export function finishWarning(message: Message): string | null {
 	return `The reply stopped early: ${why[reason] ?? reason} (finish reason ${message.finishReason}).`;
 }
 
-/** How a message inside a step ended, when not in an ordinary stop: the warning a reply gives, or the reason as sent. */
 export function finishWords(message: Message): string | null {
 	return finishWarning(message) ?? (message.finishReason && message.tone === "info" ? `Finish reason ${message.finishReason}` : null);
 }
 
-/** Whether no span of the thread records a message: the chat then shows what the agent did instead of a conversation. */
 export function silentThread(thread: Thread): boolean {
 	return thread.cards.length > 0 && thread.cards.every((card) => !card.recorded);
 }
 
-/** The banner above a partial conversation: a heading, then what is shown and how to read the rest. */
 export interface PartialBanner {
 	heading: string;
 	lines: string[];
 }
 
-/**
- * What the page says above the conversation when more spans follow, or null
- * when the result holds all of it. It counts the spans of the result, saying
- * how many of them are shown when some cannot be read, and claims no total. linkable is whether the page shows the button that opens the
- * thread in SigNoz.
- */
+/** A partial page gives no total for the conversation. */
 export function partialBanner(thread: Thread, linkable: boolean, locale?: string): PartialBanner | null {
 	if (!thread.more) {
 		return null;
 	}
-	// With spans this view cannot read, it says how many of those sent it shows.
 	const sent = formatNumber(thread.spanCount, locale, "exact");
 	const shown = thread.spanCount === 1 ? "Showing only the first span." : thread.cards.length < thread.spanCount ? `Showing ${formatNumber(thread.cards.length, locale, "exact")} of the first ${sent} spans.` : `Showing the first ${sent} spans.`;
 	return {
@@ -1314,11 +1149,9 @@ export function partialBanner(thread: Thread, linkable: boolean, locale?: string
 	};
 }
 
-/** What ends the transcript when more of the conversation follows the spans shown, or null. */
 export function endNote(thread: Thread): string | null {
 	return thread.more ? "The conversation continues past this point. Later messages are not shown." : null;
 }
 
-/** The button's label and what the page says when the host does not open the link. */
 export const OPEN_LABEL = "Open thread in SigNoz";
 export const OPEN_FAILED = "The thread could not be opened from here. Copy this address into your browser:";

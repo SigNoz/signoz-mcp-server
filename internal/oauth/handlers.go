@@ -26,9 +26,8 @@ import (
 
 const csrfCookieName = "signoz_mcp_oauth_csrf"
 
-// AnalyticsEmitter publishes OAuth flow events. credential is the validated
-// tenant credential the emitter needs to resolve identity (orgId) for the
-// event. Nil disables OAuth analytics.
+// AnalyticsEmitter uses the validated tenant credential to resolve the event's orgId.
+// A nil emitter disables OAuth analytics.
 type AnalyticsEmitter func(ctx context.Context, event string, credential Credential, props map[string]any)
 
 type Handler struct {
@@ -54,19 +53,15 @@ type registerClientResponse struct {
 	TokenEndpointAuthMethod string   `json:"token_endpoint_auth_method"`
 }
 
-// authFailureDisallowedSignozURL mirrors the mcp-server reason so OAuth
-// allowlist rejections are alertable on the same mcp.auth.failure_reason.
+// Share mcp.auth.failure_reason with mcp-server so one alert covers both paths.
 const authFailureDisallowedSignozURL = "disallowed_signoz_url"
 
-// Credential-validation failure subtypes, emitted as mcp.auth.failure_reason
-// so expired-workspace noise is separable from real connectivity incidents.
+// Separate expired workspaces from connectivity incidents in mcp.auth.failure_reason.
 const (
 	authFailureInstanceNotFound    = "instance_not_found"
 	authFailureInstanceUnreachable = "instance_unreachable"
 	authFailureUnexpectedHTML      = "unexpected_html"
-	// authFailureMCPServerURL marks a form submission whose instance URL is
-	// this MCP server's own address rather than a SigNoz workspace.
-	authFailureMCPServerURL = "mcp_server_url"
+	authFailureMCPServerURL        = "mcp_server_url"
 )
 
 type authorizeTemplateData struct {
@@ -80,14 +75,12 @@ type authorizeTemplateData struct {
 	Scope               string
 	CSRFToken           string
 	SignozURL           string
-	// SignInEnabled offers signing in to SigNoz next to the API key form.
+
 	SignInEnabled bool
-	// APIKeyChosen keeps the API key form open after it was submitted.
-	APIKeyChosen bool
-	ErrorMessage string
-	ErrorCode    string
-	// FailureReason, when set, is emitted as mcp.auth.failure_reason on the
-	// OAuth failure telemetry (it is not rendered in the HTML page).
+	APIKeyChosen  bool
+	ErrorMessage  string
+	ErrorCode     string
+	// FailureReason is for telemetry only. Keep it out of the HTML.
 	FailureReason string
 }
 
@@ -234,20 +227,15 @@ func (h *Handler) HandleAuthorizeSubmit(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	params.SignozURL = normalizedURL
-	// Seed the SigNoz URL (mcp.tenant_url) so every failure from here on —
-	// allowlist rejection, bad credentials, unreachable or missing instance —
-	// is attributed to the tenant in mcp.oauth.failures.
+	// Attribute mcp.oauth.failures to the tenant even if validation fails.
 	r = r.WithContext(util.SetSigNozURL(r.Context(), normalizedURL))
-	// Users paste this MCP server's address here; probing it hits our own 404 and
-	// reads as "couldn't reach", so name the mistake. A SigNoz served on the same
-	// origin (SIGNOZ_URL) is still allowed.
+	// Probing our own address returns a misleading 404 unless SigNoz shares this origin.
 	if util.SameSigNozOrigin(normalizedURL, h.issuerURL()) && !util.SameSigNozOrigin(normalizedURL, h.config.URL) {
 		h.renderAuthorizeError(w, r, http.StatusBadRequest, params, "invalid_request", authFailureMCPServerURL,
 			"That's the address of this MCP server, not your SigNoz workspace. Enter the URL you use to open SigNoz in your browser, for example your-instance.signoz.cloud.")
 		return
 	}
-	// Reject disallowed backends before probing them, so the server never
-	// dials — or issues a token for — a host it will not serve.
+	// Check before dialing or issuing tokens for a user-supplied host.
 	if !h.config.AllowsInstanceURL(normalizedURL) {
 		h.renderAuthorizeError(w, r, http.StatusForbidden, params, "access_denied", authFailureDisallowedSignozURL,
 			util.InstanceURLNotPermittedMessage())
@@ -297,9 +285,7 @@ func (h *Handler) HandleAuthorizeSubmit(w http.ResponseWriter, r *http.Request) 
 	http.Redirect(w, r, redirectURL, http.StatusFound)
 }
 
-// upstream returns the base URL for calls to an instance, and the custom
-// headers to send. Those go only to the configured SIGNOZ_URL, so proxy-auth
-// credentials never reach a host the user supplied.
+// Custom headers can contain proxy credentials. Send them only to SIGNOZ_URL.
 func (h *Handler) upstream(signozURL string) (string, map[string]string) {
 	signozURL = h.config.ResolveInstanceURL(signozURL)
 	if signozURL == h.config.URL {
@@ -313,8 +299,6 @@ func (h *Handler) validateSigNozCredentials(ctx context.Context, signozURL, apiK
 	return client.NewClient(h.logger, baseURL, apiKey, apiKeyHeader, headers).ValidateCredentials(ctx)
 }
 
-// renderInstanceError shows why an instance could not be used, for errors
-// that do not depend on how the user authorizes.
 func (h *Handler) renderInstanceError(w http.ResponseWriter, r *http.Request, params authorizeTemplateData, err error) {
 	switch {
 	case errors.Is(err, client.ErrInstanceNotFound):
@@ -420,8 +404,6 @@ func (h *Handler) handleAuthorizationCodeGrant(w http.ResponseWriter, r *http.Re
 		h.writeOAuthError(r, w, http.StatusBadRequest, "invalid_grant", "authorization code is invalid or expired")
 		return
 	}
-	// Seed tenant_url on ctx so downstream OAuth failure metrics and logs
-	// carry the tenant dimension for post-decrypt failure modes.
 	r = r.WithContext(util.SetSigNozURL(r.Context(), signozURL))
 	if authClientID != clientID || authRedirectURI != redirectURI {
 		h.writeOAuthError(r, w, http.StatusBadRequest, "invalid_grant", "authorization code does not match the client or redirect URI")
@@ -461,9 +443,8 @@ func (h *Handler) handleRefreshTokenGrant(w http.ResponseWriter, r *http.Request
 	h.issueTokenPair(w, r, refreshClientID, apiKey, signozURL, "refresh_token")
 }
 
-// allowGrantFor refuses to mint tokens for a now-disallowed SigNoz URL (e.g. a
-// refresh token from before the allowlist tightened). invalid_grant makes the
-// client re-run the authorize flow, where the form rejects the URL up front.
+// The allowlist can change after a grant is issued. invalid_grant sends
+// the client back through authorization against the current allowlist.
 func (h *Handler) allowGrantFor(w http.ResponseWriter, r *http.Request, signozURL string) bool {
 	if h.config.AllowsInstanceURL(signozURL) {
 		return true
@@ -574,8 +555,7 @@ func (h *Handler) recordOAuthFailure(ctx context.Context, r *http.Request, statu
 		h.meters.OAuthFailures.Add(ctx, 1, metric.WithAttributes(metricAttrs...))
 	}
 
-	// Allowlist rejections are recorded on the metric only; the per-request log
-	// would be noisy for a misconfigured/looping client.
+	// A client retrying a disallowed URL can flood the logs.
 	if hasAttrValue(extraAttrs, "mcp.auth.failure_reason", authFailureDisallowedSignozURL) {
 		return
 	}
@@ -645,8 +625,7 @@ func (h *Handler) externalPath(path string) string {
 	return strings.TrimSuffix(parsed.Path, "/") + path
 }
 
-// isSecure derives the Secure cookie flag from the issuer URL scheme rather
-// than r.TLS, which is nil behind a TLS-terminating reverse proxy.
+// Behind a TLS-terminating proxy, r.TLS is nil even for secure requests.
 func (h *Handler) isSecure() bool {
 	return strings.HasPrefix(h.config.OAuthIssuerURL, "https://")
 }

@@ -1,16 +1,9 @@
 package tools
 
-// Parameter descriptions for the query tools (logs, traces, and metrics) and
-// the one every tool shares, kept in one file so a teaching change lands in
-// one place and shared wording stays identical across tools. Client-visible
-// text: see docs/client-visible-writing-style.md.
-
-// Shared by every tool.
 const (
 	searchContextParamDescription = "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses."
 )
 
-// Shared by the query tools: time window, buckets, result shape, and result shaping.
 const (
 	startParamDescription        = `Start of a fixed window: an RFC 3339 date-time with Z or an offset (YYYY-MM-DDThh:mm:ssZ), or Unix epoch milliseconds. When set, timeRange is ignored.`
 	endParamDescription          = `End of a fixed window, in the same forms as start. Defaults to now; set it only with start.`
@@ -21,8 +14,7 @@ const (
 	havingParamDescription               = "Condition on the aggregation results, in the filter syntax, applied after grouping. " +
 		"Reference an aggregation by its expression, for example \"count() > 100\" or \"p99(duration_nano) > 500000000\". SigNoz validates it."
 	aggregateOrderByColumns = "You can also sort by zero-based index or result column ('1 desc' or '__result_1 desc' for the second aggregation). Use __result only with one aggregation. Defaults to the first aggregation descending."
-	// functionsParamDescription teaches the functions parameter; each tool adds
-	// what a scalar request does with it, because metrics and logs or traces differ.
+
 	functionsParamDescription = "Post-query transforms applied in order to each series: an array of {name, args} objects, or a JSON-encoded string of that array; each arg is {\"value\": <number>}. " +
 		"timeshift reads the window that many seconds earlier and returns its points on the current window's timestamps; 604800 gives the same window last week. " +
 		"To compare two windows, call once without timeshift and once with it. For A - B or A / B in one result, use signoz_execute_builder_query with two builder queries, the second with timeshift, and a builder_formula. " +
@@ -34,7 +26,6 @@ const (
 		"On a scalar request they run on each series before reduceTo."
 )
 
-// signoz_aggregate_logs and signoz_search_logs.
 const (
 	logsFilterParamDescription          = "Filter expression text in SigNoz search syntax, not {\"expression\": ...} (see signoz://logs/query-builder-guide). Combine conditions with AND, OR, and parentheses. An unknown key may not fail: no rows plus a `key ... not found in metadata` warning means the key is absent. Ambiguous keys default to resource; prefix attribute.<key> or resource.<key> to choose. Log keys are workspace-specific; even service.name exists only when the log pipeline sets it. Discover keys and values with signoz_get_field_keys and signoz_get_field_values first. For message text use body CONTAINS 'term'. Only when you don't know which field holds a term, use search('term') for every field or search('term', attribute); scopes (body, attribute, resource, log) are ORed. search() is slow and may be rejected over wide time ranges. There is no key:value, STARTS WITH, or IS NULL; use LIKE 'prefix%', and EXISTS or NOT EXISTS. Example: \"service.name = 'payment-svc' AND severity_text = 'ERROR'\"."
 	aggregateLogsFilterParamDescription = logsFilterParamDescription + " Combined with service/severity params using AND."
@@ -61,7 +52,6 @@ const (
 		"Discover names with signoz_get_field_keys (signal=\"logs\"). Example: [\"body\", \"severity_text\", \"service.name\"]."
 )
 
-// signoz_aggregate_traces, signoz_search_traces, and signoz_get_trace_details.
 const (
 	tracesFilterParamDescription          = "Filter expression text in SigNoz search syntax, not {\"expression\": ...} (see signoz://traces/query-builder-guide). Use search('text') to find text across span fields. Combine with AND, OR and parentheses. isRoot and isEntryPoint accept only '= true'. Never use '= false' for either. 'isEntryPoint = true' already excludes roots. An unknown key may not fail: SigNoz can match a guessed attribute and return a `key ... not found in metadata` warning with no rows, so read that warning as an absent key. Keys present in multiple contexts default to resource context; disambiguate with attribute.<key>, resource.<key>, or span.<key>. Bare words and key:value are invalid. Use LIKE 'prefix%' and EXISTS or NOT EXISTS. Check keys with signoz_get_field_keys and values with signoz_get_field_values. Examples: \"service.name = 'payment-svc' AND has_error = true\", \"http_method = 'POST' AND (has_error = true OR duration_nano > 1000000000)\"."
 	aggregateTracesFilterParamDescription = tracesFilterParamDescription + " Combined with service/operation/error/duration params using AND."
@@ -102,7 +92,6 @@ const (
 // aiTraceKeys are the per-trace AI columns SigNoz computes only for builder_ai_query.
 const aiTraceKeys = "trace.llm_call_count, trace.tool_call_count, trace.distinct_tool_count, trace.input_tokens, trace.output_tokens, trace.total_tokens, trace.estimated_total_cost, trace.max_llm_duration_nano"
 
-// signoz_list_metrics and signoz_query_metrics.
 const (
 	listMetricsSearchTextParamDescription = "Filter metrics by name substring (optional). Names separate words with dots or underscores (system.cpu.time, http_server_duration), so search one word, such as 'cpu' or 'memory'."
 	listMetricsLimitParamDescription      = "Maximum number of metrics to return (optional). Default: 50."
@@ -126,9 +115,6 @@ const (
 	metricsSourceParamDescription         = "Optional data-source filter forwarded to the backend. Use \"meter\" to query Cost Meter data. Omit for the default SigNoz metrics store."
 )
 
-// timeRangeParamDescription builds the shared "timeRange" description. Every
-// time-windowed tool resolves its window with timeutil.ResolveWindow, so only
-// the per-tool default differs; defaultDesc is that trailing sentence.
 func timeRangeParamDescription(defaultDesc string) string {
 	return `Window ending now, as a duration such as "30m", "6h", "7d", or "2w" (units s, m, h, d = 24h, w = 7d). ` +
 		"Ignored when start is set. " + defaultDesc

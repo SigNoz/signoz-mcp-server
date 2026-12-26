@@ -15,8 +15,7 @@ import (
 	"golang.org/x/time/rate"
 )
 
-// The manifest is on-demand ISR, so the first request after a site deploy
-// renders every doc; that takes far longer than a page fetch.
+// The first manifest request after a deploy renders every page on demand.
 const manifestTimeout = 2 * time.Minute
 
 type Fetcher struct {
@@ -95,9 +94,7 @@ func (f *Fetcher) Fetch(ctx context.Context, rawURL string) PageFetch {
 	return f.FetchConditional(ctx, rawURL, "")
 }
 
-// FetchConditional behaves like Fetch but sends If-None-Match when etag is
-// non-empty. A 304 response yields FetchStatusNotModified with no body; the
-// caller is expected to reuse the record the etag came from.
+// FetchConditional returns no body on a 304. Reuse the record that supplied the ETag.
 func (f *Fetcher) FetchConditional(ctx context.Context, rawURL, etag string) PageFetch {
 	return f.fetch(ctx, f.client, rawURL, etag, "text/markdown")
 }
@@ -147,12 +144,8 @@ func (f *Fetcher) fetch(ctx context.Context, client *http.Client, rawURL, etag, 
 		}
 		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 10<<20))
 		_ = resp.Body.Close()
-		// When http.Client.CheckRedirect refuses an out-of-scope redirect by
-		// returning http.ErrUseLastResponse, the resp we receive is the 3xx
-		// itself, with resp.Request.URL still pointing at the prior in-scope
-		// URL. Probe the Location header first so we correctly flag the page
-		// as out-of-scope instead of silently treating the empty 3xx body as
-		// a successful in-scope fetch.
+		// After http.ErrUseLastResponse, resp.Request.URL still points to the in-scope
+		// page. Only Location identifies the rejected redirect target.
 		finalURL := resp.Request.URL.String()
 		if resp.StatusCode >= 300 && resp.StatusCode < 400 {
 			if loc := resp.Header.Get("Location"); loc != "" {

@@ -18,12 +18,7 @@ import (
 	"github.com/SigNoz/signoz-mcp-server/pkg/util"
 )
 
-// TestParseMetricMetadataFromResponse_PartialFieldDrift pins that when a
-// metric row matches by name and carries a type but is MISSING its companion
-// fields (temporality / isMonotonic), the decoded result is DETECTABLY
-// incomplete (drift flags set, empty temporality) instead of silently decoding
-// a wrong non-monotonic default as authoritative. The WARN itself fires in
-// fetchMetricMetadata; here we assert the parse result the WARN keys off.
+// Decoding a sum's isMonotonic directly into a bool would conflate absence with false.
 func TestParseMetricMetadataFromResponse_PartialFieldDrift(t *testing.T) {
 	tests := []struct {
 		name            string
@@ -121,8 +116,7 @@ func TestParseMetricMetadataFromResponse_PartialFieldDrift(t *testing.T) {
 	}
 }
 
-// The metrics search matches substrings, so a longer neighbor's row must never
-// stand in for the requested name and lend it the wrong type.
+// SigNoz matches substrings, so a search can return a different metric's type.
 func TestParseMetricMetadataFromResponse_SubstringMatchIsNotTheMetric(t *testing.T) {
 	body := `{"status":"success","data":{"metrics":[{"metricName":"http_requests_total","type":"sum","temporality":"cumulative","isMonotonic":true}]}}`
 	meta, err := parseMetricMetadataFromResponse(json.RawMessage(body), "http_requests")
@@ -134,8 +128,7 @@ func TestParseMetricMetadataFromResponse_SubstringMatchIsNotTheMetric(t *testing
 	}
 }
 
-// SigNoz always sends isMonotonic today; if a release stops sending it, the
-// result must say the value was assumed rather than report it as fetched.
+// SigNoz currently returns isMonotonic for sums. Its absence would signal upstream drift.
 func TestQueryMetrics_ReportsIsMonotonicSigNozDidNotReturn(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -191,10 +184,6 @@ func TestQueryMetrics_ReportsIsMonotonicSigNozDidNotReturn(t *testing.T) {
 	}
 }
 
-// A caller who sends metricType gets the temporality and monotonicity they
-// left out from the metadata, and keeps every value they sent; an isMonotonic
-// that is not a boolean is rejected before any lookup. A lookup that fails
-// leaves the query running on the caller's values, logged and noted.
 func TestQueryMetrics_FillsOnlyTheMetadataACallerLeftOut(t *testing.T) {
 	const cumulativeCounter = `{"type":"sum","temporality":"cumulative","isMonotonic":true}`
 	type aggregation struct {
@@ -209,7 +198,7 @@ func TestQueryMetrics_FillsOnlyTheMetadataACallerLeftOut(t *testing.T) {
 		want           []string
 		wantSent       map[string]aggregation
 		wantWarn       string
-		wantCode       string // the call fails with this code and sends no query
+		wantCode       string
 	}{
 		{
 			name: "metricType alone on a cumulative counter", metadataStatus: http.StatusOK,

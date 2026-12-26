@@ -17,14 +17,10 @@ import (
 )
 
 var (
-	// ErrOAuthUnsupported means the instance does not offer OAuth sign-in: it
-	// predates it, or has it turned off.
 	ErrOAuthUnsupported = errors.New("the SigNoz instance does not support OAuth sign-in")
-	// ErrOAuthMisconfigured means the instance advertises endpoints a browser
-	// cannot use, which is what an unset external URL looks like.
+	// An unset external URL can leave browsers with an unusable endpoint.
 	ErrOAuthMisconfigured = errors.New("the SigNoz instance advertises an unusable authorization URL")
-	// ErrOAuthRejected means SigNoz refused the code or refresh token, so the
-	// user has to sign in again.
+	// A rejected grant requires a fresh sign-in.
 	ErrOAuthRejected = errors.New("SigNoz rejected the OAuth grant")
 )
 
@@ -33,7 +29,6 @@ const (
 	maxOAuthResponse = 64 << 10
 )
 
-// OAuthToken is a token pair from the instance's OAuth server.
 type OAuthToken struct {
 	AccessToken  string `json:"access_token"`
 	RefreshToken string `json:"refresh_token"`
@@ -41,8 +36,7 @@ type OAuthToken struct {
 	ExpiresIn    int    `json:"expires_in"`
 }
 
-// OAuthClient calls a SigNoz instance's OAuth server. It holds no credential:
-// the grant in the request body is the credential.
+// The grant in the request body is the credential.
 type OAuthClient struct {
 	signoz *SigNoz
 }
@@ -51,8 +45,7 @@ func NewOAuthClient(log *slog.Logger, baseURL string, customHeaders map[string]s
 	return &OAuthClient{signoz: NewClient(log, baseURL, "", "", customHeaders)}
 }
 
-// AuthorizationEndpoint returns the URL the instance wants browsers sent to.
-// The caller decides whether its host may be trusted.
+// The caller must verify the advertised host before redirecting the browser.
 func (c *OAuthClient) AuthorizationEndpoint(ctx context.Context) (*url.URL, error) {
 	req, err := apiclient.NewGetOAuthServerMetadataRequest(c.signoz.apiServer())
 	if err != nil {
@@ -151,7 +144,7 @@ func (c *OAuthClient) warnContract(ctx context.Context, req *http.Request, probl
 		slog.String("url.path", req.URL.Path), slog.String("problem", problem))
 }
 
-// do makes one attempt. A retried code exchange would fail: codes are single use.
+// Retrying a code exchange would fail because codes are single use.
 func (c *OAuthClient) do(ctx context.Context, req *http.Request) (int, []byte, error) {
 	ctx, cancel := context.WithTimeout(c.signoz.ensureTenantContext(ctx), oauthTimeout)
 	defer cancel()

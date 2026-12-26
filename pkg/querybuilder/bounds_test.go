@@ -72,8 +72,6 @@ func TestApplyBounds_DefaultsByRequestType(t *testing.T) {
 	}
 }
 
-// SigNoz orders AI trace rows by last activity and accepts only per-trace keys
-// there, so a builder_ai_query gets a reported default limit but no inserted order.
 func TestApplyBounds_BuilderAIQueryGetsDefaultLimitAndNoOrder(t *testing.T) {
 	for _, tc := range []struct {
 		requestType string
@@ -128,8 +126,6 @@ func TestApplyBounds_LeavesFormulaInputsUnboundedAndBoundsFormulaResults(t *test
 	require.Len(t, applied, 2)
 }
 
-// Every field other than an inserted limit or order reaches SigNoz exactly as
-// the caller sent it, so SigNoz, not this server, judges the request.
 func TestApplyBounds_ForwardsEveryOtherFieldVerbatim(t *testing.T) {
 	const body = `{
 		"schemaVersion":"v1","start":1700000000000,"end":1700003600000,"requestType":"raw","noCache":true,"futureTopLevel":{"kept":1},
@@ -187,9 +183,6 @@ var (
 	markdownJSONPattern      = regexp.MustCompile("(?s)```json\\n(.*?)\\n```")
 )
 
-// The guides teach explicit bounds: every example already carries the limit and
-// order this server would insert, so following an example never depends on the
-// server's defaults.
 func TestQueryBuilderGuideExamplesTeachTheInsertedBounds(t *testing.T) {
 	tests := []struct {
 		name    string

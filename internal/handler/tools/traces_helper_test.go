@@ -6,8 +6,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Both trace tools build the same filter from filter plus shortcuts; SigNoz
-// binds AND tighter than OR, so an unparenthesized OR filter escapes them.
+// SigNoz binds AND more tightly than OR, so an ungrouped OR can bypass shortcut filters.
 func TestTraceShortcutsComposeWithFilter(t *testing.T) {
 	parsers := map[string]func(map[string]any) (string, error){
 		"search": func(args map[string]any) (string, error) {

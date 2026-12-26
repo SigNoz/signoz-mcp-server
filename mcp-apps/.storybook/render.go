@@ -1,5 +1,4 @@
-// Render Storybook and browser fixtures through the same templates and OAuth handlers as
-// the server. No listener, running SigNoz instance or credentials are needed.
+// Render Storybook and browser fixtures through the same templates and OAuth handlers as the server.
 package main
 
 import (

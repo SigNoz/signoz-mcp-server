@@ -9,7 +9,6 @@ import (
 //go:embed dashboard_templates.json
 var dashboardTemplateCatalogJSON []byte
 
-// dashboardTemplateEntry mirrors one entry in the bundled catalog.
 type dashboardTemplateEntry struct {
 	ID          string   `json:"id"`
 	Title       string   `json:"title"`
@@ -23,19 +22,14 @@ var dashboardTemplateCatalog []dashboardTemplateEntry
 
 func init() {
 	if err := json.Unmarshal(dashboardTemplateCatalogJSON, &dashboardTemplateCatalog); err != nil {
-		// The catalog is committed alongside this code; failure here means the
-		// embedded JSON is malformed. Fall back to empty so the tool still loads.
+		// A malformed embedded catalog must not prevent the tool from loading.
 		dashboardTemplateCatalog = nil
 	}
 }
 
-// maxTemplateSearchTextRunes matches signoz_search_docs. The search scans every
-// template per word and never calls SigNoz, so an unverified key reaches it.
+// Each word can scan the whole catalog, even with an unverified API key.
 const maxTemplateSearchTextRunes = 2048
 
-// searchDashboardTemplates returns the catalog entries whose text fields
-// contain every whitespace-separated word of searchText, case-insensitively.
-// An empty searchText returns the whole catalog.
 func searchDashboardTemplates(searchText string) []dashboardTemplateEntry {
 	words := strings.Fields(strings.ToLower(searchText))
 	out := make([]dashboardTemplateEntry, 0, len(dashboardTemplateCatalog))

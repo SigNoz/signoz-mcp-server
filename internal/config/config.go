@@ -26,33 +26,27 @@ type Config struct {
 	AccessTokenTTL   time.Duration
 	RefreshTokenTTL  time.Duration
 	AuthCodeTTL      time.Duration
-	// OAuthUpstreamClientID is this server's OAuth client ID at the SigNoz
-	// instances it serves. Empty => only API keys can authorize.
+	// Without an upstream client ID, only API keys can authorize.
 	OAuthUpstreamClientID string
 
-	// Client cache settings for multi-tenant mode
 	ClientCacheSize int
 	ClientCacheTTL  time.Duration
 
 	CustomHeaders map[string]string
 
-	// InstanceURLAllowlist restricts which SigNoz backend hosts the
-	// (multi-tenant) server will proxy to. Empty => only URL is allowed.
+	// An empty allowlist permits only the configured instance.
 	InstanceURLAllowlist util.InstanceURLAllowlist
 
-	// Analytics settings
 	AnalyticsEnabled bool
 	SegmentKey       string
 
-	// Feedback is agent feedback from signoz_submit_feedback. It goes to
-	// SegmentKey when that is set, and does not depend on AnalyticsEnabled.
+	// Feedback uses SegmentKey independently of AnalyticsEnabled.
 	Feedback analytics.FeedbackConfig
 
 	DocsRefreshInterval time.Duration
 	DocsRefreshDisabled bool
 	SkillsDisabled      bool
 
-	// MaxRequestBytes caps the size of an inbound MCP HTTP request body.
 	MaxRequestBytes int
 
 	OpenAIAppsChallengeToken string
@@ -92,18 +86,16 @@ const (
 
 	defaultClientCacheSize       = 256
 	defaultClientCacheTTLMinutes = 30
-	defaultAccessTTLMinutes      = 60    // 1 hour
+	defaultAccessTTLMinutes      = 60
 	defaultRefreshTTLMinutes     = 43200 // 30 days
 	defaultAuthCodeTTLSeconds    = 600
 	defaultDocsRefreshInterval   = 6 * time.Hour
 	legacyDocsRefreshInterval    = 24 * time.Hour
-	// defaultMaxRequestBytes bounds inbound MCP request bodies; 4 MiB is far
-	// above any legitimate tool-call payload (incl. dashboard imports).
-	defaultMaxRequestBytes = 4 << 20 // 4 MiB
+	// Leave room for large tool calls such as dashboard imports.
+	defaultMaxRequestBytes = 4 << 20
 )
 
 func LoadConfig() (*Config, error) {
-	// Trim trailing slash from URL to prevent double-slash issues in API paths
 	url := strings.TrimSuffix(getEnv(SignozURL, ""), "/")
 
 	cacheSize := getEnvInt(ClientCacheSize, defaultClientCacheSize)
@@ -124,7 +116,7 @@ func LoadConfig() (*Config, error) {
 		docsRefreshInterval, docsRefreshDisabled = getEnvRefreshInterval(DocsFullRefreshIntervalEnv, legacyDocsRefreshInterval)
 	}
 
-	// Parse custom headers from SIGNOZ_CUSTOM_HEADERS env var (format: "Key1:Value1,Key2:Value2")
+	// SIGNOZ_CUSTOM_HEADERS uses "Key1:Value1,Key2:Value2".
 	customHeaders := make(map[string]string)
 	if headersStr := getEnv(SignozCustomHeaders, ""); headersStr != "" {
 		for _, pair := range strings.Split(headersStr, ",") {
@@ -199,10 +191,8 @@ func getEnvBool(key string, defaultValue bool) bool {
 	return defaultValue
 }
 
-// getEnvRefreshInterval parses a scheduled-refresh interval. "0" (or a
-// duration equal to zero, or off/disabled/false) disables the schedule and
-// returns (default, true) so callers still have a sane interval for any
-// non-scheduled use. Invalid values warn and fall back to the default.
+// A disabled schedule returns (defaultValue, true) so unscheduled callers
+// still have a usable interval.
 func getEnvRefreshInterval(key string, defaultValue time.Duration) (time.Duration, bool) {
 	value := strings.TrimSpace(os.Getenv(key))
 	if value == "" {
@@ -223,9 +213,7 @@ func getEnvRefreshInterval(key string, defaultValue time.Duration) (time.Duratio
 	return defaultValue, false
 }
 
-// ResolveInstanceURL returns URL for a client-supplied SigNoz URL of the
-// operator's own instance, path included, so every later comparison and
-// request uses the configured value. Any other URL is returned unchanged.
+// Keep the configured path prefix on requests to the operator's own instance.
 func (c *Config) ResolveInstanceURL(signozURL string) string {
 	if util.SameSigNozOrigin(signozURL, c.URL) {
 		return c.URL
@@ -233,16 +221,12 @@ func (c *Config) ResolveInstanceURL(signozURL string) string {
 	return signozURL
 }
 
-// AllowsInstanceURL reports whether a client-supplied SigNoz origin may be
-// proxied to: the operator's own URL always, any other host only through the
-// allowlist.
 func (c *Config) AllowsInstanceURL(signozURL string) bool {
 	return util.SameSigNozOrigin(signozURL, c.URL) || c.InstanceURLAllowlist.AllowsURL(signozURL)
 }
 
 func (c *Config) ValidateConfig() error {
-	// In HTTP mode, API key can come from Authorization header, so it's optional.
-	// In stdio mode, API key must be provided via environment variable.
+	// HTTP clients can supply the API key in the Authorization header.
 	if c.TransportMode == "stdio" && c.APIKey == "" {
 		return fmt.Errorf("SIGNOZ_API_KEY is required for stdio mode")
 	}

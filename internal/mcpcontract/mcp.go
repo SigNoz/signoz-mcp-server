@@ -1,6 +1,4 @@
-// Package mcpcontract contains the small set of descriptor builders and request
-// adapters used by the SigNoz tool catalog. Protocol execution is delegated to
-// the official MCP Go SDK.
+// Package mcpcontract adapts the SigNoz tool catalog to the official MCP Go SDK.
 package mcpcontract
 
 import (
@@ -69,11 +67,9 @@ type decodedToolArguments struct {
 	raw   json.RawMessage
 }
 
-// toolArgumentsKey keys the cached arguments; it must stay comparable for context.WithValue.
 type toolArgumentsKey struct{}
 
-// CacheToolArguments lets the server observer and tool adapter share one JSON
-// decode. Focused handler tests that bypass the observer still decode here.
+// CacheToolArguments lets the server observer and tool adapter share one JSON decode.
 func CacheToolArguments(ctx context.Context, raw json.RawMessage) (context.Context, any) {
 	var decoded any
 	if len(raw) > 0 {
@@ -82,9 +78,8 @@ func CacheToolArguments(ctx context.Context, raw json.RawMessage) (context.Conte
 	return context.WithValue(ctx, toolArgumentsKey{}, decodedToolArguments{value: decoded, raw: raw}), decoded
 }
 
-// RawToolArguments returns the tool call's arguments as the client sent them,
-// for handlers that forward values verbatim: the decoded map holds numbers as
-// float64, which rounds integers above 2^53.
+// Forward raw arguments when precision matters. The decoded map uses float64,
+// which rounds integers above 2^53.
 func RawToolArguments(ctx context.Context) json.RawMessage {
 	cached, _ := ctx.Value(toolArgumentsKey{}).(decodedToolArguments)
 	return cached.raw
@@ -162,8 +157,6 @@ func WithDescription(description string) ToolOption {
 	return func(t *Tool) { t.Description = description }
 }
 
-// WithMeta sets the tool definition's _meta, which clients read for
-// extension data such as the MCP Apps view a tool's result is drawn in.
 func WithMeta(meta map[string]any) ToolOption {
 	return func(t *Tool) { t.Meta = official.Meta(meta) }
 }
@@ -250,13 +243,10 @@ func WithStringItems(opts ...PropertyOption) PropertyOption {
 	}
 }
 
-// Items sets a property's array item schema.
 func Items(item map[string]any) PropertyOption {
 	return func(schema map[string]any) { schema["items"] = item }
 }
 
-// FromSchema copies every key of source onto the property, so a property can
-// take its shape from a Go type (see SchemaFor) and then add a description.
 func FromSchema(source map[string]any) PropertyOption {
 	return func(schema map[string]any) {
 		for key, value := range source {
@@ -368,7 +358,6 @@ func NewResource(uri, name string, opts ...ResourceOption) Resource {
 func WithResourceDescription(v string) ResourceOption { return func(r *Resource) { r.Description = v } }
 func WithMIMEType(v string) ResourceOption            { return func(r *Resource) { r.MIMEType = v } }
 
-// WithResourceMeta sets the resource's _meta in resources/list.
 func WithResourceMeta(meta map[string]any) ResourceOption {
 	return func(r *Resource) { r.Meta = official.Meta(meta) }
 }

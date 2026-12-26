@@ -188,7 +188,6 @@ def test_channel_examples_create_replace_and_delete(mcp_client: MCPClient, test_
             if channel["config"]["kind"] == "slack"
         )
         for title, body in section(text, "Replace a channel"):
-            # The upstream PUT body is {config: {...}}; the tool takes its config object.
             result = mcp_client.call_tool(
                 "signoz_update_notification_channel",
                 {"searchContext": f"apply {title}", "id": slack_id, "config": body["config"], "test": False},

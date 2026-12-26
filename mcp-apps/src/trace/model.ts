@@ -1,42 +1,6 @@
-// Turns a signoz_render_trace call (its arguments and its result) into the
-// rows of a waterfall. Plain data in and out, so it runs under `node --test`.
-//
-// The result holds SigNoz's trace detail routes as signoz_get_trace_details
-// reads them (pkg/types/spantypes trace_summary.go, trace_span_list.go and
-// span.go at the pinned release):
-//
-//   traceId                                    the trace, as the server cleaned the argument
-//   summary                                    GET /traces/{id}/summary
-//     .startTimestampMillis, .endTimestampMillis   the whole trace, Unix milliseconds
-//     .totalSpansCount, .totalErrorSpansCount, .hasMissingSpans
-//   traceSpanCount                             the spans of the whole trace
-//   items[]                                    a span list in tree order: each span, then the spans below it,
-//                                              each compact: what the waterfall draws and nothing else
-//     .span   .span_id, .parent_span_id, .name, service.name, .kind_string, .time_unix (Unix ms),
-//             .duration_nano, .has_error, .status_code_string, .status_message
-//     .treeStats  .level (0 for a root), .subtreeSpanCount (spans below it), .childCount
-//     .unmarkedFailureKind                     set when a span reports a failure without the error flag
-//   pagination                                 hasMore, and nextCall: the signoz_get_trace_details call
-//                                              that lists the spans after the last item
-//   with spanId:
-//   spanId, span                               the span whole (attributes, resource, events, references),
-//                                              or as much as fits
-//   spanPagination                             hasMore, omitted (entries left out of each part), cutValues,
-//                                              and nextCall, which returns the span whole or in parts
-//   ancestors[], ancestorCount                 the nearest parents, compact, listed from the root down
-//   ancestorPagination                         hasMore, and nextCall for the parents above them
-//   descendantCount                            the spans below the span; items lists the first of them
-//   highlights                                 only when items leaves spans out: SigNoz's highlights of the
-//                                              whole trace, each a list of compact items with its total
-//     .errorOrigins       error spans with no failing direct child
-//     .unmarkedFailures   failures not marked as errors (.unmarkedFailureKind)
-//     .timeSpent          the longest span of each group of same-name siblings, most summed own time
-//                         first (.treeStats.sameNameSiblings.spanCount and .ownTimeNano; a span
-//                         without sameNameSiblings is a group of one, with .treeStats.ownTimeNano)
-//
-// SigNoz puts a span at the top of its tree (level 0), keeping the parent's id
-// in parent_span_id, when it has no record of the parent or when it cuts the
-// span out of a loop of parents.
+// signoz_render_trace returns compact items in preorder, with time_unix in milliseconds
+// and duration_nano in nanoseconds. With spanId, the server sends the nearest ancestors
+// in root-to-leaf order, the requested span with details, and a page of descendants.
 
 import { formatDuration, formatNumber } from "../chart/format.ts";
 
@@ -53,7 +17,7 @@ export interface ToolResult {
 
 export interface SpanEvent {
 	name: string;
-	/** Nanoseconds from the span's start, or null when the event has no time. */
+	/** Nanoseconds from span start. */
 	offset: number | null;
 	attributes: [string, string][];
 }
@@ -61,7 +25,6 @@ export interface SpanEvent {
 export interface SpanLink {
 	traceId: string;
 	spanId: string;
-	/** How the span refers to it, such as CHILD_OF, or "" when the result does not say. */
 	refType: string;
 }
 
@@ -74,112 +37,82 @@ export interface Span {
 	name: string;
 	service: string;
 	kind: string;
-	/** The start as an ISO time, or "" when the result has none. */
 	timestamp: string;
 	/** Nanoseconds from the start of the trace. */
 	start: number;
-	/** Set when the start could not be read: the span is drawn at the start of the trace. */
+	/** Unknown starts appear at the trace origin. */
 	unknownStart: boolean;
 	/** Nanoseconds. */
 	duration: number;
 	error: boolean;
 	status: string;
 	statusMessage: string;
-	/** Why SigNoz calls the span a failure it is not marked as, such as http_5xx, or "". */
+	/** SigNoz can detect failures such as http_5xx without an error flag. */
 	unmarkedFailure: string;
 	attributes: [string, string][];
 	resource: [string, string][];
 	events: SpanEvent[];
 	links: SpanLink[];
-	/** Set for the span the result holds with its details: its attributes and events. A compact span has none. */
 	detailsLoaded: boolean;
-	/** The span's parent, as an index into Trace.spans, or null for a span drawn at the top level. */
 	parent: number | null;
-	/**
-	 * Why SigNoz puts a span that names a parent at the top of its tree, or null
-	 * for a span that does not: SigNoz has no record of the parent ("missing"),
-	 * the parent is in the trace, so SigNoz cut the span out of a loop of
-	 * parents ("loop"), or this result cannot tell ("unknown").
-	 */
+	/** Only for level-zero spans that still name a parent. */
 	rootReason: "missing" | "loop" | "unknown" | null;
-	/** Set when the span's parent is in the trace but not in this result. */
 	parentNotLoaded: boolean;
-	/** Where the span runs outside its parent's time. */
 	outside: "before" | "after" | "both" | null;
 	/** Indexes into Trace.spans, in tree order. */
 	children: number[];
-	/** 0 at the top level of the drawing. */
+	/** Zero-based within the loaded tree. */
 	depth: number;
-	/** The span's place among its siblings in the drawing, from 1, and how many there are. */
+	/** One-based sibling position for aria-posinset. */
 	position: number;
 	siblings: number;
-	/**
-	 * Spans below this one that the result leaves out, counted where they are
-	 * cut off: under its children the result does not hold. 0 when it holds
-	 * every span below it, null when SigNoz gave no count.
-	 */
 	unloaded: number | null;
 }
 
 export interface Trace {
 	traceId: string;
-	/** In tree order: each span, then the spans below it. index is the place in this list. */
 	spans: Span[];
-	/** Nanoseconds from the trace's start to its end. */
+	/** Duration in nanoseconds across the whole trace. */
 	total: number;
-	/** The trace's start as an ISO time and in Unix seconds, or null when no start could be read. */
 	startText: string;
 	startSeconds: number | null;
-	/** Services in the order the tree first shows them. */
+	/** First appearance determines each service's color. */
 	services: string[];
-	/** Spans in the whole trace: SigNoz's count when it gave one, else the spans in the result. */
+	/** Falls back to the loaded count if SigNoz supplies no total. */
 	totalSpans: number;
-	/** Set when the result holds part of the trace, which this view cannot load more of. */
 	partial: boolean;
-	/** The span the call centered the waterfall on, as an index into spans, or null. The view opens on it. */
 	focus: number | null;
-	/** What the focused span gave up to fit the result, or null when the result holds it whole. */
 	focusCut: FocusCut | null;
-	/** Whether the result names the call that lists the spans after its last item, and the parents above its first. */
+	/** Continuation requires a nextCall as well as hasMore. */
 	listContinues: boolean;
 	ancestorsContinue: boolean;
-	/** What a reader should know about what the waterfall shows and leaves out. */
 	notes: string[];
-	/** SigNoz's highlights of the whole trace, drawn above the tree, or null when the result has none. */
 	highlights: Highlights | null;
-	/**
-	 * Set when the result should hold highlights and does not: the server asks
-	 * SigNoz for them for a drawing from the root that leaves spans out, and
-	 * sends the drawing without them when SigNoz cannot give them.
-	 */
+	/** SigNoz can fail to return highlights without failing the trace request. */
 	highlightsUnread: boolean;
 }
 
-/** What the focused span gave up to fit the result, as spanPagination says. */
+/** spanPagination tracks cuts to the focused span separately from missing ancestors or descendants. */
 export interface FocusCut {
-	/** Entries left out of each part of the span, such as attributes or events. */
 	omitted: Record<string, number>;
-	/** Values cut short. */
 	cutValues: number;
-	/** Set when the call that returns the span whole returns its JSON in parts. */
+	/** A cursor in the next call means the span JSON is split across results. */
 	inParts: boolean;
 }
 
-/** Why SigNoz highlights a span: the view it is in, and what that view says of it. */
 export type HighlightReason =
 	| { view: "errorOrigins" }
 	| { view: "unmarkedFailures"; kind: string }
-	/** The span is the longest of a group of same-name siblings: how many, and their own time in all, in nanoseconds (null when not given). */
+	/** SigNoz ranks same-name siblings by summed own time in nanoseconds and returns the longest span per group. */
 	| { view: "timeSpent"; spanCount: number; ownTime: number | null };
 
-/** A span SigNoz highlights, once however many views name it. */
 export interface Highlight {
 	id: string;
 	parentId: string;
 	name: string;
 	service: string;
 	kind: string;
-	/** Nanoseconds from the start of the trace, and whether the start could be read. */
+	/** Nanoseconds from trace start. */
 	start: number;
 	unknownStart: boolean;
 	timestamp: string;
@@ -187,13 +120,11 @@ export interface Highlight {
 	error: boolean;
 	status: string;
 	statusMessage: string;
-	/** Every view that names the span, in the order of HIGHLIGHT_VIEWS. */
 	reasons: HighlightReason[];
-	/** The span's place in Trace.spans when the result loads it, else null. */
+	/** Index in Trace.spans, or null for a highlight outside the loaded tree. */
 	loaded: number | null;
 }
 
-/** A view of the highlights: how many of its spans the result holds, of SigNoz's total. */
 export interface HighlightList {
 	view: HighlightReason["view"];
 	shown: number;
@@ -201,7 +132,6 @@ export interface HighlightList {
 }
 
 export interface Highlights {
-	/** In the order the views name them: error origins, then unmarked failures, then time spent. */
 	items: Highlight[];
 	lists: HighlightList[];
 }
@@ -212,13 +142,8 @@ export type View =
 	| { kind: "error"; title: string; message: string }
 	| { kind: "unsupported"; title: string; message: string };
 
-/**
- * Rows the waterfall draws. Each row is a few elements; past a few hundred a
- * long trace scrolls for a long time and a reader collapses subtrees anyway.
- */
 export const MAX_ROWS = 500;
 
-/** Attributes the details of one span list before saying how many more there are. */
 export const MAX_ATTRIBUTES = 200;
 
 type Json = Record<string, unknown>;
@@ -266,7 +191,6 @@ function pairs(value: unknown): [string, string][] {
 		.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
-/** Words as a sentence lists them: "a", "a and b", "a, b, and c". */
 function joinWords(words: string[]): string {
 	return words.length <= 2 ? words.join(" and ") : `${words.slice(0, -1).join(", ")}, and ${words[words.length - 1]}`;
 }
@@ -275,24 +199,23 @@ function plural(count: number, one: string, many: string): string {
 	return `${formatNumber(count, undefined, "exact")} ${count === 1 ? one : many}`;
 }
 
-/** A trace ID as signoz_render_trace reads it: lower case, without dashes, or the trace ID of a traceparent header. */
+/** Match signoz_render_trace, including W3C traceparent input. */
 export function cleanTraceId(raw: string): string {
 	const value = raw.trim().toLowerCase();
 	const header = /^[0-9a-f]{2}-([0-9a-f]{32})-[0-9a-f]{16}-[0-9a-f]{2}$/.exec(value);
 	return header ? header[1] : value.replaceAll("-", "");
 }
 
-/** One span of the result with its place in SigNoz's tree, before it is drawn. */
 interface Entry {
 	span: Json;
 	level: number;
-	/** Spans below it in the trace, or null when SigNoz gave no count. */
+	/** subtreeSpanCount excludes the span itself. */
 	subtree: number | null;
 	unmarkedFailure: string;
 	detailsLoaded: boolean;
 }
 
-/** A list item this view reads: a span with its id, and its level in SigNoz's tree. The server logs any other. */
+/** The server logs malformed list items. The view counts them separately from an empty result. */
 function readItem(item: unknown): Entry | null {
 	if (!isObject(item) || !isObject(item.span) || !isObject(item.treeStats)) {
 		return null;
@@ -311,23 +234,21 @@ const FAILURE_WORDS: Record<string, string> = {
 	exception_event: "an exception event",
 };
 
-/** The same failures, short, for a highlight's label. */
 const FAILURE_LABELS: Record<string, string> = { http_4xx: "HTTP 4xx", http_5xx: "HTTP 5xx", grpc_status: "gRPC status", exception_event: "exception event" };
 
-/** The highlights views, in the order a span's reasons and the rows are listed, with their words. */
+/** This order determines both row order and the order of reasons for a span. */
 const HIGHLIGHT_VIEWS: { view: HighlightReason["view"]; one: string; many: string }[] = [
 	{ view: "errorOrigins", one: "error origin", many: "error origins" },
 	{ view: "unmarkedFailures", one: "unmarked failure", many: "unmarked failures" },
 	{ view: "timeSpent", one: "time-spent group", many: "time-spent groups" },
 ];
 
-/** The highlights a result holds, before they are placed: each span's data with its reasons, and each view's counts. */
 interface MarkedSpans {
 	entries: { span: Json; reasons: HighlightReason[] }[];
 	lists: HighlightList[];
 }
 
-/** Reads the result's highlights, or null when it has none. A span without an id is left out. */
+/** A span can appear in multiple views. */
 function readHighlights(value: unknown): MarkedSpans | null {
 	if (!isObject(value)) {
 		return null;
@@ -363,7 +284,6 @@ function readHighlights(value: unknown): MarkedSpans | null {
 	return { entries: [...byId.values()], lists };
 }
 
-/** Places each highlighted span against the trace's start, and finds it among the spans the result loads. */
 function placeHighlights(marked: MarkedSpans, spans: Span[], startMillis: number | null): Highlights {
 	const loadedAt = new Map<string, number>();
 	for (const span of spans) {
@@ -396,12 +316,6 @@ function placeHighlights(marked: MarkedSpans, spans: Span[], startMillis: number
 	return { items, lists: marked.lists };
 }
 
-/**
- * The waterfall of a signoz_render_trace result: its spans in SigNoz's tree
- * order, each under the nearest span above it one level up, placed against
- * the whole trace's time. A span with spans below it that the result does not
- * hold says how many.
- */
 function buildTrace(envelope: Json, inputTraceId: string): View {
 	const summary = isObject(envelope.summary) ? envelope.summary : {};
 	const focusData = isObject(envelope.span) && asString(envelope.span.span_id) !== "" ? envelope.span : null;
@@ -411,9 +325,7 @@ function buildTrace(envelope: Json, inputTraceId: string): View {
 	entries.push(...ancestors);
 	const below = finiteNumber(envelope.descendantCount);
 	if (focusData) {
-		// The span's own place: one level below its nearest parent, with the spans below it that SigNoz counted.
-		// With no parent listed, its level is how many parents it has: a parent page SigNoz returned empty
-		// leaves it below parents not loaded, not at the top of the trace.
+		// SigNoz can return an empty ancestor page with a positive count.
 		const parent = ancestors.at(-1);
 		const level = parent ? parent.level + 1 : (finiteNumber(envelope.ancestorCount) ?? 0);
 		entries.push({ span: focusData, level, subtree: below, unmarkedFailure: "", detailsLoaded: true });
@@ -432,17 +344,17 @@ function buildTrace(envelope: Json, inputTraceId: string): View {
 
 	const starts = entries.map((entry) => finiteNumber(entry.span.time_unix));
 	const marked = readHighlights(envelope.highlights);
-	// Reductions, not spreads: a result can hold more spans than a call takes arguments.
+	// Spreading a large trace can exceed the JavaScript engine's argument limit.
 	const firstMillis = starts.reduce<number | null>((first, start) => (start !== null && (first === null || start < first) ? start : first), null);
 	const boundStart = finiteNumber(summary.startTimestampMillis);
 	const boundEnd = finiteNumber(summary.endTimestampMillis);
-	// SigNoz's bounds hold the whole trace, also the spans the result leaves out.
+	// Summary bounds include spans outside the loaded page.
 	const bounded = boundStart !== null && boundEnd !== null && boundEnd >= boundStart && (firstMillis === null || boundStart <= firstMillis);
 	const startMillis = bounded ? boundStart : firstMillis;
 	const top = entries.reduce((lowest, entry) => Math.min(lowest, entry.level), Number.POSITIVE_INFINITY);
 
 	const spans: Span[] = [];
-	// lastAt[depth] is the latest span at that depth: the parent of the next span one level down.
+	// In preorder, the most recent span one level up is the parent, even when IDs repeat.
 	const lastAt: number[] = [];
 	entries.forEach((entry, index) => {
 		const data = entry.span;
@@ -461,7 +373,7 @@ function buildTrace(envelope: Json, inputTraceId: string): View {
 			parentId,
 			traceId: asString(data.trace_id),
 			name: asString(data.name) || "(no name)",
-			// A compact span has its service.name on the span; a whole one in its resource.
+			// Compact spans inline service.name. Detailed spans carry it in resource.
 			service: asString(data["service.name"]) || asString(resource["service.name"]) || "(unknown service)",
 			kind: asString(data.kind_string),
 			timestamp: start === null ? "" : new Date(start).toISOString(),
@@ -508,12 +420,12 @@ function buildTrace(envelope: Json, inputTraceId: string): View {
 		const siblings = span.parent === null ? roots : spans[span.parent].children;
 		span.position = siblings.indexOf(index) + 1;
 		span.siblings = siblings.length;
-		// What the children here do not account for is under spans the result does not hold.
+		// Subtract each loaded child's entire subtree so missing descendants are counted only once.
 		const subtree = entries[index].subtree;
 		const counted = span.children.map((child) => entries[child].subtree);
 		span.unloaded = subtree === null || counted.some((count) => count === null) ? null : Math.max(0, subtree - counted.reduce<number>((sum, count) => sum + 1 + (count as number), 0));
 	});
-	// Starts are whole milliseconds, so an end within a millisecond past its parent's may not be past it.
+	// Whole-millisecond start times can make a child appear to overrun its parent by less than 1 ms.
 	for (const span of spans) {
 		if (span.parent !== null) {
 			const parent = spans[span.parent];
@@ -524,11 +436,10 @@ function buildTrace(envelope: Json, inputTraceId: string): View {
 	}
 
 	const highlights = marked ? placeHighlights(marked, spans, startMillis) : null;
-	// The server's own test (trace_render.go): from the root, SigNoz listed spans, and the result holds fewer than the trace has.
-	// The count is of the items the result lists, read or not, as the server counts them.
+	// Match trace_render.go when deciding whether to expect highlights. The server counts
+	// all listed items, including unreadable ones, on a partial page from the root.
 	const listedItems = asArray(envelope.items).length;
-	// Highlights sit against SigNoz's bounds of the whole trace, as the spans do. Those bounds are whole
-	// milliseconds, so the ruler also reaches the end of a highlighted span the tree does not hold.
+	// Whole-millisecond bounds can clip a highlighted span that is absent from the tree.
 	const lastEnd = Math.max(
 		spans.reduce((last, span) => Math.max(last, span.start + span.duration), 0),
 		(highlights?.items ?? []).reduce((last, item) => Math.max(last, item.start + item.duration), 0),
@@ -539,9 +450,9 @@ function buildTrace(envelope: Json, inputTraceId: string): View {
 	const focus = focusData ? ancestors.length : null;
 	const missing = Math.max(0, totalSpans - spans.length);
 
-	// SigNoz cuts a loop of parents into roots that keep their parent's id, and puts a span whose parent it
-	// has no record of at the top too. A parent the result holds, or the span itself, can only be a loop;
-	// so can any parent when SigNoz says no span lacks one. Otherwise only a whole trace tells them apart.
+	// SigNoz retains parent IDs when it promotes spans to roots to break cycles or handle
+	// missing parents. A partial page can prove a cycle if it includes the parent or the
+	// summary rules out missing spans. Otherwise the cause is unknown.
 	const ids = new Set(spans.map((span) => span.id));
 	for (const [index, span] of spans.entries()) {
 		if (entries[index].level !== 0 || span.parentId === "") {
@@ -624,10 +535,7 @@ function buildTrace(envelope: Json, inputTraceId: string): View {
 	return { kind: "trace", title, trace };
 }
 
-/**
- * Builds the view for a finished call. It never throws: a host mounts the view
- * for every call, including ones that failed.
- */
+/** Hosts mount the view even for failed calls. */
 export function buildView(input: ToolInput | undefined, result: ToolResult): View {
 	const inputTraceId = asString(input?.traceId);
 	const title = pendingTitle(input);
@@ -642,10 +550,8 @@ export function buildView(input: ToolInput | undefined, result: ToolResult): Vie
 	return buildTrace(envelope, inputTraceId);
 }
 
-/** What the waterfall says when the result should hold SigNoz's highlights of the whole trace and does not. */
 export const HIGHLIGHTS_UNREAD = "SigNoz's highlights of the whole trace could not be read, so errors and slow spans outside the loaded spans are not marked.";
 
-/** The title to show while the trace is still being read. */
 export function pendingTitle(input: ToolInput | undefined): string {
 	const traceId = cleanTraceId(asString(input?.traceId));
 	return traceId === "" ? "Trace" : `Trace ${traceId}`;
@@ -653,12 +559,10 @@ export function pendingTitle(input: ToolInput | undefined): string {
 
 export interface Row {
 	span: Span;
-	/** Whether the span has children, and whether they are drawn under it. */
 	parent: boolean;
 	expanded: boolean;
 }
 
-/** The rows of the waterfall, in tree order: every span not under a collapsed one. It draws MAX_ROWS of them at a time (rowWindow). */
 export function visibleRows(trace: Trace, collapsed: ReadonlySet<number>): Row[] {
 	const rows: Row[] = [];
 	let skipBelow = Infinity;
@@ -676,11 +580,7 @@ export function visibleRows(trace: Trace, collapsed: ReadonlySet<number>): Row[]
 	return rows;
 }
 
-/**
- * The rows drawn, from `from` up to `to` (not included), of `total`: at most
- * `limit`, starting at `from` where it can, and moved as little as needed to
- * draw the focused row (a place in the rows, or null).
- */
+/** Shift the [from, to) window only as far as needed to keep the focused row visible. */
 export function rowWindow(total: number, from: number, focus: number | null, limit = MAX_ROWS): { from: number; to: number } {
 	let start = Math.min(Math.max(0, from), Math.max(0, total - limit));
 	if (focus !== null && focus < start) {
@@ -691,7 +591,6 @@ export function rowWindow(total: number, from: number, focus: number | null, lim
 	return { from: start, to: Math.min(total, start + limit) };
 }
 
-/** Says which rows are drawn and what reaches the others, or null when every row is drawn. */
 export function windowNote(total: number, from: number, to: number, locale?: string): string | null {
 	if (from === 0 && to >= total) {
 		return null;
@@ -700,11 +599,7 @@ export function windowNote(total: number, from: number, to: number, locale?: str
 	return `Showing rows ${formatNumber(from + 1, locale)} to ${formatNumber(to, locale)} of ${formatNumber(total, locale)}. ${controls} and the arrow keys reach the rest.`;
 }
 
-/**
- * What a key does on the row at place `at` of the rows: move the focus to
- * another place, open or close the row's children, or select it. null for a
- * key the tree does not use.
- */
+/** Use positions in the expanded tree so navigation crosses the rendered window. */
 export function keyAction(rows: Row[], at: number, key: string): { focus: number } | { open: boolean } | { select: true } | null {
 	const { span, parent, expanded } = rows[at];
 	switch (key) {
@@ -717,7 +612,6 @@ export function keyAction(rows: Row[], at: number, key: string): { focus: number
 		case "End":
 			return { focus: rows.length - 1 };
 		case "ArrowRight":
-			// An open span's first child is the row after it.
 			return parent && !expanded ? { open: true } : { focus: parent ? at + 1 : at };
 		case "ArrowLeft": {
 			if (parent && expanded) {
@@ -734,7 +628,6 @@ export function keyAction(rows: Row[], at: number, key: string): { focus: number
 	}
 }
 
-/** Where a span's bar sits on the trace's time line, as shares of its width. */
 export function placement(span: { start: number; duration: number }, total: number): { left: number; width: number } {
 	if (total <= 0) {
 		return { left: 0, width: 0 };
@@ -743,11 +636,6 @@ export function placement(span: { start: number; duration: number }, total: numb
 	return { left, width: Math.min(1 - left, Math.max(0, span.duration / total)) };
 }
 
-/**
- * Where a bar's duration is written: after the bar when a third of the lane
- * is free there, else before it, else on the bar's middle, so the label never
- * covers where the bar ends.
- */
 export function labelSide(span: { start: number; duration: number }, total: number): "after" | "before" | "inside" {
 	const { left, width } = placement(span, total);
 	if (1 - left - width >= 0.3) {
@@ -756,7 +644,7 @@ export function labelSide(span: { start: number; duration: number }, total: numb
 	return left >= 0.3 ? "before" : "inside";
 }
 
-/** Units a ruler label is written in, as the chart view's formatDuration names them. */
+/** Keep suffixes consistent with formatDuration. */
 const RULER_UNITS: { size: number; suffix: string }[] = [
 	{ size: 1, suffix: "ns" },
 	{ size: 1e3, suffix: "µs" },
@@ -767,11 +655,7 @@ const RULER_UNITS: { size: number; suffix: string }[] = [
 	{ size: 86_400e9, suffix: "d" },
 ];
 
-/**
- * The ruler's steps in nanoseconds, finest first: 1, 2, and 5 times a power of
- * ten below a second, then steps that are round on a clock, so a minute or an
- * hour is never split into thirds.
- */
+/** Use round clock intervals for seconds through hours and decimal 1–2–5 steps elsewhere. */
 function rulerStep(atLeast: number): number {
 	const clock = [1, 2, 5, 10, 15, 20, 30].map((n) => n * 1e9).concat([1, 2, 5, 10, 15, 20, 30].map((n) => n * 60e9), [1, 2, 3, 6, 12].map((n) => n * 3600e9));
 	if (atLeast <= 0.5e9) {
@@ -782,7 +666,6 @@ function rulerStep(atLeast: number): number {
 	if (step !== undefined) {
 		return step;
 	}
-	// Days: 1, 2, 5, 10, 20, 50, ...
 	const days = atLeast / 86_400e9;
 	const magnitude = 10 ** Math.floor(Math.log10(days));
 	return ([1, 2, 5, 10].map((factor) => factor * magnitude).find((candidate) => candidate >= days * (1 - 1e-9)) ?? 10 * magnitude) * 86_400e9;
@@ -796,7 +679,6 @@ function stepTicks(total: number, step: number): number[] {
 	return ticks;
 }
 
-/** Ticks of the time ruler, in nanoseconds from the trace's start: a round step, about five of them. */
 export function rulerTicks(total: number): number[] {
 	if (!(total > 0)) {
 		return [0];
@@ -804,11 +686,7 @@ export function rulerTicks(total: number): number[] {
 	return stepTicks(total, rulerStep(total / 5));
 }
 
-/**
- * A ruler label: zero as 0, and every other tick in the largest unit that
- * divides the step, so each label is a whole number of that unit (20 min, not
- * 0.333 h; 90 s, not 1.5 min).
- */
+/** Choose one unit that keeps all labels integral, such as seconds for a 90 s step. */
 function rulerLabel(at: number, step: number, locale?: string): string {
 	if (at === 0) {
 		return "0";
@@ -817,17 +695,10 @@ function rulerLabel(at: number, step: number, locale?: string): string {
 	return `${formatNumber(Math.round(at / unit.size), locale, "exact")} ${unit.suffix}`;
 }
 
-/** Pixels kept clear between two ruler labels. */
 const RULER_GAP = 6;
 
-/**
- * The ruler's labeled ticks for a lane `width` pixels wide, with `measure`
- * giving a label's width in pixels: the finest round step whose labels fit
- * without touching. A label sits right of its tick, or left of it (end) when
- * it would leave the lane; when that does not fit, every label but zero's
- * sits left of its tick, which fits a finer step in a narrow lane. 4 pixels of
- * tick and padding go with each label.
- */
+// On narrow lanes, placing every nonzero label to the left may preserve a finer step.
+// Allow 4 px per label for the tick and padding in styles.css.
 export function rulerMarks(total: number, width: number, measure: (label: string) => number, locale?: string): { at: number; share: number; label: string; end: boolean }[] {
 	type Mark = { at: number; share: number; label: string; end: boolean; left: number; right: number };
 	const marks = (ticks: number[], step: number, allLeft: boolean): Mark[] =>
@@ -854,14 +725,12 @@ export function rulerMarks(total: number, width: number, measure: (label: string
 	}
 }
 
-/** Why a span that names a parent is drawn at the top level, in words. */
 export const ROOT_WORDS: Record<NonNullable<Span["rootReason"]>, string> = {
 	missing: "SigNoz has no record of its parent span",
 	loop: "its parent span is in the trace, but SigNoz lists it at the top level to break a loop of parents",
 	unknown: "SigNoz lists it at the top level, and its parent span is not in this result",
 };
 
-/** The parts of a span that give up entries to fit, in words. */
 const PART_WORDS: Record<string, [string, string]> = {
 	attributes: ["attribute", "attributes"],
 	events: ["event", "events"],
@@ -876,7 +745,6 @@ const OUTSIDE_WORDS: Record<NonNullable<Span["outside"]>, string> = {
 	both: "starts before its parent and ends after it",
 };
 
-/** A row read aloud: what the span is, how long it took, where it sits, and what is wrong with it. */
 export function rowLabel(span: Span, locale?: string): string {
 	const start = span.start === 0 ? "at the start of the trace" : `${formatDuration(span.start, locale)} into the trace`;
 	const parts = [`${span.service}: ${span.name}`, `${formatDuration(span.duration, locale)}, starting ${start}`];
@@ -902,7 +770,6 @@ export function rowLabel(span: Span, locale?: string): string {
 	return parts.join(". ");
 }
 
-/** What a row says of the spans below it that the result does not hold, or "" when it holds them all. */
 export function unloadedWords(span: Span, locale?: string): string {
 	if (span.unloaded === null) {
 		return "the spans below it are not loaded";
@@ -913,7 +780,6 @@ export function unloadedWords(span: Span, locale?: string): string {
 	return `${formatNumber(span.unloaded, locale, "exact")} ${span.unloaded === 1 ? "span below it is" : "spans below it are"} not loaded`;
 }
 
-/** How many entries of a part of the focused span the result holds, of how many, or null when it holds them all. */
 export function partCount(span: Span, trace: Trace, part: "attributes" | "events" | "resource" | "references"): { shown: number; total: number } | null {
 	const left = span.index === trace.focus ? (trace.focusCut?.omitted[part] ?? 0) : 0;
 	if (left === 0) {
@@ -923,7 +789,6 @@ export function partCount(span: Span, trace: Trace, part: "attributes" | "events
 	return { shown, total: shown + left };
 }
 
-/** The heading of the highlights: each view's count, of SigNoz's total when the result holds fewer. */
 export function highlightsHeading(highlights: Highlights, locale?: string): string {
 	return HIGHLIGHT_VIEWS.flatMap(({ view, one, many }) => {
 		const list = highlights.lists.find((entry) => entry.view === view);
@@ -938,7 +803,6 @@ export function highlightsHeading(highlights: Highlights, locale?: string): stri
 	}).join(" · ");
 }
 
-/** Why a span is highlighted, short, for the label on its row. */
 export function reasonLabel(reason: HighlightReason, locale?: string): string {
 	switch (reason.view) {
 		case "errorOrigins":
@@ -947,7 +811,6 @@ export function reasonLabel(reason: HighlightReason, locale?: string): string {
 			return reason.kind === "" ? "unmarked failure" : `unmarked failure: ${FAILURE_LABELS[reason.kind] ?? reason.kind}`;
 		case "timeSpent": {
 			const own = reason.ownTime === null ? [] : [`${formatDuration(reason.ownTime, locale)} own`];
-			// A group of one is the span itself: its count says nothing.
 			const count = reason.spanCount > 1 ? [plural(reason.spanCount, "span", "spans")] : [];
 			const parts = [...count, ...own];
 			return parts.length === 0 ? "time spent" : `time spent: ${parts.join(", ")}`;
@@ -955,7 +818,6 @@ export function reasonLabel(reason: HighlightReason, locale?: string): string {
 	}
 }
 
-/** Why a span is highlighted, in a sentence's words. */
 export function reasonWords(reason: HighlightReason, locale?: string): string {
 	switch (reason.view) {
 		case "errorOrigins":
@@ -969,7 +831,6 @@ export function reasonWords(reason: HighlightReason, locale?: string): string {
 	}
 }
 
-/** A highlight's row read aloud: what the span is, how long it took, why it is highlighted, and what selecting it does. */
 export function highlightLabel(highlight: Highlight, locale?: string): string {
 	const start = highlight.start === 0 ? "at the start of the trace" : `${formatDuration(highlight.start, locale)} into the trace`;
 	const parts = [`${highlight.service}: ${highlight.name}`, `${formatDuration(highlight.duration, locale)}, starting ${start}`];
@@ -981,7 +842,6 @@ export function highlightLabel(highlight: Highlight, locale?: string): string {
 	return parts.join(". ");
 }
 
-/** The details of a highlighted span the waterfall does not load, as label and value. */
 export function highlightDetails(highlight: Highlight, trace: Trace, locale?: string): [string, string][] {
 	return [
 		["Service", highlight.service],
@@ -1001,7 +861,6 @@ export function highlightDetails(highlight: Highlight, trace: Trace, locale?: st
 	];
 }
 
-/** The details of one span, as label and value, for the panel a selection opens. */
 export function spanDetails(span: Span, trace: Trace, locale?: string): [string, string][] {
 	const parent = span.parent === null ? null : trace.spans[span.parent];
 	const rootNote = span.rootReason === "missing" ? " (SigNoz has no record of it)" : span.rootReason === "loop" ? " (in the trace; SigNoz lists this span at the top level to break a loop of parents)" : span.rootReason === "unknown" ? " (not in this result)" : "";
@@ -1053,7 +912,7 @@ export function spanDetails(span: Span, trace: Trace, locale?: string): [string,
 	}
 	const unloaded = unloadedWords(span, locale);
 	if (unloaded) {
-		// The spans below the focused span go on in the result's next call; drawing it again would draw the same ones.
+		// Rendering the focused span again would repeat the first page.
 		const where =
 			span.index === trace.focus
 				? trace.listContinues

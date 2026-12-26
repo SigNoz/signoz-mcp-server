@@ -17,10 +17,7 @@ import (
 	"github.com/SigNoz/signoz-mcp-server/pkg/util"
 )
 
-// submitFeedbackOverHTTP sends one signoz_submit_feedback call through the
-// production HTTP handler; SigNoz knows the caller as user sa-1
-// (ada@example.com) in org org-1. Usage analytics is on beside feedback. A nil
-// meta sends the request metadata of a client that names itself.
+// With nil meta, modernParams supplies clientInfo.
 func submitFeedbackOverHTTP(t *testing.T, meta map[string]any) (usage, feedback []analyticsCall) {
 	t.Helper()
 	signoz := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -98,10 +95,9 @@ func TestFeedback_SelfHostedSigNozSendsTheReportUnderAHashedOrg(t *testing.T) {
 		"feedbackToolName": "signoz_search_logs",
 		"feedbackModel":    "example-model-1",
 		"deployment":       "self_hosted",
-		// The agent's claim travels beside the request's client, never over it.
-		"feedbackClient": "Example Editor 1.4",
-		"clientName":     "protocol-test",
-		"clientVersion":  "1",
+		"feedbackClient":   "Example Editor 1.4",
+		"clientName":       "protocol-test",
+		"clientVersion":    "1",
 	}
 	for key, value := range want {
 		if event.attrs[key] != value {
@@ -110,8 +106,7 @@ func TestFeedback_SelfHostedSigNozSendsTheReportUnderAHashedOrg(t *testing.T) {
 	}
 }
 
-// A client that names itself only in initialize reaches a stateless call with
-// no clientInfo. The agent's claim must not be promoted into clientName there.
+// Stateless requests lose clientInfo sent only during initialize.
 func TestFeedback_KeepsTheAgentsClientOutOfClientNameWhenTheRequestNamesNoClient(t *testing.T) {
 	_, feedback := submitFeedbackOverHTTP(t, map[string]any{
 		"io.modelcontextprotocol/protocolVersion":    modernProtocolVersion,
@@ -132,8 +127,6 @@ func TestFeedback_KeepsTheAgentsClientOutOfClientNameWhenTheRequestNamesNoClient
 	}
 }
 
-// Identity is attached only when the call targets a SigNoz Cloud host. Hosts
-// that merely look like one must stay on the hashed side.
 func TestFeedback_OnlyASigNozCloudInstanceIsIdentified(t *testing.T) {
 	identity := &signozclient.AnalyticsIdentity{OrgID: "org-1", UserID: "user-1", Principal: "user", Name: "Ada", Email: "ada@example.com"}
 	tests := []struct {

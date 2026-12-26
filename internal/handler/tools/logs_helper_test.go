@@ -12,9 +12,7 @@ import (
 	logpkg "github.com/SigNoz/signoz-mcp-server/pkg/log"
 )
 
-// A body-scoped searchText misses text kept in attribute values, so an empty
-// first page points at the wider scopes. Other scopes, later pages, and pages
-// with rows get no such note.
+// Body-only searches miss text stored in attributes.
 func TestSearchLogs_EmptyBodyOnlySearchTextPointsAtWiderScopes(t *testing.T) {
 	const (
 		emptyPage = `{"status":"success","data":{"type":"raw","data":{"results":[{"queryName":"A","rows":[]}]}}}`

@@ -2,9 +2,6 @@ package tools
 
 import "time"
 
-// The generated response types use pointers for optional fields and time.Time
-// for timestamps; these read them into the plain values the tool outputs carry.
-
 func ptr[T any](v T) *T { return &v }
 
 func deref[T any](v *T) T {
@@ -22,8 +19,7 @@ func derefMap[M ~map[string]string](v *M) map[string]string {
 	return *v
 }
 
-// timeString renders a timestamp the way SigNoz serialized it, so the tool
-// output keeps the upstream representation.
+// Match SigNoz's timestamp format, including fractional seconds.
 func timeString(t *time.Time) string {
 	if t == nil {
 		return ""

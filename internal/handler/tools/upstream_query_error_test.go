@@ -15,11 +15,10 @@ import (
 	logpkg "github.com/SigNoz/signoz-mcp-server/pkg/log"
 )
 
-// Current-generation QB v5 envelope: bare summary in error.message, per-term
-// detail in error.errors[].
+// Query Builder v5 puts the summary in error.message and per-term details in error.errors[].
 const keyNotFoundEnvelopeBody = `{"status":"error","error":{"type":"invalid-input","code":"invalid_input","message":"Found 1 errors while parsing the search expression.","url":"https://signoz.io/docs/userguide/search-troubleshooting/","errors":[{"message":"key ` + "`service.name`" + ` not found","suggestions":[]}],"suggestions":[]}}`
 
-// Older-generation envelope: the detail is inlined in a string error field.
+// Older SigNoz responses put the detail in a single error string.
 const keyNotFoundLegacyBody = `{"status":"error","errorType":"invalid_input","error":"while parsing the search expression: key ` + "`service.name`" + ` not found"}`
 
 func keyNotFound400(body string) *signozclient.HTTPStatusError {
@@ -113,9 +112,7 @@ func TestMissingFilterKeys_CapsSurfacedKeys(t *testing.T) {
 	}
 }
 
-// TestMissingFilterKeys_DropsOversizedKeys pins the per-key length bound: the 400
-// body is upstream-controlled, so an enormous captured "key" must not flow into
-// guidance text or log attributes.
+// One unbounded key from an upstream error could overwhelm both the guidance and the logs.
 func TestMissingFilterKeys_DropsOversizedKeys(t *testing.T) {
 	body := "key `" + strings.Repeat("x", missingFilterKeyMaxLen+1) + "` not found; key `service.name` not found"
 	got := missingFilterKeys(keyNotFound400(legacyErrorBody("invalid_input", body)))
@@ -127,8 +124,6 @@ func TestMissingFilterKeys_DropsOversizedKeys(t *testing.T) {
 	}
 }
 
-// Parsed guidance is bounded before this helper scans it: a key beyond the
-// window fails open, while one at the beginning remains actionable.
 func TestMissingFilterKeys_ParsedGuidanceScanBounded(t *testing.T) {
 	padding := strings.Repeat("x", missingFilterKeyScanBytes)
 	if got := missingFilterKeys(keyNotFound400(legacyErrorBody("invalid_input", padding+"key `service.name` not found"))); got != nil {
@@ -185,13 +180,11 @@ func TestUpstreamQueryError_TracesAndGenericSignalWording(t *testing.T) {
 	}
 }
 
-// SigNoz rejects a request with no compositeQuery.queries, such as the older
-// builderQueries shape, without naming the shape it takes.
+// SigNoz rejects the legacy builderQueries shape without naming its replacement.
 func TestUpstreamQueryError_NoQueriesNamesTheRequestShape(t *testing.T) {
 	err := keyNotFound400(`{"status":"error","error":{"type":"invalid-input","code":"invalid_input","message":"atleast one query is required","errors":[],"suggestions":[]}}`)
 
 	text := resultText(t, upstreamQueryError(err, ""))
-	// SigNoz's message is kept; the guidance names the field and envelope it takes and the older shape.
 	for _, want := range []string{"atleast one query is required", "compositeQuery.queries", "{type, spec}", "builderQueries"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("error text lacks %q: %q", want, text)
@@ -213,9 +206,7 @@ func TestUpstreamQueryError_NoMissingKeyIsPlainUpstreamError(t *testing.T) {
 	}
 }
 
-// SigNoz rejects isRoot and isEntryPoint with HTTP 400 using two messages:
-// "`<field>` can be filtered but not selected or grouped" (groupBy) and
-// "isRoot and isEntryPoint fields are not supported in selectFields" (selectFields).
+// SigNoz uses different 400 messages for groupBy and selectFields on the same filter-only keys.
 func TestUpstreamQueryError_TraceScopeFilterOnlyGuidance(t *testing.T) {
 	tests := []struct {
 		name         string
@@ -307,9 +298,8 @@ func TestUpstreamQueryError_TraceScopeFilterOnlyGuidance(t *testing.T) {
 	}
 }
 
-// telemetryDenied403 is the 403 SigNoz's authz middleware renders when a role does
-// not cover a telemetry query (pkg/http/middleware/authz.go checkResource). Its
-// querierauthz integration tests pin the `builder_query/...` selector in the message.
+// SigNoz's checkResource in pkg/http/middleware/authz.go emits this 403.
+// The querierauthz integration tests pin the builder_query/... selector in the message.
 func telemetryDenied403(code, message string) *signozclient.HTTPStatusError {
 	body, _ := json.Marshal(map[string]any{"status": "error", "error": map[string]any{"code": code, "message": message}})
 	return &signozclient.HTTPStatusError{StatusCode: http.StatusForbidden, Body: string(body)}
@@ -405,8 +395,7 @@ func TestUpstreamQueryError_TelemetryDenialExplainsScopedRoleFilters(t *testing.
 	}
 }
 
-// A denial whose wording no longer names the query selector loses the guidance,
-// so the log line says so: that is the drift signal for SigNoz's message format.
+// A change to SigNoz's denial message can hide the selector needed for scoped-role guidance.
 func TestSearchLogs_TelemetryDenialGuidanceAndDriftLog(t *testing.T) {
 	tests := []struct {
 		name         string

@@ -1,13 +1,5 @@
-/*
- * Theme and page styles shared by the views.
- *
- * Chrome (surface, text, borders, type) reads the host's MCP Apps style
- * variables, so a view sits in Claude, ChatGPT, or VS Code like a native part
- * of the conversation. Each variable has a SigNoz fallback for a host that
- * sends none. Series colors are the views' own: a host has no chart palette.
- * A variable is painted with background-color, never the background
- * shorthand, which would load a url() a variable holds.
- */
+/* Host style variables override these SigNoz defaults. Views supply their own series colors.
+ * Use background-color for host values because the background shorthand can load a url(). */
 
 :root {
 	color-scheme: light dark;
@@ -40,13 +32,8 @@
 	--border-width-regular: 1px;
 	--shadow-md: 0 4px 12px rgb(0 0 0 / 0.16);
 
-	/*
-	 * Categorical slots, light then dark. The order is the colorblind-safety
-	 * mechanism: adjacent slots stay apart under protan, deutan, and tritan
-	 * simulation on both surfaces. Reorder or restep only with a palette
-	 * validator. A ninth series is never a ninth hue; it takes --series-rest.
-	 * No slot is red: SigNoz keeps red for thresholds and errors.
-	 */
+	/* Before changing colors or order, validate that adjacent slots stay distinct in both themes
+	 * under protan, deutan and tritan simulation. Reserve red for errors and thresholds. */
 	--series-1: light-dark(#257de0, #338ced);
 	--series-2: light-dark(#f47230, #e76624);
 	--series-3: light-dark(#00b894, #00a888);
@@ -57,7 +44,6 @@
 	--series-8: light-dark(#8c197c, #a148b4);
 	--series-rest: light-dark(#9a9ca3, #6b7080);
 
-	/* The grid of a SigNoz chart, light then dark. Drawn a fifth of a pixel wide. */
 	--chart-grid: light-dark(rgb(0 0 0 / 0.5), rgb(231 233 237 / 0.3));
 }
 
@@ -74,7 +60,7 @@ body {
 body {
 	background-color: var(--color-background-primary);
 	color: var(--color-text-primary);
-	/* A host's family name goes first; the page loads no font, so local ones follow it. */
+	/* Hosts can name fonts the page cannot load, so keep local fallbacks. */
 	font-family: var(--font-sans), system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 	font-size: var(--font-text-sm-size);
 	line-height: var(--font-text-sm-line-height);
@@ -106,7 +92,6 @@ body {
 	min-width: 0;
 }
 
-/* A small bordered button: full screen, and the reset of a zoom. */
 .control {
 	flex: none;
 	padding: 2px 8px;
@@ -139,7 +124,6 @@ body {
 
 .subtitle {
 	margin: 2px 0 0;
-	/* A long unbroken name, such as a span's, wraps instead of widening the page. */
 	overflow-wrap: anywhere;
 	color: var(--color-text-secondary);
 	font-size: var(--font-text-xs-size);

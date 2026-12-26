@@ -28,7 +28,6 @@ func (h *Handler) RegisterMetricsHandlers(s *mcp.Server) {
 
 	h.addTool(s, listMetricsTool, h.handleListMetrics)
 
-	// signoz_query_metrics — metrics query tool that fills aggregation defaults
 	queryMetricsTool := mcp.NewTool("signoz_query_metrics", "Query metrics",
 		withReadOnlyToolAnnotations(),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
@@ -61,7 +60,6 @@ func (h *Handler) RegisterMetricsHandlers(s *mcp.Server) {
 		return h.handleQueryMetrics(ctx, req)
 	})
 
-	// Register metrics aggregation guide as MCP resource
 	metricsGuideResource := mcp.NewResource(
 		"signoz://metrics-aggregation-guide",
 		"Metrics Aggregation Guide",
@@ -95,8 +93,6 @@ func (h *Handler) handleListMetrics(ctx context.Context, req mcp.CallToolRequest
 		return errorWithCode(CodeValidationFailed, err.Error()), nil
 	}
 
-	// Route timestamps through the shared helper: standard 1h default window,
-	// magnitude auto-detect, and string-typed start/end. Returns canonical ms.
 	start, end, err := resolveTimestamps(args, "1h")
 	if err != nil {
 		return errorWithCode(CodeValidationFailed, err.Error()), nil
@@ -113,9 +109,6 @@ func (h *Handler) handleListMetrics(ctx context.Context, req mcp.CallToolRequest
 		return upstreamError(err), nil
 	}
 
-	// Completeness signal: list_metrics is a raw passthrough with a limit but NO
-	// offset paging — so the note must advise narrowing rather than claim
-	// offset pagination (a caller following an offset hint would loop the page).
 	returnedRows, rowsKnown := countDataArrayRows(result, "metrics")
 	note := limitOnlyCompletenessNote(returnedRows, limit, rowsKnown, `searchText, a tighter time range, or source`)
 	return resultWithNotes(result, windowNote(start, end), note), nil

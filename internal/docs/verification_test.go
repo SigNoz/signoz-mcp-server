@@ -20,8 +20,7 @@ import (
 	"go.uber.org/goleak"
 )
 
-// The 980-page snapshot uses 2.15 MiB. Bound the embedded blob separately
-// from the index build and resident heap checked by the memory guardrail.
+// The heap guardrail excludes the compressed corpus embedded in the binary.
 const corpusBlobSizeLimit = 2560 * 1024
 
 func TestCorpusBlobSizeLimit(t *testing.T) {
@@ -95,12 +94,7 @@ func TestSingleflightSerialization(t *testing.T) {
 	close(release)
 	require.NoError(t, <-errs)
 	require.NoError(t, <-errs)
-	// Plan: forced intent must be preserved across singleflight share. The
-	// incremental trigger rebuilds once; the forced trigger joined mid-flight,
-	// so the Do-owner must re-run the refresh with forced=true after its
-	// first pass — producing a second sitemap fetch that re-fetches the page.
-	// A dropped forced intent would re-run as an incremental no-op instead,
-	// which stops at the unchanged sitemap hash and fetches no page.
+	// With an unchanged sitemap, only a forced second pass fetches the page again.
 	require.Equal(t, int64(2), sitemapFetches.Load())
 	require.Equal(t, int64(2), pageFetches.Load())
 }
@@ -406,12 +400,8 @@ func newRewriteFetcher(server *localHTTPTestServer) *Fetcher {
 	return fetcher
 }
 
-// rewriteTransport lets http.Client make "requests" to a local handler while
-// preserving the client's native redirect handling. It is deliberately a
-// thin passthrough — it does NOT inspect the Location header or manually
-// rewrite resp.Request — so the Fetcher's out-of-scope redirect logic must
-// rely on Location-header probing and http.Client's CheckRedirect, exactly
-// as it will in production.
+// Leave redirect handling to http.Client so the fetcher sees the original
+// request URL and the rejected target in Location.
 type rewriteTransport struct {
 	handler http.Handler
 }

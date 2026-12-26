@@ -10,8 +10,7 @@ before(async () => {
 });
 after(async () => browser?.close());
 
-// Replay the Go responses as top-level documents so Chrome enforces their
-// policies. No client, clipboard or remote SigNoz account is involved.
+// Replay the Go responses as top-level documents so Chrome enforces their policies.
 async function serve(page: Page, pages: Record<string, string>): Promise<void> {
 	await page.route("**/*", (route) => {
 		const name = pages[route.request().url()];

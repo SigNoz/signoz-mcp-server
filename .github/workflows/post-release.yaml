@@ -10,8 +10,7 @@ permissions:
 
 jobs:
   bump-version:
-    # Fallback to pre-release.yaml: runs after publish and no-ops if the version
-    # files already match the released tag (see "check if bump already applied").
+    # Reconcile a partial or missed pre-release bump after publication.
     runs-on: ubuntu-latest
     steps:
       - name: checkout
@@ -25,14 +24,11 @@ jobs:
         run: |
           set -euo pipefail
 
-          # Strip the leading 'v' from the tag (v0.1.0 -> 0.1.0)
           VERSION="${GITHUB_REF_NAME#v}"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "tag=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
 
-          # Find the previous stable tag (exclude -rc, -alpha, -beta etc.)
-          # For stable tags: find current in the sorted list, take the line right before it.
-          # For pre-release tags: take the most recent stable tag (current tag isn't in the list).
+          # A prerelease is absent from the stable list, so its predecessor is the newest stable tag.
           if echo "$GITHUB_REF_NAME" | grep -q '-'; then
             PREV_TAG=$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname \
               | grep -v '-' \
@@ -58,11 +54,7 @@ jobs:
             CHANGELOG_HAS_ENTRY=true
           fi
 
-          # Short-circuit only when every release artifact already reflects this release —
-          # including server.json's pinned OCI identifier, which the update step below also
-          # rewrites. If any is stale (a partial bump, a pre-release PR from before the
-          # identifier was tracked, or a missing CHANGELOG), fall through to reconcile; the
-          # per-step idempotency guards keep it safe to re-run.
+          # A partial bump can leave the OCI tag or changelog stale even when both versions match.
           if [ "$MANIFEST" = "$VERSION" ] && [ "$SERVER" = "$VERSION" ] \
              && [ "$SERVER_IMAGE" = "$EXPECTED_IMAGE" ] && [ "$CHANGELOG_HAS_ENTRY" = "true" ]; then
             echo "pre-release workflow already bumped files and changelog to ${VERSION}; post-release will no-op."
@@ -82,7 +74,6 @@ jobs:
         if: steps.state.outputs.already_bumped == 'false'
         run: |
           set -euo pipefail
-          # Keep parity with pre-release.yaml: bump the registry version and the pinned OCI tag.
           jq --arg v "${{ steps.version.outputs.version }}" \
              --arg id "docker.io/signoz/signoz-mcp-server:${{ steps.version.outputs.tag }}" \
              '.version = $v | .packages[0].identifier = $id' server.json > tmp.json && mv tmp.json server.json
@@ -98,7 +89,6 @@ jobs:
           DATE=$(date -u +%Y-%m-%d)
           REPO="https://github.com/${{ github.repository }}"
 
-          # Guard: skip if this version already exists in changelog
           if grep -q "^## \[${VERSION}\]" CHANGELOG.md 2>/dev/null; then
             echo "Changelog entry for ${VERSION} already exists, skipping generation."
             exit 0
@@ -111,7 +101,6 @@ jobs:
             RANGE="${PREV_TAG}..${TAG}"
           fi
 
-          # Collect commits by conventional-commit type
           declare -A SECTIONS
           SECTIONS=(
             ["breaking"]=""
@@ -133,17 +122,14 @@ jobs:
               PR_LINK=" ([#${PR}](${REPO}/pull/${PR}))"
             fi
 
-            # Extract commit message (strip hash prefix), then strip trailing (#N)
             MSG=$(echo "$line" | sed 's/^[a-f0-9]* //' | sed -E 's/( *\(#[0-9]+\))+$//')
 
-            # A "!" after the type or scope (feat!:, fix(api)!:) marks a breaking change.
             if echo "$MSG" | grep -qiP '^[a-z]+(\([^)]+\))?!:'; then
               CLEAN=$(echo "$MSG" | sed -E 's/^[a-zA-Z]+(\([^)]+\))?!: //')
               SECTIONS["breaking"]+="- ${CLEAN}${PR_LINK}\n"
               continue
             fi
 
-            # Categorize by conventional commit prefix
             if echo "$MSG" | grep -qiP '^feat(\(.+\))?:'; then
               CLEAN=$(echo "$MSG" | sed -E 's/^feat(\([^)]+\))?: //i')
               SECTIONS["feat"]+="- ${CLEAN}${PR_LINK}\n"
@@ -163,12 +149,10 @@ jobs:
               CLEAN=$(echo "$MSG" | sed -E 's/^(chore|test|build)(\([^)]+\))?: //i')
               SECTIONS["other"]+="- ${CLEAN}${PR_LINK}\n"
             else
-              # No conventional prefix — put in other
               SECTIONS["other"]+="- ${MSG}${PR_LINK}\n"
             fi
           done < <(git log ${RANGE} --oneline --no-merges)
 
-          # Build the changelog entry
           ENTRY="## [${VERSION}] - ${DATE}\n"
 
           if [ -n "${SECTIONS["breaking"]}" ]; then
@@ -193,19 +177,15 @@ jobs:
             ENTRY+="\n### Other\n${SECTIONS["other"]}"
           fi
 
-          # Build comparison link
           if [ -n "$PREV_TAG" ]; then
             LINK="[${VERSION}]: ${REPO}/compare/${PREV_TAG}...${TAG}"
           else
             LINK="[${VERSION}]: ${REPO}/releases/tag/${TAG}"
           fi
 
-          # Insert entry into CHANGELOG.md after the header block
-          # Find the line number of the first "## [" heading (existing version entry)
           FIRST_VERSION_LINE=$(grep -n '^## \[' CHANGELOG.md | head -1 | cut -d: -f1 || true)
 
           if [ -n "$FIRST_VERSION_LINE" ]; then
-            # Insert new entry before the first existing version heading
             {
               head -n $((FIRST_VERSION_LINE - 1)) CHANGELOG.md
               echo ""
@@ -213,7 +193,6 @@ jobs:
               tail -n "+${FIRST_VERSION_LINE}" CHANGELOG.md
             } > CHANGELOG.tmp && mv CHANGELOG.tmp CHANGELOG.md
           else
-            # No existing version entries — append after header
             {
               cat CHANGELOG.md
               echo ""
@@ -221,7 +200,6 @@ jobs:
             } > CHANGELOG.tmp && mv CHANGELOG.tmp CHANGELOG.md
           fi
 
-          # Append comparison link (only if not already present)
           if ! grep -q "^\[${VERSION}\]:" CHANGELOG.md; then
             echo "$LINK" >> CHANGELOG.md
           fi

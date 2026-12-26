@@ -1,7 +1,3 @@
-// The trace page as a reader sees it in a host: the waterfall it draws, its
-// highlights, and what it says when it cannot draw a trace. Each case runs in
-// a 700 px frame in the light theme and a 360 px frame in the dark one.
-
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 
@@ -22,7 +18,7 @@ function traceIn(frame: Frame, extra: Partial<Show> = {}): Show {
 
 const input = { traceId: TRACE };
 
-/** Four of a trace's 300 spans, from the root, with SigNoz's highlights of the whole trace. */
+/** Highlights cover all 300 spans even though the tree loads only four. */
 const LOADED: SpanSpec[] = [
 	{ id: "root", level: 0, below: 299, at: 0, took: 5000 },
 	{ id: "auth", parent: "root", level: 1, below: 1, at: 100, took: 1000, service: "auth-svc" },
@@ -42,7 +38,6 @@ const highlights = {
 	timeSpent: { items: [charge], total: 40 },
 };
 
-/** Each bar's box, the lane it sits in, and the row's text, for the rows of the tree. */
 function bars(frame: PageFrame, selector: string): Promise<{ text: string; bar: { left: number; width: number }; lane: { left: number; width: number } }[]> {
 	return frame.$$eval(selector, (rows) =>
 		rows.map((row) => {
@@ -63,14 +58,12 @@ test("the waterfall draws each span as a bar placed by its start and length on t
 			["checkout-svcop-root", "auth-svcop-auth", "redisop-cache", "inventory-svcop-inv"],
 			label,
 		);
-		// The trace runs 5 s: each bar starts and ends where its span does, to a pixel.
 		for (const [at, row] of rows.entries()) {
 			const span = LOADED[at];
 			assert.ok(row.bar.width > 0, `${label}: ${span.id} has no width`);
 			assert.ok(Math.abs(row.bar.left - row.lane.left - (span.at / 5000) * row.lane.width) <= 1, `${label}: ${span.id} starts at ${row.bar.left - row.lane.left} px of ${row.lane.width}`);
 			assert.ok(Math.abs(row.bar.width - Math.max((span.took / 5000) * row.lane.width, 0)) <= 2, `${label}: ${span.id} is ${row.bar.width} px wide`);
 		}
-		// The ruler marks steps across the same lane.
 		const ticks = await shown.frame.$$eval(".ruler-lane .tick", (nodes) => nodes.map((node) => node.getBoundingClientRect().left));
 		const lane = await shown.frame.$eval(".ruler-lane", (node) => node.getBoundingClientRect());
 		assert.ok(ticks.length >= 2, `${label}: ${ticks.length} ruler marks`);
@@ -89,7 +82,7 @@ test("the highlights block lists SigNoz's highlights, and one chosen with the ke
 		assert.deepEqual(await texts(shown.frame, ".highlights-counts"), ["1 of 12 error origins · 1 unmarked failure · 1 of 40 time-spent groups"], label);
 		const marks = await bars(shown.frame, ".highlights .highlight");
 		assert.equal(marks.length, 2, label);
-		// The span the tree does not load sits on the ruler at its start, 4 s into the 5 s trace.
+		// The unloaded span starts four seconds into the five-second trace.
 		assert.ok(Math.abs(marks[0].bar.left - marks[0].lane.left - 0.8 * marks[0].lane.width) <= 1 && marks[0].bar.width > 0, `${label}: ${JSON.stringify(marks[0])}`);
 
 		await shown.frame.focus(".highlights .highlight >> nth=0");
@@ -98,7 +91,6 @@ test("the highlights block lists SigNoz's highlights, and one chosen with the ke
 		assert.deepEqual(await texts(shown.frame, ".details-title"), ["payment-svc: charge card"], label);
 		assert.equal(await shown.frame.getAttribute(".highlights .highlight >> nth=0", "aria-pressed"), "true", label);
 
-		// A highlight the tree loads selects its row.
 		await shown.frame.focus(".highlights .highlight >> nth=1");
 		await shown.page.keyboard.press("Space");
 		await shown.frame.waitForSelector(".rows .row.selected");
@@ -150,12 +142,10 @@ test("a failed call, an empty trace, and a result of another shape each say what
 
 test("a host that connects and sends no result gets a late message, and the trace draws when it comes", async () => {
 	await inEachFrame(async (frame, label) => {
-		// The handshake only: no arguments, no result.
 		const shown = await show(traceIn(frame, { clock: true }));
 		await shown.frame.waitForSelector(".pending");
 		await shown.page.clock.runFor(RESULT_WAIT_MS + 1_000);
 		assert.deepEqual(await texts(shown.frame, ".message"), [LATE_RESULT.trace], label);
-		// One live region says it, and a redraw for a new locale does not say it again.
 		assert.deepEqual(await liveTexts(shown.frame), [LATE_RESULT.trace], label);
 		assert.deepEqual(await announcedDuring(shown.frame, () => shown.change({ locale: "en-GB" })), [], `${label}: announced again after a locale change`);
 		assert.deepEqual(await liveTexts(shown.frame), [LATE_RESULT.trace], label);
@@ -169,7 +159,6 @@ test("a host that connects and sends no result gets a late message, and the trac
 });
 
 test("an error while the waterfall is built ends in a visible message, and what was drawn stays", async () => {
-	// Drawing a tree row fails.
 	const failingRow = `
 const real = Element.prototype.setAttribute;
 Element.prototype.setAttribute = function (name, value) {

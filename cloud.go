@@ -6,7 +6,6 @@ import (
 	"strings"
 )
 
-// CloudRegion is a hosted HTTP endpoint published in the MCP Registry.
 type CloudRegion struct {
 	Name string
 	URL  string

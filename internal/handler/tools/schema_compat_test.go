@@ -107,8 +107,7 @@ func TestValidationDiagnosisUsesOnlyAdvertisedTopLevelParameters(t *testing.T) {
 	}
 }
 
-// Compiled schemas are shared across handlers, so a tool whose schema changed must not be
-// validated against the one compiled earlier under the same name.
+// Handlers share compiled schemas, so a cache keyed only by tool name can reuse a stale schema.
 func TestValidationFollowsTheSchemaTheServerRegistered(t *testing.T) {
 	call := func(limitType string) *mcp.CallToolResult {
 		server := newMCPTestServer()
@@ -178,10 +177,7 @@ func containsString(values []string, want string) bool {
 	return false
 }
 
-// A non-string filter is dropped, so the rules come back in every state and
-// the decorator's notice is the only sign. On a structured result the notice
-// joins the handler's own notes in one StructuredContent "notes" array, and the
-// result still matches the tool's advertised output schema.
+// When the handler drops an invalid filter, only the notice tells the caller the search widened.
 func TestDecoratorNoticeJoinsHandlerNotesInStructuredContent(t *testing.T) {
 	var queries []string
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -215,10 +211,6 @@ func TestDecoratorNoticeJoinsHandlerNotesInStructuredContent(t *testing.T) {
 	require.NoError(t, validateSchemaValue(output.validator, result.StructuredContent, false), "a result with notes must match the advertised output schema")
 }
 
-// A successful call names the undeclared arguments its handler dropped, so the
-// agent learns part of its request had no effect. Aliases the handler reads,
-// fields it forwards to SigNoz, and a fetched body's read-only copies are not
-// ignored, so they draw no notice; a failed call carries only its error.
 func TestSuccessfulResultNamesTheArgumentsTheToolIgnored(t *testing.T) {
 	var requests []string
 	var putBody, postBody map[string]any
@@ -251,8 +243,7 @@ func TestSuccessfulResultNamesTheArgumentsTheToolIgnored(t *testing.T) {
 	server := newMCPTestServer()
 	h.RegisterAllToolHandlers(server)
 
-	// A signoz_get_dashboard data object with the agent's edit merged in, sent
-	// back as signoz_update_dashboard's description instructs.
+	// signoz_update_dashboard asks callers to edit the data object returned by signoz_get_dashboard.
 	const fetchedDashboard = `{"id":"dash-1","name":"checkout","schemaVersion":"v6","tags":[],"image":"","spec":{"display":{"name":"Checkout (edited)"},"variables":[],"panels":{},"layouts":[]},"locked":false,"orgId":"org-1","source":"user","createdAt":"2026-11-01T00:00:00Z","createdBy":"a@example.com","updatedAt":"2026-11-02T00:00:00Z","updatedBy":"a@example.com","webUrl":"https://example.signoz.io/dashboard/dash-1"}`
 	askToLock := strings.Replace(fetchedDashboard, `"locked":false`, `"locked":true`, 1)
 
@@ -261,11 +252,11 @@ func TestSuccessfulResultNamesTheArgumentsTheToolIgnored(t *testing.T) {
 		tool       string
 		arguments  string
 		putStatus  int
-		wantSent   string   // request the call must make upstream
-		wantResult string   // marker from the upstream body in the handler's own first block
-		wantCode   string   // coded error instead of a result
-		wantNamed  []string // arguments a trailing notice must name; nil means no notice
-		structured bool     // the tool returns StructuredContent, so its notes repeat the notice
+		wantSent   string
+		wantResult string
+		wantCode   string
+		wantNamed  []string
+		structured bool
 	}{
 		{
 			name:       "undeclared argument the handler drops",
