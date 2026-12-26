@@ -35,6 +35,10 @@ Reviewers judge changes to tools, resources, prompts, results, and errors agains
 [docs/mcp-best-practices.md](docs/mcp-best-practices.md). Reviews cite its rule IDs
 (`SUR-1`, `OUT-7`), and its section 11 says how to run a before/after prompt evaluation.
 
+Prefer a clearer name, type, or API over a comment. If the code can't express a constraint, explain
+it in 1–3 lines. `make check-comments` flags repeated names, step labels, dividers, redundant TypeScript
+tags, and longer blocks in tracked Go, Python, JavaScript, TypeScript, CSS, shell, and YAML files.
+
 ## Suggested validation
 
 Run `make ci` before pushing. It runs everything the PR gate runs except the live e2e suite, and each step is also its own target (see the `CI` section of the `Makefile`). One step, `make check-apps-browser`, draws the MCP Apps views in the Chrome installed on your machine; set `CHROME_PATH` to use another Chrome, Chromium, or chrome-headless-shell. For a quicker loop, run what is relevant for your change:

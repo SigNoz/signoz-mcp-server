@@ -43,6 +43,11 @@ jobs:
       - name: Check formatting
         run: make check-fmt
 
+      - uses: astral-sh/setup-uv@v6
+
+      - name: Check source comments
+        run: make check-comments
+
   apps:
     name: apps
     runs-on: ubuntu-latest

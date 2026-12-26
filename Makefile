@@ -14,7 +14,7 @@ GOLANGCI_LINT ?= GOTOOLCHAIN=$(LINT_GOTOOLCHAIN) go run github.com/golangci/gola
 
 GO_FILES = $(wildcard $(shell git ls-files -co --exclude-standard '*.go'))
 
-.PHONY: fmt goimports install-goimports require-goimports build test ci check-fmt lint check-deps check-build test-race \
+.PHONY: fmt goimports install-goimports require-goimports build test ci check-fmt check-comments lint check-deps check-build test-race \
 	check-guardrails mcp-ci-install check-protocol check-conformance check-e2e-style skills-update
 
 fmt:
@@ -58,7 +58,13 @@ check-fmt: require-goimports
 		exit 1; \
 	fi
 
-lint:
+COMMENT_LINT := uv run --no-project --with ast-grep-py==0.51.4 python -IB
+
+check-comments:
+	@$(COMMENT_LINT) -m unittest discover -s tools/commentlint
+	@$(COMMENT_LINT) tools/commentlint/check_comments.py
+
+lint: check-comments
 	@echo "🔍 Running golangci-lint $(GOLANGCI_LINT_VERSION)..."
 	@$(GOLANGCI_LINT) run --timeout 10m0s
 
