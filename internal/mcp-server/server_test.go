@@ -248,6 +248,38 @@ func TestAuthMiddlewareOAuthBearerIgnoresCustomURL(t *testing.T) {
 	}
 }
 
+func TestAuthMiddlewareForwardsUserSessionsAsAuthorization(t *testing.T) {
+	cfg := &config.Config{
+		OAuthEnabled:         true,
+		OAuthTokenSecret:     "0123456789abcdef0123456789abcdef",
+		OAuthIssuerURL:       "https://mcp.example.com",
+		InstanceURLAllowlist: util.ParseInstanceURLAllowlist("signoz.example.com"),
+	}
+	token, err := oauth.EncryptSessionAccessToken(oauth.SignozSession{
+		SignozURL:   "https://signoz.example.com",
+		AccessToken: "user-token",
+	}, "client-1", time.Now().Add(time.Hour), []byte(cfg.OAuthTokenSecret))
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := &MCPServer{logger: logpkg.New("error"), config: cfg, analytics: noopanalytics.New()}
+	req := httptest.NewRequest(http.MethodPost, "/mcp", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	called := false
+	server.authMiddleware(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		called = true
+		value, _ := util.GetAPIKey(r.Context())
+		header, _ := util.GetAuthHeader(r.Context())
+		signozURL, _ := util.GetSigNozURL(r.Context())
+		if value != "Bearer user-token" || header != "Authorization" || signozURL != "https://signoz.example.com" {
+			t.Errorf("credential = %s: %s for %s", header, value, signozURL)
+		}
+	})).ServeHTTP(httptest.NewRecorder(), req)
+	if !called {
+		t.Fatal("the session token was rejected")
+	}
+}
+
 func TestAuthMiddlewareExpiredOAuthBearerDoesNotDowngradeWithCustomURL(t *testing.T) {
 	cfg := &config.Config{
 		OAuthEnabled:         true,

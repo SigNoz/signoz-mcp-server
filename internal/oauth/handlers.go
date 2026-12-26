@@ -26,10 +26,10 @@ import (
 
 const csrfCookieName = "signoz_mcp_oauth_csrf"
 
-// AnalyticsEmitter publishes OAuth flow events. apiKey and signozURL are
-// the validated tenant credentials the emitter needs to resolve identity
-// (orgId) for the event. Nil disables OAuth analytics.
-type AnalyticsEmitter func(ctx context.Context, event, apiKey, signozURL string, props map[string]any)
+// AnalyticsEmitter publishes OAuth flow events. credential is the validated
+// tenant credential the emitter needs to resolve identity (orgId) for the
+// event. Nil disables OAuth analytics.
+type AnalyticsEmitter func(ctx context.Context, event string, credential Credential, props map[string]any)
 
 type Handler struct {
 	logger      *slog.Logger
@@ -80,8 +80,12 @@ type authorizeTemplateData struct {
 	Scope               string
 	CSRFToken           string
 	SignozURL           string
-	ErrorMessage        string
-	ErrorCode           string
+	// SignInEnabled offers signing in to SigNoz next to the API key form.
+	SignInEnabled bool
+	// APIKeyChosen keeps the API key form open after it was submitted.
+	APIKeyChosen bool
+	ErrorMessage string
+	ErrorCode    string
 	// FailureReason, when set, is emitted as mcp.auth.failure_reason on the
 	// OAuth failure telemetry (it is not rendered in the HTML page).
 	FailureReason string
@@ -116,11 +120,11 @@ func NewHandler(logger *slog.Logger, cfg *config.Config, emitEvent AnalyticsEmit
 	}
 }
 
-func (h *Handler) emit(ctx context.Context, event, apiKey, signozURL string, props map[string]any) {
+func (h *Handler) emit(ctx context.Context, event string, credential Credential, props map[string]any) {
 	if h.emitEvent == nil {
 		return
 	}
-	h.emitEvent(ctx, event, apiKey, signozURL, props)
+	h.emitEvent(ctx, event, credential, props)
 }
 
 func (h *Handler) HandleProtectedResourceMetadata(w http.ResponseWriter, r *http.Request) {
@@ -213,39 +217,23 @@ func (h *Handler) HandleAuthorizeSubmit(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	signIn := h.signInEnabled() && r.PostFormValue("method") == methodSignIn
+	params.APIKeyChosen = !signIn
 	apiKey := strings.TrimSpace(r.FormValue("api_key"))
 	signozURL := strings.TrimSpace(r.FormValue("signoz_url"))
-	if apiKey == "" {
-		h.renderAuthorizePage(w, r, http.StatusBadRequest, authorizeTemplateData{
-			ClientID:            params.ClientID,
-			ClientName:          params.ClientName,
-			RedirectURI:         params.RedirectURI,
-			State:               params.State,
-			CodeChallenge:       params.CodeChallenge,
-			CodeChallengeMethod: params.CodeChallengeMethod,
-			Scope:               params.Scope,
-			SignozURL:           signozURL,
-			ErrorMessage:        "Enter your SigNoz API key to continue.",
-			ErrorCode:           "invalid_request",
-		})
+	params.SignozURL = signozURL
+	if !signIn && apiKey == "" {
+		h.renderAuthorizeError(w, r, http.StatusBadRequest, params, "invalid_request", "",
+			"Enter your SigNoz API key to continue.")
 		return
 	}
 	normalizedURL, err := util.NormalizeSigNozURLFormInput(signozURL)
 	if err != nil {
-		h.renderAuthorizePage(w, r, http.StatusBadRequest, authorizeTemplateData{
-			ClientID:            params.ClientID,
-			ClientName:          params.ClientName,
-			RedirectURI:         params.RedirectURI,
-			State:               params.State,
-			CodeChallenge:       params.CodeChallenge,
-			CodeChallengeMethod: params.CodeChallengeMethod,
-			Scope:               params.Scope,
-			SignozURL:           signozURL,
-			ErrorMessage:        "Enter a valid SigNoz URL, for example your-instance.signoz.cloud.",
-			ErrorCode:           "invalid_request",
-		})
+		h.renderAuthorizeError(w, r, http.StatusBadRequest, params, "invalid_request", "",
+			"Enter a valid SigNoz URL, for example your-instance.signoz.cloud.")
 		return
 	}
+	params.SignozURL = normalizedURL
 	// Seed the SigNoz URL (mcp.tenant_url) so every failure from here on —
 	// allowlist rejection, bad credentials, unreachable or missing instance —
 	// is attributed to the tenant in mcp.oauth.failures.
@@ -254,89 +242,28 @@ func (h *Handler) HandleAuthorizeSubmit(w http.ResponseWriter, r *http.Request) 
 	// reads as "couldn't reach", so name the mistake. A SigNoz served on the same
 	// origin (SIGNOZ_URL) is still allowed.
 	if util.SameSigNozOrigin(normalizedURL, h.issuerURL()) && !util.SameSigNozOrigin(normalizedURL, h.config.URL) {
-		h.renderAuthorizePage(w, r, http.StatusBadRequest, authorizeTemplateData{
-			ClientID:            params.ClientID,
-			ClientName:          params.ClientName,
-			RedirectURI:         params.RedirectURI,
-			State:               params.State,
-			CodeChallenge:       params.CodeChallenge,
-			CodeChallengeMethod: params.CodeChallengeMethod,
-			Scope:               params.Scope,
-			SignozURL:           normalizedURL,
-			ErrorMessage:        "That's the address of this MCP server, not your SigNoz workspace. Enter the URL you use to open SigNoz in your browser, for example your-instance.signoz.cloud.",
-			ErrorCode:           "invalid_request",
-			FailureReason:       authFailureMCPServerURL,
-		})
+		h.renderAuthorizeError(w, r, http.StatusBadRequest, params, "invalid_request", authFailureMCPServerURL,
+			"That's the address of this MCP server, not your SigNoz workspace. Enter the URL you use to open SigNoz in your browser, for example your-instance.signoz.cloud.")
 		return
 	}
 	// Reject disallowed backends before probing them, so the server never
 	// dials — or issues a token for — a host it will not serve.
 	if !h.config.AllowsInstanceURL(normalizedURL) {
-		h.renderAuthorizePage(w, r, http.StatusForbidden, authorizeTemplateData{
-			ClientID:            params.ClientID,
-			ClientName:          params.ClientName,
-			RedirectURI:         params.RedirectURI,
-			State:               params.State,
-			CodeChallenge:       params.CodeChallenge,
-			CodeChallengeMethod: params.CodeChallengeMethod,
-			Scope:               params.Scope,
-			SignozURL:           normalizedURL,
-			ErrorMessage:        util.InstanceURLNotPermittedMessage(),
-			ErrorCode:           "access_denied",
-			FailureReason:       authFailureDisallowedSignozURL,
-		})
+		h.renderAuthorizeError(w, r, http.StatusForbidden, params, "access_denied", authFailureDisallowedSignozURL,
+			util.InstanceURLNotPermittedMessage())
+		return
+	}
+	if signIn {
+		h.startSignIn(w, r, params)
 		return
 	}
 	if err := h.validateSigNozCredentials(r.Context(), normalizedURL, apiKey); err != nil {
-		switch {
-		case errors.Is(err, client.ErrUnauthorized):
-			h.renderAuthorizePage(w, r, http.StatusUnauthorized, authorizeTemplateData{
-				ClientID:            params.ClientID,
-				ClientName:          params.ClientName,
-				RedirectURI:         params.RedirectURI,
-				State:               params.State,
-				CodeChallenge:       params.CodeChallenge,
-				CodeChallengeMethod: params.CodeChallengeMethod,
-				Scope:               params.Scope,
-				SignozURL:           normalizedURL,
-				ErrorMessage:        "We couldn't sign in to that SigNoz instance. Check the URL and API key, then try again.",
-				ErrorCode:           "access_denied",
-			})
-		case errors.Is(err, client.ErrInstanceNotFound):
-			h.renderAuthorizePage(w, r, http.StatusNotFound, authorizeTemplateData{
-				ClientID:            params.ClientID,
-				ClientName:          params.ClientName,
-				RedirectURI:         params.RedirectURI,
-				State:               params.State,
-				CodeChallenge:       params.CodeChallenge,
-				CodeChallengeMethod: params.CodeChallengeMethod,
-				Scope:               params.Scope,
-				SignozURL:           normalizedURL,
-				ErrorMessage:        "We couldn't find a SigNoz workspace at that URL. If your trial or subscription has ended, the workspace may have been deactivated — check your workspace status or contact SigNoz support.",
-				ErrorCode:           "invalid_request",
-				FailureReason:       authFailureInstanceNotFound,
-			})
-		default:
-			message := "We couldn't reach that SigNoz instance. Check the URL and try again."
-			reason := authFailureInstanceUnreachable
-			if errors.Is(err, client.ErrNonJSONResponse) {
-				message = client.ErrNonJSONResponse.Error() + "."
-				reason = authFailureUnexpectedHTML
-			}
-			h.renderAuthorizePage(w, r, http.StatusBadGateway, authorizeTemplateData{
-				ClientID:            params.ClientID,
-				ClientName:          params.ClientName,
-				RedirectURI:         params.RedirectURI,
-				State:               params.State,
-				CodeChallenge:       params.CodeChallenge,
-				CodeChallengeMethod: params.CodeChallengeMethod,
-				Scope:               params.Scope,
-				SignozURL:           normalizedURL,
-				ErrorMessage:        message,
-				ErrorCode:           "temporarily_unavailable",
-				FailureReason:       reason,
-			})
+		if errors.Is(err, client.ErrUnauthorized) {
+			h.renderAuthorizeError(w, r, http.StatusUnauthorized, params, "access_denied", "",
+				"We couldn't sign in to that SigNoz instance. Check the URL and API key, then try again.")
+			return
 		}
+		h.renderInstanceError(w, r, params, err)
 		return
 	}
 
@@ -361,34 +288,61 @@ func (h *Handler) HandleAuthorizeSubmit(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	http.SetCookie(w, &http.Cookie{
-		Name:     csrfCookieName,
-		Value:    "",
-		Path:     h.authorizePath(),
-		HttpOnly: true,
-		SameSite: http.SameSiteLaxMode,
-		Secure:   h.isSecure(),
-		MaxAge:   -1,
-	})
+	h.clearCookie(w, csrfCookieName, h.authorizePath())
 
-	h.emit(r.Context(), analytics.EventOAuthAuthorizationSubmitted, apiKey, normalizedURL, map[string]any{
+	h.emit(r.Context(), analytics.EventOAuthAuthorizationSubmitted, apiKeyCredential(apiKey, normalizedURL), map[string]any{
 		analytics.AttrTenantURL: normalizedURL,
 	})
 
 	http.Redirect(w, r, redirectURL, http.StatusFound)
 }
 
-func (h *Handler) validateSigNozCredentials(ctx context.Context, signozURL, apiKey string) error {
-	// Only forward custom headers when the user-supplied URL matches the
-	// configured SIGNOZ_URL to prevent leaking proxy-auth credentials to
-	// attacker-controlled hosts.
+// upstream returns the base URL for calls to an instance, and the custom
+// headers to send. Those go only to the configured SIGNOZ_URL, so proxy-auth
+// credentials never reach a host the user supplied.
+func (h *Handler) upstream(signozURL string) (string, map[string]string) {
 	signozURL = h.config.ResolveInstanceURL(signozURL)
-	var headers map[string]string
 	if signozURL == h.config.URL {
-		headers = h.config.CustomHeaders
+		return signozURL, h.config.CustomHeaders
 	}
-	signozClient := client.NewClient(h.logger, signozURL, apiKey, "SIGNOZ-API-KEY", headers)
-	return signozClient.ValidateCredentials(ctx)
+	return signozURL, nil
+}
+
+func (h *Handler) validateSigNozCredentials(ctx context.Context, signozURL, apiKey string) error {
+	baseURL, headers := h.upstream(signozURL)
+	return client.NewClient(h.logger, baseURL, apiKey, apiKeyHeader, headers).ValidateCredentials(ctx)
+}
+
+// renderInstanceError shows why an instance could not be used, for errors
+// that do not depend on how the user authorizes.
+func (h *Handler) renderInstanceError(w http.ResponseWriter, r *http.Request, params authorizeTemplateData, err error) {
+	switch {
+	case errors.Is(err, client.ErrInstanceNotFound):
+		h.renderAuthorizeError(w, r, http.StatusNotFound, params, "invalid_request", authFailureInstanceNotFound,
+			"We couldn't find a SigNoz workspace at that URL. If your trial or subscription has ended, the workspace may have been deactivated — check your workspace status or contact SigNoz support.")
+	case errors.Is(err, client.ErrNonJSONResponse):
+		h.renderAuthorizeError(w, r, http.StatusBadGateway, params, "temporarily_unavailable", authFailureUnexpectedHTML,
+			client.ErrNonJSONResponse.Error()+".")
+	default:
+		h.renderAuthorizeError(w, r, http.StatusBadGateway, params, "temporarily_unavailable", authFailureInstanceUnreachable,
+			"We couldn't reach that SigNoz instance. Check the URL and try again.")
+	}
+}
+
+func (h *Handler) renderAuthorizeError(w http.ResponseWriter, r *http.Request, status int, data authorizeTemplateData, code, reason, message string) {
+	data.ErrorCode, data.FailureReason, data.ErrorMessage = code, reason, message
+	h.renderAuthorizePage(w, r, status, data)
+}
+
+func (h *Handler) clearCookie(w http.ResponseWriter, name, path string) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     name,
+		Path:     path,
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+		Secure:   h.isSecure(),
+		MaxAge:   -1,
+	})
 }
 
 func (h *Handler) renderAuthorizePage(w http.ResponseWriter, r *http.Request, status int, data authorizeTemplateData) {
@@ -415,6 +369,7 @@ func (h *Handler) renderAuthorizePage(w http.ResponseWriter, r *http.Request, st
 
 	data.AuthorizePath = h.authorizePath()
 	data.CSRFToken = csrfToken
+	data.SignInEnabled = h.signInEnabled()
 
 	if status >= http.StatusBadRequest && data.ErrorCode != "" {
 		var extraAttrs []attribute.KeyValue
@@ -456,6 +411,10 @@ func (h *Handler) handleAuthorizationCodeGrant(w http.ResponseWriter, r *http.Re
 		return
 	}
 
+	if grant, err := decryptSessionCode(code, h.tokenSecret); err == nil {
+		h.redeemSessionCode(w, r, grant, clientID, redirectURI, codeVerifier)
+		return
+	}
 	apiKey, signozURL, authClientID, authRedirectURI, codeChallenge, codeChallengeMethod, _, err := DecryptAuthorizationCode(code, h.tokenSecret)
 	if err != nil {
 		h.writeOAuthError(r, w, http.StatusBadRequest, "invalid_grant", "authorization code is invalid or expired")
@@ -484,6 +443,10 @@ func (h *Handler) handleRefreshTokenGrant(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	if grant, err := decryptSessionToken(refreshTokenValue, blobTypeSessionRefreshToken, h.tokenSecret); err == nil {
+		h.refreshSession(w, r, grant, clientID)
+		return
+	}
 	apiKey, signozURL, refreshClientID, _, err := DecryptRefreshToken(refreshTokenValue, h.tokenSecret)
 	if err != nil {
 		h.writeOAuthError(r, w, http.StatusBadRequest, "invalid_grant", "refresh token is invalid or expired")
@@ -498,16 +461,23 @@ func (h *Handler) handleRefreshTokenGrant(w http.ResponseWriter, r *http.Request
 	h.issueTokenPair(w, r, refreshClientID, apiKey, signozURL, "refresh_token")
 }
 
+// allowGrantFor refuses to mint tokens for a now-disallowed SigNoz URL (e.g. a
+// refresh token from before the allowlist tightened). invalid_grant makes the
+// client re-run the authorize flow, where the form rejects the URL up front.
+func (h *Handler) allowGrantFor(w http.ResponseWriter, r *http.Request, signozURL string) bool {
+	if h.config.AllowsInstanceURL(signozURL) {
+		return true
+	}
+	h.writeOAuthError(r, w, http.StatusBadRequest, "invalid_grant",
+		util.InstanceURLNotPermittedMessage(),
+		attribute.String("mcp.auth.failure_reason", authFailureDisallowedSignozURL))
+	return false
+}
+
 func (h *Handler) issueTokenPair(w http.ResponseWriter, r *http.Request, clientID, apiKey, signozURL, grantType string) {
 	r = r.WithContext(util.SetSigNozURL(r.Context(), signozURL))
 
-	// Refuse to mint tokens for a now-disallowed SigNoz URL (e.g. a refresh token
-	// from before the allowlist tightened). invalid_grant makes the client
-	// re-run the authorize flow, where the form rejects the URL up front.
-	if !h.config.AllowsInstanceURL(signozURL) {
-		h.writeOAuthError(r, w, http.StatusBadRequest, "invalid_grant",
-			util.InstanceURLNotPermittedMessage(),
-			attribute.String("mcp.auth.failure_reason", authFailureDisallowedSignozURL))
+	if !h.allowGrantFor(w, r, signozURL) {
 		return
 	}
 
@@ -537,7 +507,7 @@ func (h *Handler) issueTokenPair(w http.ResponseWriter, r *http.Request, clientI
 		RefreshToken: refreshTokenValue,
 	})
 
-	h.emit(r.Context(), analytics.EventOAuthTokenIssued, apiKey, signozURL, map[string]any{
+	h.emit(r.Context(), analytics.EventOAuthTokenIssued, apiKeyCredential(apiKey, signozURL), map[string]any{
 		analytics.AttrTenantURL: signozURL,
 		analytics.AttrGrantType: grantType,
 	})
@@ -664,18 +634,15 @@ func (h *Handler) issuerURL() string {
 	return strings.TrimSuffix(h.config.OAuthIssuerURL, "/")
 }
 
-func (h *Handler) authorizePath() string {
+func (h *Handler) authorizePath() string { return h.externalPath("/oauth/authorize") }
+
+// externalPath is path as the browser sees it, below the issuer's own path.
+func (h *Handler) externalPath(path string) string {
 	parsed, err := url.Parse(h.issuerURL())
 	if err != nil {
-		return "/oauth/authorize"
+		return path
 	}
-
-	basePath := strings.TrimSuffix(parsed.Path, "/")
-	if basePath == "" {
-		return "/oauth/authorize"
-	}
-
-	return basePath + "/oauth/authorize"
+	return strings.TrimSuffix(parsed.Path, "/") + path
 }
 
 // isSecure derives the Secure cookie flag from the issuer URL scheme rather
@@ -736,13 +703,17 @@ func isAllowedCustomRedirectScheme(scheme string) bool {
 }
 
 func addAuthorizeResponse(redirectURI, code, state string) (string, error) {
+	return addRedirectParam(redirectURI, "code", code, state)
+}
+
+func addRedirectParam(redirectURI, name, value, state string) (string, error) {
 	parsed, err := url.Parse(redirectURI)
 	if err != nil {
 		return "", err
 	}
 
 	query := parsed.Query()
-	query.Set("code", code)
+	query.Set(name, value)
 	if state != "" {
 		query.Set("state", state)
 	}

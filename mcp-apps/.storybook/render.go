@@ -5,6 +5,7 @@ package main
 import (
 	"crypto/rand"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -37,6 +38,9 @@ func main() {
 	must(err)
 	cfg := &config.Config{OAuthIssuerURL: issuer, OAuthTokenSecret: string(secret), AuthCodeTTL: time.Minute}
 	handler := oauth.NewHandler(slog.New(slog.DiscardHandler), cfg, nil, nil)
+	signInCfg := *cfg
+	signInCfg.OAuthUpstreamClientID = "mcp.example.com"
+	signInHandler := oauth.NewHandler(slog.New(slog.DiscardHandler), &signInCfg, nil, nil)
 	for _, client := range []struct{ kind, name, callback string }{
 		{"terminal", "Claude Code", "http://localhost:51861/callback"},
 		{"web", "ChatGPT", "https://chatgpt.com/connector/oauth/callback"},
@@ -45,22 +49,29 @@ func main() {
 		id, err := oauth.EncryptClientID([]string{client.callback}, client.name, time.Now(), secret)
 		must(err)
 		form := url.Values{"client_id": {id}, "redirect_uri": {client.callback}, "code_challenge": {"example"}, "code_challenge_method": {"S256"}}
-		rec := httptest.NewRecorder()
-		handler.HandleAuthorizePage(rec, httptest.NewRequest(http.MethodGet, "/oauth/authorize?"+form.Encode(), nil))
-		write(client.kind, rec, http.StatusOK)
-
-		// The issuer is rejected locally before any credential lookup.
-		cookie := rec.Result().Cookies()[0]
-		form.Set("csrf_token", cookie.Value)
-		form.Set("signoz_url", issuer+"/mcp")
-		form.Set("api_key", "example")
-		req := httptest.NewRequest(http.MethodPost, "/oauth/authorize", strings.NewReader(form.Encode()))
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		req.AddCookie(cookie)
-		rec = httptest.NewRecorder()
-		handler.HandleAuthorizeSubmit(rec, req)
-		write(client.kind+"-error", rec, http.StatusBadRequest)
+		for suffix, handler := range map[string]*oauth.Handler{"": handler, "-signin": signInHandler} {
+			renderAuthorize(handler, client.kind+suffix, issuer, form)
+		}
 	}
+}
+
+func renderAuthorize(handler *oauth.Handler, name, issuer string, request url.Values) {
+	rec := httptest.NewRecorder()
+	handler.HandleAuthorizePage(rec, httptest.NewRequest(http.MethodGet, "/oauth/authorize?"+request.Encode(), nil))
+	write(name, rec, http.StatusOK)
+
+	// The issuer is rejected locally before any credential lookup.
+	form := maps.Clone(request)
+	cookie := rec.Result().Cookies()[0]
+	form.Set("csrf_token", cookie.Value)
+	form.Set("signoz_url", issuer+"/mcp")
+	form.Set("api_key", "example")
+	req := httptest.NewRequest(http.MethodPost, "/oauth/authorize", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(cookie)
+	rec = httptest.NewRecorder()
+	handler.HandleAuthorizeSubmit(rec, req)
+	write(name+"-error", rec, http.StatusBadRequest)
 }
 
 func write(name string, rec *httptest.ResponseRecorder, status int) {

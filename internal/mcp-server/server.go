@@ -316,13 +316,13 @@ func (m *MCPServer) trackEventAsync(ctx context.Context, event string, propertie
 // trackOAuthEvent seeds tenant credentials on ctx so the async identity
 // lookup can run even though the OAuth HTTP request carried them in form
 // fields or an encrypted grant, not in util-context.
-func (m *MCPServer) trackOAuthEvent(ctx context.Context, event, apiKey, signozURL string, props map[string]any) {
-	if apiKey != "" {
-		ctx = util.SetAPIKey(ctx, apiKey)
-		ctx = util.SetAuthHeader(ctx, "SIGNOZ-API-KEY")
+func (m *MCPServer) trackOAuthEvent(ctx context.Context, event string, credential oauth.Credential, props map[string]any) {
+	if credential.Value != "" {
+		ctx = util.SetAPIKey(ctx, credential.Value)
+		ctx = util.SetAuthHeader(ctx, credential.AuthHeader)
 	}
-	if signozURL != "" {
-		ctx = util.SetSigNozURL(ctx, signozURL)
+	if credential.SignozURL != "" {
+		ctx = util.SetSigNozURL(ctx, credential.SignozURL)
 	}
 	if m.meters != nil {
 		attrs := []attribute.KeyValue{attribute.String("event", event)}
@@ -1244,6 +1244,7 @@ const (
 	authModeSignozAPIKeyHeader  = "signoz-api-key-header"
 	authModeAuthorizationBearer = "authorization-bearer"
 	authModeOAuthAccessToken    = "oauth-access-token"
+	authModeOAuthUserSession    = "oauth-user-session"
 	authModeConfigAPIKey        = "config-api-key"
 
 	authFailureExpiredOAuthToken   = "expired_oauth_token"
@@ -1388,22 +1389,25 @@ func (m *MCPServer) authMiddleware(next http.Handler) http.Handler {
 		} else if authHeader != "" {
 			token := stripBearerPrefix(authHeader)
 			if m.config.OAuthEnabled {
-				decryptedAPIKey, decryptedURL, _, _, err := oauth.DecryptToken(token, []byte(m.config.OAuthTokenSecret))
+				credential, err := oauth.ResolveAccessToken(token, []byte(m.config.OAuthTokenSecret))
+				if credential.IsUserSession() {
+					authMode = authModeOAuthUserSession
+				} else {
+					authMode = authModeOAuthAccessToken
+				}
 				switch {
 				case err == nil:
-					apiKey = decryptedAPIKey
-					signozURL = decryptedURL
+					apiKey = credential.Value
+					signozURL = credential.SignozURL
 					usedOAuthToken = true
-					authMode = authModeOAuthAccessToken
 					ctx = util.SetAPIKey(ctx, apiKey)
-					ctx = util.SetAuthHeader(ctx, "SIGNOZ-API-KEY")
+					ctx = util.SetAuthHeader(ctx, credential.AuthHeader)
 				case errors.Is(err, oauth.ErrExpiredToken):
-					authMode = authModeOAuthAccessToken
 					// The token is expired but was once server-issued, so the
 					// embedded URL is a trusted tenant value. Decorate the
 					// otelhttp root span so the 401 trace carries mcp.tenant_url.
-					if decryptedURL != "" {
-						ctx = util.SetSigNozURL(ctx, decryptedURL)
+					if credential.SignozURL != "" {
+						ctx = util.SetSigNozURL(ctx, credential.SignozURL)
 						if attr, ok := otelpkg.TenantURLAttr(ctx); ok {
 							trace.SpanFromContext(ctx).SetAttributes(attr)
 						}
@@ -1560,6 +1564,7 @@ func (m *MCPServer) buildHTTP(s *mcp.Server) *http.Server {
 		mux.HandleFunc("POST /oauth/register", oauthHandler.HandleRegisterClient)
 		mux.HandleFunc("GET /oauth/authorize", oauthHandler.HandleAuthorizePage)
 		mux.HandleFunc("POST /oauth/authorize", oauthHandler.HandleAuthorizeSubmit)
+		mux.HandleFunc("GET /mcp/oauth/callback", oauthHandler.HandleCallback)
 		mux.HandleFunc("POST /oauth/token", oauthHandler.HandleToken)
 	}
 

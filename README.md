@@ -375,6 +375,25 @@ Client config needs just the URL, no keys:
 
 The client discovers OAuth endpoints automatically, opens a browser for credentials, and handles token exchange.
 
+By default the browser page asks for a SigNoz instance URL and a service account API key. To let
+people sign in to SigNoz instead, with a password or SSO, register this server as an auth client:
+
+1. On the SigNoz instance, turn on the `use_auth_client` feature flag and set the external URL to
+   the address people open in their browser.
+2. In SigNoz, create an auth client with the redirect URI `<OAUTH_ISSUER_URL>/mcp/oauth/callback` and
+   the `authorization_code` and `refresh_token` grant types.
+3. Set `OAUTH_UPSTREAM_CLIENT_ID` on this server to that client's ID.
+
+The page then offers **Continue with SigNoz** first and keeps the API key as the second option.
+SigNoz handles the login and asks the user to approve access. Tools then run as that user, with
+everything their SigNoz role allows. The identity provider only needs the callback URL it already
+has for SigNoz. When a session is revoked in SigNoz, tools return an unauthorized error, and the
+MCP client asks the user to sign in again when it next refreshes its token.
+
+SigNoz generates the client ID, so it is valid on that instance only. Set it when this server
+connects to a single instance. On any other instance, sign-in stops at an error page from SigNoz,
+and people need to go back and use an API key.
+
 #### Without OAuth (Simple Setup)
 
 The API key and SigNoz URL only need to be provided in **one** place: the server or the client.
@@ -1613,6 +1632,7 @@ Use Query Builder v5 only when the dedicated tools cannot express the request, s
 | `OAUTH_ACCESS_TOKEN_TTL_MINUTES` | Access token lifetime in minutes (default: 60)                  | No                                  |
 | `OAUTH_REFRESH_TOKEN_TTL_MINUTES` | Refresh token lifetime in minutes (default: 43200 / 30d)      | No                                  |
 | `OAUTH_AUTH_CODE_TTL_SECONDS` | Authorization code lifetime in seconds (default: 600 / 10min)      | No                                  |
+| `OAUTH_UPSTREAM_CLIENT_ID` | ID of the SigNoz auth client for this server. Adds [sign-in with SigNoz](#with-oauth-multi-tenant--cloud) to the authorization page. Unset: API key only. | No |
 | `SIGNOZ_CUSTOM_HEADERS` | Extra HTTP headers added to every API request, useful when SigNoz is behind a reverse proxy requiring auth (e.g. `CF-Access-Client-Id:id.access,CF-Access-Client-Secret:secret`). Format: `Key1:Value1,Key2:Value2` | No |
 | `SIGNOZ_INSTANCE_URL_ALLOWLIST` | Multi-tenant (http) only: comma-separated allowlist of SigNoz backend hosts the server will proxy to. Entries are exact hosts (`signoz.example.com`) or wildcards (`*.us.signoz.cloud`, which matches any subdomain ending in `.us.signoz.cloud`); a scheme/port/path accidentally included in an entry is tolerated and reduced to the bare host. When set, SigNoz instance URLs that do not match are refused at every ingress: the OAuth setup form and `X-SigNoz-URL` header return HTTP 403, the OAuth token endpoint (incl. existing refresh tokens) returns `invalid_grant`, and `/mcp` requests via an OAuth token return 403. All increment a `disallowed_signoz_url`-tagged failure metric for alerting (not logged per-request, to avoid noise from misconfigured/looping clients), and the rejection message points SigNoz Cloud users to their region's MCP URL (`mcp.<region>.signoz.cloud`) with a docs link. Empty/unset allows no host other than `SIGNOZ_URL`, so a server without `SIGNOZ_URL` must set it. The operator's own `SIGNOZ_URL` is always allowed. | No |
 | `ANALYTICS_ENABLED` | Enable product analytics (`true`/`false`; default: `false`) | No |
