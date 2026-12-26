@@ -29,7 +29,7 @@ func TestInstanceURLAllowlistWildcard(t *testing.T) {
 	allowed := []string{
 		"demo.us.signoz.cloud",
 		"DEMO.US.SIGNOZ.CLOUD", // case-insensitive
-		"tough-gecko.us.signoz.cloud",
+		"example.us.signoz.cloud",
 		"a.b.us.signoz.cloud", // wildcard spans multiple labels
 	}
 	for _, host := range allowed {

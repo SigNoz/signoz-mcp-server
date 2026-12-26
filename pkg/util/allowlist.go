@@ -28,7 +28,7 @@ type InstanceURLAllowlist struct {
 //   - an exact hostname, e.g. "signoz.example.com"; or
 //   - a wildcard "*.suffix", e.g. "*.us.signoz.cloud", matching any host ending
 //     in ".suffix" across labels ("*.signoz.cloud" matches
-//     "tough-gecko.us.signoz.cloud"); the bare apex "us.signoz.cloud" is not.
+//     "example.us.signoz.cloud"); the bare apex "us.signoz.cloud" is not.
 //
 // Matching is host-only and case-insensitive; a pasted scheme/port/path in an
 // entry is stripped to the bare host.

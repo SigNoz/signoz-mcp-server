@@ -13,23 +13,23 @@ func TestNormalizeSigNozURLFormInput(t *testing.T) {
 	}{
 		{
 			name: "adds https for protocol-less cloud host",
-			raw:  "tough-gecko.us.signoz.cloud",
-			want: "https://tough-gecko.us.signoz.cloud",
+			raw:  "example.us.signoz.cloud",
+			want: "https://example.us.signoz.cloud",
 		},
 		{
 			name: "strips path from full URL",
-			raw:  "https://tough-gecko.us.signoz.cloud/home",
-			want: "https://tough-gecko.us.signoz.cloud",
+			raw:  "https://example.us.signoz.cloud/home",
+			want: "https://example.us.signoz.cloud",
 		},
 		{
 			name: "adds https and strips path query and fragment",
-			raw:  "tough-gecko.us.signoz.cloud/home?orgId=123#logs",
-			want: "https://tough-gecko.us.signoz.cloud",
+			raw:  "example.us.signoz.cloud/home?orgId=123#logs",
+			want: "https://example.us.signoz.cloud",
 		},
 		{
 			name: "adds https when stripped query contains absolute URL",
-			raw:  "tough-gecko.us.signoz.cloud/home?next=https://example.com",
-			want: "https://tough-gecko.us.signoz.cloud",
+			raw:  "example.us.signoz.cloud/home?next=https://example.com",
+			want: "https://example.us.signoz.cloud",
 		},
 		{
 			name: "preserves explicit http and custom port",
@@ -71,8 +71,8 @@ func TestNormalizeSigNozURLFormInputRejectsInvalidHosts(t *testing.T) {
 		"https:tenant.example.com/home",
 		"//http:tenant.example.com/home",
 		"//https:tenant.example.com/home",
-		"https://tough-gecko.us.signoz.cloud@evil.example/home",
-		"tough-gecko.us.signoz.cloud@evil.example/home",
+		"https://example.us.signoz.cloud@evil.example/home",
+		"example.us.signoz.cloud@evil.example/home",
 		"localhost/home",
 		"0.0.0.0/home",
 	}
