@@ -317,8 +317,13 @@ SigNoz's login instead, and providers rejected it as an unregistered redirect UR
   `OAUTH_ACCESS_TOKEN_TTL_MINUTES`. A refresh rotates the SigNoz pair. If SigNoz refuses it, the
   client gets `invalid_grant` and signs in again. If SigNoz is unreachable, the client gets a 502
   and keeps its refresh token.
-- **Revocation.** Requests are not checked against SigNoz first. After a revocation, tools return
-  an unauthorized error until the access token expires.
+- **Early rejection.** SigNoz can stop accepting its token before the access token expires, for
+  example after a revocation or a shorter rotation interval. Requests are not checked against SigNoz
+  first. When SigNoz answers a tool call with 401, the server replaces the result with an HTTP 401
+  `invalid_token` challenge. The client then refreshes, or signs in again if the session has ended.
+  The client repeats the whole POST after a 401, so the tool error stays inside an HTTP 200 when a
+  write was already committed or another call in the batch was not rejected. API keys never get this
+  challenge, because a refresh returns the same key.
 
 ### Multi-Instance Deployment
 
