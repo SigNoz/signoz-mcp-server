@@ -36,7 +36,6 @@ contracts.
   the rebuilt files with the source. For MCP Apps views only, update `size`, `serializedLength`
   and `sha256` in the wire catalog. `make check-apps` checks the sources and committed builds.
   `make check-apps-browser` tests the pages in Chrome. See `mcp-apps/README.md` for Storybook.
-- `make check-repo-docs READY=1`: the plan rules CI applies once a PR leaves draft.
 
 ## Tests
 
@@ -122,7 +121,7 @@ tests, and internal docs.
 - Follow `guardrails/README.md`. Keep policy in `guardrails/policy.go`, the sorted
   `TestGuardrail_*` inventory in `guardrails/tests.txt`, and package-sensitive tests beside their
   packages.
-- Never weaken a guardrail merely to pass CI. Document intentional relaxations in the plan and PR
+- Never weaken a guardrail merely to pass CI. Document intentional relaxations in the PR
   summary.
 - `make check-guardrails` runs the inventory check and the guarded tests. Lint changed workflows
   with `actionlint`.
@@ -179,18 +178,6 @@ copying an existing resource's shape over hand-crafting one.
   `internal/docs/assets/corpus.gob.gz`, `internal/apiclient/`,
   `internal/handler/tools/schemas/*.json`, or `pkg/*/examples.generated.md`.
 
-## Plans
-
-- For non-trivial or multi-session work, check `plans/` and follow `plans/README.md`: one
-  `plans/YYYY-MM-DD-<slug>.md` per change (`make plan SLUG=<slug>` creates it), committed with
-  the implementation, with no separate context log. Current code, tests, schemas, and `docs/`
-  take precedence over plans.
-- Before a PR leaves draft, mark its plan `Done` with the outcome and verification results, or
-  explain in Outcome why it merges incomplete. The `checks / repo-docs` job fails ready PRs
-  otherwise.
-- Legacy `.context.md` / `.plan.md` pairs are history. Continue in-flight work in its pair and
-  preserve the append-only discussion log. Don't create new pairs or bulk-convert old ones.
-
 ## Git & PR
 
 - Conventional commits and PR titles: `feat:`, `fix:`, `chore:`, `refactor:`, `test:`, `docs:`,
@@ -207,7 +194,7 @@ copying an existing resource's shape over hand-crafting one.
 - PR body: the problem in a sentence or two, then how you fixed it, then how you verified it. End
   with the model and harness that did the work. Update the body whenever the diff changes.
 - Create GitHub issues in `SigNoz/nerve-pod` by default, and in another repo only when asked.
-  Include a `Context:` line naming the docs or plans an agent should read, e.g.
+  Include a `Context:` line naming the docs an agent should read, e.g.
   `Context: docs/mcp-best-practices.md`.
 - When babysitting a PR, poll checks and comments newer than the last push. Verify each bot
   finding against the source, fix the real ones, and dismiss false positives with a written reason.
