@@ -15,7 +15,6 @@ import (
 
 const metricsLegacyQueryAliasError = `parameter validation failed: "query" is not accepted by signoz_query_metrics; use "filter" with a Query Builder filter expression (see signoz://metrics-aggregation-guide)`
 
-// metricsQueryRequest holds parsed arguments for signoz_query_metrics.
 type metricsQueryRequest struct {
 	MetricName       string
 	MetricType       string
@@ -27,27 +26,20 @@ type metricsQueryRequest struct {
 	GroupBy          []string
 	Filter           string
 	StepInterval     int64
-	// StepIntervalInvalid holds the raw stepInterval value when it was present
-	// but not a valid positive integer count of seconds. The handler surfaces it
-	// as a note and falls back to backend auto-select rather than coercing it.
+	// Keep rejected input for the decision note while SigNoz picks the step.
 	StepIntervalInvalid string
 	RequestType         string
 	Formula             string
 	FormulaQueries      []formulaSubQuery
 	Source              string
-	// Result shaping. Limit 0 means the server default; an empty OrderKey keeps
-	// __result desc.
-	Limit        int
-	LimitClamped bool
-	OrderKey     string
-	OrderDir     string
-	Having       string
-	Functions    []querybuilder.Function
+	Limit               int
+	LimitClamped        bool
+	OrderKey            string
+	OrderDir            string
+	Having              string
+	Functions           []querybuilder.Function
 }
 
-// formulaSubQuery represents one sub-query within a formula request. Its
-// jsonschema tags are the advertised item schema of formulaQueries; groupBy and
-// isMonotonic also accept their string forms, which the schema adds separately.
 type formulaSubQuery struct {
 	Name             string   `json:"name" jsonschema:"Query name the formula references, for example B."`
 	MetricName       string   `json:"metricName" jsonschema:"Metric to query, for example http_requests_total."`
@@ -61,8 +53,7 @@ type formulaSubQuery struct {
 	ReduceTo         string   `json:"reduceTo,omitempty" jsonschema:"Required when requestType is scalar: how to reduce each series to one value (last, max, min, avg, sum, count, or median)."`
 }
 
-// formulaSubQuerySchema is the formulaQueries item schema, derived from
-// formulaSubQuery with the string forms the parser also accepts.
+// The parser accepts string forms that the Go field types cannot express.
 func formulaSubQuerySchema() map[string]any {
 	schema := mcp.SchemaFor[formulaSubQuery]()
 	properties, _ := schema["properties"].(map[string]any)
@@ -84,9 +75,6 @@ func parseMetricsQueryArgs(args map[string]any) (*metricsQueryRequest, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Read requestType once, rejecting a present-but-non-string value loudly
-	// (instead of stringArg's silent drop to ""), then validate the enum and
-	// reuse the value for RequestType below.
 	requestType, err := readRequestType(args)
 	if err != nil {
 		return nil, err
@@ -108,8 +96,6 @@ func parseMetricsQueryArgs(args map[string]any) (*metricsQueryRequest, error) {
 		Source:           stringArg(args, "source"),
 	}
 
-	// isMonotonic — accept a real bool or "true"/"false"; hard-error on garbage
-	// (rather than treating any non-"true" string as false).
 	if v, present, err := parseBoolArg(args, "isMonotonic"); err != nil {
 		return nil, err
 	} else if present {
@@ -122,12 +108,6 @@ func parseMetricsQueryArgs(args map[string]any) (*metricsQueryRequest, error) {
 	}
 	req.GroupBy = groupBy
 
-	// stepInterval — must be a positive base-10 integer count of SECONDS. A
-	// JSON number is taken as-is; a STRING must be entirely numeric. A
-	// non-numeric or unit-suffixed value ("1h", "60s", "abc") is NOT coerced
-	// (the old fmt.Sscanf path silently turned "1h"→1s, a wrong bucket size).
-	// Instead we leave StepInterval unset (0 → backend auto-select) and record
-	// the rejected raw value so the handler can surface a [Decisions] note.
 	if si, ok := args["stepInterval"]; ok {
 		if n, raw, valid := parseStepIntervalSeconds(si); valid {
 			req.StepInterval = n
@@ -136,8 +116,6 @@ func parseMetricsQueryArgs(args map[string]any) (*metricsQueryRequest, error) {
 		}
 	}
 
-	// formulaQueries: an array of sub-query objects, or a JSON-encoded string
-	// of one. Each item's groupBy and isMonotonic accept their string forms.
 	if raw, ok := args["formulaQueries"]; ok {
 		var items []map[string]any
 		if _, err := decodeJSONArg("formulaQueries", raw, &items); err != nil {
@@ -174,7 +152,6 @@ func parseMetricsQueryArgs(args map[string]any) (*metricsQueryRequest, error) {
 		}
 	}
 
-	// Result shaping: limit, orderBy, having, functions.
 	limit, err := intArg(args, "limit", 0)
 	if err != nil {
 		return nil, err
@@ -188,7 +165,6 @@ func parseMetricsQueryArgs(args map[string]any) (*metricsQueryRequest, error) {
 		return nil, err
 	}
 
-	// Defaults
 	if req.RequestType == "" {
 		req.RequestType = "time_series"
 	}
@@ -196,10 +172,8 @@ func parseMetricsQueryArgs(args map[string]any) (*metricsQueryRequest, error) {
 	return req, nil
 }
 
-// buildGroupByFields sends every metrics groupBy key in attribute context.
-// SigNoz keeps resource and point attributes in one labels set for metrics,
-// so any label context reads the same value; a key with no context would
-// read an intrinsic column such as type or temporality instead of the label.
+// SigNoz stores all metric labels together. Without a field context,
+// keys such as type and temporality can select intrinsic columns instead.
 func buildGroupByFields(names []string) []querybuilder.FieldKey {
 	fields := make([]querybuilder.FieldKey, 0, len(names))
 	for _, name := range names {
@@ -208,14 +182,8 @@ func buildGroupByFields(names []string) []querybuilder.FieldKey {
 	return fields
 }
 
-// responseStepIntervals reads data.meta.stepIntervals from a query_range
-// response: the step in seconds SigNoz used for each query, by query name,
-// which can differ from the step asked for. SigNoz leaves a query out when it
-// skipped it, such as one on a missing metric, and SQL queries have no step,
-// so a missing entry is not an error. SigNoz declares each step an unsigned
-// integer, so metadata that does not decode, or an entry that is null,
-// negative, or fractional, is a contract change: it is WARN-logged and the
-// entry is left out.
+// SigNoz may raise the requested step. Skipped and SQL queries have no
+// entry, but every reported step must be a nonnegative integer in seconds.
 func responseStepIntervals(ctx context.Context, logger *slog.Logger, toolName string, response json.RawMessage) map[string]int64 {
 	if logger == nil {
 		logger = slog.Default()
@@ -244,23 +212,12 @@ func responseStepIntervals(ctx context.Context, logger *slog.Logger, toolName st
 	return steps
 }
 
-// --- helpers ---
-
 func stringArg(args map[string]any, key string) string {
 	v, _ := args[key].(string)
 	return v
 }
 
-// parseStepIntervalSeconds parses a query_metrics stepInterval argument, which
-// must be a POSITIVE integer count of seconds. It is strict on strings: the
-// ENTIRE trimmed string must be a base-10 integer, so
-// unit-suffixed values like "1h"/"60s" and non-numeric "abc" are rejected
-// rather than silently coerced to a wrong bucket size.
-//
-// Returns:
-//   - (n, "", true)    a valid positive integer (from a JSON number or numeric string)
-//   - (0, raw, false)  present but invalid — raw is its string form for surfacing
-//   - (0, "", false)   absent / empty / a non-positive value (use backend auto-select)
+// Parsing a numeric prefix would turn "1h" into a one-second bucket.
 func parseStepIntervalSeconds(v any) (n int64, raw string, valid bool) {
 	switch t := v.(type) {
 	case nil:

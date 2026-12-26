@@ -1,50 +1,5 @@
-// Turns a signoz_render_chart call (its arguments and its result) into what the
-// chart draws. Everything here is plain data in and plain data out, so it runs
-// under `node --test` without a browser.
-//
-// The result is the SigNoz query-range envelope the query tools return as the
-// first text block of their result:
-//
-//   data.type                                   "time_series" or "scalar"
-//   data.meta.stepIntervals.<queryName>         seconds
-//   data.warning.warnings[].message             only when SigNoz warns
-//   data.data.results[].queryName               "" when SigNoz merged the queries into one table
-//
-// A time series result adds, per entry of results:
-//
-//   .aggregations[]                             null when nothing matched
-//     .index, .alias
-//     .series[].labels[]  {key: {name}, value}  absent without groupBy
-//     .series[].values[]  {timestamp, value, partial?}   timestamp in Unix ms
-//
-// A scalar result adds, per entry of results:
-//
-//   .columns[]                                  null when nothing matched
-//     .name                                     a group-by key, or __result, __result_0, ...
-//     .queryName, .aggregationIndex
-//     .columnType                               "group" or "aggregation"
-//   .data[]                                     one array per row, one cell per column;
-//                                               "n/a" where a merged table has no value
-//
-// Series and points arrive in no fixed order, and the result never repeats the
-// aggregation expression, so names come from the call's arguments.
-//
-// signoz_query_dashboard_panel returns that envelope inside an object that also names
-// the saved panel and holds the request that ran:
-//
-//   dashboard.title
-//   panel.title, panel.kind                     signoz/TimeSeriesPanel, ...
-//   panel.options                               the panel's saved display options
-//     .formatting.unit, .decimalPrecision, .columnUnits
-//     .visualization.stackedBarChart, .stack
-//     .legend.customColors                      a color per series, by the name SigNoz gives it
-//     .thresholds[]                             value, color, unit, and a label or a comparison
-//     .appearance.barColor                      the bars of a top list
-//     .chartAppearance                          how a time series or area chart panel draws its lines:
-//       .lineInterpolation, .lineStyle, .showPoints, .fillMode, .fillOpacity,
-//       .spanGaps.fillOnlyBelow, .spanGaps.fillLessThan
-//   query                                       the query_range request
-//   result                                      the envelope above
+// SigNoz can return series and points in any order. Timestamps use Unix milliseconds,
+// while stepIntervals uses seconds. A saved panel wraps the query response in result.
 
 import { convertUnit, formatExact, formatValue, formatWindow } from "./format.ts";
 import type { Decimals, Locale, Unit } from "./format.ts";
@@ -53,7 +8,7 @@ export interface ToolInput {
 	queryTool?: unknown;
 	queryArguments?: unknown;
 	title?: unknown;
-	/** The panel signoz_query_dashboard_panel was asked for: an id or a title. */
+	/** Panel ID or title. */
 	panel?: unknown;
 }
 
@@ -63,79 +18,59 @@ export interface ToolResult {
 	isError?: unknown;
 }
 
-/** How a time series is marked: a line, a line over a filled area, or a bar per bucket. */
 export type Mark = "line" | "area" | "bars";
 
-/** Whether series share one baseline, stack on each other, or stack as shares of the bucket's total. */
+/** Percent stacking uses each bucket's total. */
 export type Stack = "none" | "normal" | "percent";
 
-/** How a line goes from one value to the next. */
 export type Interpolation = "linear" | "spline" | "step_before" | "step_after";
 
-/** What is under a line: nothing, one color, or a color that fades toward the bottom of the plot. */
 export type Fill = "none" | "solid" | "gradient";
 
-/**
- * How a saved time series or area chart panel draws its lines, as the SigNoz
- * UI reads its chartAppearance (kinds/TimeSeriesPanel and kinds/AreaChartPanel,
- * utils/buildConfig.ts).
- */
+/** Match chartAppearance in the SigNoz time series and area panels' utils/buildConfig.ts. */
 export interface LineStyle {
 	interpolation: Interpolation;
 	dashed: boolean;
-	/** A dot on every value. */
 	points: boolean;
 	fill: Fill;
-	/** Of the fill, from 0 to 1. */
+	/** Fraction from 0 to 1. */
 	opacity: number;
-	/**
-	 * The missing values a line is drawn across: all of them, or those in a gap
-	 * of at most this many seconds.
-	 */
+	/** Maximum gap to bridge, in seconds. */
 	spans: "all" | number;
 }
 
 export interface Series {
-	/** Identity across panels: the same group has the same key in each. */
+	/** The same group shares a legend key across panels. */
 	key: string;
 	label: string;
-	/** One entry per Panel.times entry; null where the series has no bucket. */
+	/** Aligned with Panel.times, with null for missing buckets. */
 	values: (number | null)[];
 	/** Mean of the non-null values, used to rank series. */
 	mean: number;
-	/** The CSS color the saved panel gives this series, as saved, or null. */
 	color: string | null;
-	/** One entry per Panel.times entry: whether SigNoz marked this series' bucket partial. */
 	partial: boolean[];
 }
 
-/** A limit a saved panel marks with a line across its chart. */
 export interface Threshold {
 	/** In the panel's unit. */
 	value: number;
 	label: string;
-	/** The CSS color as saved, or "" when the panel saves none. */
+	/** An empty string uses the default color. */
 	color: string;
 }
 
-/** How a saved threshold compares a value with its limit. */
 export type Comparison = "above" | "below" | "above_or_equal" | "below_or_equal" | "equal" | "not_equal";
 
-/** What a saved threshold colors on a value that meets it. */
 export interface Paint {
-	/** The CSS color as saved. */
 	color: string;
 	on: "text" | "background";
 	comparison: Comparison;
 	limit: number;
-	/** The unit of limit. */
+	/** The limit's unit, which may differ from the column's. */
 	unit: Unit;
-	/** The value as it was compared with limit: in limit's unit, or as it is when plain is set. */
+	/** Value converted to the limit's unit unless plain is set. */
 	compared: number;
-	/**
-	 * Set when SigNoz compares the value and the limit as plain numbers though
-	 * the limit has a unit of its own: the value has none, or the two do not convert.
-	 */
+	/** SigNoz compares raw numbers when the limit has a unit but the value has no compatible one. */
 	plain: boolean;
 }
 
@@ -143,86 +78,64 @@ export interface Panel {
 	id: string;
 	title: string;
 	unit: Unit;
-	/** Decimal places the saved panel asks for, or null. */
 	decimals: Decimals;
 	mark: Mark;
 	stack: Stack;
-	/** What a reader should know about this panel's data, whether or not its plot is drawn. */
+	/** Data notes survive a failed plot. */
 	remarks: string[];
-	/** What a reader should know about how its plot is drawn. A chart that could not be drawn leaves them out. */
+	/** Only show these notes when the plot renders. */
 	drawingRemarks: string[];
-	/** Bucket width in seconds, when SigNoz reported one for the query. */
 	stepSeconds: number | null;
-	/** Group-by keys the series are split on, in label order. */
 	groupKeys: string[];
 	/** Bucket start times in Unix seconds, ascending. */
 	times: number[];
-	/** Buckets SigNoz marked, for any series, as covering only part of their interval. */
+	/** True if any displayed series marks the bucket partial. */
 	partial: boolean[];
-	/**
-	 * Buckets any series of the result has a point in, drawn or not. The SigNoz
-	 * UI's time axis has only these; the others fill the query's grid.
-	 */
+	// SigNoz's axis includes timestamps from all series, even omitted ones.
+	// False marks a bucket added only to fill the query grid.
 	occupied: boolean[];
 	/** Ranked by mean, highest first. Capped percent charts combine the rest in the last band. */
 	series: Series[];
-	/** Series the query returned for this panel before the cut. */
 	totalSeries: number;
-	/** The saved panel's threshold lines. */
 	thresholds: Threshold[];
-	/** How a saved panel draws its lines, or null for straight lines that break where a value is missing. */
+	/** null means straight lines with gaps at missing values. */
 	line: LineStyle | null;
 }
 
 export interface Column {
 	label: string;
-	/** A group-by key names the row; a value is what the query computed for it. */
 	role: "group" | "value";
 	unit: Unit;
-	/** Decimal places the saved panel asks for, or null. */
 	decimals: Decimals;
 }
 
-/** A group's name, a computed number, or null where the result has no value. */
 export type Cell = string | number | null;
 
-/**
- * How the rows of a scalar result read best: headline numbers, one bar per
- * row, or a table.
- */
 export type Form = "stat" | "bars" | "table" | "donut";
 
-/** The rows one query returned, or every query's rows when SigNoz merged them. */
+/** A section can contain several queries when SigNoz merges their rows. */
 export interface Section {
 	id: string;
 	title: string;
 	form: Form;
 	columns: Column[];
-	/** One cell per column, in the order SigNoz returned the rows, cut to MAX_ROWS. */
+	/** Rows keep server order up to MAX_ROWS. */
 	rows: Cell[][];
-	/** Rows the query returned before the cut. */
 	totalRows: number;
-	/** What a saved threshold colors on each cell: one entry per cell of rows, null where none applies. */
+	/** Thresholds align with rows and cells. */
 	paints: (Paint | null)[][];
-	/**
-	 * The CSS color a saved panel gives the mark of each cell, as saved: a top
-	 * list's bar, or a pie chart panel's slice. One entry per cell of rows.
-	 */
+	/** Saved bar and slice colors align with rows and cells. */
 	colors: (string | null)[][];
-	/** What the reader should know about how the section is drawn. */
 	remarks: string[];
-	/** A saved pie chart panel's slices, for a donut section. */
 	pie?: PieChart;
 }
 
-/** One slice of a saved pie chart panel, as the SigNoz UI makes it (preparePieData). */
 export interface PieSlice {
-	/** The name the SigNoz UI gives the slice: what its legend shows, and the key of its saved color. */
+	/** SigNoz keys saved colors by the displayed slice name. */
 	label: string;
 	value: number;
-	/** The color the panel saves for the slice, or null for the view's own. */
 	color: string | null;
-	/** Place in the order the UI lists slices: the legend's order, and the view's color slot. */
+	/** Legend order also determines the palette slot. */
 	index: number;
 }
 
@@ -232,7 +145,6 @@ export interface PieChart {
 	decimals: Decimals;
 }
 
-/** The time a call covered, as far as its arguments say. */
 export type Window = { startMs: number; endMs: number } | { last: string };
 
 export type View =
@@ -240,34 +152,29 @@ export type View =
 			kind: "chart";
 			title: string;
 			panels: Panel[];
-			/** Series keys in the order colors are assigned. */
 			colorOrder: string[];
-			/** Panels the result held beyond MAX_PANELS. */
 			omittedPanels: number;
-			/** The dashboard a saved panel belongs to. */
+			/** Dashboard title for saved panels. */
 			context: string;
-			/** What ran, for the Query disclosure. */
+			/** Contents of the Query disclosure. */
 			details: string[];
 			warnings: string[];
 			notes: string[];
-			/** Series of the result this view cannot read, left out of the drawing. */
 			unread: Unread | null;
 	  }
 	| {
 			kind: "scalar";
 			title: string;
 			sections: Section[];
-			/** Sections shown only in the data table: the values a number panel's one number leaves out. */
+			/** Extra values from a number panel appear only in the data table. */
 			tables: Section[];
 			context: string;
 			details: string[];
-			/** Sections the result held beyond MAX_PANELS. */
 			omittedSections: number;
-			/** A scalar result carries no times, so the window comes from the arguments. */
+			/** Scalar results omit timestamps, so use the reported or requested window. */
 			window: Window | null;
 			warnings: string[];
 			notes: string[];
-			/** Rows of the result this view cannot read, left out of the sections. */
 			unread: Unread | null;
 	  }
 	| {
@@ -276,43 +183,29 @@ export type View =
 			context: string;
 			details: string[];
 			window: Window | null;
-			/** The panel's columns in order, timestamp first when the rows have one. */
+			/** Timestamp first when present. */
 			columns: string[];
-			/** One cell per column. */
 			rows: ListCell[][];
-			/** How many rows came back and where the next ones start, as the result says. */
 			pagination: { hasMore: boolean; rowsReturned: number; rowsShown: number; limit: number; nextOffset: number; firstRowOmittedFields: number } | null;
 			warnings: string[];
 			notes: string[];
-			/** Rows of the result this view cannot read, left out of the list. */
 			unread: Unread | null;
 	  }
-	/** Nothing to draw: the query matched nothing, or every series or row of the result is one this view cannot read (unread). */
 	| { kind: "empty"; title: string; context: string; details: string[]; warnings: string[]; notes: string[]; unread: Unread | null }
 	| { kind: "error"; title: string; message: string }
 	| { kind: "unsupported"; title: string; message: string };
 
-/** A view with more panels than this is a wall of charts nobody reads. */
 export const MAX_PANELS = 6;
 
-/**
- * The aggregate tools accept limits up to 10,000 groups. Past a few dozen
- * lines a chart shows nothing and the canvas work stalls the frame, so each
- * panel keeps its highest series and says how many it left out.
- */
+// Aggregate tools allow up to 10,000 groups. Drawing them all can stall the iframe,
+// so keep the highest-ranked series and report omissions.
 export const MAX_SERIES_PER_PANEL = 50;
 
-/** Rows a section keeps. The aggregate tools return up to 10,000 groups. */
 export const MAX_ROWS = 200;
 
-/** Headline numbers one row can hold before a table reads better. */
 export const MAX_STATS = 4;
 
-/**
- * Entries of a result this view cannot read: series it finds no point in, or
- * rows that are not rows. The view says how many, so a result it cannot read
- * never reads as one that holds no data.
- */
+/** Distinguish unreadable rows or series from a query that matched nothing. */
 export interface Unread {
 	count: number;
 	of: "series" | "rows";
@@ -339,7 +232,6 @@ function asString(value: unknown): string {
 	return typeof value === "string" ? value : "";
 }
 
-/** Text of every text block of a tool result, in order. */
 function textBlocks(result: ToolResult): string[] {
 	const blocks: string[] = [];
 	for (const block of asArray(result.content)) {
@@ -359,7 +251,6 @@ function parseJsonObject(text: string): Json | null {
 	}
 }
 
-/** SigNoz sends numbers; a string is accepted in case a value arrives quoted. */
 function toFiniteNumber(value: unknown): number | null {
 	if (typeof value === "number") {
 		return Number.isFinite(value) ? value : null;
@@ -386,11 +277,7 @@ function listArgument(value: unknown): unknown[] {
 	}
 }
 
-/**
- * Names for the panels of a call, keyed by queryName then aggregation index.
- * A name the arguments do not give is left out and the caller falls back to
- * the query name.
- */
+// Query results omit aggregation expressions, so labels depend on the original arguments.
 function expressionsByQuery(input: ToolInput): Map<string, string[]> {
 	const names = new Map<string, string[]>();
 	const args = isObject(input.queryArguments) ? input.queryArguments : {};
@@ -448,26 +335,22 @@ function expressionsByQuery(input: ToolInput): Map<string, string[]> {
 	return names;
 }
 
-/**
- * Span durations are nanoseconds in SigNoz, and a p99 of 6,300,000,000 on an
- * axis reads as nothing. No result carries a unit, so this recognizes the one
- * case the expression itself settles: a value aggregate over duration_nano.
- * count() and rate() over it are still plain numbers.
- */
+// Results have no units. Only value aggregates over duration_nano imply nanoseconds.
+// Counts and rates stay unitless.
 export function unitForExpression(expression: string): Unit {
 	return /^\s*(avg|min|max|sum|median|p\d{1,3})\(\s*duration_nano\s*\)\s*$/i.test(expression) ? "ns" : "";
 }
 
 interface RawSeries {
 	labels: { key: string; value: string }[];
-	/** Each label's name and value as SigNoz sent them, for the names its UI builds. */
+	/** Original labels for matching SigNoz's saved color keys. */
 	raw: [string, string][];
-	/** Tells this group from every other of its query: "" and "(empty)" are two groups that read alike. */
+	/** An empty value and the literal "(empty)" display alike but identify different groups. */
 	identity: string;
-	/** The color a saved panel gives this series, looked up when the series is one of those drawn. */
+	/** Defer color lookup until after ranking and truncation. */
 	color?: () => string | null;
 	points: Map<number, { value: number | null; partial: boolean }>;
-	/** Set when several queries share one panel, so each series names its query. */
+	/** Disambiguates queries sharing a panel. */
 	label?: string;
 	key?: string;
 }
@@ -500,18 +383,14 @@ function readSeries(series: unknown): RawSeries | null {
 		if (timestamp === null) {
 			continue;
 		}
-		// A bucket with no value has no point to mark as partial.
 		const value = toFiniteNumber(point.value);
 		points.set(timestamp, { value, partial: value !== null && point.partial === true });
 	}
 	return { labels, raw, identity: identity.join("\u0000"), points };
 }
 
-/**
- * Whether a series is one this view cannot read. SigNoz writes a series with
- * no points as values [] or null; a series whose values are missing, or hold no
- * point with a time, is in a shape this view does not know.
- */
+// SigNoz sends values as [] or null for an empty series. A missing values field or a nonempty
+// list without timestamps indicates an unreadable result.
 function unreadSeries(series: unknown, read: RawSeries | null): boolean {
 	if (read === null || !isObject(series)) {
 		return true;
@@ -522,7 +401,6 @@ function unreadSeries(series: unknown, read: RawSeries | null): boolean {
 	return read.points.size === 0;
 }
 
-/** An aggregation's series this view reads, each parsed once, and how many it cannot read. */
 function readListed(listed: unknown[]): { series: RawSeries[]; unread: number } {
 	const series: RawSeries[] = [];
 	let unread = 0;
@@ -537,20 +415,18 @@ function readListed(listed: unknown[]): { series: RawSeries[]; unread: number } 
 	return { series, unread };
 }
 
-/** Rows of a scalar result's entry that are not rows: not arrays, or every row when the entry names no columns. */
+/** Without column metadata every row is unreadable. */
 function unreadRows(entry: Json): number {
 	const rows = asArray(entry.data);
 	return asArray(entry.columns).some(isObject) ? rows.filter((row) => !Array.isArray(row)).length : rows.length;
 }
 
-/** What the view says under what it draws of the entries it left out. */
 export function unreadNote(unread: Unread): string {
 	const one = unread.count === 1;
 	const what = unread.of === "series" ? "series" : one ? "row" : "rows";
 	return `${unread.count} ${what} of the result ${one ? "is" : "are"} not in a shape this view can read, so ${one ? "it is" : "they are"} not ${unread.of === "series" ? "drawn" : "shown"}. The tool result still has ${one ? "its" : "their"} data.`;
 }
 
-/** What a view with nothing to draw says: that the query matched nothing, or that SigNoz returned entries this view cannot read. */
 export function emptyMessage(view: Extract<View, { kind: "empty" }>): string {
 	if (view.unread === null) {
 		return "The query returned no data for this window.";
@@ -572,17 +448,10 @@ function mean(points: RawSeries["points"]): number {
 	return count === 0 ? Number.NEGATIVE_INFINITY : sum / count;
 }
 
-/** A grid longer than this is left as returned instead of filled. */
 const MAX_GRID_BUCKETS = 5000;
 
-/**
- * SigNoz leaves out a bucket that holds no data, so a sparse series arrives as
- * a few scattered points. Drawn as returned, a line would join them across the
- * missing buckets and claim values nobody measured. This puts the timestamps
- * (Unix ms, ascending) back on the query's regular grid so each missing bucket
- * is a gap. The width is the one SigNoz reported, or else the smallest spacing
- * seen; timestamps that do not sit on that grid are returned unchanged.
- */
+// SigNoz omits empty buckets. Restore them on a regular grid (Unix ms) so lines can break
+// at missing samples. Use the reported step or smallest spacing and retain irregular times.
 function bucketGrid(ordered: number[], stepSeconds: number | null): number[] {
 	if (ordered.length < 2) {
 		return ordered;
@@ -604,7 +473,6 @@ function bucketGrid(ordered: number[], stepSeconds: number | null): number[] {
 	return Array.from({ length: buckets }, (_, index) => first + index * step);
 }
 
-/** How a panel is drawn when nothing saved says otherwise: unstacked lines in the unit its expression implies. */
 interface Drawing {
 	unit?: Unit;
 	decimals: Decimals;
@@ -618,39 +486,34 @@ interface Drawing {
 
 const PLAIN_DRAWING: Drawing = { decimals: null, mark: "line", stack: "none", remarks: [], drawingRemarks: [], thresholds: [], line: null };
 
-/** What is under a drawn series: nothing, one color, or a color that fades toward the bottom of the plot. */
 export type PlotFill = { kind: "none" } | { kind: "solid" | "gradient"; opacity: number; opaque: boolean };
 
-/** How uPlot draws one series of a panel. */
 export interface PlotSeries {
 	/** The series' index in Panel.series. */
 	index: number;
-	/** At each x of the plot: the height drawn, null where the line breaks, undefined where it is drawn across. */
+	/** uPlot breaks at null and draws through undefined. Stacks use cumulative heights. */
 	values: (number | null | undefined)[];
-	/** Buckets where the series has no value and its line is drawn across anyway. */
+	/** Bucket indices bridged by the line. */
 	crossed: number[];
-	/** The x indexes of values no line reaches, so the chart marks each with a dot. */
+	/** Isolated values need dots because no line reaches them. Indices refer to plot x positions. */
 	isolated: number[];
 	path: Interpolation | "bars";
 	dashed: boolean;
-	/** A dot on every value. */
 	points: boolean;
 	fill: PlotFill;
 }
 
-/** What uPlot draws for one panel. */
 export interface Plot {
-	/** The x values: each bucket's time, and a break point between two buckets no line may join. */
+	/** Bucket times plus synthetic breaks between adjacent buckets. */
 	times: number[];
-	/** For each x value, the bucket it is, or -1 for a break point. */
+	/** Bucket index at each x, or -1 for a synthetic break. */
 	buckets: number[];
-	/** For each bucket, its x index. */
+	/** Inverse mapping from bucket to x index. */
 	at: number[];
-	/** In the order uPlot paints them: a stack from its top band down, so each band is painted over the taller one behind it. */
+	/** Paint order, top band first in a stack. */
 	series: PlotSeries[];
 }
 
-/** For each value: whether a line reaches it from either side. Undefined is drawn across, null breaks. */
 function reached(values: (number | null | undefined)[]): { crossed: boolean[]; isolated: number[] } {
 	const crossed = values.map(() => false);
 	const isolated: number[] = [];
@@ -680,29 +543,18 @@ function reached(values: (number | null | undefined)[]): { crossed: boolean[]; i
 	return { crossed, isolated };
 }
 
-/**
- * What uPlot draws for a panel. A series the legend hides adds nothing to a
- * stack; without one it keeps its values and uPlot hides it. The tooltip, the
- * data table, and the averages read Panel.series instead, where a missing
- * value stays null.
- *
- * The SigNoz UI lines every series up on the times any of them has
- * (prepareAlignedData), stacks them counting a missing value as 0
- * (stackSeries), and then spans gaps (applySpanGapsToAlignedData). The buckets
- * this view adds to fill the query's grid are not on that axis, so a line is
- * drawn across them unless a saved duration breaks it there.
- */
+// Keep Panel.series unchanged for tooltips, tables and means. For saved lines, match SigNoz's
+// prepareAlignedData, stackSeries and applySpanGapsToAlignedData in that order. Stack missing
+// values as zero and bridge grid-only buckets unless the saved duration forces a break.
 export function plotPanel(panel: Panel, hidden: ReadonlySet<string> = new Set()): Plot {
 	const stacked = panel.stack !== "none";
 	const bars = panel.mark === "bars";
 	const line = panel.line;
 	const spans = line?.spans ?? "all";
-	// uPlot paints series in order. A stack is painted from its top band down,
-	// so the series with the highest average ends at the bottom, on the baseline.
+	// uPlot paints in order. Reverse the stack so the highest mean sits on the baseline.
 	const order = panel.series.map((_series, index) => (stacked ? panel.series.length - 1 - index : index));
 
-	// With a duration, every line breaks between two times of the UI's axis further
-	// apart: over the empty buckets between them, or at a point put in between.
+	// Measure gaps between occupied timestamps. Adjacent buckets need a synthetic break when too far apart.
 	const breaksAfter = panel.times.map(() => false);
 	const broken = panel.times.map(() => false);
 	if (line && spans !== "all") {
@@ -747,10 +599,9 @@ export function plotPanel(panel: Panel, hidden: ReadonlySet<string> = new Set())
 			const value = series.values[bucket];
 			let drawn: number | null | undefined;
 			if (stacked && hidden.has(series.key)) {
-				// Without a stack uPlot hides the series itself, and it keeps the values it is shown with again.
+				// Only stacks need to remove hidden values from the heights. uPlot hides other series directly.
 				drawn = null;
 			} else if (!line) {
-				// Straight lines and bars break wherever a value is missing.
 				if (stacked) {
 					running += panel.stack === "percent" ? (total === 0 ? 0 : ((value ?? 0) / total) * 100) : (value ?? 0);
 				}
@@ -761,8 +612,8 @@ export function plotPanel(panel: Panel, hidden: ReadonlySet<string> = new Set())
 				running += panel.stack === "percent" ? (total === 0 ? 0 : ((value ?? 0) / total) * 100) : (value ?? 0);
 				drawn = running;
 			} else {
-				// With a duration, the UI keeps uPlot's own gap spanning off, so a value
-				// missing where another series has one breaks the line.
+				// With a duration limit SigNoz disables uPlot gap spanning, so a missing value
+				// at another series' timestamp breaks the line.
 				drawn = value ?? (spans === "all" ? undefined : null);
 			}
 			rows[position].push(drawn);
@@ -772,9 +623,8 @@ export function plotPanel(panel: Panel, hidden: ReadonlySet<string> = new Set())
 		}
 	}
 
-	// uPlot clips a break from the time before a run of nulls to the time after it,
-	// and draws through an undefined. A run of missing values that holds a break is
-	// one throughout, or the two ends of the line across it would stay drawn.
+	// uPlot draws through undefined and clips only runs of nulls. Extend a break across
+	// the whole missing interval so no line stubs remain.
 	if (line && spans !== "all") {
 		for (const row of rows) {
 			for (let start = 0; start < row.length; ) {
@@ -794,8 +644,7 @@ export function plotPanel(panel: Panel, hidden: ReadonlySet<string> = new Set())
 
 	let fill: PlotFill = { kind: "none" };
 	if (line && line.fill !== "none") {
-		// An area chart panel always has line options. Areas that are not stacked overlap, so
-		// each is see-through and hides no other line; a stacked band is opaque.
+		// Overlapping areas need transparency to keep other lines visible.
 		fill = { kind: line.fill, opacity: line.opacity, opaque: stacked };
 	} else if (bars) {
 		fill = { kind: "solid", opacity: 1, opaque: true };
@@ -820,7 +669,6 @@ export function plotPanel(panel: Panel, hidden: ReadonlySet<string> = new Set())
 	};
 }
 
-/** What a chart shows now: the series the legend hides, and the zoom. */
 export interface PanelState {
 	hidden: ReadonlySet<string>;
 	zoom: Zoom | null;
@@ -828,7 +676,6 @@ export interface PanelState {
 
 const WHOLE: PanelState = { hidden: new Set(), zoom: null };
 
-/** Says that the lines shown cross buckets with no value, among the buckets shown, or null when none does. */
 export function bridgeNote(panel: Panel, state: PanelState = WHOLE): string | null {
 	const shown = shownBuckets(panel, state.zoom);
 	if (shown === null) {
@@ -862,10 +709,9 @@ function buildPanel(id: string, title: string, stepSeconds: number | null, rawSe
 		}
 	}
 
-	// Rank sparse series before allocating a value for each bucket.
+	// Rank before expanding sparse series to avoid allocating grids for omitted groups.
 	const all = rawSeries.map((series) => {
 		const label = series.label ?? (series.labels.length === 0 ? title : series.labels.map((entry) => entry.value).join(", "));
-		// A label key keeps two groups apart when their values happen to match.
 		const key = series.key ?? series.identity;
 		return { key, label, points: series.points, mean: mean(series.points), color: series.color };
 	});
@@ -889,14 +735,12 @@ function buildPanel(id: string, title: string, stepSeconds: number | null, rawSe
 	}
 	const partial = ordered.map((timestamp) => shown.some((series) => series.points.get(timestamp)?.partial === true));
 	const times = ordered.map((timestamp) => timestamp / 1000);
-	// Every series the query returned, drawn or not, is on the SigNoz UI's time axis.
 	const occupied = ordered.map((timestamp) => timestamps.has(timestamp));
 
 	const series = shown.map(({ points, color, ...entry }): Series => ({
 		...entry,
 		values: ordered.map((timestamp) => points.get(timestamp)?.value ?? null),
 		partial: ordered.map((timestamp) => points.get(timestamp)?.partial === true),
-		// A saved color is looked up only for a series that is drawn.
 		color: color?.() ?? null,
 	}));
 
@@ -955,13 +799,9 @@ function defaultTitle(input: ToolInput, panels: Panel[]): string {
 	}
 }
 
-/** The note the query tools put after a result when they resolved the window themselves. */
+/** Query tools add this note when they resolve the window themselves. */
 const WINDOW_NOTE = /^window queried: .*\(Unix ms (\d+) to (\d+)\)$/;
 
-/**
- * The window a call covered: the one the tool reported, or else what the
- * arguments say (the builder's bounds, or a tool's start and end or timeRange).
- */
 function windowOf(input: ToolInput, notes: string[]): Window | null {
 	for (const note of notes) {
 		const match = WINDOW_NOTE.exec(note);
@@ -997,19 +837,13 @@ function tableColumnUnit(units: Json, key: string): Unit | undefined {
 	return Object.hasOwn(units, resolved) ? asString(units[resolved]) : undefined;
 }
 
-/**
- * Reads one entry of a scalar result. A value column is named after its
- * aggregation or formula where the arguments give one, then after a SQL alias,
- * then after its query.
- */
 function buildSection(entry: Json, expressions: Map<string, string[]>, saved?: Saved): Section | null {
 	let rawColumns = asArray(entry.columns).filter(isObject);
 	if (rawColumns.length === 0) {
 		return null;
 	}
 	let all = asArray(entry.data).filter(Array.isArray) as unknown[][];
-	// A top list ranks its first value column, as in the SigNoz UI. Another aggregation
-	// of the query is not its to draw or to color. A number panel picks its one value later.
+	// SigNoz ranks and colors only the first value column of a top list.
 	let undrawn = 0;
 	if (saved?.kind === TOP_LIST_PANEL) {
 		const first = rawColumns.findIndex((column) => column.columnType === "aggregation");
@@ -1037,7 +871,6 @@ function buildSection(entry: Json, expressions: Map<string, string[]>, saved?: S
 		const index = toFiniteNumber(column.aggregationIndex) ?? 0;
 		const named = expressions.get(query) ?? [];
 		const expression = named[index] ?? "";
-		// A saved legend without placeholders is the name its author gave the value.
 		const spec = saved?.queries.get(query);
 		const legend = spec?.legend ?? "";
 		let label = legend !== "" && !legend.includes("{{") && (valuesPerQuery.get(query) ?? 0) === 1 ? legend : expression;
@@ -1062,7 +895,7 @@ function buildSection(entry: Json, expressions: Map<string, string[]>, saved?: S
 		}
 		return { label, role: "value", unit, decimals: saved?.decimals ?? null };
 	});
-	// Two queries can compute the same expression; their query names tell them apart.
+	// Query names distinguish identical expressions.
 	const seen = new Map<string, number>();
 	for (const column of columns) {
 		seen.set(column.label, (seen.get(column.label) ?? 0) + 1);
@@ -1092,11 +925,11 @@ function buildSection(entry: Json, expressions: Map<string, string[]>, saved?: S
 	const valueAt = columns.findIndex((column) => column.role === "value");
 	let form: Form = "table";
 	if (saved?.kind === TABLE_PANEL) {
-		// A table panel stays a table whatever its rows look like.
+		// Respect the saved table even when the rows would fit a stat or bar chart.
 	} else if (groups.length === 0 && rows.length === 1 && values.length >= 1 && values.length <= MAX_STATS) {
 		form = "stat";
 	} else if (groups.length >= 1 && values.length === 1 && rows.every((row) => row[valueAt] === null || (row[valueAt] as number) >= 0)) {
-		// Bars grow from one zero baseline, so a negative value goes to the table.
+		// The zero-baseline bars cannot represent negative values.
 		form = "bars";
 	}
 
@@ -1106,7 +939,6 @@ function buildSection(entry: Json, expressions: Map<string, string[]>, saved?: S
 		title = groups.length > 0 && form !== "table" ? `${values[0].label} by ${groups.map((group) => group.label).join(", ")}` : values[0].label;
 	}
 
-	// A value is compared in the unit it is shown in, so the color and the number agree.
 	const remarks: string[] = [];
 	if (undrawn > 0) {
 		remarks.push(`The panel shows its first value. ${undrawn === 1 ? "One other value of its query is" : `${undrawn} other values of its query are`} in the result and not drawn.`);
@@ -1129,7 +961,7 @@ function buildSection(entry: Json, expressions: Map<string, string[]>, saved?: S
 	if (saved?.kind === TOP_LIST_PANEL && saved.barColor !== "" && form === "bars") {
 		colors = rows.map(() => columns.map((column) => (column.role === "value" ? saved.barColor : null)));
 	} else if (saved?.kind === PIE_PANEL && saved.colors.size > 0) {
-		// SigNoz names a slice after its group, and after its value column too when the query has several.
+		// SigNoz includes the value column in slice color keys only for multi-value queries.
 		const table = asString(rawColumns[0].queryName);
 		const legend = asString(saved.queries.get(table)?.legend);
 		colors = all.slice(0, MAX_ROWS).map((row) => {
@@ -1170,7 +1002,6 @@ function buildScalarView(call: ToolInput, requestedTitle: string, data: Json, wa
 
 	const savedTitle = saved?.title ?? "";
 	if (saved?.kind === PIE_PANEL) {
-		// The donut is drawn from every row, in the order SigNoz returned the results; the data table lists them.
 		const { slices, dropped } = pieSlices(entries, saved);
 		const remarks: string[] = [];
 		if (slices.length === 0) {
@@ -1189,7 +1020,7 @@ function buildScalarView(call: ToolInput, requestedTitle: string, data: Json, wa
 		return { kind: "empty", title: requestedTitle || savedTitle || defaultTitle(call, []), context, details, warnings, notes, unread: unreadable };
 	}
 	const shown = number ? [number.section] : sections.slice(0, MAX_PANELS);
-	// A number panel compares only the number it shows; the table lists the others uncolored.
+	// Number panels apply thresholds only to the headline value.
 	const tables = number && number.values > 1 ? sections.map((section) => ({ ...section, paints: section.paints.map((row) => row.map(() => null)) })) : [];
 	return {
 		kind: "scalar",
@@ -1206,14 +1037,8 @@ function buildScalarView(call: ToolInput, requestedTitle: string, data: Json, wa
 	};
 }
 
-/**
- * The slices of a saved pie chart panel, as the SigNoz UI makes them
- * (PieChartPanel/prepareData.ts): in the order SigNoz returned the results,
- * one per row and value column, named after the row's groups (after the
- * column too when the query has several), with the color the panel saves
- * under that name. A value that is not a number above zero is no slice;
- * dropped counts them.
- */
+// Match PieChartPanel/prepareData.ts. Use all rows in server order, even beyond the table cap.
+// Each positive finite value becomes a slice whose name determines its saved color.
 export function pieSlices(entries: Json[], saved: Saved): { slices: PieSlice[]; dropped: number } {
 	const slices: PieSlice[] = [];
 	let dropped = 0;
@@ -1248,70 +1073,55 @@ export function pieSlices(entries: Json[], saved: Saved): { slices: PieSlice[]; 
 	return { slices, dropped };
 }
 
-/** The share at or under which a slice folds into Other, the most slices drawn, and Other's fewest members (groupPieSlices). */
 const PIE_MIN_SHARE = 0.01;
 const PIE_MAX_SLICES = 15;
+/** SigNoz's groupPieSlices keeps a lone small slice under its own name. */
 const PIE_MIN_OTHER = 2;
-/** A slice's label is drawn outside it above this share, cut past this many characters (PieArc). */
 const PIE_LABEL_SHARE = 0.03;
 const PIE_LABEL_LENGTH = 15;
-/** The gap between slices, in radians, and the hole's share of the radius (Pie, geometry.ts). */
+// Gaps use radians and the hole is a fraction of the radius.
 const PIE_PAD = 0.01;
 const PIE_HOLE = 0.6;
-/** Labels sit at 1.3 radii, with 22 px kept for their two lines (geometry.ts), and here 76 px for their width. */
 const PIE_LABEL_RADIUS = 1.3;
 const PIE_LABEL_HEIGHT = 22;
+/** Allow for label width as well as the two lines of height in SigNoz's geometry.ts. */
 const PIE_LABEL_WIDTH = 76;
-/** About how wide a character of a 10 px label is, to keep labels from overlapping. */
+/** Estimated character width for collision checks at 10 px. */
 const PIE_LABEL_CHAR = 5.5;
 
 export interface DonutArc {
-	/** The slice's label, or "Other" for the slices folded into it. */
+	/** Folded slices share the key "Other". */
 	key: string;
-	/** What the arc's label reads: "Other (n)" for the folded slices. */
+	/** The displayed name includes the folded count. */
 	name: string;
 	value: number;
-	/** Of the shown slices' total. */
+	/** Fraction of the visible total. */
 	share: number;
 	color: string | null;
-	/** The slice's place in the UI's order, for the view's color slot; null for Other. */
+	/** Original palette slot, or null for Other. */
 	index: number | null;
 	/** The slices folded into Other, largest first. */
 	members: PieSlice[];
 	/** Radians clockwise from 12 o'clock, before the gap between slices. */
 	start: number;
 	end: number;
-	/** The SVG path of the arc, around the donut's center. */
 	path: string;
-	/** The label drawn outside the arc, cut as the UI cuts it, or null for a slice too thin for one. */
 	label: { text: string; x: number; y: number; line: [number, number, number, number, number, number]; anchor: "start" | "end" } | null;
 }
 
 export interface Donut {
 	arcs: DonutArc[];
-	/** The shown slices' total, which the center shows. */
 	total: number;
 	radius: number;
 	inner: number;
-	/** Each slice in the UI's order: its share of the shown total, null when hidden, and whether it is folded into Other. */
+	/** Legend order stays fixed when slices are hidden or folded. */
 	legend: { slice: PieSlice; share: number | null; hidden: boolean; folded: boolean }[];
-	/**
-	 * Why no arc is drawn, or null when one is: the result has no slice (no
-	 * value above zero, which the section's remark says, and no legend), or the
-	 * legend hides every slice, which the legend can undo.
-	 */
+	/** Only "all hidden" keeps a legend so the reader can restore slices. */
 	empty: "no slices" | "all hidden" | null;
 }
 
-/**
- * The donut of a pie chart panel in a width × height box, as the SigNoz UI
- * draws it: hidden slices left out first, then slices at or under 1% of the
- * rest, or past the 14th largest, folded into one Other when that folds two
- * or more (groupPieSlices); arcs largest first with Other last (compareSlices),
- * clockwise from 12 o'clock; a hole of 0.6 radii; a label outside each slice
- * over 3%. The radius leaves room for the labels, as getDonutGeometry does,
- * and for their width too.
- */
+// Follow SigNoz's groupPieSlices and compareSlices. Exclude hidden slices before computing
+// shares and grouping small slices. Draw largest first and Other last.
 export function donut(slices: PieSlice[], hidden: ReadonlySet<string>, width: number, height: number): Donut {
 	const shown = slices.filter((slice) => !hidden.has(slice.label));
 	const total = shown.reduce((sum, slice) => sum + slice.value, 0);
@@ -1330,7 +1140,7 @@ export function donut(slices: PieSlice[], hidden: ReadonlySet<string>, width: nu
 
 	const radius = Math.max(0, Math.min((height / 2 - PIE_LABEL_HEIGHT) / PIE_LABEL_RADIUS, (width / 2 - PIE_LABEL_WIDTH) / PIE_LABEL_RADIUS));
 	const inner = radius * PIE_HOLE;
-	// As d3's pie: each slice gets its share of the circle less the gaps, and a gap after it.
+	// As in d3.pie, reserve the gaps before dividing the circle by value.
 	const pad = Math.min((2 * Math.PI) / Math.max(1, groups.length), PIE_PAD);
 	const scale = total > 0 ? (2 * Math.PI - groups.length * pad) / total : 0;
 	let at = 0;
@@ -1359,7 +1169,7 @@ export function donut(slices: PieSlice[], hidden: ReadonlySet<string>, width: nu
 		return { ...group, start, end, path, label };
 	});
 
-	// Here, unlike the SigNoz UI, a label that would overlap a larger slice's is left out: the legend has every value.
+	// The legend retains every value, so skip overlapping labels.
 	const placed: [number, number, number, number][] = [];
 	for (const arc of arcs) {
 		if (!arc.label) {
@@ -1379,7 +1189,7 @@ export function donut(slices: PieSlice[], hidden: ReadonlySet<string>, width: nu
 	return { arcs, total, radius, inner, legend, empty };
 }
 
-/** The size of the total in the donut's hole: smaller as the text grows, never past the hole (getScaledFontSize). */
+/** Match SigNoz's getScaledFontSize while keeping the total inside the hole. */
 export function donutTotalSize(text: string, radius: number, inner: number): number {
 	const base = radius * 0.3;
 	if (text === "") {
@@ -1388,7 +1198,6 @@ export function donutTotalSize(text: string, radius: number, inner: number): num
 	return Math.min(base * Math.max(0.3, 1 - (text.length - 3) * 0.09), inner * 0.9);
 }
 
-/** A share of a pie's total as the legend reads it. */
 export function shareText(share: number, locale?: string): string {
 	if (share > 0 && share < 0.001) {
 		return "<0.1%";
@@ -1396,15 +1205,8 @@ export function shareText(share: number, locale?: string): string {
 	return new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 1 }).format(share);
 }
 
-/**
- * The one number a saved number panel shows, as the SigNoz UI picks it
- * (kinds/NumberPanel/prepareData.ts): in the order SigNoz returned the
- * results, the first that has rows, its first row, and that row's first value
- * column (or its first cell when it has none), read with Number(). A null cell
- * is 0 there, so it is 0 here; only a cell Number() cannot read passes the
- * choice to the next result. values counts every value the result holds, so
- * the view can say the others are in the data table.
- */
+// Match NumberPanel/prepareData.ts in server order. Try the first row's first value column
+// (or first cell) in each result. Number(null) is zero, and a nonfinite value skips that result.
 function numberSection(built: { entry: Json; section: Section | null }[], saved: Saved): { section: Section; values: number } | null {
 	let values = 0;
 	let cut = false;
@@ -1462,20 +1264,14 @@ const AREA_PANEL = "signoz/AreaChartPanel";
 
 const INTERPOLATIONS: readonly Interpolation[] = ["linear", "spline", "step_before", "step_after"];
 
-/** The fill opacity of the SigNoz UI when a panel saves none (lib/uPlotV2/utils/fillOpacity.ts). */
+/** Match SigNoz's default in lib/uPlotV2/utils/fillOpacity.ts. */
 export const DEFAULT_FILL_OPACITY = 0x70 / 255;
 
 const SECONDS_PER: Record<string, number> = { y: 31_536_000, M: 2_592_000, w: 604_800, d: 86_400, h: 3_600, m: 60, s: 1, ms: 0.001 };
 
-/**
- * A saved gap duration in seconds, or null when the SigNoz UI crosses every
- * gap for it. It follows resolveSpanGaps (Panels/utils/chartAppearance), which
- * reads the duration with isValidTimeSpan and intervalToSeconds of Grafana's
- * rangeUtil (@grafana/data 11.6.15), else as a number of seconds. Those read
- * only the first part of a duration, so 1h30m is an hour, and the whole part
- * of a plain number that starts like one, so 15.5 is 15 seconds. Where they
- * throw ("5x"), the UI shows no chart and this view crosses every gap.
- */
+// SigNoz's resolveSpanGaps uses Grafana rangeUtil (@grafana/data 11.6.15), then numeric seconds.
+// It reads 1h30m as one hour and 15.5 as 15 seconds. Where Grafana throws ("5x"), this view
+// bridges all gaps instead of losing the chart.
 export function durationSeconds(text: string): number | null {
 	const isLast = !text.startsWith("+");
 	const range = text.includes("now") ? text : `${isLast ? "now-" : "now"}${text}`;
@@ -1492,14 +1288,7 @@ export function durationSeconds(text: string): number | null {
 	return Number.isFinite(seconds) && seconds > 0 ? seconds : null;
 }
 
-/**
- * How a saved time series or area chart panel draws its lines, with the SigNoz
- * UI's default for each option the panel does not save (resolvers.ts and
- * enumMaps.ts under Panels/utils/chartAppearance): a solid spline with no
- * points, no fill for a time series and a solid one for an area chart, drawn
- * across every missing value. null for any other kind of panel. remarks says
- * when a saved gap duration cannot be read.
- */
+/** Defaults follow resolvers.ts and enumMaps.ts in SigNoz's Panels/utils/chartAppearance. */
 function readLineStyle(kind: string, options: Json, remarks: string[]): LineStyle | null {
 	if (kind !== TIME_SERIES_PANEL && kind !== AREA_PANEL) {
 		return null;
@@ -1508,7 +1297,7 @@ function readLineStyle(kind: string, options: Json, remarks: string[]): LineStyl
 	const interpolation = INTERPOLATIONS.find((candidate) => candidate === appearance.lineInterpolation) ?? "spline";
 	let fill: Fill = appearance.fillMode === "solid" || appearance.fillMode === "gradient" ? appearance.fillMode : "none";
 	if (kind === AREA_PANEL && fill === "none") {
-		// An area panel is always filled: it has no "none" (AREA_FILL_MODE_MAP).
+		// AREA_FILL_MODE_MAP has no unfilled option.
 		fill = "solid";
 	}
 	const saved = kind === AREA_PANEL ? toFiniteNumber(appearance.fillOpacity) : null;
@@ -1533,7 +1322,6 @@ function readLineStyle(kind: string, options: Json, remarks: string[]): LineStyl
 	};
 }
 
-/** What a saved panel adds to how its result is named and drawn. */
 interface Saved {
 	dashboardTitle: string;
 	title: string;
@@ -1542,32 +1330,23 @@ interface Saved {
 	unit?: Unit;
 	decimals: Decimals;
 	columnUnits: Json;
-	/** How an area chart panel stacks. */
 	stack: Stack;
 	stackedBars: boolean;
-	/** Query metadata used to name series and resolve table columns. */
 	queries: Map<string, { legend: string; sql: boolean; aggregations: unknown[] }>;
-	/** The specs of the queries the query builder made, which decide how the SigNoz UI names a series. */
+	/** Only builder queries count toward SigNoz's series naming rules. */
 	builders: Json[];
-	/** Saved colors by the name the SigNoz UI gives a series. */
+	/** Keys use the SigNoz UI's series names. */
 	colors: Map<string, string>;
-	/** The saved thresholds, as stored. */
 	thresholds: Json[];
-	/** The color a top list saves for its bars, or "". */
 	barColor: string;
-	/** How a time series or area chart panel draws its lines, or null for other kinds. */
 	line: LineStyle | null;
-	/** What a reader should know about how the saved line options were read. */
 	lineRemarks: string[];
-	/** The columns a list panel saves (selectFields), by name. */
 	selectFields: string[];
-	/** The request that ran. */
 	query: Json;
-	/** That request as a signoz_execute_builder_query call, which names its series the same way. */
+	/** Reuse builder-query naming for the saved request. */
 	call: ToolInput;
 }
 
-/** Reads a signoz_query_dashboard_panel result: the saved panel and the envelope inside it. */
 function readSaved(first: Json | null): { saved: Saved; envelope: Json } | null {
 	if (!first || !isObject(first.panel) || !isObject(first.result)) {
 		return null;
@@ -1628,19 +1407,11 @@ function readSaved(first: Json | null): { saved: Saved; envelope: Json } | null 
 	};
 }
 
-/**
- * The length past which a name built from a legend is given up: the legend, a
- * label's value, or the name as built so far. A color saved under such a name
- * is not found. It bounds the work a value holding "$'" can ask for.
- */
+// Replacement patterns such as "$'" can repeatedly expand a legend. Abandon the saved
+// color lookup when a legend, replacement or intermediate name exceeds this limit.
 const NAME_LIMIT = 1024;
 
-/**
- * name with its first placeholder filled the way the frontend's replace of a
- * string by a string fills it: in the value, "$$" is "$", "$&" the placeholder,
- * "$`" the name before it, and "$'" the name after it. null past NAME_LIMIT,
- * before anything longer is built.
- */
+/** Match String.replace's $$, $&, $` and $' substitutions without constructing an unbounded name. */
 function fillPlaceholder(name: string, placeholder: string, value: string): string | null {
 	const at = name.indexOf(placeholder);
 	if (at === -1) {
@@ -1667,17 +1438,11 @@ function fillPlaceholder(name: string, placeholder: string, value: string): stri
 	return filled + after;
 }
 
-/**
- * The name the SigNoz UI gives a series from its labels: the saved legend with
- * each {{key}} filled in, or else the labels written as {key="value"}. A panel
- * saves a series' color under the name its UI shows, and this view shows a
- * shorter one, so this is worked out only to find that color. It follows
- * getLabelName of the SigNoz frontend, quirks included: a key the series lacks
- * is written "undefined". null when the name passes NAME_LIMIT on the way.
- */
+// Saved colors use the exact output of SigNoz's getLabelName, including its missing-key behavior.
+// The view's shorter labels cannot be used for this lookup.
 function signozBaseLabel(labels: [string, string][], queryName: string, legend: string): string | null {
-	// Two labels of one name keep the first one's place and the last one's value.
-	// The frontend keeps them in a plain object, which holds none named "__proto__".
+	// Match the UI's plain object. Duplicate keys keep their first position and last value,
+	// and assigning a string to __proto__ adds no own property.
 	const record = new Map(labels.filter(([key]) => key !== "__proto__"));
 	if (record.size === 0 && legend === "") {
 		return queryName;
@@ -1692,8 +1457,7 @@ function signozBaseLabel(labels: [string, string][], queryName: string, legend: 
 			if (part === "") {
 				continue;
 			}
-			// A key the series lacks is read off an empty object, as the frontend reads it
-			// off its record: "undefined", or what every object has under that name.
+			// A missing key resolves to an inherited property or "undefined" in the UI.
 			const value = String(record.has(key) ? record.get(key) : ({} as Record<string, unknown>)[key]);
 			name = fillPlaceholder(name, `{{${key}}}`, value);
 			if (name === null) {
@@ -1702,7 +1466,7 @@ function signozBaseLabel(labels: [string, string][], queryName: string, legend: 
 		}
 		return name;
 	}
-	// The frontend reads the labels off an object, which lists whole-number names first, in rising order.
+	// Object enumeration puts array-index keys first in ascending order.
 	const whole = (key: string): boolean => /^(0|[1-9]\d*)$/.test(key) && Number(key) < 2 ** 32 - 1;
 	const keys = [...record.keys()].sort((a, b) => (whole(a) && whole(b) ? Number(a) - Number(b) : Number(whole(b)) - Number(whole(a))));
 	const at = keys.indexOf("__name__");
@@ -1717,12 +1481,7 @@ function signozBaseLabel(labels: [string, string][], queryName: string, legend: 
 	return `${metric}{${pairs(before)}${pairs(after)}}`;
 }
 
-/**
- * The name the SigNoz UI gives one series of a time series panel: the name
- * from its labels, changed by how many builder queries the panel has, whether
- * this one groups, and how many aggregations it has. It follows
- * resolveSeriesLabelV5 of the SigNoz frontend.
- */
+/** Match SigNoz's resolveSeriesLabelV5 so grouping and aggregation counts produce the same color keys. */
 function signozSeriesLabel(base: string, queryName: string, aggregationIndex: number, builders: Json[]): string {
 	const query = builders.find((spec) => asString(spec.name) === queryName);
 	if (!query) {
@@ -1732,7 +1491,7 @@ function signozSeriesLabel(base: string, queryName: string, aggregationIndex: nu
 	const aggregation = aggregations[aggregationIndex];
 	const alias = isObject(aggregation) ? asString(aggregation.alias) : "";
 	const expression = isObject(aggregation) ? asString(aggregation.expression) : "";
-	// A metric aggregation has neither.
+	// Metric aggregations can lack both an alias and an expression.
 	if (alias === "" && expression === "") {
 		return base || queryName;
 	}
@@ -1748,22 +1507,15 @@ function signozSeriesLabel(base: string, queryName: string, aggregationIndex: nu
 
 const COMPARISONS: readonly Comparison[] = ["above", "below", "above_or_equal", "below_or_equal", "equal", "not_equal"];
 
-/** A saved threshold that colors the values meeting it. */
 interface Rule {
 	comparison: Comparison;
 	limit: number;
 	unit: Unit;
 	color: string;
 	on: "text" | "background";
-	/** The table column the rule is saved for, or "". */
 	column: string;
 }
 
-/**
- * The comparison thresholds of a number, top list, or table panel, in saved
- * order. One whose comparison this view does not know colors nothing, as in
- * SigNoz, and remarks says so.
- */
 function comparisonRules(saved: Saved, remarks: string[]): Rule[] {
 	const rules: Rule[] = [];
 	let unknown = 0;
@@ -1773,7 +1525,7 @@ function comparisonRules(saved: Saved, remarks: string[]): Rule[] {
 		if (limit === null || color === "") {
 			continue;
 		}
-		// "above" and "text" are the defaults the saved-panel schema gives a threshold that names none.
+		// The saved-panel schema defaults to "above" and "text".
 		const named = threshold.operator === undefined || threshold.operator === null || threshold.operator === "" ? "above" : threshold.operator;
 		const comparison = COMPARISONS.find((candidate) => candidate === named);
 		if (comparison === undefined) {
@@ -1788,16 +1540,13 @@ function comparisonRules(saved: Saved, remarks: string[]): Rule[] {
 	return rules;
 }
 
-/** Whether a threshold's unit, or a value's, is none at all. The panel editor saves "none" where nobody chose one. */
+/** The panel editor stores "none" for an unset unit. */
 function unitless(unit: Unit): boolean {
 	return unit === "" || unit === "none";
 }
 
-/**
- * The first saved rule a value meets, which is the one SigNoz applies. SigNoz
- * writes the value in the rule's unit when both units are of one kind, and
- * compares it as it is when they are not.
- */
+// SigNoz uses the first matching rule. Convert to the rule's unit if compatible,
+// otherwise compare the raw numbers.
 function paintFor(value: number | null, unit: Unit, rules: Rule[]): Paint | null {
 	if (value === null) {
 		return null;
@@ -1814,7 +1563,7 @@ function paintFor(value: number | null, unit: Unit, rules: Rule[]): Paint | null
 			not_equal: compared !== rule.limit,
 		}[rule.comparison];
 		if (met) {
-			// A limit with no unit of its own is read in the value's.
+			// A unitless limit inherits the value's unit.
 			return { color: rule.color, on: rule.on, comparison: rule.comparison, limit: rule.limit, unit: unitless(rule.unit) ? unit : rule.unit, compared, plain: !unitless(rule.unit) && converted === null };
 		}
 	}
@@ -1830,23 +1579,14 @@ const COMPARISON_WORDS: Record<Comparison, string> = {
 	not_equal: "not equal to",
 };
 
-/**
- * A saved threshold in words, so the color it gives a value is not the only
- * sign of it: what a column's values are colored for. A limit SigNoz compares
- * as a plain number is written unscaled, with the unit it was saved in.
- */
+/** Keep the saved unit label but skip scaling when SigNoz compared plain numbers. */
 export function ruleText(paint: Paint, locale?: string): string {
 	const limit = paint.plain ? `${formatExact(paint.limit, "", locale)} ${paint.unit}` : formatExact(paint.limit, paint.unit, locale);
 	return `${COMPARISON_WORDS[paint.comparison]} the saved threshold of ${limit}${paint.plain ? ", compared as plain numbers" : ""}`;
 }
 
-/**
- * Why one value has its color: the two numbers as SigNoz compared them. The
- * value on screen is rounded and in its own unit, so "7%" can be above "7%"
- * and "50.5 s" above "500". Two numbers that differ only past the fourteenth
- * digit are written with every digit and unscaled: rounded, or scaled to
- * their unit, they read alike or the wrong way round.
- */
+// Rounding can make a threshold read as "7% is above 7%". When 14 significant digits
+// cannot distinguish the values, preserve every digit without scaling.
 export function verdictText(paint: Paint, locale?: string): string {
 	const unit = paint.plain ? "" : paint.unit;
 	const alike = paint.compared !== paint.limit && Number(paint.compared.toPrecision(14)) === Number(paint.limit.toPrecision(14));
@@ -1855,11 +1595,8 @@ export function verdictText(paint: Paint, locale?: string): string {
 	return paint.plain ? `As plain numbers, ${rule} ${paint.unit}` : rule;
 }
 
-/**
- * The key SigNoz gives a value column of a table, which a table threshold
- * names: the SQL alias for a ClickHouse query, or else the query's name, with
- * the aggregation's expression after a dot when the query has several.
- */
+// SigNoz keys table thresholds by SQL alias or query name. Multiple builder aggregations
+// append the expression to the query name.
 function columnId(column: Json, saved: Saved): string {
 	const queryName = asString(column.queryName);
 	const query = saved.queries.get(queryName);
@@ -1872,11 +1609,7 @@ function columnId(column: Json, saved: Saved): string {
 	return aggregations.length > 1 && expression !== "" ? `${queryName}.${expression}` : queryName;
 }
 
-/**
- * The header SigNoz gives a value column, which names a pie chart panel's slice
- * when its query has several value columns. It follows getColName of the
- * SigNoz frontend.
- */
+/** Match getColName for pie slice labels with multiple value columns. */
 function signozColumnName(column: Json, saved: Saved): string {
 	const queryName = asString(column.queryName);
 	const query = saved.queries.get(queryName);
@@ -1894,11 +1627,7 @@ function signozColumnName(column: Json, saved: Saved): string {
 	return query?.sql ? asString(column.name) : legend || queryName;
 }
 
-/**
- * The lines a time series, area chart, or bar chart panel saves, each in the
- * unit of the chart's axis. A threshold saved in a unit that does not convert
- * to it is left out, and remarks says so.
- */
+/** Skip and report thresholds that cannot be converted to the chart's axis unit. */
 function thresholdLines(saved: Saved, axisUnit: Unit, remarks: string[]): Threshold[] {
 	const lines: Threshold[] = [];
 	let unconverted = 0;
@@ -1932,16 +1661,11 @@ function callDetails(call: ToolInput): string[] {
 	return typeof call.queryTool === "string" ? [call.queryTool, JSON.stringify(call.queryArguments ?? {}, null, 2)] : [];
 }
 
-/** A saved legend with each {{key}} replaced by the series' value for that key. */
 function renderLegend(legend: string, labels: RawSeries["labels"]): string {
 	return legend.replace(/\{\{\s*([^}]+?)\s*\}\}/g, (_match, key: string) => labels.find((label) => label.key === key)?.value ?? "").trim();
 }
 
-/**
- * A saved time series panel is one chart: SigNoz draws every query of a panel
- * on one pair of axes, so the series of all of them are merged here and each
- * is named after its query's legend or expression.
- */
+/** SigNoz draws all queries in a saved panel on shared axes. */
 function buildSavedChart(saved: Saved, data: Json, warnings: string[], notes: string[]): View {
 	const expressions = expressionsByQuery(saved.call);
 	const meta = isObject(data.meta) ? data.meta : {};
@@ -2024,7 +1748,7 @@ function buildSavedChart(saved: Saved, data: Json, warnings: string[], notes: st
 			drawingRemarks.push(`This bar chart panel is not stacked, so its ${all.length} series are drawn as lines to keep each one readable.`);
 		}
 	}
-	// A stack adds heights up from zero, which a value below zero has none of.
+	// Stack heights accumulate from zero and cannot represent negative bands.
 	if (stack !== "none" && all.some((series) => [...series.points.values()].some((point) => point.value !== null && point.value < 0))) {
 		stack = "none";
 		mark = mark === "bars" ? "line" : mark;
@@ -2034,13 +1758,10 @@ function buildSavedChart(saved: Saved, data: Json, warnings: string[], notes: st
 	if (all.length === 0) {
 		return { kind: "empty", title, context, details, warnings, notes, unread: unread(unreadable, "series") };
 	}
-	// The axis unit is the panel's, or else the one its queries imply. A threshold
-	// is placed in that unit, so a line saved as 300 ms sits at 300 ms on either.
 	const unit = saved.unit ?? (streams.every((stream) => unitForExpression(stream.name) === "ns") ? "ns" : "");
 	let thresholds = thresholdLines(saved, unit, remarks);
 	if (saved.kind === AREA_PANEL && saved.stack === "percent" && thresholds.length > 0) {
-		// The panel is saved as shares, so its thresholds are shares. They have no
-		// place on this chart's scale.
+		// Share thresholds stay hidden even if negative values disabled stacking.
 		drawingRemarks.push(`The panel's ${thresholds.length === 1 ? "threshold is" : `${thresholds.length} thresholds are`} not drawn, because the panel is saved as shares of each bucket's total.`);
 		thresholds = [];
 	}
@@ -2049,18 +1770,14 @@ function buildSavedChart(saved: Saved, data: Json, warnings: string[], notes: st
 	return { kind: "chart", title, panels: [panel], colorOrder: panel.series.map((series) => series.key), omittedPanels: 0, context, details, warnings, notes, unread: unread(unreadable, "series") };
 }
 
-/**
- * The time axis of a chart: from its first to its last bucket, or a zoom's
- * (Unix seconds). A bar is centered on its bucket's time, so the axis leaves
- * half a bucket at each end. So does an axis over one bucket: uPlot widens a
- * lone time by a day of milliseconds read as seconds, which is years.
- */
+// Half a bucket of padding fits centered bars and prevents uPlot from widening a lone
+// timestamp by years when it treats a day in milliseconds as seconds.
 export function timeAxisRange(panel: Pick<Panel, "times">, zoom: Zoom | null, stepSeconds: number, bars: boolean): [number, number] {
 	const [min, max] = zoom ? [zoom.from, zoom.to] : [panel.times[0], panel.times[panel.times.length - 1]];
 	return bars || min === max ? [min - stepSeconds / 2, max + stepSeconds / 2] : [min, max];
 }
 
-/** The first and last bucket of times (Unix seconds, ascending) inside [from, to], or null when none is. */
+/** Expects ascending Unix seconds and inclusive bounds. */
 export function bucketsWithin(times: number[], from: number, to: number): { first: number; last: number } | null {
 	const first = times.findIndex((time) => time >= from);
 	if (first === -1 || times[first] > to) {
@@ -2073,19 +1790,14 @@ export function bucketsWithin(times: number[], from: number, to: number): { firs
 	return { first, last };
 }
 
-/** A time range a reader zoomed every chart of a view to, in Unix seconds, from one bucket to another. */
+/** Shared across charts, with inclusive bucket start times in Unix seconds. */
 export interface Zoom {
 	from: number;
 	to: number;
 }
 
-/**
- * The range a drag from one time to another zooms the view's charts to: from
- * the first bucket inside it to the last, over every panel, also one that has
- * a single bucket inside. null when no panel would show two buckets, or when
- * the range already shows every bucket: a zoom must leave something to compare
- * and something out.
- */
+// Snap to the outermost selected buckets across panels. A useful zoom must narrow
+// the range and leave at least one panel with two buckets to compare.
 export function zoomTo(panels: Pick<Panel, "times">[], from: number, to: number): Zoom | null {
 	const [low, high] = from <= to ? [from, to] : [to, from];
 	let start = Infinity;
@@ -2105,7 +1817,6 @@ export function zoomTo(panels: Pick<Panel, "times">[], from: number, to: number)
 	return pair && narrower ? { from: start, to: end } : null;
 }
 
-/** The buckets of a panel a zoom shows: every bucket without a zoom, and null when it shows none. */
 export function shownBuckets(panel: Pick<Panel, "times">, zoom: Zoom | null): { first: number; last: number } | null {
 	if (panel.times.length === 0) {
 		return null;
@@ -2113,11 +1824,7 @@ export function shownBuckets(panel: Pick<Panel, "times">, zoom: Zoom | null): { 
 	return zoom ? bucketsWithin(panel.times, zoom.from, zoom.to) : { first: 0, last: panel.times.length - 1 };
 }
 
-/**
- * The bucket the cursor reads at x index x of a plot, with the pointer at time
- * `at`: a break point reads as the nearer bucket. null when that bucket is
- * outside the zoom, so nothing off the plot is read out.
- */
+/** Snap synthetic breaks to the nearer bucket and exclude values outside the zoom. */
 export function cursorBucket(panel: Pick<Panel, "times">, plot: Pick<Plot, "buckets">, x: number, at: number, zoom: Zoom | null): number | null {
 	let bucket = plot.buckets[x];
 	if (bucket === undefined) {
@@ -2131,7 +1838,6 @@ export function cursorBucket(panel: Pick<Panel, "times">, plot: Pick<Plot, "buck
 	return shown !== null && bucket >= shown.first && bucket <= shown.last ? bucket : null;
 }
 
-/** The bucket an arrow key moves to from the one read now, or from an end when none is; null when the zoom shows none. */
 export function nextBucket(panel: Pick<Panel, "times">, zoom: Zoom | null, current: number | null, step: 1 | -1): number | null {
 	const shown = shownBuckets(panel, zoom);
 	if (!shown) {
@@ -2142,12 +1848,10 @@ export function nextBucket(panel: Pick<Panel, "times">, zoom: Zoom | null, curre
 	return Math.min(Math.max(from + step, first), last);
 }
 
-/** Says that a zoom shows none of a chart's buckets, or null when it shows some. */
 export function emptyNote(panel: Pick<Panel, "times">, zoom: Zoom | null): string | null {
 	return zoom !== null && shownBuckets(panel, zoom) === null ? "None of this chart's buckets is in the zoomed range." : null;
 }
 
-/** What the mark on a partial bucket means, for the series and buckets a chart shows now. */
 export function partialNote(panel: Panel, state: PanelState = WHOLE): string | null {
 	const shown = shownBuckets(panel, state.zoom);
 	if (shown === null) {
@@ -2176,10 +1880,8 @@ export function partialNote(panel: Panel, state: PanelState = WHOLE): string | n
 	return null;
 }
 
-/** Series the data table under a chart lists before it says how many it left out. */
 export const TABLE_COLUMNS = 12;
 
-/** What a chart this client could not draw says in its place: where its values are, as many as the data table shows. */
 export function notDrawnText(panel: Panel): string {
 	const lead = "This chart could not be drawn in this client.";
 	if (panel.series.length <= TABLE_COLUMNS) {
@@ -2188,11 +1890,7 @@ export function notDrawnText(panel: Panel): string {
 	return `${lead} The data table below shows ${TABLE_COLUMNS} of its ${panel.series.length} series. The tool result has them all.`;
 }
 
-/**
- * A chart's accessible name for what it shows now: its buckets and series, the
- * averages (over the whole result, which a zoom says), its thresholds in words,
- * and the buckets its lines cross.
- */
+/** Zoom changes the visible bucket count, but the announced averages cover the whole result. */
 export function chartLabel(panel: Panel, state: PanelState, where: Locale, thresholds: string | null): string {
 	const form = `${panel.stack === "none" ? "" : "stacked "}${panel.mark === "bars" ? "bar" : panel.mark === "area" ? "area" : "line"} chart`;
 	const shown = shownBuckets(panel, state.zoom);
@@ -2216,11 +1914,7 @@ export function chartLabel(panel: Panel, state: PanelState, where: Locale, thres
 	return parts.join(" ");
 }
 
-/**
- * The line over a zoomed view and what the view announces: the range, to the
- * second when its buckets are shorter than a minute or it does not start or end
- * on one, and how many buckets it shows when every chart shows as many.
- */
+/** Announce bucket counts only when they agree across charts. */
 export function zoomText(panels: Panel[], zoom: Zoom, where: Locale): { bar: string; announcement: string } {
 	const [panel] = panels;
 	const step = panel?.stepSeconds ?? (panel && panel.times.length > 1 ? panel.times[1] - panel.times[0] : 0);
@@ -2237,15 +1931,10 @@ export function zoomText(panels: Panel[], zoom: Zoom, where: Locale): { bar: str
 	};
 }
 
-/** How a host shows a view, as the MCP Apps specification names the modes. */
 export type DisplayMode = "inline" | "fullscreen" | "pip";
 
-/**
- * The control that moves the view into full screen or out of it, or null when
- * there is none to offer: the host does not list the mode it would ask for
- * (the specification requires that check before each request), or the host
- * refused that mode before.
- */
+// MCP Apps requires checking the host's available modes before each request.
+// Keep previously refused modes hidden.
 export function screenControl(mode: DisplayMode, available: readonly string[] | undefined, refused: ReadonlySet<DisplayMode>): { target: DisplayMode; label: string } | null {
 	const target: DisplayMode = mode === "fullscreen" ? "inline" : "fullscreen";
 	if (!available?.includes(target) || refused.has(target)) {
@@ -2254,28 +1943,25 @@ export function screenControl(mode: DisplayMode, available: readonly string[] | 
 	return { target, label: target === "fullscreen" ? "Full screen" : "Exit full screen" };
 }
 
-/** The mode the host's answer to a request leaves the view in (null when the request failed), and whether that refuses the mode asked for. */
+/** A failed request supplies null and leaves the current mode unchanged. */
 export function modeAnswered(asked: DisplayMode, current: DisplayMode, answer: DisplayMode | null): { mode: DisplayMode; refused: boolean } {
 	const mode = answer ?? current;
 	return { mode, refused: mode !== asked };
 }
 
-/**
- * The mode after a host context change. Only a change that names a mode moves
- * the view: a host can grant full screen in its answer alone, and the SDK's
- * merged context keeps the mode from before.
- */
+// Use only an explicit mode change. A host can grant full screen in its answer alone,
+// leaving the previous mode in the SDK's merged context.
 export function modeAfterChange(mode: DisplayMode, change: { displayMode?: DisplayMode; [field: string]: unknown }): DisplayMode {
 	return change.displayMode ?? mode;
 }
 
-/** A cell of a list panel, kept typed so the view formats it in the host's locale and time zone. */
+/** Keep times and durations typed until the host's formatting settings are available. */
 export type ListCell = { kind: "time"; ms: number | null } | { kind: "duration"; nanoseconds: number | null } | { kind: "text"; text: string };
 
-/** Trace columns the SigNoz UI writes as a duration in milliseconds (ListPanel/columns.tsx). */
+/** ListPanel/columns.tsx displays these trace fields in milliseconds. */
 const LIST_DURATION_FIELDS = new Set(["durationNano", "duration_nano"]);
 
-/** A value as the SigNoz UI writes it in a cell (coerceToString). */
+/** Match SigNoz's coerceToString. */
 function cellText(value: unknown): string {
 	if (value === null || value === undefined) {
 		return "";
@@ -2283,12 +1969,11 @@ function cellText(value: unknown): string {
 	return typeof value === "string" ? value : typeof value === "object" ? JSON.stringify(value) : String(value);
 }
 
-/** An epoch in nanoseconds, microseconds, milliseconds, or seconds, read by its size, as the UI reads it. */
+/** SigNoz infers epoch units from magnitude. */
 function epochToMillis(value: number): number {
 	return value >= 1e18 ? Math.floor(value / 1e6) : value >= 1e15 ? Math.floor(value / 1e3) : value >= 1e12 ? value : value >= 1e9 ? value * 1e3 : value;
 }
 
-/** A list row's timestamp in Unix milliseconds: an epoch of any unit, or an RFC 3339 time; null when there is none. */
 function listTime(value: unknown): number | null {
 	if (typeof value === "number" && Number.isFinite(value)) {
 		return epochToMillis(value);
@@ -2300,12 +1985,12 @@ function listTime(value: unknown): number | null {
 	if (/^\d+$/.test(trimmed)) {
 		return epochToMillis(Number(trimmed));
 	}
-	// Past milliseconds a fraction adds nothing the cell shows.
+	// List cells display only millisecond precision.
 	const parsed = Date.parse(trimmed.replace(/(\.\d{3})\d+/, "$1"));
 	return Number.isFinite(parsed) ? parsed : null;
 }
 
-/** A log body as the SigNoz UI shows it: a body of only a message is that message (getBodyDisplay). */
+/** SigNoz's getBodyDisplay unwraps a sole message field. */
 function bodyText(value: unknown): string {
 	if (isObject(value) && Object.keys(value).length === 1 && "message" in value) {
 		return typeof value.message === "string" ? value.message : JSON.stringify(value.message);
@@ -2313,14 +1998,9 @@ function bodyText(value: unknown): string {
 	return cellText(value);
 }
 
-/**
- * A saved list panel's rows as the SigNoz UI lays them out (prepareRawTable,
- * ListPanel/columns.tsx): the first result with rows; each row's data with the
- * children of its maps (resources_string, attributes_string, ...) lifted up a
- * level; the panel's saved columns, or every column the rows have; and the
- * timestamp first. Unlike the UI, a field of the record wins over a map's child
- * of the same name: a span's name is not its scope's.
- */
+// Follow prepareRawTable and ListPanel/columns.tsx for the first nonempty result.
+// When flattening maps, give the record's own fields precedence so a scope's name
+// cannot replace a span's name.
 function buildListView(saved: Saved, pagination: Json | null, data: Json, warnings: string[], notes: string[]): View {
 	const title = saved.title || "List";
 	const results = asArray(isObject(data.data) ? data.data.results : undefined).filter(isObject);
@@ -2393,13 +2073,12 @@ function buildListView(saved: Saved, pagination: Json | null, data: Json, warnin
 	return { kind: "list", title, context: saved.dashboardTitle, details: savedDetails(saved), window: windowOf(saved.call, notes), columns, rows: cells, pagination: page, warnings, notes, unread: unreadable };
 }
 
-/** What a list cell shows: a time to the millisecond in the host's time zone, a duration in milliseconds, or the text. */
 export function listCellText(cell: ListCell, where: Locale): string {
 	if (cell.kind === "text") {
 		return cell.text;
 	}
 	if (cell.kind === "duration") {
-		// The UI's getMs keeps only the milliseconds under a second; this writes the whole duration.
+		// Keep the full duration. SigNoz's getMs drops whole seconds.
 		return cell.nanoseconds === null ? "N/A" : `${(cell.nanoseconds / 1e6).toFixed(2)}ms`;
 	}
 	if (cell.ms === null) {
@@ -2414,7 +2093,6 @@ export function listCellText(cell: ListCell, where: Locale): string {
 	return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}:${parts.second}.${millis}`;
 }
 
-/** What the list says of its rows: how many, and whether more may exist and where. */
 export function listRowsNote(view: Extract<View, { kind: "list" }>): string {
 	const shown = view.rows.length;
 	const page = view.pagination;
@@ -2427,17 +2105,12 @@ export function listRowsNote(view: Extract<View, { kind: "list" }>): string {
 	return `${shown} ${shown === 1 ? "row" : "rows"}${fit}.${more}${preview}`;
 }
 
-/** The title to show while the query is still running. */
 export function pendingTitle(input: ToolInput | undefined): string {
 	const title = input ? asString(input.title).trim() || asString(input.panel).trim() : "";
 	return title === "" ? DEFAULT_TITLE : title;
 }
 
-/**
- * Builds the view for a finished call. It never throws: a result this code
- * cannot read becomes an "unsupported" view that says so, because the host
- * mounts the view for every call, including ones that failed.
- */
+/** The host mounts a view even for failed calls. Unknown shapes must yield an unsupported view without throwing. */
 export function buildView(input: ToolInput | undefined, result: ToolResult): View {
 	const call = input ?? {};
 	const requestedTitle = asString(call.title).trim();
@@ -2458,7 +2131,7 @@ export function buildView(input: ToolInput | undefined, result: ToolResult): Vie
 	}
 	let notes = blocks.slice(1).map((note) => note.trim()).filter((note) => note !== "");
 	if (notes.length === 0 && first) {
-		// A host that hands over only structured content keeps the notes there.
+		// Some hosts forward only structured content, including notes.
 		notes = asArray(first.notes).filter((note): note is string => typeof note === "string" && note.trim() !== "");
 	}
 	const warnings = resultWarnings(data);

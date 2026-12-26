@@ -56,8 +56,6 @@ class Spec:
             self.doc = yaml.safe_load(fh)
         self.schemas: dict = self.doc["components"]["schemas"]
 
-    # ---- JSON Schema extraction -------------------------------------------------
-
     def closure(self, root: str) -> set[str]:
         seen: set[str] = set()
         frontier = {root}
@@ -80,8 +78,6 @@ class Spec:
 
     def root_schema(self, root: str) -> dict:
         return rewrite_schema(self.schemas[root])
-
-    # ---- examples ---------------------------------------------------------------
 
     def operation(self, path: str, method: str) -> dict:
         return self.doc["paths"][path][method]
@@ -226,9 +222,6 @@ def dashboard_schemas(spec: Spec) -> dict[str, dict]:
     return out
 
 
-# ---- examples rendering -----------------------------------------------------------
-
-
 def render_examples(spec: Spec, title: str, operations: Iterable[tuple[str, str, str]], extra: str = "") -> str:
     """Render the request examples of the given operations as Markdown.
 
@@ -320,9 +313,6 @@ def render_channel_kinds(spec: Spec) -> str:
         lines += render_fields(spec, config, 0, {target})
         lines.append("")
     return "\n".join(lines).rstrip("\n") + "\n"
-
-
-# ---- main -------------------------------------------------------------------------
 
 
 def write(path: str, content: str) -> None:

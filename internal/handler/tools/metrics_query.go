@@ -18,10 +18,6 @@ import (
 	"github.com/SigNoz/signoz-mcp-server/pkg/querybuilder"
 )
 
-// metricMetadata holds one metric's metadata from the exact-name lookup.
-//
-// TemporalityMissing / IsMonotonicMissing flag that a matched row lacked the
-// field; they drive the drift WARN and the "unknown/assumed" decision note.
 type metricMetadata struct {
 	MetricType         string
 	IsMonotonic        bool
@@ -30,7 +26,6 @@ type metricMetadata struct {
 	IsMonotonicMissing bool
 }
 
-// metricMetadataDriftMarker is the static log marker for partial-field drift; grep it in prod logs.
 const metricMetadataDriftMarker = "metric metadata partial-field drift"
 
 func (h *Handler) handleQueryMetrics(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -48,8 +43,6 @@ func (h *Handler) handleQueryMetrics(ctx context.Context, req mcp.CallToolReques
 		slog.String("metricName", mqr.MetricName),
 		slog.String("metricType", mqr.MetricType))
 
-	// Resolve the window before the metadata lookup so an invalid one never
-	// reaches SigNoz.
 	startTime, endTime, err := resolveTimestamps(args, "1h")
 	if err != nil {
 		return errorWithCode(CodeValidationFailed, err.Error()), nil
@@ -60,12 +53,11 @@ func (h *Handler) handleQueryMetrics(ctx context.Context, req mcp.CallToolReques
 		return clientError(err), nil
 	}
 
-	// Track all decisions for the response
 	var decisions []string
 	decisions = append(decisions, fmt.Sprintf("metricName: %s", mqr.MetricName))
 
-	// Auto-fetch metric metadata if not provided. temporality is what the
-	// defaults and notes use; mqr.Temporality is what SigNoz receives.
+	// Defaults and notes can use inferred temporality even when the query
+	// leaves mqr.Temporality for SigNoz to resolve.
 	isMonotonic := false
 	temporality := mqr.Temporality
 	if mqr.MetricType == "" {
@@ -80,8 +72,6 @@ func (h *Handler) handleQueryMetrics(ctx context.Context, req mcp.CallToolReques
 		if meta != nil {
 			mqr.MetricType = meta.MetricType
 			decisions = append(decisions, fmt.Sprintf("metricType: %s (auto-fetched)", mqr.MetricType))
-			// A value the caller sent wins. Absent fields are reported as
-			// unknown/assumed, not authoritative.
 			switch {
 			case mqr.Temporality != "":
 				decisions = append(decisions, fmt.Sprintf("temporality: %s (caller-provided)", mqr.Temporality))
@@ -105,7 +95,6 @@ func (h *Handler) handleQueryMetrics(ctx context.Context, req mcp.CallToolReques
 			}
 			temporality = mqr.Temporality
 		} else {
-			// User-correctable (wrong metric name); coded like the formula not-found path.
 			return errorWithCode(CodeValidationFailed, metricNotFoundMessage(mqr.MetricName, "")), nil
 		}
 	} else {
@@ -118,24 +107,18 @@ func (h *Handler) handleQueryMetrics(ctx context.Context, req mcp.CallToolReques
 		decisions = append(decisions, filled...)
 	}
 
-	// Step interval: use caller-provided value or let the backend decide
 	stepInterval := mqr.StepInterval
 	callerProvidedStep := stepInterval > 0
-	// stepDecision is filled in once SigNoz reports the step it used.
 	stepDecision := -1
 	if callerProvidedStep {
 		stepDecision = len(decisions)
 		decisions = append(decisions, fmt.Sprintf("stepInterval: %ds (caller-provided)", stepInterval))
 	} else if mqr.StepIntervalInvalid != "" {
-		// Present but not a plain positive integer of seconds (e.g. "1h", "60s",
-		// "abc"). Don't coerce it to a wrong bucket size — fall back to backend
-		// auto-select and tell the caller why.
 		decisions = append(decisions, fmt.Sprintf(
 			"stepInterval: ignored invalid value %q (must be a positive integer count of seconds, e.g. 60); using backend auto-select",
 			mqr.StepIntervalInvalid))
 	}
 
-	// Apply defaults for primary query
 	resolved, err := metricsrules.ApplyDefaults(metricsrules.MetricQueryParams{
 		MetricType:       mqr.MetricType,
 		IsMonotonic:      isMonotonic,
@@ -151,10 +134,8 @@ func (h *Handler) handleQueryMetrics(ctx context.Context, req mcp.CallToolReques
 	decisions = append(decisions, resolved.Decisions...)
 	decisions = append(decisions, fmt.Sprintf("requestType: %s", mqr.RequestType))
 
-	// Build query specs
 	var querySpecs []querybuilder.MetricsQuery
 
-	// Primary query is always "A"
 	primaryGroupBy := buildGroupByFields(mqr.GroupBy)
 	if len(mqr.GroupBy) > 0 {
 		decisions = append(decisions, fmt.Sprintf("groupBy: %s", strings.Join(mqr.GroupBy, ", ")))
@@ -168,23 +149,18 @@ func (h *Handler) handleQueryMetrics(ctx context.Context, req mcp.CallToolReques
 		Filter:    mqr.Filter,
 		GroupBy:   primaryGroupBy,
 		Functions: mqr.Functions,
-		// having always filters the primary query: SigNoz accepts a having on
-		// a formula but ignores it (pinned spec), so it is never sent there.
+		// SigNoz accepts having on a formula but ignores it there.
 		Having: mqr.Having,
 	}
-	// limit and order shape the result the caller reads: the formula when
-	// there is one, otherwise the primary query.
+	// Limiting formula inputs can drop series before the formula runs.
 	if mqr.Formula == "" {
 		primary.Limit, primary.OrderKey, primary.OrderDir = mqr.Limit, mqr.OrderKey, mqr.OrderDir
 	}
 	querySpecs = append(querySpecs, primary)
 
-	// Formula sub-queries
 	for _, fq := range mqr.FormulaQueries {
 		subResolved, subErr := resolveFormulaSubQuery(ctx, h, client, &fq, mqr.RequestType, mqr.Source, &decisions)
 		if subErr != nil {
-			// Upstream metadata-fetch failures get the uniform prefix; local
-			// validation errors ("metric not found"/"validation error") stay raw.
 			if res, ok := asUpstreamResult(subErr); ok {
 				return res, nil
 			}
@@ -202,7 +178,6 @@ func (h *Handler) handleQueryMetrics(ctx context.Context, req mcp.CallToolReques
 		})
 	}
 
-	// Formula query spec
 	if mqr.Formula != "" {
 		querySpecs = append(querySpecs, querybuilder.MetricsQuery{
 			Name:       formulaName(querySpecs),
@@ -240,7 +215,6 @@ func (h *Handler) handleQueryMetrics(ctx context.Context, req mcp.CallToolReques
 		decisions = append(decisions, "time-series selection: top groups are ranked across the entire time range; a short-lived spike can fall outside the selected groups")
 	}
 
-	// Build and execute
 	queryJSON, err := querybuilder.MetricsJSON(startTime, endTime, stepInterval, querySpecs, mqr.RequestType, mqr.Source)
 	if err != nil {
 		return validationResult(fmt.Sprintf("Failed to build query payload: %s", err.Error())), nil
@@ -254,9 +228,6 @@ func (h *Handler) handleQueryMetrics(ctx context.Context, req mcp.CallToolReques
 		return upstreamQueryError(err, "metrics"), nil
 	}
 
-	// The notes use the step SigNoz reports for the primary query, which can
-	// differ from a caller's (SigNoz raises a step below its minimum); when it
-	// reports none, they name no step.
 	effectiveStep := responseStepIntervals(ctx, h.logger, "signoz_query_metrics", result)["A"]
 	switch {
 	case effectiveStep > 0 && !callerProvidedStep:
@@ -268,12 +239,9 @@ func (h *Handler) handleQueryMetrics(ctx context.Context, req mcp.CallToolReques
 	warnBackendWarnings(ctx, h.logger, "signoz_query_metrics", backendWarnings)
 	warnUnparsedWarningEnvelope(ctx, h.logger, "signoz_query_metrics", result, len(backendWarnings))
 
-	// JSON-first: the raw backend payload is block 0 (matching the search/
-	// aggregate siblings); decisions/warnings go into a SEPARATE note block
-	// rather than prepended. query_metrics is a raw QB passthrough, so it stays
-	// text-only (no structuredContent) — its upstream shape is variable.
+	// The Query Builder response shape varies, so keep it as raw JSON in
+	// block zero and put the notes in separate text blocks.
 	notes := []string{windowNote(startTime, endTime)}
-	// A formula result combines its inputs, so the per-query rules stay off.
 	if mqr.Formula == "" {
 		notes = append(notes, h.recordMeasurementNotes(ctx, "signoz_query_metrics", metricMeasurementNotes(metricMeasurement{
 			MetricName:       mqr.MetricName,
@@ -298,9 +266,6 @@ func (h *Handler) handleQueryMetrics(ctx context.Context, req mcp.CallToolReques
 	return resultWithNotes(result, notes...), nil
 }
 
-// buildMetricsDecisionsNote renders the decisions/warnings advisory block that
-// query_metrics surfaces alongside (not prepended into) its JSON payload. It is
-// emitted as a separate content block via resultWithNotes.
 func buildMetricsDecisionsNote(decisions, defaultWarnings []string) string {
 	var b strings.Builder
 	b.WriteString("[Decisions applied]\n")
@@ -313,16 +278,12 @@ func buildMetricsDecisionsNote(decisions, defaultWarnings []string) string {
 	return strings.TrimRight(b.String(), "\n")
 }
 
-// metricMetadataClient is the part of the SigNoz client the metadata lookup uses.
 type metricMetadataClient interface {
 	ListMetrics(ctx context.Context, start, end int64, limit int, searchText, source string) (json.RawMessage, error)
 	GetMetricMetadata(ctx context.Context, metricName string) (json.RawMessage, error)
 }
 
-// fetchMetricMetadata looks up type, temporality, and isMonotonic for exactly
-// metricName, or returns nil when SigNoz has no such metric. The metrics store
-// has an exact-name endpoint; Cost Meter metrics (source="meter") are listed
-// by substring and matched exactly here.
+// Cost Meter searches by substring, so check for an exact match locally.
 func (h *Handler) fetchMetricMetadata(ctx context.Context, client metricMetadataClient, metricName, source string) (*metricMetadata, error) {
 	var meta *metricMetadata
 	if source == "" {
@@ -336,7 +297,7 @@ func (h *Handler) fetchMetricMetadata(ctx context.Context, client metricMetadata
 		}
 		meta = parseExactMetricMetadata(result)
 		if meta == nil {
-			// Fail open as "not found", but never silent: a 200 without a type is drift.
+			// A 200 without a metric type indicates upstream drift.
 			h.logger.WarnContext(ctx, metricMetadataDriftMarker,
 				slog.String("metricName", metricName),
 				slog.String("missingField", "type"))
@@ -351,8 +312,6 @@ func (h *Handler) fetchMetricMetadata(ctx context.Context, client metricMetadata
 			return nil, err
 		}
 	}
-	// Fail open, but never fail silent: a matched row missing a field signals
-	// upstream drift before we apply a possibly-wrong default, so WARN on it.
 	if meta != nil {
 		if meta.TemporalityMissing {
 			h.logger.WarnContext(ctx, metricMetadataDriftMarker,
@@ -370,12 +329,8 @@ func (h *Handler) fetchMetricMetadata(ctx context.Context, client metricMetadata
 	return meta, nil
 }
 
-// fillOmittedMetricMetadata fills the temporality and monotonicity that a
-// caller who sent metricType left out; a value the caller sent always wins. A
-// failed or empty lookup keeps the query running on the caller's values,
-// except a 401 or 403, which is returned so the client can re-authenticate.
-// sent is the caller's isMonotonic, nil when it was not sent; the monotonicity
-// to use is returned.
+// When the caller supplies a type, missing metadata need not block the query.
+// Still propagate auth failures so clients can re-authenticate.
 func (h *Handler) fillOmittedMetricMetadata(ctx context.Context, client metricMetadataClient, metricName, metricType, source string, temporality *string, sent *bool) (decisions []string, isMonotonic bool, err error) {
 	if *temporality != "" {
 		decisions = append(decisions, fmt.Sprintf("temporality: %s (caller-provided)", *temporality))
@@ -432,8 +387,6 @@ func (h *Handler) fillOmittedMetricMetadata(ctx context.Context, client metricMe
 	return decisions, isMonotonic, nil
 }
 
-// parseExactMetricMetadata decodes a GetMetricMetadata body. It returns nil
-// when the body carries no metric type.
 func parseExactMetricMetadata(data json.RawMessage) *metricMetadata {
 	var resp struct {
 		Data struct {
@@ -455,9 +408,7 @@ func parseExactMetricMetadata(data json.RawMessage) *metricMetadata {
 	}
 }
 
-// metricMetadataRow mirrors one entry of a ListMetrics response. IsMonotonic and
-// Temporality are pointers so an ABSENT field differs from a present empty/false
-// value, enabling drift detection without flagging legitimate empty values.
+// Pointers distinguish omitted fields from valid false or empty values.
 type metricMetadataRow struct {
 	MetricName  string  `json:"metricName"`
 	Type        string  `json:"type"`
@@ -465,8 +416,6 @@ type metricMetadataRow struct {
 	Temporality *string `json:"temporality"`
 }
 
-// metricMetadataFromRow builds metricMetadata from a matched row, recording
-// missing fields. Drift flags only apply to a genuine match (non-empty type).
 func metricMetadataFromRow(m metricMetadataRow) *metricMetadata {
 	mt := normalizeMetricType(m.Type)
 	isMono := m.IsMonotonic != nil && *m.IsMonotonic
@@ -480,17 +429,13 @@ func metricMetadataFromRow(m metricMetadataRow) *metricMetadata {
 		Temporality: temporality,
 	}
 	if mt != "" {
-		// Absent (nil), not present-but-empty: an explicit "" is a legitimate value.
 		meta.TemporalityMissing = m.Temporality == nil
-		// isMonotonic is only meaningful for sums; only its absence there is drift.
 		meta.IsMonotonicMissing = mt == "sum" && m.IsMonotonic == nil
 	}
 	return meta
 }
 
-// parseMetricMetadataFromResponse extracts metric metadata from the ListMetrics response.
 func parseMetricMetadataFromResponse(data json.RawMessage, metricName string) (*metricMetadata, error) {
-	// Try format: {"status":"success","data":{"metrics":[{...}]}}
 	var wrapper struct {
 		Status string `json:"status"`
 		Data   struct {
@@ -498,7 +443,6 @@ func parseMetricMetadataFromResponse(data json.RawMessage, metricName string) (*
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(data, &wrapper); err == nil && len(wrapper.Data.Metrics) > 0 {
-		// The search is a substring match: only an exact name is this metric.
 		for _, m := range wrapper.Data.Metrics {
 			if m.MetricName == metricName {
 				return metricMetadataFromRow(m), nil
@@ -507,7 +451,6 @@ func parseMetricMetadataFromResponse(data json.RawMessage, metricName string) (*
 		return nil, nil
 	}
 
-	// Try format: [{"metricName":"...", "type":"...", ...}]
 	var metrics []metricMetadataRow
 	if err := json.Unmarshal(data, &metrics); err == nil && len(metrics) > 0 {
 		for _, m := range metrics {
@@ -534,24 +477,19 @@ func normalizeMetricType(t string) string {
 	}
 }
 
-// resolveFormulaSubQuery applies defaults for a formula sub-query, auto-fetching metadata if needed.
 func resolveFormulaSubQuery(ctx context.Context, h *Handler, client metricMetadataClient, fq *formulaSubQuery, requestType, source string, decisions *[]string) (*metricsrules.ResolvedAggregation, error) {
 	metricType := fq.MetricType
 	isMonotonic := false
 	temporality := fq.Temporality
 
-	// Auto-fetch if needed
 	if metricType == "" {
 		meta, err := h.fetchMetricMetadata(ctx, client, fq.MetricName, source)
 		if err != nil {
-			// Upstream (ListMetrics) failure — tag it so the caller surfaces the
-			// uniform "SigNoz API error:" prefix. The "metric not found" and
-			// "validation error" paths below are local and stay untagged.
+			// Only lookup failures are upstream errors. An unknown metric is a validation error.
 			return nil, markUpstream(fmt.Errorf("failed to auto-fetch metadata for formula query %q (%s): %w", fq.Name, fq.MetricName, err))
 		}
 		if meta != nil {
 			metricType = meta.MetricType
-			// A value the caller sent wins, as on the primary query.
 			if fq.IsMonotonic != nil {
 				isMonotonic = *fq.IsMonotonic
 			} else {
@@ -561,7 +499,6 @@ func resolveFormulaSubQuery(ctx context.Context, h *Handler, client metricMetada
 				temporality = meta.Temporality
 			}
 			*decisions = append(*decisions, fmt.Sprintf("query %s (%s): metricType=%s (auto-fetched)", fq.Name, fq.MetricName, metricType))
-			// Mirror the primary path: absent fields are disclosed as assumed.
 			if meta.TemporalityMissing && fq.Temporality == "" {
 				*decisions = append(*decisions, fmt.Sprintf("query %s (%s): temporality unknown (not returned by metadata; assumed %q)", fq.Name, fq.MetricName, temporality))
 			}
@@ -601,8 +538,6 @@ func resolveFormulaSubQuery(ctx context.Context, h *Handler, client metricMetada
 	return &resolved, nil
 }
 
-// metricNotFoundMessage turns a failed exact-name lookup into a search
-// instruction; agents most often guess a plausible name the workspace lacks.
 func metricNotFoundMessage(metricName, formulaQuery string) string {
 	subject := fmt.Sprintf("Metric %q", metricName)
 	if formulaQuery != "" {
@@ -614,7 +549,6 @@ func metricNotFoundMessage(metricName, formulaQuery string) string {
 }
 
 func formulaName(existing []querybuilder.MetricsQuery) string {
-	// Find the next available letter after existing query names
 	used := make(map[string]bool)
 	for _, q := range existing {
 		used[q.Name] = true

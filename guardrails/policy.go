@@ -17,19 +17,14 @@ const (
 	MaxInputSchemaNestingDepth   = 13
 )
 
-// Docs index memory budgets, enforced by TestGuardrail_DocsIndexBuildPeakHeap
-// against the embedded corpus. A single-batch build of ~750 pages peaks near
-// 325 MiB and is what OOM-killed 512Mi containers (#305); the chunked build
-// measures 135 to 150 MiB. The peak budget sits between the two so a
-// regression to one batch fails while CI jitter does not.
+// The peak budget leaves room for CI jitter above the chunked build's 135–150 MiB.
+// Building ~750 pages in one batch peaked at 325 MiB and killed 512 MiB containers (#305).
 const (
 	DocsIndexBuildPeakHeapBudgetBytes = 224 << 20
 	DocsIndexResidentBudgetBytes      = 64 << 20
 	MaxDocsIndexBatchSize             = 128
 )
 
-// ClientVisibleTextPackages build the text MCP clients read (tool, resource, prompt, and
-// instruction text, notes, and errors); TestGuardrail_ClientVisibleTextStyle lints them.
 var ClientVisibleTextPackages = []string{
 	"internal/handler/tools",
 	"internal/mcp-server",
@@ -45,8 +40,6 @@ var ClientVisibleTextPackages = []string{
 	"pkg/views",
 }
 
-// BannedClientPhrases are the words and empty phrases banned from
-// client-visible text.
 var BannedClientPhrases = []string{
 	"delve", "foster", "leverage", "utilize", "facilitate", "empower", "streamline", "robust",
 	"seamless", "cutting-edge", "paradigm shift", "game changer", "transformative", "elevate",
@@ -56,8 +49,7 @@ var BannedClientPhrases = []string{
 	"at its core", "in today's world", "the reality is", "going forward",
 }
 
-// GrandfatheredClientTextEmDashes are em dashes that shipped before the lint.
-// Each entry matches part of one line; remove an entry when its text changes.
+// Remove each exemption when its line changes.
 var GrandfatheredClientTextEmDashes = []string{
 	`) — all matching results returned (hasMore=false).`,
 	`rows — all matching results returned (hasMore=false).`,
@@ -205,13 +197,10 @@ var GrandfatheredWideSchemaProperties = map[string][]string{
 	},
 }
 
-// ParameterVocabulary is every top-level parameter name a read-only tool may
-// declare, with what the name means (SCH-7). A parameter reuses the name that
-// already carries its meaning; add a name only for a new meaning. An entry
-// marked Grandfathered is a released name that breaks the rule and is not a
-// precedent. Adding or changing an entry requires explicit guardrail review.
+// ParameterVocabulary lists the allowed top-level names for read-only tools (SCH-7).
+// Add a name only for a new meaning. Grandfathered names are exceptions.
+// All changes require guardrail review.
 var ParameterVocabulary = map[string]string{
-	// Every tool.
 	"searchContext": "the user's original request, verbatim (SCH-5)",
 
 	// Paging and order.

@@ -48,22 +48,18 @@ func TestGlossaryExpansion(t *testing.T) {
 			})
 		}
 	}
-	// Bidirectional: the long form pulls in the short form.
 	require.Equal(t, []string{"js"}, glossaryExpansions("javascript"))
 	require.Equal(t, []string{"postgres"}, glossaryExpansions("PostgreSQL metrics"))
-	// Query-only short forms trigger expansion but are never added.
 	require.Equal(t, []string{"kubernetes"}, glossaryExpansions("k8s"))
 	require.Equal(t, []string{"infrastructure"}, glossaryExpansions("infra monitoring"))
 	require.Empty(t, glossaryExpansions("kubernetes node memory"))
 	require.Equal(t, []string{"amazon web services"}, glossaryExpansions("monitor aws infrastructure"))
-	// Expansion-only: ".net" analyzes to "net", which must not trigger dotnet.
+	// The analyzer reduces ".net" to "net", which also occurs in "net/http".
 	require.Equal(t, []string{".net"}, glossaryExpansions("dotnet tracing"))
 	require.Empty(t, glossaryExpansions("net/http instrumentation"))
-	// Multiword members match only as a contiguous sequence.
 	require.Equal(t, []string{"mute", "silence"}, glossaryExpansions("planned maintenance window"))
 	require.Empty(t, glossaryExpansions("planned alert maintenance"))
 	require.Equal(t, []string{"prebuilt"}, glossaryExpansions("pre-built dashboards"))
-	// Ambiguous single words stay out.
 	for _, raw := range []string{"node memory", "go instrumentation", "logs collector", "", "dashboard templates"} {
 		require.Empty(t, glossaryClauses(raw), raw)
 	}

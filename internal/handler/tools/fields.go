@@ -89,8 +89,7 @@ func (h *Handler) handleGetFieldKeys(ctx context.Context, req mcp.CallToolReques
 		return clientError(err), nil
 	}
 	var result json.RawMessage
-	// Like an out-of-enum signal, an out-of-enum queryType runs best-effort (here on the
-	// default endpoint) and the schema validation notice flags it.
+	// Unknown query types use the default endpoint and trigger a schema validation notice.
 	if queryType == querybuilder.QueryTypeBuilderAI {
 		result, err = client.GetAIFieldKeys(ctx, searchText, fieldContext, fieldDataType, limit)
 	} else {
@@ -133,8 +132,7 @@ func (h *Handler) handleGetFieldValues(ctx context.Context, req mcp.CallToolRequ
 	return h.fieldListResult(ctx, "signoz_get_field_values", result, "searchText"), nil
 }
 
-// fieldListResult adds next steps when SigNoz cut a key or value list. A
-// response without data.complete is drift: it passes through with a WARN.
+// Only an explicit data.complete=false justifies telling the caller to narrow the search.
 func (h *Handler) fieldListResult(ctx context.Context, toolName string, result json.RawMessage, narrowWith string) *mcp.CallToolResult {
 	var envelope struct {
 		Data map[string]json.RawMessage `json:"data"`

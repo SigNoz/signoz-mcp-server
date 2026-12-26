@@ -13,9 +13,7 @@ const (
 	defaultGlossaryBoost = 0.5
 )
 
-// A synonym group lists spellings that name the same thing in queries and
-// docs. When a query contains one member, the others are added as clauses.
-// Ambiguous single words such as "go" and "node" stay out.
+// Exclude ambiguous terms like "go" and "node" from synonym expansion.
 type synonymGroup struct {
 	members []string
 	// queryOnly members trigger expansion but are never added: docs use them
@@ -125,8 +123,6 @@ type glossaryExpansion struct {
 	boost float64
 }
 
-// glossaryExpansionsWithBoost returns, for every group with a triggering
-// member present in the query, the members that are absent and addable.
 func glossaryExpansionsWithBoost(raw string) []glossaryExpansion {
 	terms := analyzedTerms(raw)
 	if len(terms) == 0 {

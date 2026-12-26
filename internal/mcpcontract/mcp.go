@@ -69,11 +69,9 @@ type decodedToolArguments struct {
 	raw   json.RawMessage
 }
 
-// toolArgumentsKey keys the cached arguments; it must stay comparable for context.WithValue.
 type toolArgumentsKey struct{}
 
-// CacheToolArguments lets the server observer and tool adapter share one JSON
-// decode. Focused handler tests that bypass the observer still decode here.
+// CacheToolArguments lets the server observer and tool adapter share one JSON decode.
 func CacheToolArguments(ctx context.Context, raw json.RawMessage) (context.Context, any) {
 	var decoded any
 	if len(raw) > 0 {
@@ -162,8 +160,6 @@ func WithDescription(description string) ToolOption {
 	return func(t *Tool) { t.Description = description }
 }
 
-// WithMeta sets the tool definition's _meta, which clients read for
-// extension data such as the MCP Apps view a tool's result is drawn in.
 func WithMeta(meta map[string]any) ToolOption {
 	return func(t *Tool) { t.Meta = official.Meta(meta) }
 }
@@ -250,7 +246,6 @@ func WithStringItems(opts ...PropertyOption) PropertyOption {
 	}
 }
 
-// Items sets a property's array item schema.
 func Items(item map[string]any) PropertyOption {
 	return func(schema map[string]any) { schema["items"] = item }
 }
@@ -368,7 +363,6 @@ func NewResource(uri, name string, opts ...ResourceOption) Resource {
 func WithResourceDescription(v string) ResourceOption { return func(r *Resource) { r.Description = v } }
 func WithMIMEType(v string) ResourceOption            { return func(r *Resource) { r.MIMEType = v } }
 
-// WithResourceMeta sets the resource's _meta in resources/list.
 func WithResourceMeta(meta map[string]any) ResourceOption {
 	return func(r *Resource) { r.Meta = official.Meta(meta) }
 }

@@ -338,8 +338,7 @@ func incompleteGroup(groups []orgOverviewIncompleteGroup, name string) *orgOverv
 	return nil
 }
 
-// A failed features call keeps the stats and marks the flags unknown, except a
-// 401 or 403, which fails the whole call so the client can fix its access.
+// Partial results would hide 401 and 403 errors that clients need to fix their access.
 func TestGetOrgOverview_FeatureFlagsFailure(t *testing.T) {
 	tests := []struct {
 		name        string

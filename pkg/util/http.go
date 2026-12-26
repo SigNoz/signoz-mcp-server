@@ -7,9 +7,7 @@ import (
 	"strings"
 )
 
-// HTTPClientAddress returns the best available client address for request
-// telemetry. It prefers forwarded headers because production traffic reaches
-// the server through ingress/proxy layers.
+// HTTPClientAddress prefers forwarded headers because ingress proxies terminate client connections.
 func HTTPClientAddress(r *http.Request) string {
 	if r == nil {
 		return ""
@@ -57,7 +55,6 @@ func normalizeServerAddress(host string) string {
 	return NormalizeCallerCorrelationValue(strings.Trim(host, " []\""))
 }
 
-// HTTPUserAgent returns a bounded user-agent value for request telemetry.
 func HTTPUserAgent(r *http.Request) string {
 	if r == nil {
 		return ""

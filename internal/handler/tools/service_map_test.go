@@ -24,8 +24,6 @@ const serviceMapGraph = `[
  {"parent":"orders","child":"inventory","callCount":8,"callRate":0.1,"errorRate":0,"p99":90000000},
  {"parent":"frontend","child":"inventory","callCount":2,"callRate":0.03,"errorRate":0,"p99":40000000}]`
 
-// serviceMapUpstream serves body for the dependency graph and records each
-// request body it receives.
 func serviceMapUpstream(t *testing.T, body string) (*Handler, *[]string) {
 	t.Helper()
 	var requests []string
@@ -91,8 +89,7 @@ func TestServiceMapKeepsOneServicesEdgesByDirectionInNameOrder(t *testing.T) {
 	}
 }
 
-// environment, cluster, and namespace become SigNoz's tag filter on the three
-// resource keys the graph keeps; an unset one adds no tag.
+// SigNoz's dependency graph retains only environment, cluster and namespace as resource tags.
 func TestServiceMapSendsWindowInNanosecondsWithFilters(t *testing.T) {
 	h, requests := serviceMapUpstream(t, serviceMapGraph)
 
@@ -118,8 +115,7 @@ func TestServiceMapPagesEdgesWithNextOffset(t *testing.T) {
 	assert.False(t, second.Pagination.HasMore)
 }
 
-// An empty result for a misspelled service must not read as "no dependencies";
-// a real leaf service with no callees gets no such note.
+// "Orders" differs from "orders" only in case. "inventory" is a leaf with no callees.
 func TestServiceMapNotesWhenNoEdgeTouchesTheService(t *testing.T) {
 	h, _ := serviceMapUpstream(t, serviceMapGraph)
 
@@ -133,8 +129,7 @@ func TestServiceMapNotesWhenNoEdgeTouchesTheService(t *testing.T) {
 	assert.Equal(t, []string{serviceMapUnitsNote}, notes)
 }
 
-// When the window or filters leave no edges at all, the note must not blame the
-// service name.
+// When filters leave no edges, the graph can't tell us whether the service name is valid.
 func TestServiceMapNotesAnEmptyGraph(t *testing.T) {
 	h, _ := serviceMapUpstream(t, `[]`)
 
@@ -145,8 +140,6 @@ func TestServiceMapNotesAnEmptyGraph(t *testing.T) {
 	assert.Equal(t, notes, structuredNotes(t, res), "a client that reads only StructuredContent must get the same notes")
 }
 
-// A clamped limit adds its note ahead of the graph's own notes, in the same
-// notes array.
 func TestServiceMapPutsTheClampNoteAheadOfItsOwnNotes(t *testing.T) {
 	h, _ := serviceMapUpstream(t, serviceMapGraph)
 
@@ -158,8 +151,6 @@ func TestServiceMapPutsTheClampNoteAheadOfItsOwnNotes(t *testing.T) {
 	assert.Equal(t, notes, structuredNotes(t, res), "StructuredContent keeps the same order")
 }
 
-// Each case is a filter the tool cannot apply as asked. None of them may reach
-// SigNoz.
 func TestServiceMapRejectsFiltersItCannotApply(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -190,10 +181,7 @@ func TestServiceMapRejectsFiltersItCannotApply(t *testing.T) {
 	}
 }
 
-// SigNoz answers with a bare array today. A status/data envelope is accepted so
-// a future upstream change does not empty the graph; any other body, or an edge
-// without string parent and child names, is an upstream error, never an empty
-// or partly dropped graph.
+// An upstream switch from a bare array to a status/data envelope could silently empty the graph.
 func TestServiceMapReadsEnvelopedEdgesAndRejectsOtherBodies(t *testing.T) {
 	h, _ := serviceMapUpstream(t, `{"status":"success","data":[{"parent":"frontend","child":"orders","callCount":10}]}`)
 	_, page, _ := callServiceMap(t, h, map[string]any{})

@@ -27,14 +27,8 @@ type RefreshConfig struct {
 	ManifestURL     string
 	RefreshInterval time.Duration
 	RefreshDeadline time.Duration
-	// JitterWindow is the symmetric maximum jitter applied to scheduled
-	// refresh ticks so replica fleets don't herd on a common cadence. The
-	// effective jitter is capped to half the scheduled interval so short
-	// configured cadences do not collapse into near-tight polling loops.
-	// Semantics (normalized in NewRefresher):
-	//   - zero (default)    → use defaultRefreshJitter (30 min)
-	//   - negative          → no jitter (tests that want determinism)
-	//   - positive duration → use that value, capped per interval
+	// JitterWindow spreads refreshes across replicas. Zero selects the default,
+	// negative disables jitter, and the half-interval cap prevents tight polling.
 	JitterWindow     time.Duration
 	DisableScheduled bool
 }
@@ -48,11 +42,6 @@ type Refresher struct {
 	meters         *otelpkg.Meters
 	mu             sync.Mutex
 	notFoundCounts map[string]int
-	// forceRequested carries a pending force-refresh intent across a
-	// singleflight share. If a forced Trigger arrives while an incremental
-	// refresh is in flight, setting this flag guarantees that the running
-	// Do()-owner re-runs the refresh with forced=true after its first pass
-	// instead of silently swallowing the forced intent.
 	forceRequested atomic.Bool
 }
 
@@ -60,9 +49,7 @@ type pageFetcher interface {
 	Fetch(context.Context, string) PageFetch
 }
 
-// conditionalFetcher is implemented by fetchers that can revalidate a page
-// with If-None-Match. The refresher uses it opportunistically so test fakes
-// only need Fetch.
+// Keep revalidation optional so simple test fetchers need only Fetch.
 type conditionalFetcher interface {
 	FetchConditional(ctx context.Context, rawURL, etag string) PageFetch
 }
@@ -101,8 +88,6 @@ func NewRefresher(logger *slog.Logger, registry *IndexRegistry, fetcher *Fetcher
 	if cfg.RefreshDeadline <= 0 {
 		cfg.RefreshDeadline = defaultRefreshDeadline
 	}
-	// Preserve the sign distinction: zero → default, negative → explicitly
-	// disable jitter. jittered() treats any <=0 value as disabled.
 	if cfg.JitterWindow == 0 {
 		cfg.JitterWindow = defaultRefreshJitter
 	}
@@ -123,24 +108,9 @@ func (r *Refresher) Start(ctx context.Context) {
 	go r.run(ctx)
 }
 
-// Trigger performs (or joins) a refresh. Multiple concurrent triggers share a
-// single in-flight refresh via singleflight, but forced intent is preserved
-// across sharing via two layers:
-//
-//  1. The Do-owner loops internally — if a forced caller lands while the
-//     refresh is running, the owner consumes the flag and runs another pass
-//     with forced=true instead of returning the (possibly no-op) result to
-//     the forced caller.
-//
-//  2. After Do returns, THIS caller (if it was forced) checks whether the
-//     flag is still set — meaning a tail-race caller set it in the narrow
-//     window between the owner's last Load() and Do's cleanup, joined the
-//     completing Do and received a non-forced result. In that case the
-//     outer loop re-enters Do, starting a fresh singleflight cycle that
-//     consumes the pending forced intent.
-//
-// Without the outer loop, a forced Trigger hitting that tail-race window
-// would silently lose its intent.
+// Trigger shares concurrent refreshes. The inner loop handles forced requests
+// that arrive during a refresh. The outer loop catches requests that join
+// after the last flag check but before singleflight releases the result.
 func (r *Refresher) Trigger(ctx context.Context, forced bool) error {
 	if forced {
 		r.forceRequested.Store(true)
@@ -158,9 +128,6 @@ func (r *Refresher) Trigger(ctx context.Context, forced bool) error {
 				if !r.forceRequested.Load() {
 					return nil, nil
 				}
-				// Loop: a forced trigger landed after we started this
-				// iteration. Re-run with forced semantics instead of
-				// returning a non-forced result to the forced caller.
 			}
 		})
 		if err != nil {
@@ -175,8 +142,6 @@ func (r *Refresher) Trigger(ctx context.Context, forced bool) error {
 		if !r.forceRequested.Load() {
 			return nil
 		}
-		// Tail-race: our forced intent wasn't consumed by the Do we joined.
-		// Loop to enter a fresh singleflight cycle.
 	}
 }
 
@@ -200,9 +165,6 @@ func (r *Refresher) run(ctx context.Context) {
 	}
 }
 
-// jittered applies uniform ±maxJitter to base. The effective jitter is capped
-// to half of base so an oversized jitter window cannot turn a short interval
-// into near-tight polling.
 func jittered(base, maxJitter time.Duration) time.Duration {
 	maxJitter = boundedJitter(base, maxJitter)
 	if maxJitter <= 0 {
@@ -238,9 +200,7 @@ func (r *Refresher) refresh(ctx context.Context, forced bool) error {
 		}
 	}()
 	current, _ := r.registry.Snapshot()
-	// Logged before any network or index work so a process killed mid-refresh
-	// (for example by the cgroup OOM killer) still leaves a trace of what it
-	// was doing; the completion log and meters below run only on return.
+	// An OOM kill during refresh would leave no completion log or metrics.
 	r.logger.InfoContext(ctx, "docs refresh starting", "forced", forced, "current_pages", len(current.Pages))
 	if handled, manifestOutcome, err := r.refreshFromManifest(ctx, current, forced); handled {
 		outcome = manifestOutcome
@@ -276,9 +236,8 @@ func (r *Refresher) refresh(ctx context.Context, forced bool) error {
 	return err
 }
 
-// handled is false when the site publishes no valid manifest; the caller then
-// runs the sitemap-only flow. A transient manifest error fails the tick instead
-// of falling back, so a cold or failing manifest never triggers a full sweep.
+// A missing or invalid manifest allows a sitemap fallback. A transient error
+// must fail the refresh to avoid fetching every page during an outage.
 func (r *Refresher) refreshFromManifest(ctx context.Context, current CorpusSnapshot, forced bool) (handled bool, outcome string, err error) {
 	fetcher, ok := r.fetcher.(manifestFetcher)
 	if !ok {
@@ -378,7 +337,6 @@ func (r *Refresher) recordSitemapParseFailure(ctx context.Context) {
 func (r *Refresher) publish(ctx context.Context, current, next CorpusSnapshot, forced bool) (string, error) {
 	delta := diffSnapshots(current, next)
 	if delta.empty() {
-		// Only the refresh metadata changed, so keep the live index.
 		if err := r.registry.PublishSnapshot(ctx, next); err != nil {
 			return "error", err
 		}
@@ -388,7 +346,6 @@ func (r *Refresher) publish(ctx context.Context, current, next CorpusSnapshot, f
 		}
 		return "unchanged", nil
 	}
-	// A rebuild drops the segments accumulated by in-place updates.
 	if !forced && r.registry.CanApplyDelta(delta, len(next.Pages)) {
 		r.logger.InfoContext(ctx, "docs refresh applying delta to live index", "pages", len(next.Pages),
 			"added", len(delta.added), "changed", len(delta.changed), "removed", len(delta.removed))
@@ -411,8 +368,6 @@ func (r *Refresher) publish(ctx context.Context, current, next CorpusSnapshot, f
 	return "rebuilt", nil
 }
 
-// snapshotDelta lists, by canonical URL, what a candidate snapshot would
-// change in the served index relative to the current one.
 type snapshotDelta struct {
 	added   []PageRecord
 	changed []PageRecord
@@ -423,8 +378,7 @@ func (d snapshotDelta) empty() bool {
 	return len(d.added) == 0 && len(d.changed) == 0 && len(d.removed) == 0
 }
 
-// diffSnapshots compares indexed content only. FetchedAt and SourceETag are
-// bookkeeping and never justify re-indexing a page on their own.
+// Changes to FetchedAt or SourceETag alone do not justify reindexing.
 func diffSnapshots(current, next CorpusSnapshot) snapshotDelta {
 	currentByURL := make(map[string]PageRecord, len(current.Pages))
 	for _, page := range current.Pages {
@@ -557,9 +511,7 @@ func (r *Refresher) buildSnapshot(ctx context.Context, sitemapRaw, sitemapHash s
 	if manifest != nil && pending > 0 {
 		r.logger.WarnContext(ctx, "docs manifest reconciliation incomplete; retrying on next refresh", "pending_pages", pending)
 	}
-	// Plan gates: block if >10% of any-class failures OR >5% newly 404.
-	// "Any-class" includes 404s so a 9% 5xx + 5% 404 combo can't sneak a
-	// degraded corpus past an errors-only gate.
+	// Count all 404s toward the total so mixed failures cannot bypass both limits.
 	totalFailures := failures + notFound
 	if totalFailures*100 > total*10 || newNotFound*100 > total*5 {
 		return CorpusSnapshot{}, true, nil

@@ -27,8 +27,7 @@ func s256(verifier string) string {
 	return base64.RawURLEncoding.EncodeToString(sum[:])
 }
 
-// fakeInstance is a SigNoz OAuth server that enforces what the real one does:
-// single-use codes bound to the client, redirect URI and PKCE challenge.
+// SigNoz binds each single-use code to the client, redirect URI and PKCE challenge.
 type fakeInstance struct {
 	*httptest.Server
 	metadata  http.HandlerFunc
@@ -123,7 +122,6 @@ func (f *signInFlow) serve(req *http.Request) *httptest.ResponseRecorder {
 	return rr
 }
 
-// submit opens the authorize page and submits its sign-in form for workspace.
 func (f *signInFlow) submit(workspace string) *httptest.ResponseRecorder {
 	f.t.Helper()
 	page := f.serve(httptest.NewRequest(http.MethodGet, "/oauth/authorize?"+url.Values{
@@ -136,7 +134,6 @@ func (f *signInFlow) submit(workspace string) *httptest.ResponseRecorder {
 	return f.serve(rebuildPost(req, fields))
 }
 
-// start submits the form and returns the redirect to SigNoz and its cookies.
 func (f *signInFlow) start(instance *fakeInstance) (*url.URL, []*http.Cookie) {
 	f.t.Helper()
 	rr := f.submit(instance.URL)
@@ -172,7 +169,6 @@ func (f *signInFlow) token(form url.Values) (int, tokenResponse, string) {
 	return rr.Code, token, oauthErr.Error
 }
 
-// signIn runs the flow to the MCP client's authorization code.
 func (f *signInFlow) signIn(instance *fakeInstance) string {
 	f.t.Helper()
 	location, cookies := f.start(instance)
@@ -233,7 +229,6 @@ func TestSignInWithSigNozIssuesAndRefreshesUserTokens(t *testing.T) {
 		t.Fatalf("token status = %d", status)
 	}
 	flow.wantCredential(token.AccessToken, "at-1", instance)
-	// SigNoz's 30 minutes, not this server's configured hour.
 	if token.ExpiresIn > 1800 || token.ExpiresIn < 1700 {
 		t.Errorf("expires_in = %d, want SigNoz's shorter lifetime", token.ExpiresIn)
 	}
@@ -262,8 +257,7 @@ func TestSignInWithSigNozIssuesAndRefreshesUserTokens(t *testing.T) {
 
 func TestSignInCallbackReturnsNothingToTheClientUnlessApprovedInTheSameBrowser(t *testing.T) {
 	for _, tt := range []struct {
-		name string
-		// edit changes the callback the browser would have made.
+		name       string
 		edit       func(*signInFlow, url.Values) (dropCookies bool)
 		wantStatus int
 		wantError  string // error on the client redirect
@@ -362,7 +356,6 @@ func TestSignInOffersTheAPIKeyWhenTheInstanceCannotSignIn(t *testing.T) {
 	}
 }
 
-// SIGNOZ_URL is often an internal address whose public URL only the instance knows.
 func TestSignInFollowsTheConfiguredInstanceToItsPublicURL(t *testing.T) {
 	flow, instance := newSignInFlow(t), newFakeInstance(t)
 	flow.cfg.InstanceURLAllowlist = util.ParseInstanceURLAllowlist("")

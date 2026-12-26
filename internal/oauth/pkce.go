@@ -13,7 +13,6 @@ func ValidatePKCE(codeVerifier, codeChallenge, method string) bool {
 		return false
 	}
 
-	// RFC 7636 §4.1: code_verifier must be 43-128 unreserved characters.
 	if len(codeVerifier) < 43 || len(codeVerifier) > 128 {
 		return false
 	}

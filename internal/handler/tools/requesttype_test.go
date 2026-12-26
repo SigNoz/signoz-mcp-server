@@ -23,8 +23,6 @@ func TestAggregateTools_RejectUnknownRequestTypeAsValidationFailed(t *testing.T)
 	}
 }
 
-// TestParseAggregateArgs_RejectsUnknownRequestType pins that the aggregate tools
-// reject an unknown requestType at the arg layer instead of passing it through.
 func TestParseAggregateArgs_RejectsUnknownRequestType(t *testing.T) {
 	_, err := parseAggregateArgs(map[string]any{
 		"aggregations": "count()",
@@ -38,7 +36,6 @@ func TestParseAggregateArgs_RejectsUnknownRequestType(t *testing.T) {
 	}
 }
 
-// TestParseAggregateArgs_DefaultsToScalar pins the per-signal default is kept.
 func TestParseAggregateArgs_DefaultsToScalar(t *testing.T) {
 	req, err := parseAggregateArgs(map[string]any{"aggregations": "count()"}, "logs", "")
 	if err != nil {
@@ -49,8 +46,6 @@ func TestParseAggregateArgs_DefaultsToScalar(t *testing.T) {
 	}
 }
 
-// TestParseAggregateArgs_ExplicitRequestTypeReachesRequest pins that a valid
-// non-default requestType is carried into the request rather than defaulted.
 func TestParseAggregateArgs_ExplicitRequestTypeReachesRequest(t *testing.T) {
 	req, err := parseAggregateArgs(map[string]any{"aggregations": "count()", "requestType": "time_series"}, "traces", "")
 	if err != nil {
@@ -61,7 +56,6 @@ func TestParseAggregateArgs_ExplicitRequestTypeReachesRequest(t *testing.T) {
 	}
 }
 
-// TestParseMetricsQueryArgs_RejectsUnknownRequestType pins the same rejection for query_metrics.
 func TestParseMetricsQueryArgs_RejectsUnknownRequestType(t *testing.T) {
 	_, err := parseMetricsQueryArgs(map[string]any{
 		"metricName":  "system.cpu.time",
@@ -75,7 +69,6 @@ func TestParseMetricsQueryArgs_RejectsUnknownRequestType(t *testing.T) {
 	}
 }
 
-// TestParseMetricsQueryArgs_DefaultsToTimeSeries pins the per-signal default.
 func TestParseMetricsQueryArgs_DefaultsToTimeSeries(t *testing.T) {
 	req, err := parseMetricsQueryArgs(map[string]any{"metricName": "system.cpu.time"})
 	if err != nil {

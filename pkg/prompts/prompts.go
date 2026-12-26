@@ -8,7 +8,6 @@ import (
 	"github.com/SigNoz/signoz-mcp-server/pkg/querybuilder"
 )
 
-// RegisterPrompts registers all MCP prompts on the server.
 func RegisterPrompts(addPrompt func(mcp.Prompt, mcp.PromptHandlerFunc)) {
 	addPrompt(
 		mcp.NewPrompt("debug_service_errors",

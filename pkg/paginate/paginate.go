@@ -12,16 +12,10 @@ import (
 const (
 	DefaultLimit  = 50
 	DefaultOffset = 0
-	// MaxLimit bounds the per-page size for the summary list tools (services,
-	// dashboards, alerts, alert rules, views, notification channels). These
-	// responses are built fully in memory before paging, so an unbounded limit
-	// is a memory vector on the shared multi-tenant pod. Callers needing more
-	// rows paginate via offset.
+	// Summary tools buffer results in memory on a shared pod, so cap each page.
 	MaxLimit = 1000
 )
 
-// Metadata contains paged info for any listed responses
-// helps LLMs to understand status of pagination
 type Metadata struct {
 	Total      int  `json:"total"`
 	Offset     int  `json:"offset"`
@@ -30,13 +24,11 @@ type Metadata struct {
 	NextOffset int  `json:"nextOffset"`
 }
 
-// Response wraps a list data with paged metadata
 type Response struct {
 	Data       []any    `json:"data"`
 	Pagination Metadata `json:"pagination"`
 }
 
-// ParamError reports a limit or offset that is not a non-negative integer.
 type ParamError struct {
 	Field string
 	Value any
@@ -127,7 +119,6 @@ func parseLooseInt(v any) (value int64, present bool, ok bool) {
 	}
 }
 
-// Array returns the paged subset for list data.
 func Array(arr []any, offset, limit int) []any {
 	if limit <= 0 || offset >= len(arr) {
 		return []any{}
@@ -140,12 +131,9 @@ func Array(arr []any, offset, limit int) []any {
 	return arr[offset:end]
 }
 
-// NewMetadata describes the page at offset and limit of total results.
-// NextOffset is -1 on the last page.
+// NewMetadata sets NextOffset to -1 on the last page.
 func NewMetadata(total, offset, limit int) Metadata {
-	// Compare against the remaining rows instead of computing offset+limit
-	// first: a huge offset (e.g. "9223372036854775807") would overflow into a
-	// negative nextOffset and report hasMore=true past the last page.
+	// A large offset can overflow offset+limit and falsely report another page.
 	nextOffset := -1
 	if offset >= 0 && limit > 0 && offset < total && limit < total-offset {
 		nextOffset = offset + limit
@@ -159,7 +147,6 @@ func NewMetadata(total, offset, limit int) Metadata {
 	}
 }
 
-// Wrap wraps paginated data and metadata into json.
 func Wrap(data []any, total, offset, limit int) ([]byte, error) {
 	return json.Marshal(Response{Data: data, Pagination: NewMetadata(total, offset, limit)})
 }

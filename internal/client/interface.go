@@ -9,8 +9,6 @@ import (
 	"github.com/SigNoz/signoz-mcp-server/pkg/types"
 )
 
-// Client defines the interface for interacting with the SigNoz API.
-// Handler code depends on this interface, enabling mock-based unit testing.
 type Client interface {
 	GetExternalURL(ctx context.Context) (string, error)
 	GetIngestionURL(ctx context.Context) (*url.URL, error)

@@ -19,9 +19,7 @@ func TestProductionHTTPUpstreamErrorGuidanceWire(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The full guidance and field mapping are pinned on the same fixture in
-	// internal/client and internal/handler/tools; this test pins that each
-	// protocol era delivers them over the production HTTP transport.
+	// The client and handler tests already cover field mapping and guidance for this fixture.
 	const unrecognizedCanary = "wire-proxy-secret-canary"
 	tests := []struct {
 		name         string

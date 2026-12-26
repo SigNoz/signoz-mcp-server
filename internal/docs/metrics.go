@@ -6,8 +6,6 @@ import (
 	otelpkg "github.com/SigNoz/signoz-mcp-server/pkg/otel"
 )
 
-// RecordMetrics emits the active index gauges from the registry's current
-// snapshot. It returns false when there is no active index to report.
 func (r *IndexRegistry) RecordMetrics(ctx context.Context, meters *otelpkg.Meters) bool {
 	if meters == nil {
 		return false

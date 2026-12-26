@@ -33,7 +33,6 @@ const (
 	maxOAuthResponse = 64 << 10
 )
 
-// OAuthToken is a token pair from the instance's OAuth server.
 type OAuthToken struct {
 	AccessToken  string `json:"access_token"`
 	RefreshToken string `json:"refresh_token"`

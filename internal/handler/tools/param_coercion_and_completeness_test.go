@@ -5,8 +5,6 @@ import (
 	"testing"
 )
 
-// --- shared boolean parser ---
-
 func TestParseBoolArg(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -48,10 +46,8 @@ func TestParseBoolArg(t *testing.T) {
 	}
 }
 
-// The `error` trace filter must hard-error on garbage rather than silently
-// dropping the filter (which widened results).
+// Dropping an invalid error filter silently widens the trace search.
 func TestParseSearchTracesArgs_ErrorFilter(t *testing.T) {
-	// real bool true -> has_error = true
 	reqTrue, err := parseSearchTracesArgs(map[string]any{"error": true})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -60,7 +56,6 @@ func TestParseSearchTracesArgs_ErrorFilter(t *testing.T) {
 		t.Fatalf("expected has_error = true in filter, got %q", reqTrue.FilterExpression)
 	}
 
-	// string "false" -> has_error = false
 	reqFalse, err := parseSearchTracesArgs(map[string]any{"error": "false"})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -69,7 +64,6 @@ func TestParseSearchTracesArgs_ErrorFilter(t *testing.T) {
 		t.Fatalf("expected has_error = false in filter, got %q", reqFalse.FilterExpression)
 	}
 
-	// absent -> no generated error clause
 	reqAbsent, err := parseSearchTracesArgs(map[string]any{})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -78,15 +72,12 @@ func TestParseSearchTracesArgs_ErrorFilter(t *testing.T) {
 		t.Fatalf("expected no has_error clause when absent, got %q", reqAbsent.FilterExpression)
 	}
 
-	// garbage -> hard error (previously silently dropped + widened results)
 	if _, err := parseSearchTracesArgs(map[string]any{"error": "yes"}); err == nil {
 		t.Fatal("expected hard error on garbage error value, got nil")
 	}
 }
 
-// A suffixed string like "1h"/"60s" must NOT be accepted as a numeric prefix
-// (1/60); it must warn + auto-select instead of applying a silently-wrong
-// bucket size. Direct parseStepInterval coverage + via the aggregate parser.
+// Reading only the numeric prefix of "1h" would produce one-second buckets.
 func TestParseStepInterval_RejectsSuffixedStrings(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -129,8 +120,6 @@ func TestParseStepInterval_RejectsSuffixedStrings(t *testing.T) {
 		})
 	}
 
-	// End-to-end through the aggregate parser: an accepted value reaches the
-	// request, and "1h" must not yield 1.
 	accepted, err := parseAggregateArgs(map[string]any{
 		"aggregations": "count()",
 		"timeRange":    "1h",
@@ -158,8 +147,6 @@ func TestParseStepInterval_RejectsSuffixedStrings(t *testing.T) {
 	}
 }
 
-// --- completeness notes ---
-
 func TestCountQueryRangeRows(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -182,7 +169,6 @@ func TestCountQueryRangeRows(t *testing.T) {
 			payload: `{"data":{"data":{"results":[{"rows":[]}]}}}`,
 			wantN:   0, wantOK: true,
 		},
-		// --- MISSING key / non-array-non-null leaf -> uncountable (fail open) ---
 		{
 			name:    "result object missing rows key -> fail open",
 			payload: `{"data":{"data":{"results":[{}]}}}`,
@@ -208,8 +194,7 @@ func TestCountQueryRangeRows(t *testing.T) {
 			payload: `{"data":[]}`,
 			wantOK:  false,
 		},
-		// --- present-null leaf -> NORMAL empty (known-zero), matching the
-		// InjectRowsWebURL contract. NOT fail-open. ---
+		// SigNoz uses null for empty collections. InjectRowsWebURL relies on the same convention.
 		{
 			name:    "present null results -> known-zero",
 			payload: `{"data":{"data":{"results":null}}}`,
@@ -249,9 +234,7 @@ func TestCountDataArrayRows(t *testing.T) {
 	}{
 		{name: "two items", payload: `{"data":{"items":[{},{}]}}`, key: "items", wantN: 2, wantOK: true},
 		{name: "empty array is known-zero", payload: `{"data":{"metrics":[]}}`, key: "metrics", wantN: 0, wantOK: true},
-		// present-null leaf -> NORMAL empty (known-zero), not fail-open.
 		{name: "present null key -> known-zero", payload: `{"data":{"metrics":null}}`, key: "metrics", wantN: 0, wantOK: true},
-		// --- MISSING key / non-array-non-null -> fail open ---
 		{name: "key absent -> fail open", payload: `{"data":{}}`, key: "items", wantOK: false},
 		{name: "key not an array -> fail open", payload: `{"data":{"samples":{}}}`, key: "samples", wantOK: false},
 		{name: "data missing -> fail open", payload: `{"status":"success"}`, key: "items", wantOK: false},
@@ -300,17 +283,14 @@ func TestCountAlertHistoryRowsFamilyADataShapes(t *testing.T) {
 }
 
 func TestCompletenessNote_HasMore(t *testing.T) {
-	// returnedRows == limit -> hasMore=true, nextOffset advances
 	note := completenessNote(100, 100, 0, true)
 	if !strings.Contains(note, "hasMore=true") || !strings.Contains(note, "offset=100") {
 		t.Fatalf("expected hasMore=true + offset=100, got %q", note)
 	}
-	// returnedRows < limit -> hasMore=false
 	note = completenessNote(7, 100, 0, true)
 	if !strings.Contains(note, "hasMore=false") {
 		t.Fatalf("expected hasMore=false, got %q", note)
 	}
-	// unknown row count -> generic note
 	note = completenessNote(0, 100, 0, false)
 	if !strings.Contains(note, "limit 100 applied") {
 		t.Fatalf("expected generic note when row count unknown, got %q", note)

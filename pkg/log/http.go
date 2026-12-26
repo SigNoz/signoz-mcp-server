@@ -7,8 +7,7 @@ import (
 	"github.com/SigNoz/signoz-mcp-server/pkg/util"
 )
 
-// HTTPRequestAttrs returns stable request metadata for logs. It intentionally
-// excludes query strings and auth material.
+// HTTPRequestAttrs omits query strings and authentication headers.
 func HTTPRequestAttrs(r *http.Request) []slog.Attr {
 	return httpRequestAttrs(r)
 }

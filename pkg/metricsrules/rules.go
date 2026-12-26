@@ -5,32 +5,26 @@ import (
 	"strings"
 )
 
-// MetricQueryParams carries the caller-supplied (or auto-fetched) metadata
-// plus optional aggregation overrides for a single metric query.
 type MetricQueryParams struct {
-	MetricType       string // gauge, sum, histogram, exponential_histogram
+	MetricType       string
 	IsMonotonic      bool
 	Temporality      string // cumulative, delta, unspecified
-	TimeAggregation  string // user-provided or "" for auto-default
-	SpaceAggregation string // user-provided or "" for auto-default
-	ReduceTo         string // caller-provided; scalar requests need it, and SigNoz rejects one without it
+	TimeAggregation  string
+	SpaceAggregation string
+	ReduceTo         string // required by SigNoz for scalar requests
 }
 
-// ResolvedAggregation is the defaults-applied result. SigNoz validates the
-// combination; this package only fills what the caller left empty.
 type ResolvedAggregation struct {
 	TimeAggregation  string
 	SpaceAggregation string
-	ReduceTo         string   // the caller's reduceTo for scalar requests
-	Decisions        []string // human-readable explanation of each default applied
-	Warnings         []string // non-fatal issues
+	ReduceTo         string
+	Decisions        []string
+	Warnings         []string
 }
 
-// ApplyDefaults fills timeAggregation and spaceAggregation from the metric
-// type when the caller left them empty. reduceTo is never defaulted: the type
-// cannot say whether a question wants the latest value, the peak, or a total. It never
-// rejects a caller-chosen combination: SigNoz validates it, and accepts more
-// than a per-type table would (for example rate with sum on histogram buckets).
+// ApplyDefaults fills missing time and space aggregations. Only the caller knows
+// whether to reduce a scalar to the latest value, peak, or total. SigNoz validates
+// combinations, including rate with sum on histogram buckets.
 func ApplyDefaults(p MetricQueryParams, requestType string) (ResolvedAggregation, error) {
 	r := ResolvedAggregation{}
 
@@ -66,8 +60,6 @@ func ApplyDefaults(p MetricQueryParams, requestType string) (ResolvedAggregation
 
 	return r, nil
 }
-
-// --- per-type default application ---
 
 func applyGaugeDefaults(p MetricQueryParams, r *ResolvedAggregation) {
 	if p.TimeAggregation != "" {

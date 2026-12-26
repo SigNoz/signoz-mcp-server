@@ -19,8 +19,6 @@ type fieldsRequest struct {
 	query url.Values
 }
 
-// newFieldsToolServer registers the field tools against an upstream that records
-// each request and answers with status and body.
 func newFieldsToolServer(t *testing.T, status int, body string) (*mcp.Server, *[]fieldsRequest) {
 	t.Helper()
 	var requests []fieldsRequest
@@ -47,9 +45,7 @@ func allTextBlocks(result *mcp.CallToolResult) string {
 	return strings.Join(texts, "\n")
 }
 
-// builder_ai_query reaches the AI fields keys endpoint without signal, source, or
-// metricName, which that endpoint does not take; any other queryType keeps the
-// default endpoint, and an out-of-enum one also draws the validation notice.
+// The AI field keys endpoint doesn't accept signal, source, or metricName.
 func TestGetFieldKeys_QueryTypeSelectsTheEndpoint(t *testing.T) {
 	const body = `{"status":"success","data":{"keys":{},"complete":true}}`
 	tests := []struct {

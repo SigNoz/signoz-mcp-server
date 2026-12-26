@@ -1,12 +1,8 @@
-# Build stage. Deliberately no BuildKit-only features (cache mounts): both
-# the legacy builder and BuildKit must build this, because some environments
-# cannot run BuildKit's context walker over the repo's AGENTS.md symlink.
+# Keep the legacy builder working. BuildKit can fail on the AGENTS.md symlink.
 FROM golang:1.26-alpine AS builder
 
 ARG VERSION=e2e
 
-# No apk installs: the golang alpine image already carries ca-certificates,
-# and module downloads go through the Go module proxy, not git.
 WORKDIR /app
 
 COPY go.mod go.sum ./
@@ -20,7 +16,6 @@ RUN CGO_ENABLED=0 go build \
     -o /usr/local/bin/signoz-mcp-server \
     ./cmd/server/
 
-# Final stage — same base as the production multi-arch image.
 FROM gcr.io/distroless/base
 
 WORKDIR /usr/local/signoz-mcp-server

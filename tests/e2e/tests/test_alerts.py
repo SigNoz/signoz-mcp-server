@@ -101,8 +101,7 @@ def test_alert_crud_round_trip(mcp_client: MCPClient, test_id: str) -> None:
         )
         assert first_block_json(by_alias)["data"].get("alert") == name, "the legacy ruleId alias read another rule"
 
-        # The taught update flow: full replacement from the get result, minus
-        # the server-populated fields the instructions say to omit.
+        # Alert updates replace the entire rule.
         updated = {k: v for k, v in rule.items() if k not in SERVER_POPULATED_FIELDS}
         updated["description"] = "updated by e2e"
         result = mcp_client.call_tool(
@@ -140,7 +139,7 @@ def test_create_alert_unknown_channel_rejected(mcp_client: MCPClient, test_id: s
     assert "mcp-e2e-no-such-channel" in body, f"rejection does not name the unknown channel: {body!r}"
     assert name not in listed_rule_names(mcp_client), "rejected rule was persisted anyway"
 
-    # Evaluation windows are Go durations, so a day unit is rejected, as the alert guide says.
+    # Go durations for evaluation windows have no day unit.
     day_window = threshold_rule(f"{name}-day-window")
     day_window["evaluation"] = {"kind": "rolling", "spec": {"evalWindow": "1d", "frequency": "1m"}}
     rejected = mcp_client.call_tool(
@@ -257,8 +256,7 @@ def test_rule_on_a_missing_metric_saves(mcp_client: MCPClient, test_id: str, tel
     rule_id = create_rule(mcp_client, rule)
     delete_rule(mcp_client, rule_id)
 
-    # A metric query with no timeAggregation saves too, but SigNoz fails it at query time:
-    # the alert guide says to set it, because SigNoz applies no default.
+    # SigNoz saves the rule without defaulting timeAggregation, then rejects the query at runtime.
     gauge = f"mcp_e2e_no_time_aggregation_{test_id.replace('-', '_')}"
     seed_metrics(f"mcp-e2e-{test_id}", gauge, value=1.0, count=2, age_seconds=120)
     rule = threshold_rule(f"mcp-e2e-{test_id}-no-time-aggregation")
@@ -271,7 +269,6 @@ def test_rule_on_a_missing_metric_saves(mcp_client: MCPClient, test_id: str, tel
         )
     finally:
         delete_rule(mcp_client, rule_id)
-    # The query SigNoz saved, so a default added at creation would show here.
     spec = first_block_json(fetched)["data"]["condition"]["compositeQuery"]["queries"][0]["spec"]
     assert not spec["aggregations"][0].get("timeAggregation"), f"SigNoz saved a timeAggregation: {spec['aggregations']}"
 

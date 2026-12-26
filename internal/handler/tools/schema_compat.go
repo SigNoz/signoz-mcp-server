@@ -24,8 +24,6 @@ import (
 )
 
 const (
-	// InputValidationNoticePrefix marks the advisory text block appended to a
-	// successful result whose arguments mismatched the advertised schema.
 	inputValidationNoticePrefix = "Input validation notice:"
 	maxValidationMetadataLength = 96
 
@@ -34,7 +32,6 @@ const (
 	validationLogInterval        = time.Minute
 	inputValidationNoticeAdvice  = " The call still ran best-effort: mismatched values may have been ignored or replaced with defaults. Adjust the flagged parameter(s) and re-call if the results look off."
 
-	// Bounds on the client-chosen key names an ignored-arguments notice repeats.
 	maxReflectedArgumentNames  = 10
 	maxReflectedArgumentLength = 64
 )
@@ -107,10 +104,7 @@ func (h *Handler) addTool(s *mcp.Server, tool mcp.Tool, handler mcp.ToolHandlerF
 	h.registerTool(s, tool, handler)
 }
 
-// toolInvocationDecorator is the repository-owned safety boundary around every
-// registered tool. The official SDK intentionally does not recover panics.
-// Keep panic details operator-side and return the same coded error channel used
-// by ordinary tool failures instead of leaking a panic value as JSON-RPC text.
+// The SDK does not recover panics. Keep panic details out of JSON-RPC errors.
 func (h *Handler) toolInvocationDecorator(toolName string, next mcp.ToolHandlerFunc) mcp.ToolHandlerFunc {
 	return func(ctx context.Context, req mcp.CallToolRequest) (result *mcp.CallToolResult, err error) {
 		ctx = util.SetToolName(ctx, toolName)
@@ -165,8 +159,7 @@ func cloneSchemaValue(schema any) any {
 	return append(json.RawMessage(nil), b...)
 }
 
-// AddTool exposes the production registration path to server composition and
-// end-to-end tests while keeping all built-in registrations on h.addTool.
+// AddTool lets tests register tools with the same validation and recovery as built-ins.
 func (h *Handler) AddTool(s *mcp.Server, tool mcp.Tool, handler mcp.ToolHandlerFunc) {
 	h.addTool(s, tool, handler)
 }
@@ -193,9 +186,8 @@ type compiledSchemaKey struct {
 	schema    [sha256.Size]byte
 }
 
-// compiledSchemas shares compiled schemas between handlers in one process. Compiling the full
-// catalog dominates registration, and tests register it hundreds of times. Entries are read-only
-// after compilation, and the schema digest in the key keeps a changed schema from reusing one.
+// Schema compilation dominates registration, which tests repeat hundreds of times.
+// Treat cached schemas as read-only across handlers.
 var compiledSchemas sync.Map // compiledSchemaKey -> *compiledToolSchema
 
 func compileToolSchema(toolName, direction string, raw json.RawMessage) (*compiledToolSchema, error) {
@@ -235,9 +227,7 @@ func compileToolSchemaUncached(toolName, direction string, raw json.RawMessage) 
 
 	var diagnostic *jsonschema.Resolved
 	if len(properties) > 0 {
-		// Keep only the keywords needed to validate one declared top-level
-		// property at a time. Local definitions remain available so schemas such
-		// as the dashboard spec can still resolve their internal references.
+		// Keep local definitions so individual properties can resolve references in the dashboard spec.
 		probe := &jsonschema.Schema{
 			Schema:      schema.Schema,
 			Type:        "object",
@@ -259,13 +249,8 @@ func compileToolSchemaUncached(toolName, direction string, raw json.RawMessage) 
 	}, nil
 }
 
-// validationDecorator owns schema validation and never rejects a call.
-// Input mismatches and undeclared arguments the handler did not take are
-// served best-effort with an in-band notice appended to the successful result,
-// so agents that read results can self-correct while agents that don't still
-// get a usable answer. Output mismatches and missing structured content are
-// telemetry-only (fail open, never silent): they are our defects, not the
-// caller's.
+// Validation is advisory. Callers can correct input mismatches on a later call.
+// Output mismatches are server defects, so they go only to telemetry.
 func (h *Handler) validationDecorator(toolName string, input, output *compiledToolSchema, next mcp.ToolHandlerFunc) mcp.ToolHandlerFunc {
 	return func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		var notices, undeclared []string
@@ -331,8 +316,7 @@ func (h *Handler) errorCodeDecorator(toolName string, next mcp.ToolHandlerFunc) 
 	}
 }
 
-// validateArguments receives the ordinary JSON tree decoded once at the
-// server boundary (or by the adapter in focused handler tests).
+// The server already decoded arguments into a JSON tree.
 func validateArguments(schema *jsonschema.Resolved, req mcp.CallToolRequest) error {
 	value := req.Params.Arguments
 	if value == nil {
@@ -355,9 +339,7 @@ func validateSchemaValue(schema *jsonschema.Resolved, value any, nilAsObject boo
 	return schema.Validate(value)
 }
 
-// diagnoseValidationMismatch attributes a failed full-schema validation using
-// only repository-owned schema metadata. It never parses validator error text
-// and never reflects client-provided keys into responses or metric dimensions.
+// Use only schema metadata to keep client keys and validator text out of notices and metrics.
 func diagnoseValidationMismatch(schema *compiledToolSchema, value any, nilAsObject bool) validationMismatch {
 	if value == nil && nilAsObject {
 		value = map[string]any{}
@@ -412,10 +394,7 @@ func diagnoseValidationMismatch(schema *compiledToolSchema, value any, nilAsObje
 	return validationMismatch{parameters: parameters, path: "<multiple>", constraint: constraint}
 }
 
-// inputValidationNotice is appended to a successful result when the arguments
-// did not match the advertised schema. Parameter names come only from the
-// advertised schema; values and validator-library error text never reach the
-// client. Wording stays soft because handlers may still normalize the input.
+// A schema mismatch can still work if the handler normalizes the input.
 func inputValidationNotice(mismatch validationMismatch) string {
 	var detail string
 	switch len(mismatch.parameters) {
@@ -437,10 +416,7 @@ func inputValidationNotice(mismatch validationMismatch) string {
 	return inputValidationNoticePrefix + detail + inputValidationNoticeAdvice
 }
 
-// ignoredArgumentsNotice is appended to a successful result whose arguments
-// included undeclared keys the handler did not mark as handled. The keys are the
-// caller's own, but only short identifier-like names are repeated back; any
-// other name is only counted.
+// The caller controls these names. Reflect only short identifiers and count the rest.
 func ignoredArgumentsNotice(names []string) string {
 	var listed []string
 	for _, name := range names {
@@ -544,9 +520,7 @@ func (h *Handler) recordValidationMismatch(ctx context.Context, req mcp.CallTool
 	}
 }
 
-// undeclaredArguments lists the top-level argument keys the tool's input
-// schema does not declare. Input schemas are opened, so the validator never
-// flags them; ignoredArgumentsNotice reports the ones the handler doesn't take.
+// Open input schemas let undeclared keys pass validation.
 func undeclaredArguments(schema *compiledToolSchema, arguments any) []string {
 	object, ok := arguments.(map[string]any)
 	if !ok {
@@ -562,9 +536,8 @@ func undeclaredArguments(schema *compiledToolSchema, arguments any) []string {
 	return undeclared
 }
 
-// recordUndeclaredArguments counts every undeclared key, including the aliases
-// a handler still reads. The key names are client-chosen, so they go only into
-// the log, never into metric dimensions or limiter keys.
+// Include aliases that handlers still read. Client-chosen names belong
+// only in logs to keep metric dimensions and rate limiter keys bounded.
 func (h *Handler) recordUndeclaredArguments(ctx context.Context, req mcp.CallToolRequest, toolName string, names []string) {
 	if h.logger.Enabled(ctx, slog.LevelWarn) && h.shouldLogValidationRequest(toolName, "input", undeclaredArgumentPath, undeclaredArgumentConstraint) {
 		h.logger.WarnContext(ctx, "tool called with arguments its input schema does not declare (repeats rate-limited; see mcp.tool.validation.mismatches)",
@@ -633,9 +606,7 @@ func normalizeToolSchemas(tool *mcp.Tool) {
 	tool.OutputSchema = declareResultNotes(normalizeSchemaValue(tool.OutputSchema, false))
 }
 
-// declareResultNotes adds the optional notes array to an object output schema,
-// because appendNotes can add notes to any tool's structured result. A schema
-// that already declares notes keeps its own definition.
+// appendNotes can add notes to any structured result.
 func declareResultNotes(schema any) any {
 	if schema == nil {
 		return nil

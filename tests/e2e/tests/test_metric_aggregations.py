@@ -34,8 +34,7 @@ def _scalar_values(body: str) -> list[float]:
     return [row[-1] for result in payload["data"]["data"]["results"] for row in result.get("data") or []]
 
 
-# metricType is passed so the call skips the metadata lookup, which cannot find
-# the metric until ingestion lands; the aggregation passthrough is under test.
+# Passing metricType lets the query run before the new metric appears in metadata.
 def _scalar(mcp_client: MCPClient, metric: str, extra: dict) -> dict:
     return mcp_client.call_tool(
         "signoz_query_metrics",
@@ -66,7 +65,6 @@ def test_counter_max_reads_the_running_total(mcp_client: MCPClient, test_id: str
         values = _scalar_values(first_text_block(result))
         return values if values == [42] else []
 
-    # max on the counter reads its running total (42), not a per-second rate.
     wait_for(total, f"counter {metric} running total of 42")
 
 
@@ -82,10 +80,8 @@ def _bucket_rates(body: str) -> dict[str, float]:
 
 def test_histogram_buckets_read_with_rate_and_sum(mcp_client: MCPClient, test_id: str, telemetry: None) -> None:
     name = f"mcp_e2e_hist_{test_id.replace('-', '_')}"
-    # One observation per bucket per point, so each point's cumulative le buckets hold 1, 2, and 3.
-    # Aged so both points sit in completed steps and are read together.
+    # Each point adds 1, 2 and 3 to the cumulative le buckets. Both must fall in completed steps.
     seed_metrics(f"mcp-e2e-{test_id}", name, count=2, kind="histogram", age_seconds=120)
-    # SigNoz stores the buckets as <name>.bucket, as the guide teaches.
     metric = f"{name}.bucket"
 
     def buckets() -> dict[str, float]:
@@ -107,12 +103,10 @@ def test_histogram_buckets_read_with_rate_and_sum(mcp_client: MCPClient, test_id
         return rates if len(rates) == 3 and all(rate > 0 for rate in rates.values()) else {}
 
     rates = wait_for(buckets, f"histogram {metric} rates for all three buckets")
-    # SigNoz reads a histogram's buckets with increase whatever timeAggregation says, so rate
-    # returns counts: two points of one observation per bucket, cumulative by le.
+    # SigNoz always uses increase for histogram buckets, so even rate returns counts.
     assert rates == {"10": 2, "100": 4, "+Inf": 6}, f"bucket counts: {rates}"
 
-    # A heatmap point is a count per bucket, so SigNoz rejects functions on a heatmap request, as the
-    # widgets guide says.
+    # Heatmaps require raw bucket counts, so SigNoz rejects functions.
     now = int(time.time() * 1000)
     spec = {
         "name": "A",
@@ -178,9 +172,8 @@ def test_scalar_requires_an_explicit_reduce_to(mcp_client: MCPClient, test_id: s
     assert "reduceTo is required" in first_text_block(result), first_text_block(result)[:400]
 
 
-# Nine fast minutes and one slow one, in buckets (0,10], (10,50], (50,100], (100,500], +Inf.
-# Each minute's p95 is 16.667 (fast) or 96.875 (slow); the p95 of all 1,000
-# observations is 68.75, which the mean of the step values (24.687) misses.
+# For nine fast minutes and one slow minute, SigNoz reports a mean per-minute p95 of 24.687 ms.
+# The p95 across all 1,000 observations is 68.75 ms.
 HISTOGRAM_BOUNDS = [10.0, 50.0, 100.0, 500.0]
 HISTOGRAM_MINUTES = [[94, 6, 0, 0, 0]] * 9 + [[0, 20, 80, 0, 0]]
 WINDOW_P95 = 68.75
@@ -241,16 +234,12 @@ def test_window_percentile_is_not_the_mean_of_step_percentiles(
         assert low == [16.667] and high == [96.875], f"{metric}: min {low}, max {high}"
         assert low[0] <= WINDOW_P95 <= high[0], "the window p95 lies between the step minimum and maximum"
 
-    # The metrics guide's PromQL returns the window's p95 for a cumulative histogram, and nothing for
-    # a delta one.
     guide_query = 'histogram_quantile(0.95, sum by (le) (increase({{"{}.bucket", "service.name"="{}"}}[3600s])))'
     assert _execute(mcp_client, guide_query.format(cumulative, service)) == [WINDOW_P95]
-    # Single quotes select the same series: the PromQL guide does not call them wrong.
     assert _execute(mcp_client, guide_query.replace('"', "'").format(cumulative, service)) == [WINDOW_P95]
     assert _execute(mcp_client, guide_query.format(delta, service)) == []
 
-    # Each bucket's count over the window, which the note's same-tool route reads, gives the
-    # window's p95 by interpolation for either temporality: 950 falls in (50, 100] at 68.75.
+    # For either temporality, interpolating the 950th observation in (50, 100] gives 68.75 ms.
     for metric in (cumulative, delta):
         buckets = p95_with(
             metric,
@@ -269,7 +258,6 @@ def test_window_percentile_is_not_the_mean_of_step_percentiles(
                 counts[row[names.index("le")]] = row[-1]
         assert counts == {"10": 846, "50": 920, "100": 1000, "500": 1000, "+Inf": 1000}, f"{metric} bucket counts"
 
-    # A grouped percentile keeps its groups: le joins the caller's groupBy keys.
     grouped = p95_with(
         cumulative,
         {
@@ -287,10 +275,9 @@ def test_window_percentile_is_not_the_mean_of_step_percentiles(
             per_group[(row[names.index("service.name")], row[names.index("le")])] = row[-1]
     assert per_group[(service, "50")] == 920 and per_group[(service, "+Inf")] == 1000, f"grouped counts: {per_group}"
 
-    # Steps start at multiples of the step since the Unix epoch, so a window-long step that starts
-    # mid-step does not cover the window: the cumulative histogram's first partial step has no
-    # earlier sample and is left out, and the delta histogram's first step reaches back before it.
-    # The window straddles a 300s boundary with samples on both sides.
+    # SigNoz aligns steps to the Unix epoch. Straddle a 300 s boundary with samples on both sides.
+    # The cumulative histogram skips the first partial step because it lacks a prior sample.
+    # The delta histogram includes that step, which starts before the window.
     first_s = first_minute_ns // 1_000_000_000
     boundary_s = -(-(first_s + 180) // 300) * 300
     window = {"start": str((boundary_s - 150) * 1000), "end": str((boundary_s + 150) * 1000), "stepInterval": "300"}
@@ -317,7 +304,6 @@ def test_window_percentile_is_not_the_mean_of_step_percentiles(
     boundary_ms = boundary_s * 1000
     assert step_timestamps(cumulative) == [boundary_ms], f"cumulative steps over a window around {boundary_ms}"
     assert step_timestamps(delta) == [boundary_ms - 300_000, boundary_ms], f"delta steps around {boundary_ms}"
-    # The note names the step SigNoz starts the cumulative result at, not the one before the window.
     peak = note_blocks(p95_with(cumulative, {"reduceTo": "max", **window}))
     assert _iso(boundary_ms) in peak and _iso(boundary_ms - 300_000) not in peak, peak
 
@@ -326,7 +312,7 @@ def test_counter_reducers_say_what_they_measured(mcp_client: MCPClient, test_id:
     """Pins the rate and running-total notes: their fixes return the count and the rate in the window."""
     service = f"mcp-e2e-{test_id}"
     metric = f"mcp_e2e_requests_{test_id.replace('-', '_')}"
-    # 0.5 per second for 70 minutes, so the 1h window starts mid-series.
+    # Start the counter before the 1 h window so the running total exceeds the window's increase.
     seed_steady_counter(service, metric, per_second=0.5, minutes=70)
 
     def scalar(time_aggregation: str | None, reduce_to: str) -> dict:
@@ -344,28 +330,26 @@ def test_counter_reducers_say_what_they_measured(mcp_client: MCPClient, test_id:
     wait_for(ingested, f"counter {metric} at 0.5 per second")
 
     total = _scalar_values(first_text_block(scalar("increase", "sum")))[0]
-    # The window holds about 3,540 seconds of the series; SigNoz aligns it to the step.
+    # Samples end a minute ago, leaving about 3,540 s after SigNoz aligns the window to the step.
     assert total == pytest.approx(0.5 * 3540, rel=0.05), f"increase with sum: {total}"
     summed = scalar(None, "sum")
     step = _reported_step(summed)
     assert f"{step}s" in note_blocks(summed), f"the note must name the {step}s step SigNoz reported"
-    # Each step holds its increase over the step, so the sum is the count over the step: neither a count nor a rate.
-    # The tolerance is one step's rate, in case a minute passes between the two calls.
+    # Summed rates equal the total increase divided by the step length in seconds.
+    # Allow one step's rate in case the calls cross a minute boundary.
     summed_rates = _scalar_values(first_text_block(summed))[0]
     assert summed_rates == pytest.approx(total / step, abs=0.5), f"summed per-step rates {summed_rates}, count {total}"
 
     latest = scalar("latest", "last")
-    # The counter notes key off the metadata SigNoz reports for the counter.
     decisions = note_blocks(latest)
     assert "temporality: cumulative" in decisions and "isMonotonic: true" in decisions, decisions
     assert _scalar_values(first_text_block(latest))[0] == pytest.approx(0.5 * 70 * 60, rel=0.01), "the running total"
     samples = scalar("count", "sum")
-    # Each 10s sample adds 5 to the counter, so the window holds a fifth as many samples as events;
-    # the tolerance is one step's samples.
+    # Each 10 s sample adds 5 events. Allow one step (six samples) of drift.
     sample_count = _scalar_values(first_text_block(samples))[0]
     assert sample_count == pytest.approx(total / 5, abs=6), f"samples {sample_count}, count {total}"
 
-    # A pinned temporality filters the samples by it, so the wrong one returns no data (the guides say to omit it).
+    # SigNoz uses an explicit temporality as a sample filter.
     def pinned(temporality: str) -> list[float]:
         args = {"metricType": "sum", "isMonotonic": True, "temporality": temporality, "requestType": "scalar"}
         result = mcp_client.call_tool(
@@ -378,7 +362,7 @@ def test_counter_reducers_say_what_they_measured(mcp_client: MCPClient, test_id:
     assert pinned("delta") == [], "a cumulative counter pinned as delta matches no samples"
     assert pinned("cumulative") == pytest.approx([0.5], rel=0.05)
 
-    # metricType alone still gets the monotonicity it left out, so the default is the rate.
+    # With only metricType supplied, inferred monotonicity still makes rate the default.
     typed = mcp_client.call_tool(
         "signoz_query_metrics",
         {"searchContext": f"rate of {metric}", "metricName": metric, "metricType": "sum", "reduceTo": "avg"}
@@ -386,7 +370,6 @@ def test_counter_reducers_say_what_they_measured(mcp_client: MCPClient, test_id:
     )
     assert _scalar_values(first_text_block(typed)) == pytest.approx([0.5], rel=0.05), note_blocks(typed)
 
-    # SigNoz raises a step below its 60 s minimum; the decisions note names the step it used.
     raised = mcp_client.call_tool(
         "signoz_query_metrics",
         {"searchContext": f"rate of {metric}", "metricName": metric, "stepInterval": "10", "timeRange": "1h"},
@@ -394,7 +377,7 @@ def test_counter_reducers_say_what_they_measured(mcp_client: MCPClient, test_id:
     assert json.loads(first_text_block(raised))["data"]["meta"]["stepIntervals"] == {"A": 60}
     assert "stepInterval: 60s" in note_blocks(raised), note_blocks(raised)
 
-    # A window-long step that starts mid-step reaches back before the window for a counter rate.
+    # Aligning the counter rate to 600 s steps puts the first point before the window.
     boundary_s = int(time.time() - 1800) // 600 * 600
     window = {"start": str((boundary_s - 300) * 1000), "end": str((boundary_s + 300) * 1000), "stepInterval": "600"}
     series = mcp_client.call_tool(
@@ -409,7 +392,6 @@ def test_counter_reducers_say_what_they_measured(mcp_client: MCPClient, test_id:
         for point in one.get("values") or []
     ]
     assert timestamps == [(boundary_s - 600) * 1000, boundary_s * 1000], f"counter steps around {boundary_s}"
-    # The notes read the step SigNoz used from data.meta.stepIntervals, by query name.
     assert json.loads(first_text_block(series))["data"]["meta"]["stepIntervals"] == {"A": 600}
     note = note_blocks(
         mcp_client.call_tool(

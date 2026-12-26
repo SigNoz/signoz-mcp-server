@@ -30,7 +30,7 @@ function WorkspaceURL({ id }: { id: string }) {
 	);
 }
 
-// The request the form continues, carried through every retry.
+// Both forms must preserve the original OAuth request across retries.
 function Request() {
 	return (
 		<>
@@ -85,7 +85,7 @@ function KeyForm({ urlID }: { urlID: string }) {
 	);
 }
 
-// Two forms, so Enter in either one submits that way of authorizing.
+// Separate forms let Enter submit the chosen authorization method.
 export function Authorize() {
 	return (
 		<main className="authorize">

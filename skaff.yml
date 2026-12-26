@@ -1,8 +1,5 @@
-# Operations the generated SigNoz API client covers (`make gen`). skaff reads only each entry's
-# path and method for the client and its request types; the Terraform-style
-# resources/data_sources grouping carries no meaning here, so non-CRUD calls (PATCH, test sends,
-# read-only POSTs) are listed under data_sources. Calls missing from the spec stay hand-written
-# in internal/client.
+# skaff generates the client from each path and method, ignoring the Terraform
+# grouping. That lets data_sources include PATCH and POST operations.
 provider:
   name: signoz
 

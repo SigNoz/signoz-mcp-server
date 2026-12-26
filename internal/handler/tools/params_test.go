@@ -14,9 +14,6 @@ import (
 	logpkg "github.com/SigNoz/signoz-mcp-server/pkg/log"
 )
 
-// TestParseLimit_NumberAndString pins that the shared docs-limit parser accepts
-// both a JSON number and a string (so flipping the search_docs schema from
-// WithNumber→WithString never silently drops a numeric caller's value).
 func TestParseLimit_NumberAndString(t *testing.T) {
 	tests := []struct {
 		name string
@@ -42,7 +39,6 @@ func TestParseLimit_NumberAndString(t *testing.T) {
 	}
 }
 
-// TestIntArg_NumberOrString pins the shared loose int parser used by limit/offset.
 func TestIntArg_NumberOrString(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -81,8 +77,6 @@ func TestIntArg_NumberOrString(t *testing.T) {
 	}
 }
 
-// TestValidateRequestType pins that unknown requestType values are rejected and
-// the two valid values (plus empty, meaning "use default") pass.
 func TestValidateRequestType(t *testing.T) {
 	for _, v := range []string{"", "scalar", "time_series"} {
 		if err := validateRequestType(v); err != nil {
@@ -96,8 +90,6 @@ func TestValidateRequestType(t *testing.T) {
 	}
 }
 
-// A client may show the model only StructuredContent, so the clamp note on a
-// list result travels in its "notes" field as well as in a trailing text block.
 func TestListToolCarriesTheClampNoteInStructuredContent(t *testing.T) {
 	const clampNote = `note: limit clamped to 1000 per page to bound server memory; use "offset" to page through more results.`
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -122,7 +114,6 @@ func TestListToolCarriesTheClampNoteInStructuredContent(t *testing.T) {
 	require.Empty(t, trailingTextBlocks(unclamped))
 }
 
-// structuredNotes returns the "notes" field of a result's StructuredContent.
 func structuredNotes(t *testing.T, result *mcp.CallToolResult) []string {
 	t.Helper()
 	raw, err := json.Marshal(result.StructuredContent)
@@ -134,7 +125,6 @@ func structuredNotes(t *testing.T, result *mcp.CallToolResult) []string {
 	return structured.Notes
 }
 
-// trailingTextBlocks returns the text of every content block after block 0.
 func trailingTextBlocks(result *mcp.CallToolResult) []string {
 	var texts []string
 	for _, block := range result.Content[1:] {

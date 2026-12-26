@@ -2,15 +2,10 @@ package alert
 
 import _ "embed"
 
-// generatedExamples is rendered by tools/specgen/specgen.py from the request
-// examples SigNoz publishes on POST /api/v2/rules in the pinned OpenAPI spec.
-//
 //go:embed examples.generated.md
 var generatedExamples string
 
-// Examples is the MCP resource content for signoz://alert/examples: the
-// SigNoz-published examples between a hand-written routing preamble and the
-// Cost Meter budget example the spec does not carry yet.
+// Examples adds the Cost Meter budget example missing from the OpenAPI spec.
 var Examples = examplesPreamble + generatedExamples + examplesAddendum
 
 const examplesPreamble = `# SigNoz Alert Rule Examples

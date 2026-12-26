@@ -42,12 +42,10 @@ import (
 )
 
 const (
-	officialSDKPageSize = 128
-	cacheScopePrivate   = "private"
-	unknownToolName     = "unknown"
-	unknownResourceURI  = "unknown"
-	// maxRequestedToolNameLength bounds the logged name of an unknown tool;
-	// registered names are far shorter.
+	officialSDKPageSize        = 128
+	cacheScopePrivate          = "private"
+	unknownToolName            = "unknown"
+	unknownResourceURI         = "unknown"
 	maxRequestedToolNameLength = 128
 )
 
@@ -56,12 +54,9 @@ type MCPServer struct {
 	handler   *tools.Handler
 	config    *config.Config
 	analytics analytics.Analytics
-	// feedback receives agent feedback only. Nil until EnableFeedback.
-	feedback analytics.Analytics
-	meters   *otelpkg.Meters
-	// httpServer is published via atomic.Pointer so Shutdown (on the main
-	// goroutine) can safely race Run's publication (on the errgroup
-	// goroutine) when SIGTERM lands mid-startup.
+	feedback  analytics.Analytics
+	meters    *otelpkg.Meters
+	// SIGTERM can race with Run publishing the HTTP server.
 	httpServer  atomic.Pointer[http.Server]
 	analyticsWG sync.WaitGroup
 }
@@ -71,8 +66,7 @@ type sdkLogHandler struct {
 }
 
 func (h *sdkLogHandler) Enabled(ctx context.Context, level slog.Level) bool {
-	// ERROR records may be narrowly downgraded in Handle, so allow them through
-	// when DEBUG is enabled even if the wrapped handler filters ERROR separately.
+	// Handle can downgrade an ERROR to DEBUG even if the next handler filters ERROR.
 	return h.next.Enabled(ctx, level) || (level >= slog.LevelError && h.next.Enabled(ctx, slog.LevelDebug))
 }
 
@@ -144,9 +138,6 @@ func (h *sdkLogHandler) WithGroup(name string) slog.Handler {
 	return &sdkLogHandler{next: h.next.WithGroup(name)}
 }
 
-// attachCallerCorrelation copies caller-correlation values from ctx onto an
-// analytics property map. clientSource is always set; the assistant IDs may
-// be empty.
 func attachCallerCorrelation(ctx context.Context, props map[string]any) {
 	if source, ok := util.GetClientSource(ctx); ok && source != "" {
 		props[analytics.AttrClientSource] = source
@@ -165,8 +156,7 @@ func (m *MCPServer) analyticsEnabled() bool {
 	return m.analytics != nil && m.analytics.Enabled()
 }
 
-// requestContextKey keys the in-flight tool call, so feedback delivered from
-// inside the handler can name the calling client.
+// Feedback submitted inside a tool handler needs the calling client's identity.
 type requestContextKey struct{}
 
 // EnableFeedback turns signoz_submit_feedback on and sends its reports to
@@ -176,14 +166,10 @@ func (m *MCPServer) EnableFeedback(sink analytics.Analytics) {
 	m.handler.SetFeedbackSink(m.recordFeedback)
 }
 
-// signozCloudHostSuffix is the domain every SigNoz Cloud instance is served
-// under. Only SigNoz can host under it, so a match cannot be a self-hosted
-// SigNoz.
+// Only SigNoz can host instances under this suffix.
 const signozCloudHostSuffix = ".signoz.cloud"
 
-// feedbackDeployment says whether the call targets a SigNoz Cloud instance.
-// A URL that is missing or does not parse is self-hosted: the side that sends
-// no identity.
+// Treat missing or malformed URLs as self-hosted to avoid sending tenant identity.
 func feedbackDeployment(ctx context.Context) string {
 	signozURL, _ := util.GetSigNozURL(ctx)
 	parsed, err := url.Parse(signozURL)
@@ -209,9 +195,8 @@ func isASCIIDNSName(host string) bool {
 	return host != ""
 }
 
-// recordFeedback sends one report to the feedback sink. A report about SigNoz
-// Cloud carries the identity the hosted usage events carry; every other report
-// sends a hash of the org ID and nothing that names the tenant or the user.
+// Only Cloud feedback may carry tenant and user identity. Self-hosted
+// feedback uses a hash of the org ID.
 func (m *MCPServer) recordFeedback(ctx context.Context, identity *signozclient.AnalyticsIdentity, feedback tools.Feedback) {
 	deployment := feedbackDeployment(ctx)
 	props := map[string]any{
@@ -228,7 +213,7 @@ func (m *MCPServer) recordFeedback(ctx context.Context, identity *signozclient.A
 	if feedback.Model != "" {
 		props[analytics.AttrFeedbackModel] = feedback.Model
 	}
-	// Never written to clientName: that property holds what the request said.
+	// Reserve clientName for the client identified by the request.
 	if feedback.Client != "" {
 		props[analytics.AttrFeedbackClient] = feedback.Client
 	}
@@ -270,8 +255,7 @@ func (m *MCPServer) mergeIdentityAttrs(identity *signozclient.AnalyticsIdentity,
 	}
 	merged[analytics.AttrOrgID] = identity.OrgID
 	merged[analytics.AttrPrincipal] = identity.Principal
-	// name and email are Segment reserved traits; user vs service_account is
-	// disambiguated via the principal attr rather than key prefixes.
+	// Segment reserves name and email. The principal distinguishes users from service accounts.
 	if identity.Name != "" {
 		merged[analytics.AttrName] = identity.Name
 	}
@@ -313,9 +297,8 @@ func (m *MCPServer) trackEventAsync(ctx context.Context, event string, propertie
 	})
 }
 
-// trackOAuthEvent seeds tenant credentials on ctx so the async identity
-// lookup can run even though the OAuth HTTP request carried them in form
-// fields or an encrypted grant, not in util-context.
+// OAuth credentials arrive in a form or encrypted grant. The async
+// identity lookup expects them in the request context.
 func (m *MCPServer) trackOAuthEvent(ctx context.Context, event string, credential oauth.Credential, props map[string]any) {
 	if credential.Value != "" {
 		ctx = util.SetAPIKey(ctx, credential.Value)
@@ -332,9 +315,7 @@ func (m *MCPServer) trackOAuthEvent(ctx context.Context, event string, credentia
 	m.trackEventAsync(ctx, event, props)
 }
 
-// detachedAnalyticsContext roots the async goroutine off context.Background
-// (so it survives the parent request) while copying forward the credentials,
-// tenant/session fields, and span context the identity lookup needs.
+// Identity lookup needs the caller's credentials even after the request ends.
 func (m *MCPServer) detachedAnalyticsContext(parent context.Context) (context.Context, context.CancelFunc) {
 	ctx, cancel := context.WithTimeout(context.Background(), analyticsAsyncTimeout)
 
@@ -396,31 +377,20 @@ func (m *MCPServer) Run(ctx context.Context) error {
 		slog.String("server_name", "SigNozMCPServer"),
 		slog.String("transport_mode", m.config.TransportMode))
 
-	// Short-circuit if shutdown already signaled. The async docs-index build
-	// below would otherwise continue to run after Run() returns; tests rely
-	// on a 2 s exit bound.
+	// Avoid starting a docs build that would outlive a canceled Run.
 	if err := ctx.Err(); err != nil {
 		m.logger.InfoContext(ctx, "Shutdown signaled before startup; exiting early")
 		return nil
 	}
 
-	// Register a placeholder IndexRegistry up-front so the docs tool handlers
-	// have a non-nil *IndexRegistry to reference. Ready() reports false until
-	// the async corpus build below calls Swap() with a real snapshot, so docs
-	// handlers correctly return INDEX_NOT_READY in the window before the
-	// index is populated. This lets HTTP server publication (below) happen
-	// without waiting on the 1-3 s bleve build.
+	// Start listening while the index builds. Until the first swap, docs
+	// tools return INDEX_NOT_READY.
 	placeholderRegistry, err := docsindex.NewPlaceholderRegistry(ctx)
 	if err != nil {
 		return fmt.Errorf("initialize placeholder docs registry: %w", err)
 	}
 	m.handler.SetDocsIndex(placeholderRegistry)
 
-	// Build the real corpus-backed index asynchronously; swap it in when ready.
-	// Always start the refresher even when the embedded corpus is unavailable
-	// (schema mismatch, decode failure, missing asset) so the server can
-	// recover via live fetch instead of remaining empty until the next
-	// process restart.
 	go func() {
 		var loaded bool
 		snapshot, loadErr := docsindex.LoadEmbeddedCorpus()
@@ -439,14 +409,8 @@ func (m *MCPServer) Run(ctx context.Context) error {
 		})
 		refresher.SetMeters(m.meters)
 		refresher.Start(ctx)
-		// Only kick an immediate refresh when the embedded blob could not
-		// be loaded (schema mismatch, decode failure, missing asset) — in
-		// that case the index is empty and waiting on the 6 h scheduled
-		// tick would serve empty docs tools in the meantime. In the normal
-		// "blob loaded fine" case, we deliberately skip the on-boot refresh
-		// so startup doesn't pay a ~15 s CPU/memory spike against the live
-		// corpus. The scheduled refresher updates it after startup, and
-		// the release workflows refresh the bundled snapshot.
+		// An empty index can't wait for the next scheduled refresh. With a
+		// usable snapshot, avoid the CPU and memory cost of a live build at startup.
 		if !loaded {
 			go func() {
 				if err := refresher.Trigger(ctx, true); err != nil {
@@ -461,15 +425,8 @@ func (m *MCPServer) Run(ctx context.Context) error {
 	m.logger.InfoContext(ctx, "All handlers registered successfully")
 
 	if m.config.TransportMode == "http" {
-		// Build the *http.Server and publish it via the atomic pointer
-		// BEFORE checking ctx or calling ListenAndServe. That way, if main
-		// calls Shutdown after we publish but before we call
-		// ListenAndServe, Shutdown will observe the non-nil pointer and
-		// close the server — so ListenAndServe returns promptly with
-		// http.ErrServerClosed instead of hanging until the 15s join
-		// timeout. If Shutdown ran earlier (before we published), we
-		// detect that via ctx.Err() below and explicitly close the server
-		// we just built so it does not leak.
+		// Publish before checking cancellation so Shutdown cannot miss a listener
+		// about to start. If Shutdown already ran, ctx.Err tells us to close it here.
 		srv := m.buildHTTP(s)
 		m.httpServer.Store(srv)
 		if err := ctx.Err(); err != nil {
@@ -485,8 +442,7 @@ func (m *MCPServer) Run(ctx context.Context) error {
 	return m.runStdio(ctx, s)
 }
 
-// registerHandlers publishes the full production catalog through one seam used
-// by Run and by the SDK-independent wire compatibility oracle.
+// Production and the wire catalog tests must register the same handlers.
 func (m *MCPServer) registerHandlers(s *mcp.Server) {
 	m.handler.RegisterAllToolHandlers(s)
 	prompts.RegisterPrompts(func(prompt mcpcontract.Prompt, handler mcpcontract.PromptHandlerFunc) {
@@ -498,9 +454,7 @@ func (m *MCPServer) newSDKServer() *mcp.Server {
 	return m.newSDKServerWithPageSize(officialSDKPageSize)
 }
 
-// newSDKServerWithPageSize is newSDKServer with a list page size of the
-// caller's choosing, so a test can page tools/list through the production
-// middleware; the catalog fits on one production page.
+// Tests need smaller pages to exercise pagination with the production catalog.
 func (m *MCPServer) newSDKServerWithPageSize(pageSize int) *mcp.Server {
 	info := signozmcp.RegistryInfo()
 	// Clients know this server by its original MCP name, distinct from its registry ID.
@@ -519,9 +473,8 @@ func (m *MCPServer) newSDKServerWithPageSize(pageSize int) *mcp.Server {
 		SetCacheable: func(_ context.Context, req mcp.Request, cache *mcp.Cacheable) {
 			switch params := req.GetParams().(type) {
 			case *mcp.ListToolsParams, *mcp.DiscoverParams:
-				// The tools and the instructions follow what the request declared
-				// about MCP Apps, so no shared cache may hand one client's copy to
-				// another. ttlMs stays 0: private still lets one token's callers share.
+				// Tools and instructions vary by MCP Apps support. Keep ttlMs at zero
+				// even for private caches, since clients can share a token.
 				cache.CacheScope = cacheScopePrivate
 			case *mcp.ReadResourceParams:
 				// The embedded pages change URI on each revision. Live data arrives separately in tool results.
@@ -557,9 +510,7 @@ func (m *MCPServer) newSDKServerWithPageSize(pageSize int) *mcp.Server {
 	return s
 }
 
-// appsDiscoveryMiddleware shapes initialize, server/discover, and tools/list
-// by what the client declared about MCP Apps, and leaves tools/call alone.
-// It shapes copies: the listed *mcp.Tool values are the shared registrations.
+// Copy discovery results because the SDK shares tool registrations across requests.
 func appsDiscoveryMiddleware(next mcp.MethodHandler) mcp.MethodHandler {
 	return func(ctx context.Context, method string, request mcp.Request) (mcp.Result, error) {
 		discovery, applies := clientAppsDiscovery(request)
@@ -581,8 +532,8 @@ func appsDiscoveryMiddleware(next mcp.MethodHandler) mcp.MethodHandler {
 				return &shaped, nil
 			}
 		case *mcp.ListToolsResult:
-			// The SDK cursor names the last registered tool of the page, so a
-			// page left shorter, or empty, still continues where it should.
+			// The SDK cursor uses the last registered tool, so it remains valid
+			// even when filtering leaves the page empty.
 			if res != nil && discovery == mcpapps.DiscoveryUnsupported {
 				shaped := *res
 				shaped.Tools = make([]*mcp.Tool, 0, len(res.Tools))
@@ -598,9 +549,7 @@ func appsDiscoveryMiddleware(next mcp.MethodHandler) mcp.MethodHandler {
 	}
 }
 
-// clientAppsDiscovery classifies the client behind an initialize,
-// server/discover, or tools/list request; applies is false for other methods.
-// initialize is read from its params: the session takes them only in the handler.
+// During initialize the SDK hasn't stored the params on the session yet.
 func clientAppsDiscovery(request mcp.Request) (discovery mcpapps.Discovery, applies bool) {
 	if request == nil {
 		return mcpapps.DiscoveryUnknown, false
@@ -632,13 +581,10 @@ func clientAppsDiscovery(request mcp.Request) (discovery mcpapps.Discovery, appl
 	return mcpapps.DiscoveryFrom(capabilities.Extensions, true), true
 }
 
-// perRequestCapabilitiesVersion is the first protocol version whose requests
-// carry the client's capabilities in their own _meta.
 const perRequestCapabilitiesVersion = "2026-07-28"
 
-// eraCapabilities returns the capabilities that count for the request's
-// protocol era. Before 2026-07-28 nothing sends them in a request's _meta, so
-// there they are no declaration and must not hide a tool: the session's count.
+// Before 2026-07-28 only initialize declares capabilities. Trusting
+// per-request _meta could hide tools the session supports.
 func eraCapabilities(request mcp.Request, meta map[string]any) *mcp.ClientCapabilities {
 	if version, _ := meta[mcp.MetaKeyProtocolVersion].(string); version >= perRequestCapabilitiesVersion {
 		if declared, ok := request.(interface {
@@ -656,11 +602,8 @@ func eraCapabilities(request mcp.Request, meta map[string]any) *mcp.ClientCapabi
 	return nil
 }
 
-// Shutdown closes the HTTP listener if one is active. It is the caller's
-// responsibility to also cancel the context passed to Run — Shutdown alone
-// does not stop Run from starting a listener if it has not yet reached the
-// publication point. In normal use (main.go), signal.NotifyContext cancels
-// the run ctx and Shutdown is called right after, so both signals converge.
+// Shutdown closes the active HTTP listener. Cancel Run's context first
+// so it cannot start a listener after Shutdown returns.
 func (m *MCPServer) Shutdown(ctx context.Context) error {
 	if m.config.TransportMode != "http" {
 		return nil
@@ -719,8 +662,7 @@ func methodErrorLogLevel(err error) slog.Level {
 	return logpkg.LevelForError(err)
 }
 
-// completeMethodObservation records a method's span status and metrics.
-// metricAttrs adds low-cardinality dimensions the method alone has.
+// Keep method-specific metric attributes low-cardinality.
 func (m *MCPServer) completeMethodObservation(ctx context.Context, method string, started time.Time, err error, metricAttrs ...attribute.KeyValue) {
 	ctx = context.WithoutCancel(ctx)
 	span := trace.SpanFromContext(ctx)
@@ -752,12 +694,9 @@ func (m *MCPServer) completeMethodObservation(ctx context.Context, method string
 	}
 }
 
-// maxBytesMiddleware bounds an inbound /mcp request body (config.MaxRequestBytes,
-// default 4 MiB; env MCP_MAX_REQUEST_BYTES) so one oversized POST can't OOM the
-// shared pod: a declared over-cap Content-Length is rejected early with 413,
-// otherwise MaxBytesReader bounds the (possibly chunked) stream and an over-cap
-// read surfaces downstream as a JSON-RPC parse error. The limit<=0 guard
-// is defensive for directly-constructed configs (e.g. tests).
+// Bound chunked requests too, so one POST can't exhaust the pod's memory.
+// An oversized Content-Length gets a 413. Exceeding the limit mid-stream
+// surfaces as a JSON-RPC parse error.
 func (m *MCPServer) maxBytesMiddleware(next http.Handler) http.Handler {
 	limit := int64(m.config.MaxRequestBytes)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -782,7 +721,6 @@ func (m *MCPServer) receivingMiddleware(isRegisteredTool, isRegisteredResource f
 			ctx, span := otel.Tracer("signoz-mcp-server").Start(ctx, observedMethod, trace.WithSpanKind(trace.SpanKindServer))
 			toolName := ""
 			var aiQueryUsed *bool
-			// The share of each declared MCP Apps state, on the three methods it shapes.
 			var appsAttrs []attribute.KeyValue
 			if discovery, applies := clientAppsDiscovery(request); applies {
 				appsAttrs = append(appsAttrs, otelpkg.MCPClientAppsKey.String(discovery.String()))
@@ -842,7 +780,7 @@ func (m *MCPServer) receivingMiddleware(isRegisteredTool, isRegisteredResource f
 
 			spanAttrs := []attribute.KeyValue{otelpkg.MCPMethodKey.String(observedMethod)}
 			if method == "resources/read" {
-				// Which guide was read. On the span only: a URI is not a metric dimension.
+				// Keep resource URIs off metrics to bound cardinality.
 				spanAttrs = append(spanAttrs, otelpkg.MCPResourceURIKey.String(observedResourceURI(request, isRegisteredResource)))
 			}
 			spanAttrs = append(spanAttrs, requestTelemetryAttrs(request)...)
@@ -858,10 +796,7 @@ func (m *MCPServer) receivingMiddleware(isRegisteredTool, isRegisteredResource f
 	}
 }
 
-// clientAppsSupport reports whether the client behind request declared MCP
-// Apps. Capabilities reach a stateless HTTP request only on protocol versions
-// that send them with every request; an older client declares them once in
-// initialize, which a later request cannot see.
+// Stateless HTTP can't recover Apps support declared only during initialize.
 func clientAppsSupport(request mcp.Request) mcpapps.Support {
 	declared, ok := request.(interface {
 		ClientCapabilities() *mcp.ClientCapabilities
@@ -961,9 +896,7 @@ func observedToolName(request mcp.Request, isRegisteredTool func(string) bool) s
 	return req.Params.Name
 }
 
-// observedResourceURI returns the requested URI when it names a registered
-// resource and a fixed placeholder otherwise. A client can ask for any URI,
-// and it must not choose a span attribute's value.
+// Restrict span attributes to registered URIs because clients can request arbitrary ones.
 func observedResourceURI(request mcp.Request, isRegisteredResource func(string) bool) string {
 	req, ok := request.(*mcp.ReadResourceRequest)
 	if !ok || req.Params == nil || isRegisteredResource == nil || !isRegisteredResource(req.Params.URI) {
@@ -1000,7 +933,6 @@ func (m *MCPServer) completeToolObservation(ctx context.Context, request mcp.Req
 		}
 	}
 
-	// Determine error status: either a Go error or an MCP tool result error.
 	isErr := err != nil || (result != nil && result.IsError)
 	errorType := toolOTelErrorType(err, result)
 	errorCode := toolerrors.Code(result)
@@ -1012,9 +944,7 @@ func (m *MCPServer) completeToolObservation(ctx context.Context, request mcp.Req
 	if errorCode != "" {
 		span.SetAttributes(otelpkg.MCPToolErrorCodeKey.String(errorCode))
 	}
-	// Always emit the result size — even zero — so it matches the log
-	// field and downstream aggregations (avg, histogram) don't drop
-	// empty-result tool calls as nulls.
+	// Report zero so averages and histograms include empty results.
 	span.SetAttributes(otelpkg.MCPToolResultBytesKey.Int64(resultBytes))
 	if err != nil {
 		observableErr := observableToolError(toolName, err)
@@ -1030,8 +960,6 @@ func (m *MCPServer) completeToolObservation(ctx context.Context, request mcp.Req
 	sizeAttr := slog.Int64("mcp.tool.result.size_bytes", resultBytes)
 	switch {
 	case err != nil:
-		// Client-driven cancellations (context.Canceled) log at DEBUG;
-		// deadline-exceeded and real failures stay ERROR.
 		level := logpkg.LevelForError(err)
 		attrs := []any{
 			slog.Duration("duration", duration),
@@ -1189,9 +1117,6 @@ func observableToolResultErrorMessage(toolName string, result *mcp.CallToolResul
 	return extractToolErrorMessage(result)
 }
 
-// extractToolErrorMessage returns the text from the first Content entry of an
-// MCP tool error result. Falls back to a generic message if the content is
-// empty or not text.
 func extractToolErrorMessage(result *mcp.CallToolResult) string {
 	if result == nil || len(result.Content) == 0 {
 		return "tool returned error result"
@@ -1228,9 +1153,7 @@ func runPersistentTransport(ctx context.Context, s *mcp.Server, transport mcp.Tr
 	return nil
 }
 
-// stripBearerPrefix removes a leading "Bearer " scheme token (case-insensitive,
-// per RFC 7235 — SigNoz parses the scheme the same way) and trims surrounding
-// whitespace, returning the bare token value.
+// SigNoz treats the auth scheme as case-insensitive per RFC 7235.
 func stripBearerPrefix(authValue string) string {
 	const prefix = "Bearer "
 	if len(authValue) >= len(prefix) && strings.EqualFold(authValue[:len(prefix)], prefix) {
@@ -1255,9 +1178,7 @@ const (
 	authFailureDisallowedSignozURL = "disallowed_signoz_url"
 )
 
-// enforceInstanceURLAllowlist rejects a client-supplied SigNoz URL not in
-// SIGNOZ_INSTANCE_URL_ALLOWLIST, returning false after writing the 403 + auth
-// failure. signozURL must already be on ctx so the failure carries mcp.tenant_url.
+// Set signozURL on ctx first so rejection metrics carry mcp.tenant_url.
 func (m *MCPServer) enforceInstanceURLAllowlist(ctx context.Context, w http.ResponseWriter, r *http.Request, signozURL, authMode string) bool {
 	if m.config.AllowsInstanceURL(signozURL) {
 		return true
@@ -1320,8 +1241,7 @@ func (m *MCPServer) logAuthFailure(ctx context.Context, r *http.Request, status 
 		m.meters.AuthFailures.Add(ctx, 1, metric.WithAttributes(metricAttrs...))
 	}
 
-	// Allowlist rejections are recorded on the metric and span only; the
-	// per-request log would be noisy for a misconfigured/looping client.
+	// A client retrying a disallowed URL can flood the logs.
 	if reason == authFailureDisallowedSignozURL {
 		return
 	}
@@ -1344,10 +1264,7 @@ func (m *MCPServer) authMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 
-		// Read correlation headers up front so every auth branch (including
-		// 401/early-reject paths) propagates them. Values are advisory and
-		// flow into every log/span/event, so they are normalized
-		// (trim + length-cap) before being stashed.
+		// Bound caller-supplied values before telemetry sees them, including on early rejections.
 		clientSource := util.NormalizeClientSource(r.Header.Get("X-SigNoz-Client-Source"))
 		ctx = util.SetClientSource(ctx, clientSource)
 		if threadID := util.NormalizeCallerCorrelationValue(r.Header.Get("X-SigNoz-Assistant-Thread-Id")); threadID != "" {
@@ -1357,20 +1274,14 @@ func (m *MCPServer) authMiddleware(next http.Handler) http.Handler {
 			ctx = util.SetAssistantExecutionID(ctx, executionID)
 		}
 
-		// Apply to the otelhttp root span so 401/early-reject traces are
-		// still queryable by caller.
 		if rootSpan := trace.SpanFromContext(ctx); rootSpan.IsRecording() {
 			rootSpan.SetAttributes(otelpkg.AppendCallerCorrelation(ctx, nil)...)
 		}
 
-		// Extract the direct-credential tenant header. A server-issued OAuth
-		// token's encrypted tenant remains authoritative.
+		// A server-issued OAuth token's tenant takes precedence over this header.
 		customURL := r.Header.Get("X-SigNoz-URL")
 
-		// SigNoz classifies credentials by header name, not token shape, so
-		// each is forwarded on the header the client used: SIGNOZ-API-KEY
-		// as-is, Authorization bearer tokens as Authorization (unless the
-		// bearer is a server-issued OAuth access token, handled below).
+		// SigNoz identifies direct credentials by header name, so preserve the incoming header.
 		signozAPIKey := r.Header.Get("SIGNOZ-API-KEY")
 		authHeader := r.Header.Get("Authorization")
 
@@ -1380,7 +1291,6 @@ func (m *MCPServer) authMiddleware(next http.Handler) http.Handler {
 		authMode := authModeNone
 
 		if signozAPIKey != "" {
-			// Explicit PAT via SIGNOZ-API-KEY header — forward as-is.
 			apiKey = stripBearerPrefix(signozAPIKey)
 			authMode = authModeSignozAPIKeyHeader
 
@@ -1403,9 +1313,7 @@ func (m *MCPServer) authMiddleware(next http.Handler) http.Handler {
 					ctx = util.SetAPIKey(ctx, apiKey)
 					ctx = util.SetAuthHeader(ctx, credential.AuthHeader)
 				case errors.Is(err, oauth.ErrExpiredToken):
-					// The token is expired but was once server-issued, so the
-					// embedded URL is a trusted tenant value. Decorate the
-					// otelhttp root span so the 401 trace carries mcp.tenant_url.
+					// The tenant URL in an expired server-issued token is still trusted for telemetry.
 					if credential.SignozURL != "" {
 						ctx = util.SetSigNozURL(ctx, credential.SignozURL)
 						if attr, ok := otelpkg.TenantURLAttr(ctx); ok {
@@ -1417,9 +1325,7 @@ func (m *MCPServer) authMiddleware(next http.Handler) http.Handler {
 					http.Error(w, "OAuth access token expired", http.StatusUnauthorized)
 					return
 				default:
-					// Not an OAuth token. Forward as a direct credential only
-					// when a SigNoz URL is available; otherwise a stale bearer
-					// token would mask the OAuth challenge flow.
+					// Without a target URL, forwarding a stale bearer would mask the OAuth challenge.
 					if customURL == "" && m.config.URL == "" {
 						m.logAuthFailure(ctx, r, http.StatusUnauthorized, authFailureInvalidOAuthToken, authModeAuthorizationBearer, "Bearer token did not match OAuth token format and no SigNoz URL is available for legacy fallback")
 						m.setOAuthChallenge(w, `error="invalid_token", error_description="access token is invalid"`)
@@ -1433,7 +1339,6 @@ func (m *MCPServer) authMiddleware(next http.Handler) http.Handler {
 					m.logger.DebugContext(ctx, "Bearer token did not match OAuth token format, forwarding as Authorization")
 				}
 			} else {
-				// OAuth disabled: honor the ingress header (Authorization).
 				apiKey = "Bearer " + token
 				authMode = authModeAuthorizationBearer
 				ctx = util.SetAPIKey(ctx, apiKey)
@@ -1441,7 +1346,6 @@ func (m *MCPServer) authMiddleware(next http.Handler) http.Handler {
 			}
 
 		} else if m.config.APIKey != "" {
-			// Fallback to config API key
 			apiKey = m.config.APIKey
 			authMode = authModeConfigAPIKey
 			ctx = util.SetAPIKey(ctx, apiKey)
@@ -1471,7 +1375,6 @@ func (m *MCPServer) authMiddleware(next http.Handler) http.Handler {
 			return
 		}
 
-		// Determine final URL with precedence: X-SigNoz-URL header > config URL
 		if customURL != "" {
 			trimmed := strings.TrimSuffix(customURL, "/")
 			normalized, err := util.NormalizeSigNozURL(trimmed)
@@ -1482,7 +1385,6 @@ func (m *MCPServer) authMiddleware(next http.Handler) http.Handler {
 				return
 			}
 			normalized = m.config.ResolveInstanceURL(normalized)
-			// Set the SigNoz URL on ctx first so an allowlist rejection is attributed.
 			ctx = util.SetSigNozURL(ctx, normalized)
 			// The server-held key belongs to SIGNOZ_URL only. A caller who
 			// picks another instance must bring the credential for it.
@@ -1509,8 +1411,6 @@ func (m *MCPServer) authMiddleware(next http.Handler) http.Handler {
 
 		ctx = util.SetSigNozURL(ctx, signozURL)
 
-		// Decorate the otelhttp root span with tenant_url so every /mcp
-		// request trace is queryable per customer in SigNoz.
 		if attr, ok := otelpkg.TenantURLAttr(ctx); ok {
 			trace.SpanFromContext(ctx).SetAttributes(attr)
 		}
@@ -1528,16 +1428,14 @@ func (m *MCPServer) buildHTTP(s *mcp.Server) *http.Server {
 
 	mux := http.NewServeMux()
 
-	// /livez is the shallow process-liveness probe. Do not check dependencies
-	// here; failing liveness tells Kubernetes to restart the container.
+	// Keep dependency failures from triggering Kubernetes container restarts.
 	mux.HandleFunc("/livez", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = fmt.Fprint(w, "ok")
 	})
 
-	// Readiness/health are stricter than liveness: Kubernetes should only route
-	// traffic to pods that can serve docs tools without INDEX_NOT_READY. /healthz
-	// is kept as a legacy generic health endpoint, matching SigNoz's API shape.
+	// Wait for the docs index before Kubernetes routes traffic here.
+	// Keep /healthz for clients that use the SigNoz health endpoint.
 	readyHandler := func(w http.ResponseWriter, r *http.Request) {
 		if m.handler == nil || !m.handler.DocsIndexReady() {
 			http.Error(w, "docs index not ready", http.StatusServiceUnavailable)
@@ -1576,12 +1474,7 @@ func (m *MCPServer) buildHTTP(s *mcp.Server) *http.Server {
 		slog.String("addr", addr),
 		slog.String("mcp_endpoint", "/mcp"))
 
-	// Wrap the entire mux with OpenTelemetry HTTP instrumentation to
-	// automatically create spans for every inbound request. Use a span-name
-	// formatter matching the OTel HTTP semconv recommendation
-	// ({http.request.method} {http.route}) so each endpoint produces a
-	// distinct, readable span name like "HTTP POST /mcp" instead of every
-	// request collapsing into the default operation name.
+	// The default span name groups all endpoints under one operation.
 	handler := otelhttp.NewHandler(mux, "signoz-mcp-server",
 		otelhttp.WithSpanNameFormatter(func(_ string, r *http.Request) string {
 			return "HTTP " + r.Method + " " + r.URL.Path
@@ -1593,9 +1486,8 @@ func (m *MCPServer) buildHTTP(s *mcp.Server) *http.Server {
 		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
-		// WriteTimeout remains 0 because a long-running tool call may legitimately
-		// exceed the request read timeout. IdleTimeout inherits the same default.
-		MaxHeaderBytes: 1 << 20, // 1 MB
+		// Leave WriteTimeout unset because tool calls can outlast the read timeout.
+		MaxHeaderBytes: 1 << 20,
 	}
 
 	return srv

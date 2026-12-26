@@ -10,8 +10,6 @@ const (
 	KeyGroupID string = "groupId"
 )
 
-// Type aliases to the Segment SDK — keeps the rest of the codebase
-// decoupled from the specific analytics vendor.
 type Message = segment.Message
 type Group = segment.Group
 type Identify = segment.Identify
@@ -28,8 +26,7 @@ func NewProperties() Properties {
 	return segment.NewProperties()
 }
 
-// NewPropertiesFromMap converts a map to Segment Properties.
-// Dots in keys are replaced with underscores (Segment limitation).
+// NewPropertiesFromMap replaces dots in keys with underscores for Segment.
 func NewPropertiesFromMap(m map[string]any) Properties {
 	properties := NewProperties()
 	for k, v := range m {
@@ -38,8 +35,7 @@ func NewPropertiesFromMap(m map[string]any) Properties {
 	return properties
 }
 
-// NewTraitsFromMap converts a map to Segment Traits.
-// Dots in keys are replaced with underscores (Segment limitation).
+// NewTraitsFromMap replaces dots in keys with underscores for Segment.
 func NewTraitsFromMap(m map[string]any) Traits {
 	traits := NewTraits()
 	for k, v := range m {

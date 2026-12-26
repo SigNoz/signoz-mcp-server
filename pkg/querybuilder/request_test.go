@@ -81,7 +81,6 @@ func TestMetricsJSON_ResultShapingTargetsTheFormulaWhenPresent(t *testing.T) {
 	require.NoError(t, err)
 	spec := querySpec(t, decode(t, string(out)), 0)
 	require.Equal(t, float64(7), spec["limit"], "a caller limit must survive ApplyBounds")
-	// An omitted order still gets ApplyBounds' default.
 	requireJSONEqual(t, `[{"key":{"name":"__result"},"direction":"desc"}]`, spec["order"])
 	requireJSONEqual(t, `{"expression":"__result > 1"}`, spec["having"])
 }

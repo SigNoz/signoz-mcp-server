@@ -19,89 +19,55 @@ import (
 	"github.com/SigNoz/signoz-mcp-server/pkg/toolerrors"
 )
 
-// Shared error/validation string helpers used across the MCP tool handlers.
-// Converging on these keeps the strings uniform so the AI assistant can tell a
-// user/parameter mistake (fix and re-call) apart from an upstream SigNoz
-// failure (inspect status/code before retrying).
-//
-// Error results also carry a machine-readable `code` via StructuredContent
-// (and sometimes extra fields like status), so clients can branch on stable
-// fields instead of string-matching prose, plus the text as `message`.
+// Text-only clients use these prefixes to distinguish invalid arguments from upstream failures.
 
 const (
-	// validationErrorPrefix is the canonical prefix for all parameter/validation failures.
 	validationErrorPrefix = "Parameter validation failed:"
 
-	// upstreamErrorPrefix marks failures originating from the SigNoz backend
-	// (any client API call), giving the LLM a detectable signal to distinguish
-	// them from a local parameter mistake.
 	upstreamErrorPrefix = "SigNoz API error:"
 
-	// notAJSONObjectMessage guards read-only tools whose arguments payload is not a JSON object.
 	notAJSONObjectMessage = "invalid arguments format: expected JSON object"
 
-	// notAConfigObjectMessage is the body-carrying-tool variant (create/update tools whose payload is the resource body).
 	notAConfigObjectMessage = `Parameter validation failed: the configuration object is empty or improperly formatted.`
 )
 
-// Error-code taxonomy surfaced in StructuredContent on error results. Keep this
-// set small and stable — it is a contract MCP clients branch on. Values mirror
-// the docs tools' {code,...} pattern (internal/docs/errors.go).
+// MCP clients branch on these stable StructuredContent codes to choose a recovery action.
 const (
-	// CodeValidationFailed marks a fixable parameter/validation mistake: the
-	// caller should correct the arguments and retry. Emitted by local
-	// validation helpers and upstream HTTP 400 responses.
+	// Local validation failures and upstream 400s both call for corrected arguments.
 	CodeValidationFailed = toolerrors.CodeValidationFailed
 
-	// CodeUpstreamError marks a generic SigNoz backend failure. Emitted by
-	// upstreamError when no more precise status-derived code applies.
 	CodeUpstreamError = toolerrors.CodeUpstreamError
 
-	// CodeUnauthorized marks a SigNoz backend 401. The caller should re-authenticate
-	// or provide valid credentials rather than blindly retrying.
 	CodeUnauthorized = toolerrors.CodeUnauthorized
 
-	// CodePermissionDenied marks a SigNoz backend 403. The caller should ask for
-	// permissions or use an account with the required role.
 	CodePermissionDenied = toolerrors.CodePermissionDenied
 
-	// CodeNotFound marks a missing resource (bad id/uuid) — re-discover the id
-	// rather than blindly retry. Emitted by local guards and upstream HTTP 404s.
+	// Rediscover the resource ID before retrying a failed lookup.
 	CodeNotFound = toolerrors.CodeNotFound
 
-	// CodeConflict marks an upstream HTTP 409.
 	CodeConflict = toolerrors.CodeConflict
 
-	// CodeRateLimited marks an upstream HTTP 429.
 	CodeRateLimited = toolerrors.CodeRateLimited
 
-	// CodeUnsupported marks an upstream HTTP 501.
 	CodeUnsupported = toolerrors.CodeUnsupported
 
-	// CodeLicenseUnavailable marks an upstream HTTP 451.
 	CodeLicenseUnavailable = toolerrors.CodeLicenseUnavailable
 
-	// CodeCanceled marks an upstream/client-closed HTTP 499.
 	CodeCanceled = toolerrors.CodeCanceled
 
-	// CodeTimeout marks an upstream HTTP timeout response.
 	CodeTimeout = toolerrors.CodeTimeout
 
-	// CodeInternalError marks a server-side result-shaping or serialization
-	// defect. The caller cannot repair this by changing tool arguments.
+	// Callers cannot fix a local serialization failure by changing arguments.
 	CodeInternalError = toolerrors.CodeInternalError
 )
 
 const statusClientClosedConnection = 499
 
-// errorWithCode builds an error result whose text block is message and whose
-// StructuredContent carries {"code": code, "message": message}.
 func errorWithCode(code, message string) *mcp.CallToolResult {
 	return errorWithStructuredContent(code, message, nil)
 }
 
-// clientError classifies GetClient failures. GetClient currently fails only
-// when the request context does not contain tenant credentials.
+// GetClient fails only when tenant credentials are missing from the request context.
 func clientError(err error) *mcp.CallToolResult {
 	return errorWithCode(CodeUnauthorized, err.Error())
 }
@@ -114,14 +80,10 @@ func validationResult(message string) *mcp.CallToolResult {
 	return errorWithCode(CodeValidationFailed, message)
 }
 
-// InternalErrorResult reports local server-side shaping or serialization
-// failures that callers cannot correct through tool arguments.
 func InternalErrorResult(message string) *mcp.CallToolResult {
 	return errorWithCode(CodeInternalError, message)
 }
 
-// errorWithCause preserves cancellation and deadline identity while using the
-// supplied code for ordinary failures at the call site.
 func errorWithCause(err error, fallbackCode, message string) *mcp.CallToolResult {
 	code := fallbackCode
 	switch {
@@ -150,12 +112,10 @@ func errorWithStructuredContent(code, message string, fields map[string]any) *mc
 	return res
 }
 
-// errorMessageKey carries an error result's text in StructuredContent, because
-// Codex and VS Code show the model only StructuredContent when a result has it.
+// Codex and VS Code may show the model only StructuredContent, so it must include the error text.
 const errorMessageKey = "message"
 
-// mirrorErrorMessage sets StructuredContent "message" to the result's text
-// blocks joined by blank lines. Call it again after any later change to the text.
+// Mirror again after changing the text so structured clients see the same recovery guidance.
 func mirrorErrorMessage(res *mcp.CallToolResult) {
 	if res == nil || !res.IsError {
 		return
@@ -177,8 +137,7 @@ func mirrorErrorMessage(res *mcp.CallToolResult) {
 	res.StructuredContent = structured
 }
 
-// ensureCodedToolError is the final safety net for registered tool handlers.
-// Specific call sites should still choose the most accurate stable code.
+// This fallback cannot infer a specific recovery code. Handlers should supply one.
 func ensureCodedToolError(res *mcp.CallToolResult) (*mcp.CallToolResult, bool) {
 	if res == nil || !res.IsError {
 		return res, false
@@ -187,8 +146,7 @@ func ensureCodedToolError(res *mcp.CallToolResult) (*mcp.CallToolResult, bool) {
 	if code != "" {
 		return res, false
 	}
-	// MCP structuredContent is object-shaped. Invalid non-object values cannot
-	// be merged, so the fallback replaces them while preserving the text block.
+	// MCP requires an object, so only object fields can survive the fallback.
 	structured := map[string]any{"code": CodeInternalError}
 	for key, value := range existing {
 		if key != "code" {
@@ -199,22 +157,14 @@ func ensureCodedToolError(res *mcp.CallToolResult) (*mcp.CallToolResult, bool) {
 	return res, true
 }
 
-// validationError builds a canonical result of the form:
-// Parameter validation failed: "<field>" <reason>
-// reason is a clause that follows the quoted field, e.g. "must be a string".
 func validationError(field, reason string) *mcp.CallToolResult {
 	return errorWithCode(CodeValidationFailed, fmt.Sprintf(`%s %q %s`, validationErrorPrefix, field, reason))
 }
 
-// validationErrorf is validationError with a printf-style reason, for call
-// sites that interpolate values into the reason.
 func validationErrorf(field, reasonFormat string, args ...any) *mcp.CallToolResult {
 	return validationError(field, fmt.Sprintf(reasonFormat, args...))
 }
 
-// requireStringArg reads a required string argument, returning a two-tier
-// canonical error: "must be a string" for a wrong-typed value, "cannot be
-// empty" for a missing or empty one (so wrong-type and absence are not conflated).
 func requireStringArg(args map[string]any, key string) (string, *mcp.CallToolResult) {
 	if args == nil {
 		return "", validationError(key, "cannot be empty")
@@ -233,8 +183,6 @@ func requireStringArg(args map[string]any, key string) (string, *mcp.CallToolRes
 	return s, nil
 }
 
-// optionalStringArg treats a missing or empty value as absent and rejects any
-// other type, so a wrong-typed value is never dropped silently.
 func optionalStringArg(args map[string]any, key string) (string, *mcp.CallToolResult) {
 	raw, present := args[key]
 	if !present || raw == nil {
@@ -247,17 +195,12 @@ func optionalStringArg(args map[string]any, key string) (string, *mcp.CallToolRe
 	return value, nil
 }
 
-// notAJSONObjectError is the shared guard result for a non-object arguments payload.
 func notAJSONObjectError() *mcp.CallToolResult {
 	return errorWithCode(CodeValidationFailed, notAJSONObjectMessage)
 }
 
-// requireArgsMap normalizes the raw MCP arguments payload into a JSON object map.
-// A nil payload is treated as an empty map (the common omitted-args / no-args
-// call) so the per-field checks own the diagnosis — emitting a specific
-// `"<field>" cannot be empty` rather than mislabeling it as malformed JSON and
-// rejecting valid no-args list calls. A non-nil, non-object payload (array,
-// string, scalar) returns the shared JSON-object guard.
+// Omitted arguments are valid for no-argument calls. Let field validators
+// diagnose missing inputs on tools that require them.
 func requireArgsMap(raw any) (map[string]any, *mcp.CallToolResult) {
 	if raw == nil {
 		return map[string]any{}, nil
@@ -267,21 +210,18 @@ func requireArgsMap(raw any) (map[string]any, *mcp.CallToolResult) {
 		return nil, notAJSONObjectError()
 	}
 	if args == nil {
-		// Typed-nil map (JSON "arguments": null): normalize to a non-nil empty map.
+		// A typed nil map survives the interface nil check above.
 		return map[string]any{}, nil
 	}
 	return args, nil
 }
 
-// notAConfigObjectError is the body-carrying-tool variant of the arguments guard.
 func notAConfigObjectError() *mcp.CallToolResult {
 	return errorWithCode(CodeValidationFailed, notAConfigObjectMessage)
 }
 
-// upstreamFailureLevel picks the severity for a failed outbound call:
-// context.Canceled (the MCP client went away) is DEBUG, a 4xx is WARN because
-// SigNoz rejected the caller's input or credentials and the tool result
-// carries the code, and everything else, including timeouts and 5xx, is ERROR.
+// A 4xx usually means SigNoz rejected the caller's input or credentials.
+// Keep client cancellations at DEBUG.
 func upstreamFailureLevel(err error) slog.Level {
 	level := logpkg.LevelForError(err)
 	var statusErr *signozclient.HTTPStatusError
@@ -291,9 +231,6 @@ func upstreamFailureLevel(err error) slog.Level {
 	return level
 }
 
-// logUpstreamFailure logs a failed outbound call (SigNoz backend, template
-// fetch) at upstreamFailureLevel. The record is always emitted, never
-// dropped (fail open, never fail silent).
 func (h *Handler) logUpstreamFailure(ctx context.Context, msg string, err error, attrs ...slog.Attr) {
 	level := upstreamFailureLevel(err)
 	if level == slog.LevelDebug {
@@ -307,16 +244,11 @@ func (h *Handler) logUpstreamFailure(ctx context.Context, msg string, err error,
 	h.logger.Log(ctx, level, msg, args...)
 }
 
-// keyNotFoundPattern matches the QB v5 key-resolution failure in a 400 body;
-// the wording is stable across backend generations (inline in error.message or
-// in error.errors[].message). If the backend rewords it, detection fails open
-// and logQueryFailure's ERROR-level fallback is the drift signal.
+// QB v5 can name missing keys in error.message or error.errors[].message.
+// If the wording changes, logQueryFailure still logs the upstream failure.
 var keyNotFoundPattern = regexp.MustCompile("key `([^`]+)` not found")
 
-// Bounds on processing the upstream-controlled 400 body (up to 64 MiB): scan
-// only the first missingFilterKeyScanBytes (a match cap alone would still walk
-// the whole body), examine at most missingFilterKeyScanLimit matches, drop keys
-// longer than missingFilterKeyMaxLen, surface at most missingFilterKeysLimit.
+// A match limit alone would still scan the entire input when no key matches.
 const (
 	missingFilterKeysLimit    = 10
 	missingFilterKeyScanLimit = 64
@@ -324,9 +256,7 @@ const (
 	missingFilterKeyScanBytes = 16 << 10
 )
 
-// missingFilterKeys extracts the filter keys a QB v5 400 reported as absent from
-// the workspace's field metadata. It scans only the bounded, filtered summary
-// and detail messages of a positively recognized SigNoz error envelope.
+// Only use filtered messages from recognized SigNoz errors for recovery suggestions.
 func missingFilterKeys(err error) []string {
 	var statusErr *signozclient.HTTPStatusError
 	if !errors.As(err, &statusErr) || statusErr.StatusCode != http.StatusBadRequest {
@@ -372,10 +302,6 @@ func missingFilterKeys(err error) []string {
 	return keys
 }
 
-// missingKeyGuidance builds the recovery instructions appended to a key-not-found
-// error. Field keys are workspace- and signal-specific: logs carry no spec-mandated
-// resource attributes (even service.name is only present when the pipeline sets it),
-// so the guidance steers the agent to discover real keys instead of retrying blind.
 func missingKeyGuidance(keys []string, signal string) string {
 	quoted := make([]string, len(keys))
 	for i, key := range keys {
@@ -475,9 +401,7 @@ func clickHouseSQLGuidance(code string) string {
 	}
 }
 
-// Match both HTTP 400 messages: groupBy column resolution reports
-// "`<field>` can be filtered but not selected or grouped"; raw/trace
-// validation reports "isRoot and isEntryPoint fields are not supported in selectFields".
+// QB returns different 400 messages for groupBy and selectFields.
 var traceScopeFilterOnlyPattern = regexp.MustCompile("(?i)(`(isRoot|isEntryPoint)` can be filtered but not selected or grouped|isRoot and isEntryPoint fields are not supported in selectFields)")
 
 const traceScopeFilterOnlyGuidance = `isRoot and isEntryPoint are filter-only trace scope selectors, not columns. Remove them from groupBy or selectFields; compare roots and non-root service entries in separate queries over the same time range with filters "isRoot = true" and "isEntryPoint = true", or use "parent_span_id != ''" for all non-root spans.`
@@ -511,24 +435,19 @@ const (
 	promQLMatcherGuidance   = "`=~` and `!~` are PromQL matchers. Query Builder filters use REGEXP and NOT REGEXP instead, for example `k8s.pod.name REGEXP 'checkout-.*'`."
 )
 
-// SigNoz answers a request with no compositeQuery.queries this way, including
-// one written in the older builderQueries, promQueries, or chQueries shape,
-// without naming the shape it expects.
+// SigNoz gives the same error for an empty query list and the legacy request format.
 const (
 	noQueriesError    = "atleast one query is required"
 	noQueriesGuidance = "query_range takes compositeQuery.queries, a list of {type, spec} envelopes such as {\"type\": \"builder_query\", \"spec\": {...}}; builderQueries, promQueries, and chQueries are an older request shape. signoz://query-builder/examples has a complete request per query type."
 )
 
-// SigNoz denies a telemetry query the caller's role does not cover with code
-// authz_forbidden and names the selector it checked, as in `user/<id> is not
-// authorized to perform logs:read on resource "builder_query/*"`. If SigNoz
-// rewords it, logQueryFailure reports the unmatched denial.
+// SigNoz names the denied query selector in its message. If the wording
+// changes, logQueryFailure reports the unrecognized denial.
 const upstreamCodeAuthZForbidden = "authz_forbidden"
 
 var telemetryDenialPattern = regexp.MustCompile(`is not authorized to perform [a-z-]+:read on resource "(builder_query|builder_sub_query|builder_ai_query|promql|clickhouse_sql)/`)
 
-// telemetryDenial reports whether err is SigNoz's authz_forbidden 403 and, when
-// its message names the query selector SigNoz checked, that selector's query type.
+// An empty query type with denied=true means the selector could not be identified.
 func telemetryDenial(err error) (queryType string, denied bool) {
 	var statusErr *signozclient.HTTPStatusError
 	if !errors.As(err, &statusErr) || statusErr.StatusCode != http.StatusForbidden {
@@ -544,9 +463,7 @@ func telemetryDenial(err error) (queryType string, denied bool) {
 	return "", true
 }
 
-// telemetryDenialGuidance explains the filter a role scoped to services or
-// environments needs, so an agent can rewrite the query instead of only asking
-// for access. signal is "logs"/"traces" for the tools with a service shortcut.
+// A scoped role may allow the query once it names an authorized service or environment.
 func telemetryDenialGuidance(queryType, signal string) string {
 	switch queryType {
 	case "promql", "clickhouse_sql":
@@ -565,11 +482,6 @@ func telemetryDenialGuidance(queryType, signal string) string {
 	return b.String()
 }
 
-// logQueryFailure is the QB v5 tools' variant of logUpstreamFailure: a 400 whose
-// filter references keys absent from the workspace's metadata is an expected agent
-// mistake (the tool result carries the recovery guidance), so it logs at WARN with
-// the missing keys attached — still always emitted, never dropped. Everything else
-// keeps logUpstreamFailure's severity contract.
 func (h *Handler) logQueryFailure(ctx context.Context, msg string, err error, attrs ...slog.Attr) {
 	keys := missingFilterKeys(err)
 	if len(keys) == 0 {
@@ -587,8 +499,6 @@ func (h *Handler) logQueryFailure(ctx context.Context, msg string, err error, at
 	h.logger.Log(ctx, slog.LevelWarn, msg+" (filter references keys missing from workspace field metadata)", args...)
 }
 
-// upstreamError wraps a SigNoz backend client error with the uniform text prefix
-// and the most specific structured code we can derive from the HTTP response.
 func upstreamError(err error) *mcp.CallToolResult {
 	var statusErr *signozclient.HTTPStatusError
 	if !errors.As(err, &statusErr) {
@@ -699,45 +609,29 @@ func boundedErrorDetail(detail string) string {
 	return logpkg.TruncBody([]byte(strings.TrimSpace(detail)))
 }
 
-// structuredResult is the success-path wrapper for tools whose output JSON is
-// CODE-CONTROLLED — this server builds the envelope, so the same JSON is carried
-// in BOTH the text block (block 0, for back-compat) and StructuredContent. Raw
-// QB passthrough tools (search/aggregate/query_metrics) instead return the
-// backend's variable, upstream-owned JSON verbatim and stay text-only.
-//
-// jsonPayload must be the exact bytes placed in the text block so the two
-// representations never diverge. It is decoded with a json.Number-mode decoder
-// so large SigNoz integers (> 2^53) are preserved exactly — a plain unmarshal
-// into `any` routes numbers through float64 and would silently round them,
-// making StructuredContent disagree with the byte-faithful text block.
+// StructuredContent must match the first text block used by older clients.
+// UseNumber prevents rounding integers above 2^53. Raw QB responses stay text-only.
 func structuredResult(jsonPayload []byte) *mcp.CallToolResult {
 	dec := json.NewDecoder(bytes.NewReader(jsonPayload))
 	dec.UseNumber()
 	var structured any
 	if err := dec.Decode(&structured); err != nil {
-		// Fail open: invalid JSON (shouldn't happen for a code-controlled tool)
-		// falls back to a plain text result rather than erroring.
 		return mcp.NewToolResultText(string(jsonPayload))
 	}
-	// Require exactly one JSON value: trailing junk or a second value would make
-	// `structured` cover only part of block 0, so fail open to text-only.
+	// A second value or trailing junk would leave StructuredContent incomplete.
 	if err := dec.Decode(new(any)); err != io.EOF {
 		return mcp.NewToolResultText(string(jsonPayload))
 	}
 	return mcp.NewToolResultStructured(structured, string(jsonPayload))
 }
 
-// upstreamFetchError tags an error as upstream-originated inside a helper that
-// otherwise mixes upstream and local-validation failures (e.g.
-// resolveFormulaSubQuery), so the caller can route only the upstream path
-// through upstreamError() and leave the local validation errors raw.
+// Helpers can return both validation and upstream failures. Only the latter
+// should go through upstreamError so clients receive the correct recovery code.
 type upstreamFetchError struct{ err error }
 
 func (e *upstreamFetchError) Error() string { return e.err.Error() }
 func (e *upstreamFetchError) Unwrap() error { return e.err }
 
-// markUpstream tags err as an upstream-client failure (detectable via
-// asUpstreamResult). Returns nil when err is nil.
 func markUpstream(err error) error {
 	if err == nil {
 		return nil
@@ -745,8 +639,6 @@ func markUpstream(err error) error {
 	return &upstreamFetchError{err: err}
 }
 
-// asUpstreamResult returns a uniform upstreamError result (and true) when err's
-// chain contains an upstreamFetchError; otherwise (nil, false).
 func asUpstreamResult(err error) (*mcp.CallToolResult, bool) {
 	var ufe *upstreamFetchError
 	if errors.As(err, &ufe) {

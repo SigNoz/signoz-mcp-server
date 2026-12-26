@@ -23,17 +23,11 @@ import (
 	otelpkg "github.com/SigNoz/signoz-mcp-server/pkg/otel"
 )
 
-// notesHandler runs the real client against a fake SigNoz that answers every
-// query with an empty scalar result and metric metadata with the given body.
-// Like SigNoz, it reports the step it used for the first query, by that
-// query's name: its stepInterval, raised to 60s. It returns the handler and a
-// reader for its counters.
+// SigNoz reports the applied step by query name. The fake uses a 60s minimum.
 func notesHandler(t *testing.T, metadata string) (*Handler, *sdkmetric.ManualReader) {
 	return notesHandlerWithMeta(t, metadata, "")
 }
 
-// notesHandlerWithMeta is notesHandler with meta, when set, as the response's
-// data.meta instead of the reported step.
 func notesHandlerWithMeta(t *testing.T, metadata, meta string) (*Handler, *sdkmetric.ManualReader) {
 	t.Helper()
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -84,7 +78,6 @@ func notesHandlerWithMeta(t *testing.T, metadata, meta string) (*Handler, *sdkme
 	}, reader
 }
 
-// resultNotes joins every text block after the payload.
 func resultNotes(t *testing.T, result *mcp.CallToolResult) string {
 	t.Helper()
 	if result.IsError {
@@ -99,7 +92,6 @@ func resultNotes(t *testing.T, result *mcp.CallToolResult) string {
 	return strings.Join(notes, "\n")
 }
 
-// countedNotes returns the measurement-note count per "tool/rule".
 func countedNotes(t *testing.T, reader *sdkmetric.ManualReader) map[string]int64 {
 	t.Helper()
 	var data metricdata.ResourceMetrics
@@ -121,7 +113,6 @@ func countedNotes(t *testing.T, reader *sdkmetric.ManualReader) map[string]int64
 
 func TestAggregateTraces_SaysWhenItCountsEverySpanOfAService(t *testing.T) {
 	const note = `every span of service "frontend"`
-	// The fix with only the service argument sets filter; with a filter, it adds to it.
 	const setFilter, addToFilter = "set filter to isEntryPoint = true OR isRoot = true", "AND (isEntryPoint = true OR isRoot = true)"
 	tests := []struct {
 		name     string
@@ -454,9 +445,8 @@ func TestQueryMetrics_SaysWhatAScalarReductionMeasured(t *testing.T) {
 	}
 }
 
-// A note names the step SigNoz reported for the query, never the caller's
-// stepInterval, which SigNoz can raise. Metadata that does not decode is a
-// contract change and is WARN-logged; a step left out is not.
+// SigNoz can raise the requested step or omit it from the response.
+// Malformed step metadata signals a change in the upstream contract.
 func TestQueryMetrics_NotesNameOnlyTheStepSigNozReported(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -529,7 +519,7 @@ func TestExecuteBuilderQuery_SaysWhatEachQueryMeasured(t *testing.T) {
 		return map[string]any{"type": "builder_query", "spec": spec}
 	}
 	percentile := percentileOf("A", "latency.bucket", nil)
-	// 2026-11-21T13:56:00Z to 14:16:00Z, mid-way through a 1200s step.
+	// Both bounds (13:56 and 14:16 UTC on 2026-11-21) fall four minutes before a 20-minute boundary.
 	const midStepStartMs, midStepEndMs = 1795269360000, 1795270560000
 	tests := []struct {
 		name        string

@@ -101,9 +101,7 @@ func TestAdvertisedUpdateSchemasAcceptRealWriteBackPayloads(t *testing.T) {
 		validate("signoz_update_alert", alert)
 	}
 
-	// A real write-back re-PUTs a fetched v6 dashboard, including server-added
-	// fields the advertised schema doesn't model (id and audit fields). The
-	// schema must stay permissive enough to accept them.
+	// A fetched v6 dashboard includes the ID and audit fields that the write schema omits.
 	validate("signoz_update_dashboard", map[string]any{
 		"id":            "dashboard-1",
 		"schemaVersion": "v6",

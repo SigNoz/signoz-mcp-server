@@ -67,10 +67,7 @@ func (h *Handler) RegisterAlertsHandlers(s *mcp.Server) {
 		withReadOnlyToolAnnotations(),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
 		mcp.WithDescription("Use this when the user wants one configured alert rule's full definition, or before signoz_update_alert when a complete current definition is not already available for the prepared operation. Reuse a still-current definition fetched for that operation instead of repeating this preflight. It requires a known rule ID; use signoz_list_alert_rules to discover IDs. Decode each tier's stored op and matchType strings with the table in signoz://alert/instructions. Use signoz_list_alerts for current instances and signoz_get_alert_history for firing history."),
-		// Not declared mcp.Required(): the legacy alias "ruleId" must remain a
-		// valid call for schema-aware clients that validate args against the
-		// advertised inputSchema. The handler validates that one of id/ruleId is
-		// present. See readResourceID.
+		// Requiring id in the schema would reject legacy ruleId calls before readResourceID runs.
 		mcp.WithString("id", mcp.Description("Alert rule ID (UUIDv7 on v2 servers). Required; obtain it from signoz_list_alert_rules.")),
 	)
 	h.addTool(s, getAlertTool, h.handleGetAlert)
@@ -123,13 +120,10 @@ func (h *Handler) RegisterAlertsHandlers(s *mcp.Server) {
 	)
 	h.addTool(s, deleteAlertTool, h.handleDeleteAlert)
 
-	// Register alert resources for create alert
 	h.registerAlertResources(s)
 }
 
-// parseTriStateBool reads an optional boolean filter that must stay nil when
-// absent (so the backend applies its own default) but hard-errors on a garbage
-// value rather than silently dropping it (which previously widened results).
+// Nil preserves the backend default. Dropping an invalid filter would widen the results.
 func parseTriStateBool(args map[string]any, key string) (*bool, error) {
 	v, present, err := parseBoolArg(args, key)
 	if err != nil {
@@ -195,7 +189,6 @@ func (h *Handler) handleListAlerts(ctx context.Context, req mcp.CallToolRequest)
 		return upstreamResponseError("failed to parse alerts response: " + err.Error()), nil
 	}
 
-	// takes only meaningful data
 	alertsList := make([]types.Alert, 0, len(apiResponse.Data))
 	for _, apiAlert := range apiResponse.Data {
 		labels := derefMap(apiAlert.Labels)
@@ -231,8 +224,7 @@ func (h *Handler) handleListAlerts(ctx context.Context, req mcp.CallToolRequest)
 	return listResult(ctx, h.logger, resultJSON, limitClamped), nil
 }
 
-// alertRulesUpstreamPageSize is the most rules GET /api/v3/rules returns per
-// call (SigNoz clamps larger limits instead of rejecting them).
+// GET /api/v3/rules silently clamps larger limits.
 const alertRulesUpstreamPageSize = 200
 
 func (h *Handler) handleListAlertRules(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -265,9 +257,7 @@ func (h *Handler) handleListAlertRules(ctx context.Context, req mcp.CallToolRequ
 	if clientErr != nil {
 		return clientErr, nil
 	}
-	// SigNoz returns at most alertRulesUpstreamPageSize rules per call, so build
-	// the window from several pages, counting rows fetched: offset+limit
-	// overflows near MaxInt and would skip the request.
+	// Count fetched rows because offset+limit can overflow near MaxInt and skip the request.
 	pagedRules := make([]any, 0, limit)
 	total := 0
 	for pageOffset := offset; len(pagedRules) < limit; {
@@ -348,9 +338,7 @@ func (h *Handler) handleGetAlert(ctx context.Context, req mcp.CallToolRequest) (
 	return structuredResult(respJSON), nil
 }
 
-// enrichAlertWebURL injects a webUrl deep link into a single-alert passthrough
-// body. Delegates to util.InjectWebURL, which preserves large int64 fields and
-// fails open on unparseable input.
+// Deep links must preserve large int64 values and leave unparseable responses intact.
 func (h *Handler) enrichAlertWebURL(ctx context.Context, base string, data []byte, ruleID string) []byte {
 	return util.InjectWebURL(data, base, "alert", ruleID)
 }
@@ -408,8 +396,7 @@ func (h *Handler) handleGetAlertHistory(ctx context.Context, req mcp.CallToolReq
 		}
 	}
 
-	// Optional parameters stay off the query string when empty so SigNoz
-	// applies its own defaults.
+	// Omit empty query parameters to preserve SigNoz defaults.
 	historyReq := &apiclient.GetRuleHistoryTimelineParams{Start: start, End: end}
 	if state != "" {
 		historyReq.State = ptr(apitypes.RuletypesAlertState(state))
@@ -551,9 +538,7 @@ func (h *Handler) handleDeleteAlert(ctx context.Context, req mcp.CallToolRequest
 	return structuredResult([]byte(fmt.Sprintf(`{"status":"success","ruleId":%q}`, ruleID))), nil
 }
 
-// alertPayloadJSON strips the MCP-only searchContext envelope field and
-// serializes the remaining arguments verbatim. SigNoz is the only validator of
-// alert-rule payloads; its coded errors surface through upstreamError.
+// Only SigNoz validates alert rule fields. Its coded errors reach clients via upstreamError.
 func alertPayloadJSON(ctx context.Context, rawConfig map[string]any) ([]byte, *mcp.CallToolResult) {
 	delete(rawConfig, "searchContext")
 	markForwardedArguments(ctx, rawConfig)
@@ -564,7 +549,6 @@ func alertPayloadJSON(ctx context.Context, rawConfig map[string]any) ([]byte, *m
 	return payload, nil
 }
 
-// registerAlertResources registers MCP resources needed for alert creation.
 func (h *Handler) registerAlertResources(s *mcp.Server) {
 	alertInstructions := mcp.NewResource(
 		"signoz://alert/instructions",
@@ -603,10 +587,8 @@ func (h *Handler) registerAlertResources(s *mcp.Server) {
 	})
 }
 
-// countAlertHistoryRows counts the alert history rows in either response shape:
-// the v2 GET /api/v2/rules/{id}/history/timeline body (data.items[]) or a bare
-// data[] array. A present null at data or data.items is a known empty
-// collection; missing or unrecognized shapes fail open.
+// The v2 timeline returns data.items[], but bare data[] is valid too.
+// An explicit null means zero rows. Missing or malformed fields leave the count unknown.
 func countAlertHistoryRows(payload []byte) (int, bool) {
 	var resp struct {
 		Data json.RawMessage `json:"data"`
@@ -615,33 +597,28 @@ func countAlertHistoryRows(payload []byte) (int, bool) {
 		return 0, false
 	}
 	if len(resp.Data) == 0 {
-		return 0, false // data key absent
+		return 0, false
 	}
 	if arr, ok := decodeArrayOrNull(resp.Data); ok {
-		return len(arr), true // data[] or data:null
+		return len(arr), true
 	}
 
 	var dataObj map[string]json.RawMessage
 	if err := json.Unmarshal(resp.Data, &dataObj); err != nil {
-		return 0, false // data present but neither array nor object
+		return 0, false
 	}
 	raw, present := dataObj["items"]
 	if !present || len(raw) == 0 {
-		return 0, false // items key absent
+		return 0, false
 	}
 	arr, ok := decodeArrayOrNull(raw)
 	if !ok {
-		return 0, false // items present but neither array nor null
+		return 0, false
 	}
 	return len(arr), true
 }
 
-// alertHistoryCompletenessNote is the completeness advisory for the v2 rule
-// state-history timeline, which paginates with an opaque cursor rather than an
-// offset. When the response carries a non-empty data.nextCursor, more pages
-// exist and the caller must pass it back as "cursor"; otherwise it reports the
-// page as complete. If the cursor field can't be read (unexpected shape), it
-// falls back to the row-count heuristic without asserting a cursor.
+// Only a nonempty data.nextCursor confirms another page, even when this page is full.
 func alertHistoryCompletenessNote(payload []byte, returnedRows, limit int, rowsKnown bool, start, end int64, order string) string {
 	var resp struct {
 		Data struct {

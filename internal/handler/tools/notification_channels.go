@@ -121,8 +121,7 @@ func (h *Handler) handleGetNotificationChannel(ctx context.Context, req mcp.Call
 	return structuredResult(channel), nil
 }
 
-// SigNoz refuses to delete a channel that routes alerts and names the routing
-// policies that use it; an alert rule's own policy is named with the rule's ID.
+// SigNoz names an alert rule's routing policy after the rule's ID.
 const (
 	channelInUseError    = "cannot be deleted because it is used by the following routing policies"
 	channelInUseRecovery = "recovery: for a name in that list that is a UUID, use signoz_get_alert to check whether that rule routes to this channel. If it does, route the rule to another channel with signoz_update_alert. Otherwise, and for any other name, change the routing policy in SigNoz settings. Then delete the channel."
@@ -303,8 +302,7 @@ func notificationChannelID(channel json.RawMessage) string {
 	return identity.ID
 }
 
-// notificationConfigKind peeks config.kind for logging; the config itself is
-// forwarded to SigNoz verbatim, which is the only validator of its shape.
+// Log just the kind to avoid exposing credentials. SigNoz validates the full config.
 func notificationConfigKind(config json.RawMessage) string {
 	var envelope struct {
 		Kind string `json:"kind"`

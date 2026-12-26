@@ -55,7 +55,6 @@ test("bytes step by 1000 for the SI units and by 1024 for the IEC ones", () => {
 	assert.equal(formatValue(2_500, "Bps", "en-US"), "2.5 kB/s");
 	assert.equal(formatValue(512, "bytes", "en-US"), "512 B");
 	assert.equal(formatValue(3, "gbytes", "en-US"), "3 GiB");
-	// SigNoz's own ids for the same units.
 	assert.equal(formatValue(2_500, "By/s", "en-US"), "2.5 kB/s");
 	assert.equal(formatValue(1_500, "kBy", "en-US"), "1.5 MB");
 	assert.equal(formatValue(2, "GBy", "en-US"), "2 GB");
@@ -76,7 +75,6 @@ test("a unit that only labels the number follows it, and an unknown one is writt
 	assert.equal(formatValue(7, "{pod}", "en-US"), "7 {pod}");
 	assert.equal(formatValue(1284, "none", "en-US"), "1,284");
 	assert.equal(formatValue(1284, "short", "en-US"), "1,284");
-	// A unit named like something every object has is still only a unit.
 	assert.equal(formatValue(7, "constructor", "en-US"), "7 constructor");
 	assert.equal(formatValue(7, "toString", "en-US"), "7 toString");
 });
@@ -91,18 +89,15 @@ test("a panel's decimal places replace this view's own rounding", () => {
 });
 
 test("a threshold's limit keeps the digits that tell it from another limit", () => {
-	// As a value on a panel of no decimal places these read 0 and 10K.
 	assert.equal(formatExact(0.25, "", "en-US"), "0.25");
 	assert.equal(formatExact(10_001, "", "en-US"), "10,001");
 	assert.equal(formatExact(12_500, "reqps", "en-US"), "12,500 req/s");
 	assert.equal(formatExact(1_234_567, "ns", "en-US"), "1.234567 ms");
 	assert.equal(formatExact(0.07, "percentunit", "en-US"), "7%");
-	// 90 s is a whole 1.5 min; 100 s is 1.666… min, so it stays in seconds.
 	assert.equal(formatExact(90, "s", "en-US"), "1.5 min");
 	assert.equal(formatExact(100, "s", "en-US"), "100 s");
-	// Scaling to a unit leaves a tail: 1,039,999.9999999999 ns is 1.0399999999999998 ms in floating point.
+	// Scaling gives 1.0399999999999998 ms in floating point.
 	assert.equal(formatExact(1_039_999.999_999_999_9, "ns", "en-US"), "1.04 ms");
-	// Limits a digit apart read apart, up to the fifteen digits a number holds.
 	assert.equal(formatExact(1_000_000_000_001, "", "en-US"), "1,000,000,000,001");
 	assert.equal(formatExact(1_099_511_627_777, "bytes", "en-US"), "1.00000000000091 TiB");
 });
@@ -117,7 +112,6 @@ test("a bucket width is written in its largest whole unit", () => {
 
 test("times follow the host's zone and show seconds only for sub-minute buckets", () => {
 	const where = { locale: "en-US", timeZone: "Asia/Kolkata" };
-	// 2026-12-06T16:53:00Z is 22:23 in Kolkata.
 	assert.equal(formatTimestamp(1_796_575_980, 60, where), "Dec 6, 22:23");
 	assert.equal(formatTimestamp(1_796_575_980, 5, where), "Dec 6, 22:23:00");
 	assert.equal(formatTimestamp(1_796_575_980, 60, { locale: "en-US", timeZone: "UTC" }), "Dec 6, 16:53");
@@ -128,7 +122,6 @@ test("the window names its zone, and its seconds when asked", () => {
 	assert.match(window, /16:53/);
 	assert.match(window, /17:08/);
 	assert.match(window, /UTC/);
-	// Thirty seconds inside one minute would read as one time without them.
 	assert.equal(formatWindow(1_796_575_980, 1_796_576_010, { locale: "en-US", timeZone: "UTC" }, true), "Dec 6, 16:53:00 UTC\u2009–\u200916:53:30 UTC");
 });
 
@@ -153,35 +146,29 @@ test("a value converts between units of one kind", () => {
 	assert.equal(convertUnit(90, "s", "min"), 1.5);
 	assert.equal(convertUnit(2, "MiBy", "By"), 2 * 1024 * 1024);
 	assert.equal(convertUnit(0.25, "percentunit", "percent"), 25);
-	// A rate in SigNoz's own id and in Grafana's: 5,120 bytes a second is 5 KiB a second.
 	assert.equal(convertUnit(5120, "By/s", "KiBy/s"), 5);
 	assert.equal(convertUnit(5120, "binBps", "KiBs"), 5);
-	// The same rate in bits.
 	assert.equal(convertUnit(40_960, "binbps", "KiBy/s"), 5);
 	assert.equal(convertUnit(7, "reqps", "{req}/s"), 7);
-	// A minute holds 60 seconds, in both directions and under both ids.
 	assert.equal(convertUnit(60, "{count}/min", "{count}/s"), 1);
 	assert.equal(convertUnit(2, "cps", "cpm"), 120);
 	assert.equal(convertUnit(120, "opm", "ops"), 2);
 	assert.equal(convertUnit(3, "{read}/s", "rpm"), 180);
 	assert.equal(convertUnit(90, "{write}/min", "wps"), 1.5);
-	// The arithmetic is SigNoz's, in floating point, so its tail stays: 0.07 as a ratio is not quite 7 percent.
+	// Threshold comparisons must preserve SigNoz's floating-point rounding.
 	assert.equal(convertUnit(0.07, "percentunit", "percent"), 7.000000000000001);
 	assert.equal(convertUnit(0.03, "cps", "cpm"), 1.7999999999999998);
-	// Two ids of one unit give the value back untouched.
 	assert.equal(convertUnit(0.07, "percent", "%"), 0.07);
-	// Whole numbers of sixteen digits stay what they are: a byte above 2 PiB, and 7 PiB in bytes.
+	// Even a one-byte difference above 2 PiB is representable.
 	assert.equal(convertUnit(2 ** 51 + 1, "By", "PiBy"), 2 + 2 ** -50);
 	assert.equal(convertUnit(7, "PiBy", "By"), 7 * 2 ** 50);
-	// A result a number holds is given, though the product on the way to it is not one.
+	// The intermediate product overflows even though the result fits.
 	assert.equal(convertUnit(1e300, "PiBy", "TiBy"), 1.024e303);
 	assert.equal(convertUnit(Number.MAX_VALUE / 8, "By", "bit"), Number.MAX_VALUE);
-	// More than a number holds is infinite, not "no conversion".
 	assert.equal(convertUnit(1e300, "h", "ns"), Number.POSITIVE_INFINITY);
 });
 
 test("the units SigNoz offers and has no factor for convert too", () => {
-	// Byte and bit rates from mega to peta, by what each prefix means, under the SigNoz id and the Grafana one.
 	const prefixes: [string, number][] = [
 		["M", 1e6],
 		["G", 1e9],
@@ -198,12 +185,10 @@ test("the units SigNoz offers and has no factor for convert too", () => {
 		assert.equal(convertUnit(1, `${prefix}Bs`, "By/s"), times, `${prefix}Bs`);
 		assert.equal(convertUnit(1, `${prefix}bits`, "bit/s"), times, `${prefix}bits`);
 	}
-	// 5,000,000 bytes a second is 5 MB a second; SigNoz compares the two as plain numbers.
+	// SigNoz compares these as plain numbers because its table lacks MBy/s.
 	assert.equal(convertUnit(5_000_000, "By/s", "MBy/s"), 5);
-	// Requests per minute.
 	assert.equal(convertUnit(2, "{req}/s", "{req}/min"), 120);
 	assert.equal(convertUnit(90, "reqpm", "reqps"), 1.5);
-	// Bytes are not a duration, bytes a second are not bytes, and "none" and a unit SigNoz has no factor for do not convert.
 	assert.equal(convertUnit(5, "By", "ns"), null);
 	assert.equal(convertUnit(5, "By/s", "By"), null);
 	assert.equal(convertUnit(5, "none", "By"), null);

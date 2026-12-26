@@ -226,8 +226,6 @@ func newRawIOProtocolSession(t *testing.T, server *mcp.Server) *rawIOProtocolSes
 	return newRawIOProtocolSessionContext(t, context.Background(), server)
 }
 
-// newRawIOProtocolSessionContext serves the session under ctx, as the stdio
-// transport serves it under a context that carries the tenant.
 func newRawIOProtocolSessionContext(t *testing.T, ctx context.Context, server *mcp.Server) *rawIOProtocolSession {
 	t.Helper()
 	clientToServerReader, clientToServerWriter := io.Pipe()

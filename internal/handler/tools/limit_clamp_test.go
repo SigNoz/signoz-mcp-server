@@ -44,9 +44,7 @@ func TestParseSearchTracesArgs_LimitClamped(t *testing.T) {
 	}
 }
 
-// TestAggregateResult_SurfaceSeparateNote guards that aggregateResult follows
-// the same contract as rawSearchResult — parseable JSON as block 0, a note as a
-// separate block 1 only when clamped.
+// Clients parse the first block as JSON for both raw searches and aggregates.
 func TestAggregateResult_SurfaceSeparateNote(t *testing.T) {
 	payload := []byte(`{"status":"success","data":[]}`)
 

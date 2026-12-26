@@ -54,10 +54,7 @@ def test_seeded_resource_attribute_values_discoverable(mcp_client: MCPClient, te
 
     wait_for(service_visible, f"service.name value {service} discoverable")
 
-    # SigNoz does not honor the legacy context "tag": the same lookup returns no
-    # values, with the input-schema notice as the only signal. The fieldContext
-    # descriptions teach exactly this trap, so if SigNoz starts rejecting or
-    # honoring "tag", this pin fails and the teaching must change with it.
+    # Only the input schema warns about "tag". If SigNoz changes this, update the fieldContext descriptions.
     legacy = mcp_client.call_tool(
         "signoz_get_field_values",
         {
@@ -139,8 +136,6 @@ def test_field_keys_context_filter_is_honored(mcp_client: MCPClient, test_id: st
 
     resource_keys = seeded_marker_keys("resource")
     assert "e2e.marker" not in resource_keys, f"resource filter leaked an attribute key: {resource_keys}"
-    # The legacy context "tag" is not read as "attribute": it returns the resource key service.name,
-    # which "attribute" leaves out.
     assert "service.name" not in seeded_marker_keys("attribute", "service.name")
     tag_keys = seeded_marker_keys("tag", "service.name")
     assert "service.name" in tag_keys, f"fieldContext=tag read as attribute dropped the resource key: {tag_keys}"

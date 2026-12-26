@@ -111,20 +111,15 @@ func (s *SigNoz) getNotificationChannelV2(ctx context.Context, id string) (json.
 	return dropUnsetSpecFields(data), nil
 }
 
-// unsetReadbackFields lists, per channel kind, the optional spec fields SigNoz
-// reads back as "" when unset. SigNoz encodes responses with json-iterator,
-// which ignores omitzero, so an unset valuer.UnsetOrNonEmptyString with no
-// default comes back as "", and SigNoz rejects that "" when the config is
-// written back. Other "" values, such as Slack's channel, are real values. The
-// per-provider round trip in tests/e2e/tests/test_notification_channels.py
-// finds the next such field.
+// SigNoz's json-iterator ignores omitzero, so unset UnsetOrNonEmptyString
+// fields without defaults come back as "" and fail on write. Only drop known
+// cases because "" is valid for other fields such as Slack's channel.
 var unsetReadbackFields = map[string][]string{
 	"telegram": {"apiUrl"},
 }
 
-// dropUnsetSpecFields removes the unsetReadbackFields a channel readback holds
-// as "", so a fetched config stays writable as-is. Remove it, with
-// unsetReadbackFields, once SigNoz/pulse-pod#761 is fixed.
+// tests/e2e/tests/test_notification_channels.py checks round trips for each provider.
+// Remove this workaround and unsetReadbackFields once SigNoz/pulse-pod#761 is fixed.
 func dropUnsetSpecFields(data json.RawMessage) json.RawMessage {
 	var channel, config, spec map[string]json.RawMessage
 	var kind string
@@ -167,10 +162,7 @@ func marshalUnescaped(v any) (json.RawMessage, error) {
 	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), nil
 }
 
-// validateNotificationChannelData checks only what this server consumes from a
-// channel response: an object carrying the id that the tool result, the
-// post-write read-back, and the test flow rely on. The provider config is
-// SigNoz's contract and passes through unvalidated.
+// Read-back and test flows need the channel ID. SigNoz owns provider config validation.
 func validateNotificationChannelData(data []byte) error {
 	var wire notificationChannelResponse
 	if err := json.Unmarshal(data, &wire); err != nil {

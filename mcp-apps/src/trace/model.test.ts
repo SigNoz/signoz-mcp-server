@@ -1,6 +1,3 @@
-// The waterfall's model, over signoz_render_trace results built in fixtures.ts
-// as the server builds them from SigNoz's trace detail routes.
-
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
@@ -37,7 +34,6 @@ test("spans are drawn in SigNoz's tree order and depths, each placed against the
 	const db = view.spans[3];
 	assert.equal(db.start, 600_000_000);
 	assert.deepEqual(placement(db, view.total), { left: 0.6, width: 0.3 });
-	// A duration is written where the lane has room: after the bar, before it, or inside it.
 	assert.deepEqual(
 		view.spans.map((span) => labelSide(span, view.total)),
 		["inside", "after", "after", "before"],
@@ -57,12 +53,10 @@ test("spans are drawn in SigNoz's tree order and depths, each placed against the
 });
 
 test("the trace's bounds from SigNoz place every bar, also past the spans the result holds", () => {
-	// The trace runs 5 s; the loaded spans end at 1 s.
 	const view = trace(buildView({ traceId: TRACE }, fromRoot([{ id: "root", level: 0, at: 0, took: 1000 }], 1, 5000)));
 	assert.equal(view.total, 5_000_000_000);
 	assert.deepEqual(placement(view.spans[0], view.total), { left: 0, width: 0.2 });
 
-	// Spans that start a second into the trace, as below a parent list cut short, start a second in.
 	const later = trace(buildView({ traceId: TRACE }, fromRoot([{ id: "deep", level: 3, at: 1000, took: 1000 }], 10, 5000)));
 	assert.equal(later.spans[0].start, 1_000_000_000);
 	assert.equal(later.startText, "2026-12-14T10:00:00.000Z");
@@ -86,7 +80,7 @@ test("the first page of a larger trace says how many spans are loaded, and each 
 
 	assert.equal(view.partial, true);
 	assert.equal(view.totalSpans, 10_000);
-	// subtreeSpanCount counts the spans below a span, not the span itself.
+	// subtreeSpanCount excludes the span itself.
 	assert.deepEqual(
 		view.spans.map((span) => [span.id, span.unloaded]),
 		[
@@ -107,7 +101,6 @@ test("the first page of a larger trace says how many spans are loaded, and each 
 		spanDetails(b, view, "en-US").find(([label]) => label === "Not loaded")?.[1],
 		`50 spans below it are not loaded. This view cannot load them; signoz_render_trace with traceId ${TRACE} and spanId b draws them.`,
 	);
-	// A span whose children are not loaded has nothing to open.
 	assert.equal(visibleRows(view, new Set())[3].parent, false);
 });
 
@@ -149,7 +142,6 @@ test("with spanId the waterfall opens on that span: its parents above it, the sp
 	assert.equal(pay.id, "pay");
 	assert.equal(pay.detailsLoaded, true);
 	assert.equal(pay.error, true);
-	// Its parents have the rest of their spans below them not loaded; the span has 3 of its 4.
 	assert.deepEqual(
 		view.spans.map((span) => span.unloaded),
 		[39 - 21, 20 - 5, 3, 0],
@@ -164,7 +156,7 @@ test("with spanId the waterfall opens on that span: its parents above it, the sp
 	]);
 	assert.equal(pay.events.length, 1);
 	assert.deepEqual(pay.events[0].attributes, [["exception.type", "Declined"]]);
-	// 250 ms after the span's start, give or take what a number holds of epoch nanoseconds.
+	// Epoch nanoseconds exceed JavaScript's safe integer range, so allow rounding error.
 	assert.ok(Math.abs((pay.events[0].offset ?? 0) - 250e6) < 1_000, String(pay.events[0].offset));
 	assert.deepEqual(pay.links[1], { traceId: "aa", spanId: "bb", refType: "FOLLOWS_FROM" });
 	assert.equal(spanDetails(pay, view, "en-US").find(([label]) => label === "Status")?.[1], "Error: card declined");
@@ -173,7 +165,6 @@ test("with spanId the waterfall opens on that span: its parents above it, the sp
 		false,
 	);
 	assert.equal(view.notes[0], "The waterfall opens on payment-svc: POST /charge, with 2 parents above it and 1 of the 4 spans below it. The trace has 40 spans; the other 36 are not loaded, and this view cannot load them.");
-	// The opening row is drawn, wherever it falls in the rows.
 	const rows = visibleRows(view, new Set());
 	assert.deepEqual(rowWindow(rows.length, 0, rows.findIndex((row) => row.span.index === view.focus)), { from: 0, to: 4 });
 });
@@ -182,7 +173,6 @@ test("a compact span says its attributes and events are not in the result, and w
 	const view = trace(buildView({ traceId: TRACE }, fromRoot([{ id: "root", level: 0, at: 0, took: 10, unmarked: "http_5xx" }])));
 	const details = Object.fromEntries(spanDetails(view.spans[0], view, "en-US"));
 
-	// A compact span names its service on the span.
 	assert.equal(view.spans[0].service, "checkout-svc");
 	assert.equal(details["Attributes and events"], `Not in this result, which holds this span compact: its ids, timing, and status. signoz_get_trace_details with traceId ${TRACE} and spanId root returns the span whole.`);
 	assert.equal(details.Failure, "Not marked as an error, but SigNoz found an HTTP 5xx response.");
@@ -210,7 +200,6 @@ test("a parent list cut below the root starts the waterfall there and says the s
 	assert.match(view.notes[0], /with 1 parent above it and no spans below it\. /);
 	assert.equal(Object.fromEntries(spanDetails(view.spans[0], view, "en-US"))["Parent span ID"], "q (not loaded)");
 
-	// Opened on a span of a trace whose every span is loaded: nothing is said of spans not loaded.
 	const whole = trace(
 		buildView(
 			{ traceId: TRACE },
@@ -229,7 +218,7 @@ test("a parent list cut below the root starts the waterfall there and says the s
 	assert.equal(whole.partial, false);
 	assert.equal(whole.notes[0], "The waterfall opens on checkout-svc: leaf, with 1 parent above it and no spans below it. The trace has 2 spans.");
 
-	// A parent page SigNoz returned empty below its own count: the span sits below parents not loaded, not at the top of the trace.
+	// SigNoz can report ancestors yet return an empty page.
 	const empty = trace(buildView({ traceId: TRACE }, result({ ...envelope, ancestors: [], ancestorCount: 4, ancestorPagination: { hasMore: false, incomplete: true } })));
 	assert.equal(empty.spans[0].id, "s");
 	assert.equal(empty.spans[0].parentNotLoaded, true);
@@ -255,7 +244,7 @@ test("a span whose parent SigNoz has no record of is at the top level and marked
 });
 
 test("a span SigNoz cut out of a loop of parents is not called missing, and a root edge the result cannot explain is named neutrally", () => {
-	// A names B as its parent and B names A: SigNoz keeps A at the top with B's id, and B under it.
+	// SigNoz breaks the loop at A but preserves its parent ID.
 	const loop = trace(
 		buildView(
 			{ traceId: TRACE },
@@ -270,11 +259,10 @@ test("a span SigNoz cut out of a loop of parents is not called missing, and a ro
 	assert.equal(Object.fromEntries(spanDetails(loop.spans[0], loop, "en-US"))["Parent span ID"], "b (in the trace; SigNoz lists this span at the top level to break a loop of parents)");
 	assert.deepEqual(loop.notes, ["1 span names a parent in the trace, but SigNoz lists it at the top level, as it does to break a loop of parents. It is drawn there and marked."]);
 
-	// A span that names itself.
 	const self = trace(buildView({ traceId: TRACE }, fromRoot([{ id: "s", parent: "s", level: 0, at: 0, took: 10 }])));
 	assert.equal(self.spans[0].rootReason, "loop");
 
-	// Part of a trace with missing spans, and a parent the result does not hold: missing, or a loop member not loaded.
+	// The absent parent could be missing or part of a loop on another page.
 	const part = trace(buildView({ traceId: TRACE }, result({ summary: summary(50, 1000, { hasMissingSpans: true }), items: [item({ id: "x", parent: "elsewhere", level: 0, at: 0, took: 10 })], traceSpanCount: 50, pagination: { hasMore: true, nextCall: { tool: "signoz_get_trace_details", arguments: {} } } })));
 	assert.equal(part.spans[0].rootReason, "unknown");
 	assert.match(rowLabel(part.spans[0], "en-US"), /SigNoz lists it at the top level, and its parent span is not in this result/);
@@ -304,7 +292,6 @@ test("the span the waterfall opens on says what it gave up to fit the result, an
 		Object.fromEntries(spanDetails(pay, view, "en-US"))["Not in this result"],
 		`37 of its 39 attributes and all 12 events are left out, and 2 values are cut short, to fit the result. signoz_get_trace_details with traceId ${TRACE} and spanId pay returns the span as JSON in parts, each result with the cursor of the next.`,
 	);
-	// A span the result holds whole says nothing of the kind.
 	envelope.spanPagination = { hasMore: false } as typeof envelope.spanPagination;
 	const whole = trace(buildView({ traceId: TRACE, spanId: "pay" }, result(envelope)));
 	assert.equal(whole.focusCut, null);
@@ -345,7 +332,7 @@ test("a span that starts before its parent or ends after it is drawn where it ra
 		],
 		traceSpanCount: 5,
 	};
-	// A child that ends less than a millisecond past its parent may not end past it at all.
+	// Rounding start times to milliseconds can account for the entire overrun.
 	(envelope.items as { span: Record<string, unknown> }[]).push(item({ id: "close", parent: "root", level: 1, at: 100, took: 500 }) as { span: Record<string, unknown> });
 	(envelope.items.at(-1) as { span: Record<string, unknown> }).span.duration_nano = 500e6 + 999_999;
 	const view = trace(buildView({ traceId: TRACE }, result(envelope)));
@@ -392,7 +379,6 @@ test("collapsing a span hides its subtree", () => {
 	assert.deepEqual(ids([]), ["root", "auth", "cache", "db"]);
 	assert.deepEqual(ids([1]), ["root", "auth", "db"]);
 	assert.deepEqual(ids([0]), ["root"]);
-	// A collapsed leaf has nothing to hide.
 	assert.deepEqual(ids([2]), ["root", "auth", "cache", "db"]);
 	assert.deepEqual(
 		visibleRows(view, new Set([1])).map((entry) => [entry.span.id, entry.parent, entry.expanded]),
@@ -406,7 +392,6 @@ test("collapsing a span hides its subtree", () => {
 });
 
 test("the waterfall draws MAX_ROWS rows at a time, and the arrow keys and the paging controls reach every row", () => {
-	// A chain of 1,000 spans, each the child of the one before, and a root with 999 children.
 	const chain = trace(buildView({ traceId: TRACE }, fromRoot(Array.from({ length: 1000 }, (_, index): SpanSpec => ({ id: `c${index}`, parent: index === 0 ? "" : `c${index - 1}`, level: index, below: 999 - index, at: index, took: 1000 - index })))));
 	const wide = trace(buildView({ traceId: TRACE }, fromRoot(Array.from({ length: 1000 }, (_, index): SpanSpec => ({ id: `w${index}`, parent: index === 0 ? "" : "w0", level: index === 0 ? 0 : 1, below: index === 0 ? 999 : 0, at: index, took: 1 })))));
 	for (const shown of [chain, wide]) {
@@ -414,21 +399,17 @@ test("the waterfall draws MAX_ROWS rows at a time, and the arrow keys and the pa
 		assert.equal(rows.length, 1000);
 		assert.deepEqual(rowWindow(rows.length, 0, 0), { from: 0, to: MAX_ROWS });
 		assert.equal(windowNote(rows.length, 0, MAX_ROWS), "Showing rows 1 to 500 of 1,000. “Later rows” and the arrow keys reach the rest.");
-		// End moves the focus to the last row, and the window moves so the row is drawn.
 		assert.deepEqual(keyAction(rows, 0, "End"), { focus: 999 });
 		assert.deepEqual(rowWindow(rows.length, 0, 999), { from: 500, to: 1000 });
 		assert.deepEqual(keyAction(rows, 999, "Home"), { focus: 0 });
-		// "Later rows" moves a whole window, which stops at the end; "Earlier rows" back.
 		assert.deepEqual(rowWindow(rows.length, MAX_ROWS, null), { from: 500, to: 1000 });
 		assert.deepEqual(rowWindow(rows.length, 900, null), { from: 500, to: 1000 });
 		assert.equal(windowNote(rows.length, 500, 1000), "Showing rows 501 to 1,000 of 1,000. “Earlier rows” and the arrow keys reach the rest.");
 	}
 
 	const rows = visibleRows(chain, new Set());
-	// Right on the last row drawn moves to its first child, the next row, and the window follows.
 	assert.deepEqual(keyAction(rows, 499, "ArrowRight"), { focus: 500 });
 	assert.deepEqual(rowWindow(rows.length, 0, 500), { from: 1, to: 501 });
-	// Left closes an open span, and on a closed one moves to its parent.
 	assert.deepEqual(keyAction(rows, 500, "ArrowLeft"), { open: false });
 	const closed = visibleRows(chain, new Set([chain.spans[500].index]));
 	assert.equal(closed.length, 501);
@@ -444,7 +425,6 @@ test("the ruler marks round steps across the trace, as many as fit the lane", ()
 	assert.deepEqual(rulerTicks(730), [0, 200, 400, 600]);
 	assert.deepEqual(rulerTicks(4_200_000_000), [0, 1e9, 2e9, 3e9, 4e9]);
 
-	// Labels 7 px a character; a label sits right of its tick, or left of it when it would leave the lane.
 	const measure = (label: string): number => label.length * 7;
 	const labels = (width: number): [string, boolean][] => rulerMarks(100e6, width, measure).map((mark) => [mark.label, mark.end]);
 	assert.deepEqual(labels(600), [
@@ -455,8 +435,7 @@ test("the ruler marks round steps across the trace, as many as fit the lane", ()
 		["80 ms", false],
 		["100 ms", true],
 	]);
-	// A 360 px frame leaves the lane about 160 px: a coarser step, so no two labels touch, with the labels
-	// left of their ticks, which fits a finer step than right of them would.
+	// A 360 px frame leaves about 160 px for the lane. Left-facing labels fit a finer step.
 	assert.deepEqual(labels(160), [
 		["0", false],
 		["50 ms", true],
@@ -476,7 +455,6 @@ test("the ruler marks round steps across the trace, as many as fit the lane", ()
 		}
 	}
 
-	// Steps are round in the unit they are written in, minutes and hours included, and zero has no unit.
 	const read = (total: number, width: number): string[] => rulerMarks(total, width, measure).map((mark) => mark.label);
 	assert.deepEqual(read(24 * 60e9, 600), ["0", "5 min", "10 min", "15 min", "20 min"]);
 	assert.deepEqual(read(24 * 60e9, 160), ["0", "10 min", "20 min"]);
@@ -496,15 +474,12 @@ test("the title names the trace the result holds, also when the call gave a trac
 test("a failed call, an empty trace, and a result of another shape each say what happened", () => {
 	assert.deepEqual(buildView({ traceId: TRACE }, { isError: true, content: [{ type: "text", text: "SigNoz said no" }] }), { kind: "error", title: `Trace ${TRACE}`, message: "SigNoz said no" });
 	assert.equal(buildView({ traceId: TRACE }, fromRoot([])).kind, "empty");
-	// Spans this view cannot read are not a trace with no spans.
 	const unreadable = { summary: summary(2, 10), items: [null, { span: { span_id: "a" } }], traceSpanCount: 2 };
 	assert.deepEqual(buildView({ traceId: TRACE }, result(unreadable)), { kind: "unsupported", title: `Trace ${TRACE}`, message: "SigNoz returned 2 spans that are not in a shape this view can read." });
-	// The spans it can read are drawn, and the rest are counted.
 	const mixed = { ...unreadable, items: [item({ id: "root", level: 0, at: 0, took: 1 }), null] };
 	assert.deepEqual(trace(buildView({ traceId: TRACE }, result(mixed))).notes.at(-1), "1 span of the result is not in a shape this view can read, so it is left out.");
 	assert.equal(buildView({ traceId: TRACE }, result({ data: { spans: [] } })).kind, "unsupported");
 	assert.equal(buildView({ traceId: TRACE }, { content: [{ type: "text", text: "not json" }] }).kind, "unsupported");
-	// A host that hands over only structured content.
 	assert.equal(buildView({ traceId: TRACE }, { structuredContent: { summary: summary(1, 1), items: [item({ id: "root", level: 0, at: 0, took: 1 })], traceSpanCount: 1 } }).kind, "trace");
 });
 
@@ -528,14 +503,12 @@ test("a result that leaves spans out shows SigNoz's highlights above the tree, o
 	};
 	const view = trace(buildView({ traceId: TRACE }, result(envelope)));
 
-	// The tree is as without highlights: they are not spans of it, nor counted as loaded.
 	assert.deepEqual(shape(view), ["root", "  inv"]);
 	assert.equal(view.spans.length, 2);
 	assert.equal(visibleRows(view, new Set()).length, 2);
 	const highlights = view.highlights;
 	assert.ok(highlights);
 	assert.equal(highlightsHeading(highlights, "en-US"), "1 of 12 error origins · 1 unmarked failure · 2 of 40 time-spent groups");
-	// One row per span, in the views' order, each with every reason SigNoz gives for it.
 	assert.deepEqual(
 		highlights.items.map((highlight) => [highlight.id, highlight.reasons.map((reason) => reasonLabel(reason, "en-US")), highlight.loaded]),
 		[
@@ -552,18 +525,16 @@ test("a result that leaves spans out shows SigNoz's highlights above the tree, o
 	assert.equal(details["Highlighted as"], "an error origin: an error span with no failing direct child, where an error starts; where time went: a span with no same-name sibling, with 400 ms of own time in all");
 	assert.equal(details["Not loaded"], `This span is not among the spans the waterfall loads. signoz_render_trace with traceId ${TRACE} and spanId e1 draws the spans around it, and signoz_get_trace_details with the same traceId and spanId returns the span whole.`);
 	assert.equal(details["Parent span ID"], "auth");
-	// A highlighted span the tree loads says why in its own details.
 	assert.equal(Object.fromEntries(spanDetails(view.spans[1], view, "en-US"))["Highlighted as"], "a failure not marked as an error: SigNoz found an HTTP 5xx response");
 	assert.equal(Object.fromEntries(spanDetails(view.spans[0], view, "en-US"))["Highlighted as"], undefined);
 
-	// SigNoz's bounds are whole milliseconds. A highlighted span the tree does not hold, ending after them, still has its width.
+	// The summary rounds to milliseconds, so a highlight can end just beyond its bounds.
 	const late = item({ id: "late", parent: "auth", level: 7, at: 5000, took: 0, name: "flush" });
 	(late.span as Record<string, unknown>).duration_nano = 800e3;
 	const past = trace(buildView({ traceId: TRACE }, result({ ...envelope, highlights: { errorOrigins: { items: [late], total: 1 } } })));
 	assert.equal(past.total, 5000e6 + 800e3);
 	assert.ok(placement((past.highlights as NonNullable<Trace["highlights"]>).items[0], past.total).width > 0);
 
-	// A result without highlights has none, and a highlighted span without an id is left out.
 	assert.equal(trace(buildView({ traceId: TRACE }, fromRoot(loaded, 300))).highlights, null);
 	const unnamed = trace(buildView({ traceId: TRACE }, result({ ...envelope, highlights: { errorOrigins: { items: [{ span: { name: "x" } }, charge], total: 2 } } })));
 	assert.deepEqual(unnamed.highlights?.items.map((highlight) => highlight.id), ["e1"]);
@@ -578,13 +549,13 @@ test("a drawing from the root that leaves spans out and holds no highlights says
 	const partial = { summary: summary(10, 100), items: loaded.map(item), traceSpanCount: 10, pagination: { hasMore: true, nextCall: { tool: "signoz_get_trace_details", arguments: { traceId: TRACE, scope: "all", cursor: "c" } } } };
 	assert.equal(trace(buildView({ traceId: TRACE }, result(partial))).highlightsUnread, true);
 
-	// Highlights the server sent, even with every list shortened to nothing to fit the size limit.
+	// The server can trim every highlight list to fit the size limit.
 	const shortened = { errorOrigins: { items: [], total: 3 }, unmarkedFailures: { items: [], total: 0 }, timeSpent: { items: [], total: 5 } };
 	assert.equal(trace(buildView({ traceId: TRACE }, result({ ...partial, highlights: shortened }))).highlightsUnread, false);
-	// A whole trace: the server asks for no highlights. Also when one of its spans is one this view cannot read.
+	// The server counts unreadable items when deciding whether the trace is complete.
 	assert.equal(trace(buildView({ traceId: TRACE }, fromRoot(loaded, 2))).highlightsUnread, false);
 	assert.equal(trace(buildView({ traceId: TRACE }, result({ ...partial, items: [...loaded.map(item), { span: {} }], traceSpanCount: 3 }))).highlightsUnread, false);
-	// A drawing around a span: the server asks for no highlights.
+	// The server skips highlights for span-focused requests.
 	const around = {
 		summary: summary(10, 100),
 		spanId: "a",

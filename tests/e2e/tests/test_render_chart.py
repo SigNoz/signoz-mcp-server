@@ -52,14 +52,11 @@ def test_chart_result_has_every_field_the_view_reads(mcp_client: MCPClient, test
     wait_for(series_by_aggregation, "both seeded services charted for both aggregations")
 
     data = first_block_json(assert_tool_ok(_render(mcp_client, services)))["data"]
-    # The view draws lines for time_series only, and reads the bucket width per query name.
     assert data["type"] == "time_series", f"data.type moved: {data.get('type')!r}"
     (query,) = data["data"]["results"]
     assert data["meta"]["stepIntervals"][query["queryName"]] == 60, f"data.meta.stepIntervals moved: {data['meta']}"
 
-    # One aggregations[] entry per requested expression, indexed in request
-    # order: the view names each panel by that index, because the result never
-    # repeats the expression.
+    # SigNoz omits expressions from results, so the view names panels by the index in the request.
     aggregations = sorted(query["aggregations"], key=lambda entry: entry["index"])
     assert [entry["index"] for entry in aggregations] == [0, 1], f"aggregations[].index moved: {aggregations}"
 
@@ -78,7 +75,7 @@ def test_chart_result_has_every_field_the_view_reads(mcp_client: MCPClient, test
                 assert point.get("partial", False) in (True, False), f"values[].partial is not a boolean: {point}"
         assert labels == set(services), f"series labels do not name the seeded services: {labels}"
 
-    # Three spans of 250 ms each: a p99 in nanoseconds, which the view shows as a duration.
+    # Each seeded span lasts 250 ms. SigNoz reports p99 in nanoseconds.
     latency = [point["value"] for series in aggregations[1]["series"] for point in series["values"]]
     assert all(200_000_000 <= value <= 300_000_000 for value in latency), (
         f"p99(duration_nano) is not nanoseconds: {latency}"
@@ -116,9 +113,7 @@ def test_scalar_chart_result_has_every_field_the_view_reads(
     assert data["type"] == "scalar", f"data.type moved: {data.get('type')!r}"
     (query,) = data["data"]["results"]
 
-    # The view tells a row's name from its values by columnType, and names a
-    # value column by its query and aggregation index, because the result
-    # never repeats the expression.
+    # The view identifies groups by columnType and looks up expressions by queryName and aggregationIndex.
     columns = [
         (column["name"], column["columnType"], column["queryName"], column["aggregationIndex"])
         for column in query["columns"]
@@ -129,7 +124,6 @@ def test_scalar_chart_result_has_every_field_the_view_reads(
         ("__result_1", "aggregation", "A", 1),
     ], f"scalar columns[] moved: {query['columns']}"
 
-    # One array per row, one cell per column, in column order.
     assert {row[0] for row in query["data"]} == set(services), (
         f"scalar rows do not name the seeded services: {query['data']}"
     )

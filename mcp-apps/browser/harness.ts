@@ -1,10 +1,5 @@
-// Shows a built view in headless Chrome the way an MCP Apps host does, and
-// reports what a reader would see and anything the page did that it must not.
-//
-// The page is the HTML the server embeds (internal/mcpapps/assets), loaded
-// into a sandboxed iframe by host.ts through the ext-apps AppBridge. The host
-// page itself is served from memory, so nothing listens on a port, and every
-// other request any frame makes is refused and reported: a view loads nothing.
+// Serve the host from memory so the test needs no port. The embedded view
+// must be self-contained, so any other network request fails the case.
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -21,25 +16,18 @@ import type { Answer, HostOptions } from "./host.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
-/** The built pages. MCP_APPS_PAGES names another directory of them, such as an earlier build to compare with. */
 const PAGES = process.env.MCP_APPS_PAGES ? resolve(process.env.MCP_APPS_PAGES) : resolve(here, "../../internal/mcpapps/assets");
 
-/** The test host's address. It resolves nowhere: the harness answers it from memory. */
 const HOST = "http://mcp-apps-host.invalid/";
 
 let running: Promise<Browser> | undefined;
 
-/**
- * The browser a test file's cases share, launched by the first case that
- * draws. A file whose cases a name filter skips launches none, so nothing is
- * left running for an after hook that does not run.
- */
+/** Launch lazily because a name filter can skip every case and its cleanup hook. */
 function browser(): Promise<Browser> {
 	running ??= chromium.launch({ executablePath: chromeExecutable(), headless: true });
 	return running;
 }
 
-/** Closes the shared browser, if a case launched it. */
 export async function closeBrowser(): Promise<void> {
 	await (await running)?.close();
 	running = undefined;
@@ -47,7 +35,6 @@ export async function closeBrowser(): Promise<void> {
 
 let hostPage: Promise<string> | undefined;
 
-/** The host page: host.ts bundled with the AppBridge, inline. Built once per run, and never into a view. */
 function hostHtml(): Promise<string> {
 	hostPage ??= build({ entryPoints: [resolve(here, "host.ts")], bundle: true, format: "iife", target: "es2022", write: false, logLevel: "warning" }).then(
 		(output) => `<!doctype html><html><head><meta charset="utf-8"><title>host</title></head><body style="margin:0"><script>${output.outputFiles[0].text.replaceAll("</script", "<\\/script")}</script></body></html>`,
@@ -63,13 +50,12 @@ export interface Frame {
 	theme: Theme;
 }
 
-/** The two frames each case is drawn in: wide in the light theme, and the narrowest host column in the dark one. */
+/** 360 px is the narrowest host column. */
 export const FRAMES: Frame[] = [
 	{ width: 700, theme: "light" },
 	{ width: 360, theme: "dark" },
 ];
 
-/** Runs a case in every frame at the same time, each in its own browser context. label names the frame for a failure. */
 export async function inEachFrame(run: (frame: Frame, label: string) => Promise<void>): Promise<void> {
 	await Promise.all(FRAMES.map((frame) => run(frame, `${frame.width} px ${frame.theme}`)));
 }
@@ -78,42 +64,36 @@ export interface Show {
 	view: View;
 	width: number;
 	theme: Theme;
-	/** Script run in the view's frame before the page's own, to give it a browser that fails in some way. */
+	/** Runs in the view before its own scripts. */
 	breakFrame?: string;
-	/** Installs a fake clock in every frame, which the test moves with page.clock. */
+	/** The fake clock covers every frame. */
 	clock?: boolean;
-	/** The capabilities the host declares and how it answers a request to open a link (host.ts). */
 	host?: HostOptions;
 }
 
 export interface Shown {
 	page: Page;
-	/** The view's frame. */
 	frame: PageFrame;
 	input(args: Record<string, unknown>): Promise<void>;
 	result(result: Record<string, unknown>): Promise<void>;
 	cancel(reason?: string): Promise<void>;
-	/** Sends a host context change, such as a new theme. */
 	change(context: Record<string, unknown>): Promise<void>;
-	/** Uncaught errors, console errors, requests, WebSockets, and asks of the host the view made. A test expects none unless it caused them. */
+	/** Includes browser errors, network traffic and unexpected host requests. */
 	problems(): Promise<string[]>;
-	/** The URLs the view asked the host to open, in a case whose host lets it. */
 	opened(): Promise<string[]>;
-	/** Ends the ask a holding host received at this place in opened(), and resolves once the view has handled the answer. */
+	/** Indexes opened() and waits for the view to handle the answer. */
 	answer(at: number, answer: Answer): Promise<void>;
 	close(): Promise<void>;
 }
 
-/** A local page draws in well under a second; a wait this long means the condition never comes. */
 const WAIT_MS = 10_000;
 
-/** Settles as `work` does, or fails saying what never finished after WAIT_MS. */
 async function within<T>(work: Promise<T>, what: string): Promise<T> {
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	const late = new Promise<never>((_, reject) => {
 		timer = setTimeout(() => reject(new Error(`${what} did not finish within ${WAIT_MS / 1000} s`)), WAIT_MS);
 	});
-	// Closing the context rejects an abandoned page call; that is not a second failure.
+	// Closing the context can reject a pending page call after the timeout already failed.
 	work.catch(() => undefined);
 	try {
 		return await Promise.race([work, late]);
@@ -122,10 +102,10 @@ async function within<T>(work: Promise<T>, what: string): Promise<T> {
 	}
 }
 
-/** Loads a view into a fresh browser context, through the handshake, before any tool input or result. */
+/** Returns after the handshake, before tool input or results. */
 export async function show(spec: Show): Promise<Shown> {
 	const [html, host] = await Promise.all([Promise.resolve(readFileSync(resolve(PAGES, `${spec.view}.html`), "utf8")), hostHtml()]);
-	// Fixed size and density, and no animation, so every run draws the same pixels.
+	// Fix the viewport and pixel density and reduce motion for repeatable pixel checks.
 	const context = await (await browser()).newContext({ viewport: { width: spec.width + 40, height: 900 }, deviceScaleFactor: 1, colorScheme: spec.theme, reducedMotion: "reduce" });
 	try {
 		context.setDefaultTimeout(WAIT_MS);
@@ -138,17 +118,16 @@ export async function show(spec: Show): Promise<Shown> {
 			problems.push(`request: ${request.method()} ${request.url()}`);
 			return route.abort("blockedbyclient");
 		});
-		// HTTP routing does not see WebSockets. A routed one never reaches a server; it is closed as soon as it opens.
+		// HTTP routing misses WebSockets.
 		await context.routeWebSocket(/.*/, (socket) => {
 			problems.push(`websocket: ${socket.url()}`);
 			return socket.close({ code: 1008, reason: "a view connects to nothing" });
 		});
-		// The clock first: a timer the break script sets is then on it too.
+		// Timers in breakFrame must use the fake clock too.
 		if (spec.clock) {
 			await context.clock.install();
 		}
 		if (spec.breakFrame) {
-			// Only in the view's frame: the host page is the test's own.
 			await context.addInitScript({ content: `if (window.parent !== window) {\n${spec.breakFrame}\n}` });
 		}
 		const page = await context.newPage();
@@ -158,10 +137,10 @@ export async function show(spec: Show): Promise<Shown> {
 				problems.push(`console.error: ${message.text()}`);
 			}
 		});
-		// A socket the routing above missed, should one ever get past it.
+		// Catch sockets that bypass routing.
 		page.on("websocket", (socket) => problems.push(`websocket opened: ${socket.url()}`));
 		await page.goto(HOST);
-		// The host's load() waits for the view's side of the handshake, which a broken page never sends.
+		// A broken page can leave the host waiting indefinitely for the handshake.
 		await within(
 			page.evaluate((load) => window.host.load(load), {
 				html,
@@ -200,7 +179,6 @@ function shownOf(context: BrowserContext, page: Page, frame: PageFrame, problems
 	};
 }
 
-/** A break script for a host message handler: applying a theme fails once the test sets window.failTheme, after the page has drawn. */
 export const THEME_FAILS = `
 const real = Element.prototype.setAttribute;
 Element.prototype.setAttribute = function (name, value) {
@@ -210,7 +188,6 @@ Element.prototype.setAttribute = function (name, value) {
 	return real.call(this, name, value);
 };`;
 
-/** Shows a view, sends it a call's arguments and result, and returns it. */
 export async function draw(spec: Show, call: { input: Record<string, unknown>; result: Record<string, unknown> }): Promise<Shown> {
 	const shown = await show(spec);
 	await shown.input(call.input);
@@ -218,12 +195,6 @@ export async function draw(spec: Show, call: { input: Record<string, unknown>; r
 	return shown;
 }
 
-/**
- * What every case ends on: the page fits its frame without scrolling sideways,
- * made no request or WebSocket, asked the host for nothing, hit no error, and
- * did not fall back to its last-resort message. A case that causes any of these
- * on purpose names them (errors) and says whether it expects that message (fault).
- */
 export async function settle(shown: Shown, label: string, caused: { errors?: RegExp; fault?: boolean } = {}): Promise<void> {
 	assert.equal(await scrollsSideways(shown.frame), false, `${label}: the page scrolls sideways`);
 	const problems = (await shown.problems()).filter((problem) => !caused.errors?.test(problem));
@@ -233,11 +204,8 @@ export async function settle(shown: Shown, label: string, caused: { errors?: Reg
 	await shown.close();
 }
 
-/**
- * Moves the mouse over an element of the view, to a point of the page, and returns once the view sees it there.
- * For a moment after the host resizes the view's frame, Chrome can still send the mouse to the host page, and a
- * press or drag sent then never reaches the view.
- */
+// After an iframe resize Chrome can still send clicks and drags to the host.
+// Wait for the view to register the hover before pressing.
 export async function pointAt(shown: Shown, selector: string, x: number, y: number): Promise<void> {
 	const end = Date.now() + WAIT_MS;
 	do {
@@ -249,25 +217,22 @@ export async function pointAt(shown: Shown, selector: string, x: number, y: numb
 	throw new Error(`the mouse did not reach ${selector} within ${WAIT_MS / 1000} s`);
 }
 
-/** Whether the view's document is wider than its frame, which a reader would scroll sideways. */
 export function scrollsSideways(frame: PageFrame): Promise<boolean> {
 	return frame.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
 }
 
-/** What a chart's plot area holds: how many pixels are painted, and how many are near each of the given CSS colors. */
 export interface PlotInk {
 	/** Device pixels of the plot area. */
 	area: number;
-	/** Pixels painted at least half opaque: series and marks, not the faint grid. */
+	/** The opacity cutoff excludes the faint grid. */
 	painted: number;
-	/** Per color asked for, opaque pixels within a small distance of it as this page resolves it. */
+	/** Opaque pixels near each requested color, in request order. */
 	near: number[];
 }
 
-/** A CSS color, or one mixed with the page's surface at a share of it, as an opaque stacked band is painted. */
+/** Stacked bands blend the series color with the surface before painting. */
 export type InkColor = string | { color: string; share: number };
 
-/** Reads the nth chart's canvas inside its plot area, or null when it has no canvas. */
 export function plotInk(frame: PageFrame, index: number, colors: InkColor[] = []): Promise<PlotInk | null> {
 	return frame.evaluate(
 		({ index, colors }) => {
@@ -289,7 +254,6 @@ export function plotInk(frame: PageFrame, index: number, colors: InkColor[] = []
 				return { area: 0, painted: 0, near: colors.map(() => 0) };
 			}
 			const pixels = context.getImageData(left, top, width, height).data;
-			// A color as the page resolves it, light or dark, as red, green, and blue.
 			const rgb = (color: string): number[] => {
 				const probe = document.createElement("span");
 				probe.style.color = color;
@@ -324,7 +288,6 @@ export function plotInk(frame: PageFrame, index: number, colors: InkColor[] = []
 	);
 }
 
-/** Waits until the nth chart has painted at least `least` pixels of its plot area. */
 export async function waitForInk(frame: PageFrame, index: number, least: number): Promise<void> {
 	await frame.waitForFunction(
 		({ index, least }) => {
@@ -347,10 +310,8 @@ export async function waitForInk(frame: PageFrame, index: number, least: number)
 	);
 }
 
-/** What a screen reader is told of as it changes: a status, an alert, or a live region. */
 const LIVE = "[role=status], [role=alert], [aria-live]";
 
-/** The text of every live region that holds any, in document order. */
 export function liveTexts(frame: PageFrame): Promise<string[]> {
 	return frame.$$eval(LIVE, (nodes) => nodes.map((node) => (node.textContent ?? "").trim()).filter(Boolean));
 }
@@ -362,11 +323,8 @@ interface Announcing {
 	before: Element | null | undefined;
 }
 
-/**
- * What live regions announce while `change` runs and the view draws again:
- * each change inside a live region, and each live region added with text.
- * Waits for the redraw: the view's first element is replaced.
- */
+// Count changes inside live regions and new regions that already contain text.
+// Replacing the first child of #app signals that the redraw finished.
 export async function announcedDuring(frame: PageFrame, change: () => Promise<void>): Promise<string[]> {
 	await frame.evaluate((live) => {
 		const said: string[] = [];
@@ -401,12 +359,10 @@ export async function announcedDuring(frame: PageFrame, change: () => Promise<vo
 	});
 }
 
-/** The visible text of every element matching a selector, in document order. */
 export function texts(frame: PageFrame, selector: string): Promise<string[]> {
 	return frame.$$eval(selector, (nodes) => nodes.filter((node) => (node as HTMLElement).offsetParent !== null || getComputedStyle(node).position === "fixed").map((node) => (node.textContent ?? "").trim()));
 }
 
-/** A JSON fixture of src/chart/fixtures as the host sends it: the call's arguments and its result's text blocks. */
 export function chartFixture(name: string): { input: Record<string, unknown>; result: Record<string, unknown> } {
 	const fixture = JSON.parse(readFileSync(resolve(here, `../src/chart/fixtures/${name}.json`), "utf8")) as { tool: string; arguments: Record<string, unknown>; isError: boolean; payload: unknown; notes: string[] };
 	const first = typeof fixture.payload === "string" ? fixture.payload : JSON.stringify(fixture.payload);
@@ -417,7 +373,6 @@ export function chartFixture(name: string): { input: Record<string, unknown>; re
 	};
 }
 
-/** A fixture whose first block's JSON is changed by `edit` before it is sent. */
 export function editedFixture(name: string, edit: (payload: Record<string, unknown>) => void): { input: Record<string, unknown>; result: Record<string, unknown> } {
 	const call = chartFixture(name);
 	const blocks = call.result.content as { type: string; text: string }[];

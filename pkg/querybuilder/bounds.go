@@ -9,8 +9,7 @@ import (
 	"github.com/SigNoz/signoz-mcp-server/internal/apiclient/apitypes"
 )
 
-// AppliedBounds records a limit or order this server inserted into one query,
-// so a tool result can report the effective bounded request.
+// AppliedBounds lets callers report which defaults changed the request.
 type AppliedBounds struct {
 	QueryIndex     int
 	QueryName      string
@@ -20,7 +19,6 @@ type AppliedBounds struct {
 	OrderDefaulted bool
 }
 
-// OrderText renders the inserted order as "key direction" pairs.
 func (b AppliedBounds) OrderText() string {
 	parts := make([]string, 0, len(b.Order))
 	for _, item := range b.Order {
@@ -36,29 +34,21 @@ func (b AppliedBounds) OrderText() string {
 	return strings.Join(parts, ", ")
 }
 
-// queryView is what bound selection reads from one query envelope.
 type queryView struct {
 	builder     bool
-	ai          bool // builder_ai_query: SigNoz picks the order
+	ai          bool
 	formula     bool
 	name        string
 	signal      string
 	limit       *int
 	hasOrder    bool
 	aggregation string // primary aggregation expression; logs and traces only
-	expression  string // formula expression
+	expression  string
 }
 
-// ApplyBounds inserts signal-aware default limits and orders into a Query
-// Builder v5 request decoded from JSON. It edits only spec.limit and spec.order
-// in place, and only where the caller left them unset; builder queries a
-// formula references keep no limit or order unless the caller set them, so the
-// formula sees every input series. Every other field is
-// forwarded verbatim for SigNoz, the only validator, to judge. A query whose
-// shape cannot be read is left untouched. Numeric strings in spec.limit and
-// spec.offset become JSON integers, because MCP clients are inconsistent about
-// encoding nested numbers. A builder_ai_query gets the same default limit as a
-// builder_query of its request type and no default order.
+// ApplyBounds normalizes string limits and offsets and fills missing bounds in place.
+// Formula inputs keep only explicit bounds because SigNoz applies limits before
+// evaluating formulas. Other fields pass through for SigNoz to validate.
 func ApplyBounds(request map[string]any) []AppliedBounds {
 	composite, _ := request["compositeQuery"].(map[string]any)
 	queries, _ := composite["queries"].([]any)
@@ -120,8 +110,7 @@ func ApplyBounds(request map[string]any) []AppliedBounds {
 	return applied
 }
 
-// readQuery reads one envelope through the generated union types. An envelope
-// that does not decode yields a zero view, so its query is left untouched.
+// A zero view keeps ApplyBounds from adding defaults to an unreadable query.
 func readQuery(envelope map[string]any) queryView {
 	body, err := json.Marshal(envelope)
 	if err != nil {
@@ -213,10 +202,7 @@ func defaultLimit(requestType string) int {
 	return DefaultAggregateQueryLimit
 }
 
-// defaultOrder returns the signal-safe order for a query that omitted one, or
-// nil when none applies; SigNoz then judges the query as sent. A
-// builder_ai_query gets none: SigNoz orders AI trace rows by last activity, and
-// a span-level default such as timestamp is not a trace-list order key.
+// SigNoz orders AI traces by last activity. Span timestamps are invalid trace-list keys.
 func defaultOrder(view queryView, requestType string) []orderBy {
 	if view.ai {
 		return nil
@@ -259,17 +245,13 @@ func jsonValue(v any) any {
 	return decoded
 }
 
-// LimitedFormulaInput is a builder query that a formula references and that
-// sets its own positive limit.
 type LimitedFormulaInput struct {
 	QueryName string
 	Limit     int
 }
 
-// LimitedFormulaInputs lists the formula inputs that carry a positive limit.
-// SigNoz applies that limit before the formula runs, so the formula combines
-// only the input's top series. Call it after ApplyBounds, which turns numeric
-// limit strings into integers.
+// LimitedFormulaInputs reports limits SigNoz applies before evaluating formulas.
+// Call it after ApplyBounds normalizes string limits.
 func LimitedFormulaInputs(request map[string]any) []LimitedFormulaInput {
 	views := requestViews(request)
 	inputs := formulaInputNames(views)
@@ -282,8 +264,7 @@ func LimitedFormulaInputs(request map[string]any) []LimitedFormulaInput {
 	return limited
 }
 
-// FormulaInputNames returns the lowercased names of the builder queries any
-// formula in the request references.
+// FormulaInputNames returns lowercase builder names, including inputs of disabled formulas.
 func FormulaInputNames(request map[string]any) map[string]bool {
 	return formulaInputNames(requestViews(request))
 }
@@ -299,10 +280,6 @@ func requestViews(request map[string]any) []queryView {
 	return views
 }
 
-// formulaInputNames returns the builder-query names any formula in the same
-// request references. SigNoz applies each builder query's limit before it
-// evaluates formulas, including disabled intermediate formulas, so a limit on
-// an input silently drops series from the formula result.
 func formulaInputNames(views []queryView) map[string]bool {
 	inputs := make(map[string]bool)
 	for _, builder := range views {
@@ -347,8 +324,7 @@ func isFormulaIdentifierByte(value byte) bool {
 	return value == '_' || value >= 'a' && value <= 'z' || value >= '0' && value <= '9'
 }
 
-// primaryAggregationExpression strips a trailing SQL-style display alias so the
-// default order key is the aggregation expression itself.
+// SigNoz expects the aggregation expression without its display alias as the order key.
 func primaryAggregationExpression(expression string) string {
 	expression = strings.TrimSpace(expression)
 	if aliasIndex := topLevelAliasIndex(expression); aliasIndex > 0 {
@@ -357,9 +333,7 @@ func primaryAggregationExpression(expression string) string {
 	return expression
 }
 
-// topLevelAliasIndex returns the byte offset of the last " AS " outside quoted
-// strings and parentheses. Aggregation expressions may quote text containing
-// the same bytes, which must not be mistaken for a display alias.
+// Quoted values and nested expressions can contain " AS " without introducing an alias.
 func topLevelAliasIndex(expression string) int {
 	aliasIndex := -1
 	depth := 0
@@ -400,8 +374,6 @@ func topLevelAliasIndex(expression string) int {
 	return aliasIndex
 }
 
-// normalizeIntegerStrings rewrites numeric strings such as "100" in the named
-// spec fields as JSON integers. Any other value is left for SigNoz to judge.
 func normalizeIntegerStrings(spec map[string]any, fields ...string) {
 	for _, field := range fields {
 		text, ok := spec[field].(string)

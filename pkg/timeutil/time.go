@@ -10,82 +10,50 @@ import (
 	"time"
 )
 
-// Canonical units for normalizeEpochToUnit. An explicit numeric epoch is
-// magnitude-auto-detected, so a caller can pass seconds, millis, micros, or
-// nanos and get the right instant.
 const (
 	UnitMillis = "ms"
 	UnitNanos  = "ns"
 )
 
-// Magnitude thresholds for auto-detecting the unit of a positive epoch value.
-// A real "now" timestamp is ~1.7e9 s / ~1.7e12 ms / ~1.7e15 µs / ~1.7e18 ns.
-// We classify by upper bound, leaving each band ~100x of headroom (the next
-// band starts ~1000x up), so realistic timestamps for the next several
-// millennia stay in the right band:
-//
-//	value <  1e11  → seconds   (1e11 s  ≈ year 5138)
-//	value <  1e14  → millis    (1e14 ms ≈ year 5138)
-//	value <  1e17  → micros    (1e17 µs ≈ year 5138)
-//	otherwise      → nanos
+// The exclusive cutoffs leave room for Unix timestamps up to the year 5138
+// before we interpret a number as the next finer unit.
 const (
 	secondsUpperBound = int64(1e11)
 	millisUpperBound  = int64(1e14)
 	microsUpperBound  = int64(1e17)
 
-	maxInt64 = int64(^uint64(0) >> 1) // 9223372036854775807
+	maxInt64 = int64(^uint64(0) >> 1)
 )
 
-// Window bounds checked before any query is sent.
 var (
-	// minNumericEpoch rejects numeric start/end values that read as a time before
-	// 2001-09-09 (10^9 seconds). Such values are durations sent as epochs: a
-	// 30-day window sent as start=0, end=2592000000 once reached SigNoz as
-	// 1970 to 2052. RFC 3339 dates have no such floor.
+	// The 2001 floor catches durations passed as numeric epochs.
+	// RFC 3339 dates can still name earlier instants.
 	minNumericEpoch = time.Unix(1e9, 0).UTC()
 	unixEpoch       = time.Unix(0, 0).UTC()
 )
 
-// maxSecondsEpochAge is how old a numeric epoch read as seconds (10 digits or
-// fewer) may be. A duration in milliseconds such as 14 days (1209600000) reads as
-// seconds in 2008, past the 2001 floor, so seconds-sized values must be recent.
-// Older times stay available in milliseconds or RFC 3339.
+// Fourteen days in milliseconds looks like a Unix timestamp in 2008, above the
+// 2001 floor. Accept seconds only for recent timestamps to catch this mistake.
 const maxSecondsEpochAge = 366 * 24 * time.Hour
 
-// maxFutureSkew is how far past the current time a bound may fall. It is
-// generous so clock skew between the caller and this server never rejects a
-// window; a bound beyond it is a wrong year or a duration sent as an epoch.
+// Allow clock skew while catching wrong years and durations passed as epochs.
 const maxFutureSkew = 24 * time.Hour
 
-// Window is a resolved query window.
 type Window struct {
 	Start, End time.Time
 }
 
-// StartMs returns the window start in Unix milliseconds.
 func (w Window) StartMs() int64 { return w.Start.UnixMilli() }
 
-// EndMs returns the window end in Unix milliseconds.
 func (w Window) EndMs() int64 { return w.End.UnixMilli() }
 
-// StartNs returns the window start in Unix nanoseconds.
 func (w Window) StartNs() int64 { return w.Start.UnixNano() }
 
-// EndNs returns the window end in Unix nanoseconds.
 func (w Window) EndNs() int64 { return w.End.UnixNano() }
 
-// ResolveWindow resolves a tool's start, end and timeRange arguments against
-// now, which the caller reads once per call. timeRange and start/end are two
-// separate ways to give a window:
-//
-//   - start set: a fixed window from start to end, or to now. timeRange is not used.
-//   - no start: the window is timeRange (or defaultRange) long and ends at now.
-//   - end set without start: rejected, naming the start that gives the
-//     timeRange-long window ending at end. An end of now counts as no end.
-//
-// start and end each accept an RFC 3339 date-time with Z or an offset, "now",
-// "now-<duration>", or a Unix epoch of any magnitude (seconds to nanoseconds).
-// Every rejection is returned before a query is sent.
+// ResolveWindow uses timeRange (or defaultRange) unless start is explicit.
+// End defaults to now and requires start for any other value. Both bounds accept
+// RFC 3339, now, now-<duration> and Unix epochs in seconds through nanoseconds.
 func ResolveWindow(args map[string]any, defaultRange string, now time.Time) (Window, error) {
 	start, hasStart, err := parseBound("start", args["start"], now)
 	if err != nil {
@@ -111,9 +79,7 @@ func ResolveWindow(args map[string]any, defaultRange string, now time.Time) (Win
 	return checkWindow(Window{Start: start, End: end}, now)
 }
 
-// endWithoutStart rejects an end sent without start. An end that checkWindow
-// rejects keeps that more specific error, such as a duration sent as an epoch;
-// otherwise the message names the start for the window the caller likely meant.
+// Report invalid bounds before suggesting a start based on them.
 func endWithoutStart(w Window, length string, now time.Time) error {
 	if _, err := checkWindow(w, now); err != nil {
 		return err
@@ -152,8 +118,6 @@ func checkWindow(w Window, now time.Time) (Window, error) {
 	return w, nil
 }
 
-// parseBound reads one start or end argument. present is false for an absent,
-// null or empty value, which means "use the default".
 func parseBound(key string, v any, now time.Time) (t time.Time, present bool, err error) {
 	if s, ok := v.(string); ok {
 		s = strings.TrimSpace(s)
@@ -174,8 +138,7 @@ func parseBound(key string, v any, now time.Time) (t time.Time, present bool, er
 	return t, true, err
 }
 
-// boundForms lists the accepted start and end forms, with an RFC 3339 example
-// built from now so an agent copying it does not pick up a stale year.
+// Use the current year so agents copying the example get a recent window.
 func boundForms(now time.Time) string {
 	return fmt.Sprintf(`use an RFC 3339 date-time with Z or an offset (%q), "now", "now-<duration>" ("now-2h"), or Unix epoch milliseconds`,
 		now.UTC().Truncate(time.Hour).Format(time.RFC3339))
@@ -224,8 +187,6 @@ func epochTime(key string, n int64, raw string, now time.Time) (time.Time, error
 	return t, nil
 }
 
-// windowLength reads timeRange, falling back to defaultRange when it is absent,
-// null or empty. It also returns the length as written, for messages.
 func windowLength(v any, defaultRange string) (time.Duration, string, error) {
 	s, isString := v.(string)
 	if v != nil && !isString {
@@ -235,7 +196,6 @@ func windowLength(v any, defaultRange string) (time.Duration, string, error) {
 	if s == "" {
 		s = defaultRange
 	}
-	// "now-24h" names the same window as "24h".
 	label := strings.TrimPrefix(s, "now-")
 	d, err := ParseDuration(label)
 	if err == nil {
@@ -254,8 +214,6 @@ func windowLength(v any, defaultRange string) (time.Duration, string, error) {
 	return 0, "", fmt.Errorf(`invalid "timeRange" %q: %v`, s, err)
 }
 
-// durationUnits are the units ParseDuration sums for forms time.ParseDuration
-// rejects, which are those with d or w. Descriptions advertise s to w.
 var durationUnits = []struct {
 	name string
 	d    time.Duration
@@ -273,10 +231,7 @@ var durationUnits = []struct {
 
 var errDuration = errors.New(`give one or more <number><unit> terms with unit s, m, h, d or w, such as "30m", "6h", "7d", "2w" or "1h30m"`)
 
-// ParseDuration parses a window length: one or more <number><unit> terms, such
-// as "90s", "6h", "1h30m", "1.5d" or "2w". d is 24 hours and w is 7 days. The
-// result must be greater than zero. Input time.ParseDuration takes goes through
-// it, as on main; only forms with d or w are summed here.
+// ParseDuration accepts positive compound durations, including days (24h) and weeks (7d).
 func ParseDuration(s string) (time.Duration, error) {
 	s = strings.TrimSpace(s)
 	if d, err := time.ParseDuration(s); err == nil {
@@ -325,67 +280,45 @@ func formatTime(t time.Time) string {
 	return t.UTC().Format(time.RFC3339Nano)
 }
 
-// normalizeEpochToUnit takes a raw positive epoch integer, auto-detects whether
-// it is expressed in seconds / millis / micros / nanos by magnitude, and
-// converts it DIRECTLY to the requested canonical unit ("ms" or "ns").
-// Non-positive values are returned unchanged.
-//
-// We convert source→target directly (no nanosecond intermediate) so a large
-// in-band value cannot overflow int64. For example a seconds value near the
-// 1e11 band ceiling, scaled by 1e9 to reach nanos, would overflow; converting
-// straight to ms (×1e3) or, for a ns target, scaling by the exact source→ns
-// factor keeps every realistic timestamp well within int64.
+// Convert directly to the target unit. An intermediate nanosecond count can
+// overflow int64 even when the result fits in milliseconds.
 func normalizeEpochToUnit(raw int64, unit string) int64 {
 	if raw <= 0 {
 		return raw
 	}
 
-	// Detect the source unit by magnitude. Each band boundary is EXCLUSIVE on
-	// the upper end (strict <): a value exactly equal to a band ceiling falls
-	// into the NEXT (finer) band — e.g. raw == secondsUpperBound (1e11) is
-	// treated as millis, == millisUpperBound (1e14) as micros, == microsUpperBound
-	// (1e17) as nanos.
-	var sourceUnitNanos int64 // how many nanoseconds one unit of the source equals
+	var sourceUnitNanos int64
 	switch {
 	case raw < secondsUpperBound:
-		sourceUnitNanos = int64(time.Second) // seconds → 1e9 ns
+		sourceUnitNanos = int64(time.Second)
 	case raw < millisUpperBound:
-		sourceUnitNanos = int64(time.Millisecond) // millis  → 1e6 ns
+		sourceUnitNanos = int64(time.Millisecond)
 	case raw < microsUpperBound:
-		sourceUnitNanos = int64(time.Microsecond) // micros  → 1e3 ns
+		sourceUnitNanos = int64(time.Microsecond)
 	default:
-		sourceUnitNanos = 1 // nanos → 1 ns
+		sourceUnitNanos = 1
 	}
 
 	switch unit {
 	case UnitNanos:
-		// Scale source→ns by the exact factor, guarding against int64 overflow
-		// for absurdly far-future inputs (clamp rather than wrap negative).
 		if raw <= maxInt64/sourceUnitNanos {
 			return raw * sourceUnitNanos
 		}
 		return maxInt64
-	default: // UnitMillis — divide ns-per-source by ns-per-ms to get the ms factor.
+	default:
 		const nsPerMs = int64(time.Millisecond)
 		if sourceUnitNanos >= nsPerMs {
-			// source is coarser than (or equal to) ms: multiply.
-			factor := sourceUnitNanos / nsPerMs // 1 (ms) or 1000 (s)
+			factor := sourceUnitNanos / nsPerMs
 			if raw <= maxInt64/factor {
 				return raw * factor
 			}
 			return maxInt64
 		}
-		// source is finer than ms (micros or nanos): divide.
 		return raw / (nsPerMs / sourceUnitNanos)
 	}
 }
 
-// parseEpochArg classifies a non-string timestamp argument value (parseBound
-// reads strings itself) into three states:
-//   - present=false: the value is absent (nil) → caller uses default
-//   - present=true, ok=false: the value is present but cannot be parsed as an
-//     exact integer epoch → malformed, caller should error
-//   - present=true, ok=true: the value parsed to a valid epoch int64
+// Only an absent epoch may fall back to the default. Malformed values must surface as errors.
 func parseEpochArg(v any) (value int64, present bool, ok bool) {
 	switch value := v.(type) {
 	case nil:
@@ -417,9 +350,7 @@ func parseEpochArg(v any) (value int64, present bool, ok bool) {
 	case uint64:
 		return int64(value), true, true
 	case float64:
-		// Reject values that have lost precision as a float64 (> 2^53) or are
-		// non-integral. The canonical schema is string-typed; this path only
-		// guards stray numeric JSON.
+		// JSON numbers decoded as float64 can lose integer precision at 2^53.
 		const maxExactFloat = float64(1<<53 - 1)
 		if value < 0 || value > maxExactFloat || float64(int64(value)) != value {
 			return 0, true, false

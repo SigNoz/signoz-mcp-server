@@ -1,10 +1,6 @@
-// Package views holds the MCP resource content served at
-// signoz://view/instructions and signoz://view/examples. The content
-// teaches an LLM how to construct SavedView payloads before calling
-// signoz_create_view / signoz_update_view.
+// Package views supplies the saved view instructions and examples for MCP clients.
 package views
 
-// Instructions is the body of signoz://view/instructions.
 const Instructions = `# SigNoz Saved View Schema (v2 typed spec)
 
 A saved view is a reusable snapshot of an Explorer query. It maps 1:1

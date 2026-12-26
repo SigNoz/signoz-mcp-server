@@ -21,9 +21,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// The tools that link an MCP Apps view, the three that only draw, and the
-// routing line for a client that declared it draws views. The saved panel
-// tool stays listed for every client: no other tool runs a saved panel.
+// Keep this tool listed for all clients. It's the only way to run a saved panel.
 const savedPanelToolName = "signoz_query_dashboard_panel"
 
 var (
@@ -33,15 +31,12 @@ var (
 
 const viewRoutingHint = "- Draw a chart: signoz_render_chart."
 
-// appsExtension is a capabilities object that declares the MCP Apps extension
-// with these settings.
 func appsExtension(settings any) map[string]any {
 	return map[string]any{"extensions": map[string]any{mcpapps.ExtensionID: settings}}
 }
 
-// appsDeclaration is what one client sends as its capabilities. A nil map
-// sends no capabilities object, which only the 2025-11-25 initialize allows:
-// on 2026-07-28 the SDK rejects such a request before any server code runs.
+// A nil map omits capabilities. The SDK accepts that in 2025-11-25
+// initialize but rejects it before dispatch under protocol 2026-07-28.
 type appsDeclaration struct {
 	name         string
 	capabilities map[string]any
@@ -61,23 +56,18 @@ var appsDeclarations = []appsDeclaration{
 	{"extension settings that are not an object", appsExtension(true), mcpapps.DiscoveryUnknown},
 	{"mimeTypes null", appsExtension(map[string]any{"mimeTypes": nil}), mcpapps.DiscoveryUnknown},
 	{"mimeTypes an object", appsExtension(map[string]any{"mimeTypes": map[string]any{"0": mcpapps.ResourceMIMEType}}), mcpapps.DiscoveryUnknown},
-	// The view type matches only as written: hosts compare the one type MCP Apps defines as a string.
+	// MCP Apps hosts compare the view MIME type as an exact string.
 	{"the view type in upper case", appsExtension(map[string]any{"mimeTypes": []any{"TEXT/HTML;PROFILE=MCP-APP"}}), mcpapps.DiscoveryUnsupported},
 	{"the view type with a space", appsExtension(map[string]any{"mimeTypes": []any{"text/html; profile=mcp-app"}}), mcpapps.DiscoveryUnsupported},
 	{"the view type after another type", appsExtension(map[string]any{"mimeTypes": []any{"text/html", mcpapps.ResourceMIMEType}}), mcpapps.DiscoveryConfirmed},
 	{"the view type twice", appsExtension(map[string]any{"mimeTypes": []any{mcpapps.ResourceMIMEType, mcpapps.ResourceMIMEType}}), mcpapps.DiscoveryConfirmed},
-	// Only capabilities.extensions declares the extension.
 	{"the extension under experimental", map[string]any{"experimental": map[string]any{mcpapps.ExtensionID: map[string]any{"mimeTypes": []any{mcpapps.ResourceMIMEType}}}}, mcpapps.DiscoveryUnsupported},
 	{"another extension only", map[string]any{"extensions": map[string]any{"io.modelcontextprotocol/other": map[string]any{}}}, mcpapps.DiscoveryUnsupported},
 }
 
-// discoveryClient speaks one transport and protocol era to one server.
 type discoveryClient interface {
-	// instructions runs initialize (2025-11-25) or server/discover (2026-07-28).
 	instructions(t *testing.T) string
-	// listTools follows tools/list's nextCursor and returns each page's result.
 	listTools(t *testing.T) []map[string]any
-	// callChart calls signoz_render_chart and returns the result.
 	callChart(t *testing.T) map[string]any
 }
 
@@ -117,7 +107,6 @@ func withCursor(params map[string]any, cursor string) map[string]any {
 	return params
 }
 
-// followCursor requests pages until one has no nextCursor.
 func followCursor(t *testing.T, page func(cursor string) map[string]any) []map[string]any {
 	t.Helper()
 	var pages []map[string]any
@@ -144,7 +133,6 @@ func rpcResult(t *testing.T, what string, response map[string]any) map[string]an
 	return result
 }
 
-// stdioDiscoveryClient is one session over the stdio transport's framing.
 type stdioDiscoveryClient struct {
 	session *rawIOProtocolSession
 	modern  bool
@@ -154,7 +142,6 @@ type stdioDiscoveryClient struct {
 
 func newStdioDiscoveryClient(t *testing.T, m *MCPServer, s *mcp.Server, modern bool, capabilities map[string]any) *stdioDiscoveryClient {
 	t.Helper()
-	// The stdio transport serves under a context that carries the tenant.
 	ctx := util.SetSigNozURL(util.SetAPIKey(context.Background(), m.config.APIKey), m.config.URL)
 	return &stdioDiscoveryClient{session: newRawIOProtocolSessionContext(t, ctx, s), modern: modern, caps: capabilities, nextID: 1}
 }
@@ -192,7 +179,6 @@ func (c *stdioDiscoveryClient) callChart(t *testing.T) map[string]any {
 	return c.call(t, "tools/call", copyFields(renderChartCall))
 }
 
-// httpDiscoveryClient sends each request as its own stateless HTTP POST.
 type httpDiscoveryClient struct {
 	handler http.Handler
 	modern  bool
@@ -239,7 +225,7 @@ func (c *httpDiscoveryClient) callChart(t *testing.T) map[string]any {
 	return c.post(t, "tools/call", "signoz_render_chart", copyFields(renderChartCall))
 }
 
-// copyFields copies a request's top-level fields, so a call can add _meta.
+// Keep each call's _meta out of the shared request.
 func copyFields(fields map[string]any) map[string]any {
 	out := make(map[string]any, len(fields)+1)
 	for key, value := range fields {
@@ -248,7 +234,6 @@ func copyFields(fields map[string]any) map[string]any {
 	return out
 }
 
-// listedTools returns each listed tool as JSON, by name, across all pages.
 func listedTools(t *testing.T, pages []map[string]any) map[string]string {
 	t.Helper()
 	out := map[string]string{}
@@ -282,7 +267,6 @@ func sortedKeys(set map[string]string) []string {
 	return keys
 }
 
-// toolsFor is the sorted tool names a client in state should list.
 func toolsFor(all []string, state mcpapps.Discovery) []string {
 	if state != mcpapps.DiscoveryUnsupported {
 		return all
@@ -301,7 +285,6 @@ func assertInstructionsFor(t *testing.T, state mcpapps.Discovery, got string) {
 	if !strings.Contains(got, viewRoutingHint+"\n") {
 		t.Errorf("instructions for a confirmed client lack the routing line %q", viewRoutingHint)
 	}
-	// The variant is the base text with the line added and nothing removed.
 	if without := strings.Replace(got, viewRoutingHint+"\n", "", 1); without != instructions.ServerInstructions {
 		t.Errorf("instructions for a confirmed client differ from the base text by more than the routing line (%d bytes, want %d)", len(without), len(instructions.ServerInstructions))
 	}
@@ -322,14 +305,11 @@ func assertChartCallSucceeds(t *testing.T, result map[string]any) {
 	}
 }
 
-// A confirmed client gets the routing line; one that declared it draws none
-// lists neither tool that only draws and still lists the saved panel tool;
-// every other client sees what it saw before. Any client can call the tools.
+// Hiding a tool from discovery must leave direct calls working.
 func TestAppsDiscovery_FollowsWhatTheClientDeclared(t *testing.T) {
 	m, s := seriesServer(t)
 	handler := m.buildHTTP(s).Handler
 	allTools := manifestToolNames(t)
-	// Every client lists each tool it keeps exactly as the unfiltered listing has it.
 	baseline := listedTools(t, (&httpDiscoveryClient{handler: handler}).listTools(t))
 	if got := sortedKeys(baseline); !slices.Equal(got, allTools) {
 		t.Fatalf("unfiltered tools/list = %v, want every manifest tool %v", got, allTools)
@@ -339,8 +319,7 @@ func TestAppsDiscovery_FollowsWhatTheClientDeclared(t *testing.T) {
 	}
 
 	transports := []struct {
-		name string
-		// toolsSeeCapabilities is false where tools/list carries no capabilities.
+		name                 string
 		toolsSeeCapabilities bool
 		modern               bool
 		client               func(capabilities map[string]any) discoveryClient
@@ -384,9 +363,6 @@ func TestAppsDiscovery_FollowsWhatTheClientDeclared(t *testing.T) {
 	}
 }
 
-// The routing line names the tools with a view, so a client that is told to
-// use them must also be able to list them: whatever one declaration is, it never
-// gets the line without the tools.
 func TestAppsDiscovery_RoutingLineOnlyReachesClientsThatListTheTools(t *testing.T) {
 	m, s := seriesServer(t)
 	handler := m.buildHTTP(s).Handler
@@ -428,9 +404,7 @@ func TestAppsDiscovery_RoutingLineOnlyReachesClientsThatListTheTools(t *testing.
 	}
 }
 
-// Before 2026-07-28 capabilities come from the session's initialize, so those
-// in a request's _meta neither hide the tools from a client that negotiated
-// support nor show them to one that did not, and a stateless request is unknown.
+// Before 2026-07-28 only the session's initialize can declare capabilities.
 func TestAppsDiscovery_ReadsCapabilitiesWhereTheRequestsEraPutsThem(t *testing.T) {
 	m, s := seriesServer(t)
 	confirmed := appsExtension(map[string]any{"mimeTypes": []any{mcpapps.ResourceMIMEType}})
@@ -466,9 +440,6 @@ func TestAppsDiscovery_ReadsCapabilitiesWhereTheRequestsEraPutsThem(t *testing.T
 	}
 }
 
-// From 2026-07-28 every request declares for itself, so a client that changes
-// its declaration between requests gets each request's own answer; nothing is
-// kept from one to the next.
 func TestAppsDiscovery_AModernRequestIsReadOnItsOwnDeclaration(t *testing.T) {
 	m, s := seriesServer(t)
 	handler := m.buildHTTP(s).Handler
@@ -492,9 +463,6 @@ func TestAppsDiscovery_AModernRequestIsReadOnItsOwnDeclaration(t *testing.T) {
 	}
 }
 
-// Two clients against one server, interleaved and concurrent, each keep their
-// own discovery: the server holds no per-client state beyond a stdio session's
-// negotiated capabilities and shares no shaped result between requests.
 func TestAppsDiscovery_InterleavedClientsEachGetTheirOwn(t *testing.T) {
 	m, s := seriesServer(t)
 	handler := m.buildHTTP(s).Handler
@@ -602,8 +570,6 @@ func TestAppsDiscovery_InterleavedClientsEachGetTheirOwn(t *testing.T) {
 	})
 }
 
-// pagedHTTPHandler is the production stateless handler with a tools/list page
-// size small enough to page this catalog.
 func pagedHTTPHandler(t *testing.T, pageSize int) http.Handler {
 	t.Helper()
 	logger := logpkg.New("error")
@@ -614,9 +580,6 @@ func pagedHTTPHandler(t *testing.T, pageSize int) http.Handler {
 	return m.buildHTTP(s).Handler
 }
 
-// Leaving tools out of a page must not break the cursor chain: following
-// nextCursor reaches every other tool once, a page left empty still says
-// where to continue, and every page is cached privately.
 func TestAppsDiscovery_HiddenToolsKeepTheCursorChainWhole(t *testing.T) {
 	allTools := manifestToolNames(t)
 	for _, pageSize := range []int{1, 2, 3, 5, officialSDKPageSize} {
@@ -641,8 +604,7 @@ func TestAppsDiscovery_HiddenToolsKeepTheCursorChainWhole(t *testing.T) {
 				if got, want := sortedKeys(listedTools(t, pages)), toolsFor(allTools, declaration.want); !slices.Equal(got, want) {
 					t.Errorf("tools across %d pages = %v\nwant %v", len(pages), got, want)
 				}
-				// With one tool per page, each drawing tool's page is empty for this
-				// client, so this run covers a page that only continues.
+				// A page size of one forces an empty page when a drawing tool is hidden.
 				if pageSize == 1 && declaration.want == mcpapps.DiscoveryUnsupported && !emptyPageWithCursor {
 					t.Error("no page came back empty with a nextCursor; the case this run exists for did not occur")
 				}
@@ -651,9 +613,6 @@ func TestAppsDiscovery_HiddenToolsKeepTheCursorChainWhole(t *testing.T) {
 	}
 }
 
-// tools/list and server/discover now vary with what the request declared, so
-// neither may be served from a cache shared across callers. Lists that do not
-// vary stay public.
 func TestAppsDiscovery_ShapedResultsAreNotPubliclyCacheable(t *testing.T) {
 	handler := pagedHTTPHandler(t, officialSDKPageSize)
 	for _, declaration := range appsDeclarations {

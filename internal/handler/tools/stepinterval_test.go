@@ -5,10 +5,6 @@ import (
 	"testing"
 )
 
-// TestParseStepIntervalSeconds pins that query_metrics' stepInterval parser is
-// STRICT on strings: only an entirely-numeric positive integer of seconds is
-// honored. Unit-suffixed ("1h"/"60s") and non-numeric ("abc") strings are
-// rejected (valid=false) and reported via raw rather than silently coerced.
 func TestParseStepIntervalSeconds(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -42,10 +38,7 @@ func TestParseStepIntervalSeconds(t *testing.T) {
 	}
 }
 
-// TestParseMetricsQueryArgs_StepIntervalStrict pins the end-to-end contract on
-// query_metrics: a numeric stepInterval is honored; a suffixed value like "1h"
-// is NOT coerced (StepInterval stays 0 → backend auto-select) and the rejected
-// raw value is captured for the [Decisions] note.
+// Zero lets SigNoz choose the step. The decision note needs the rejected input.
 func TestParseMetricsQueryArgs_StepIntervalStrict(t *testing.T) {
 	t.Run("numeric honored", func(t *testing.T) {
 		req, err := parseMetricsQueryArgs(map[string]any{

@@ -7,10 +7,8 @@ import (
 	"github.com/SigNoz/signoz-mcp-server/pkg/querybuilder"
 )
 
-// ServerInstructions is sent to MCP clients during the initialize response.
-// The preamble before the first heading routes questions to tools, because
-// clients that defer tool loading show the model only tool names and these
-// instructions; the rest holds rules that span several tools.
+// ServerInstructions starts with routing hints because clients that defer tool loading
+// initially show the model only tool names and these instructions.
 const ServerInstructions = `Model calls, tokens, cost, prompts: your app.
 OTLP: signoz_get_org_overview
 Alert routing: signoz_list_notification_policies
@@ -52,9 +50,7 @@ Docs: signoz_search_docs
 10. Send feedback. Call signoz_submit_feedback once for an unexplained tool error, misleading result, missing capability, or the user's feedback about SigNoz, then continue.
 `
 
-// AppsServerInstructions is ServerInstructions for a client that declared it
-// draws MCP Apps views: one more routing line, for the tool a host's own
-// chart tool competes with.
+// AppsServerInstructions routes charts explicitly because hosts may offer a competing chart tool.
 var AppsServerInstructions = withViewRouting(ServerInstructions)
 
 const viewRoutingLine = "- Draw a chart: signoz_render_chart.\n"

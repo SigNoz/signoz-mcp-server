@@ -39,8 +39,7 @@ func SerializedResultBytes(result *CallToolResult) (int64, error) {
 
 const jsonStringChunkBytes = 32 << 10
 
-// jsonStringContentBytes returns the length of s as a JSON string, without its quotes.
-// encoding/json does the escaping, so the count matches json.Marshal.
+// The outline already includes the quotes around each empty string.
 func jsonStringContentBytes(s string) (int64, error) {
 	var written byteCounter
 	enc := json.NewEncoder(&written)

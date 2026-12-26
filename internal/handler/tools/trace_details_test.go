@@ -18,9 +18,8 @@ import (
 	logpkg "github.com/SigNoz/signoz-mcp-server/pkg/log"
 )
 
-// The trace and span the fixtures under testdata/trace_details were recorded
-// from: a SigNoz built from the trace route changes, on a seeded trace whose
-// archive request fails on a 409 from storage.
+// The fixtures in testdata/trace_details came from a SigNoz build with the trace routes
+// and a seeded archive request that failed when storage returned 409.
 const (
 	testTraceID   = "d9e8e861f9e84ab9b736603684800956"
 	testSpanID    = "97adbaac06644874"
@@ -44,14 +43,13 @@ func traceJSON(data any) traceRoute {
 	return traceRoute{http.StatusOK, string(body)}
 }
 
-// traceUpstream serves one response per route and records each trace request
-// as path?query. A route keyed by path?query wins over one keyed by path.
+// A path?query fixture takes precedence over a path-only fixture.
 func traceUpstream(t *testing.T, routes map[string]traceRoute) (*Handler, *[]string) {
 	t.Helper()
 	var requests []string
 	notFound := traceFixture(t, "not_found.json")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Every tool first asks SigNoz for its external URL, for the webUrl link.
+		// The webUrl lookup uses a separate route.
 		if !strings.HasPrefix(r.URL.Path, "/api/v1/traces/") {
 			w.WriteHeader(http.StatusNotFound)
 			return
@@ -105,7 +103,6 @@ func traceErrorCode(t *testing.T, res *mcp.CallToolResult) string {
 	return code
 }
 
-// traceResultSize is the size of every block of a result as a client counts it.
 func traceResultSize(res *mcp.CallToolResult) int {
 	total := 0
 	for _, block := range res.Content {
@@ -130,7 +127,6 @@ func TestGetTraceDetails_TraceIDAloneReturnsTheOverview(t *testing.T) {
 		testTraceBase + "/highlights": traceFixture(t, "highlights.json"),
 	})
 
-	// A dashed UUID is the same trace.
 	_, out := callTraceDetails(t, h, map[string]any{"traceId": "d9e8e861-f9e8-4ab9-b736-603684800956", "view": []any{"error_origins", "time_spent"}, "limit": "2"})
 
 	assert.ElementsMatch(t, []string{testTraceBase + "/summary?", testTraceBase + "/highlights?limit=2&views=error_origins&views=time_spent"}, *requests)
@@ -207,7 +203,7 @@ func TestGetTraceDetails_SpanTooLongForOneResultStaysWithinIt(t *testing.T) {
 	for i := range 200 {
 		medium[fmt.Sprintf("payload.%03d", i)] = strings.Repeat("m", 400)
 	}
-	// Values too short to cut.
+	// Short values force the handler to omit whole attributes.
 	short := map[string]any{}
 	for i := range 5000 {
 		short[fmt.Sprintf("tag.%04d", i)] = "on"
@@ -234,7 +230,7 @@ func TestGetTraceDetails_SpanTooLongForOneResultStaysWithinIt(t *testing.T) {
 			assert.Contains(t, out.notes, tc.note)
 			assert.LessOrEqual(t, traceResultSize(res), traceResultLimit, "the whole result, notes included")
 
-			// A list page always shows its first span, so that span is fitted too.
+			// A page that omits its first span can't advance the cursor.
 			res, out = callTraceDetails(t, h, map[string]any{"traceId": testTraceID, "scope": "all"})
 			assert.Len(t, out.payload["items"], 1)
 			assert.LessOrEqual(t, traceResultSize(res), traceResultLimit, "the whole list page, notes included")
@@ -312,7 +308,7 @@ func TestGetTraceDetails_ListPageEndsAtTheSizeLimit(t *testing.T) {
 	assert.Greater(t, shown, 10)
 	assert.Contains(t, out.notes, fmt.Sprintf("Items 1 to %d of 5008. The page ended early at the size limit.", shown))
 
-	// The next page starts after the last span shown, not after the last span SigNoz sent.
+	// Advancing by the full upstream page would skip spans that didn't fit.
 	*requests = nil
 	_, _ = callTraceDetails(t, h, map[string]any{"traceId": testTraceID, "scope": "all", "limit": 200, "cursor": traceCursorIn(t, out)})
 	assert.Equal(t, []string{fmt.Sprintf("%s/spans?limit=200&offset=%d", testTraceBase, shown)}, *requests)
@@ -417,12 +413,12 @@ func TestGetTraceDetails_SigNozErrorsReachTheAgent(t *testing.T) {
 		retyped + "/spans":            traceJSON(map[string]any{"total": 3, "items": map[string]any{}}),
 	})
 
-	// SigNoz, not this tool, knows the views.
+	// SigNoz defines the valid views.
 	res, out := callTraceDetails(t, h, map[string]any{"traceId": testTraceID, "scope": "all", "view": "slowest"})
 	assert.Equal(t, CodeValidationFailed, traceErrorCode(t, res))
 	assert.Contains(t, out.text, "expected one of error_origins, unmarked_failures, time_spent, ai_usage, links")
 
-	// A traceparent header is cut down to its trace ID.
+	// A W3C traceparent header contains both the trace ID and a parent span ID.
 	*requests = nil
 	res, out = callTraceDetails(t, h, map[string]any{"traceId": "00-" + strings.Repeat("a", 32) + "-00f067aa0ba902b7-00"})
 	assert.Equal(t, []string{"/api/v1/traces/" + strings.Repeat("a", 32) + "/summary?"}, *requests)
@@ -441,7 +437,7 @@ func TestGetTraceDetails_SigNozErrorsReachTheAgent(t *testing.T) {
 	assert.Contains(t, out.text, "proxy")
 	assert.NotContains(t, out.text, "Open source Observability platform")
 
-	// A list without its items, or with items of another type, is a changed contract, not an empty trace.
+	// Missing or mistyped items can make an unreadable list look like an empty trace.
 	for _, traceID := range []string{strings.Repeat("0", 32), strings.Repeat("1", 32)} {
 		res, _ = callTraceDetails(t, h, map[string]any{"traceId": traceID, "scope": "all"})
 		assert.Equal(t, CodeUpstreamError, traceErrorCode(t, res), traceID)

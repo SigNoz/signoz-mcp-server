@@ -20,10 +20,8 @@ var ErrNonJSONResponse = errors.New("SigNoz returned HTML instead of JSON. This 
 	"Check the SigNoz API URL and whether a proxy returned a login page. " +
 	"If the endpoint is missing, upgrade SigNoz or use an older compatible version of signoz-mcp-server")
 
-// jsonContentType is the request content type for every raw-passthrough body.
 const jsonContentType = "application/json"
 
-// apiCall is one request through the generated client.
 type apiCall func(ctx context.Context, api *apiclient.Client) (*http.Response, error)
 
 // apiServer is the base URL in the trailing-slash form the generated request
@@ -32,10 +30,8 @@ func (s *SigNoz) apiServer() string {
 	return strings.TrimRight(s.baseURL, "/") + "/"
 }
 
-// callAPI runs a generated-client call with the tenant context, timeout, and
-// shared transport, and returns the raw body. It rejects a 2xx web page. Mark
-// read-only POSTs with withReplaySafe so the transport retries them, and
-// mutations on replay-safe methods with withReplaySafe(ctx, false) so it doesn't.
+// Use withReplaySafe(ctx, true) for read-only POSTs and withReplaySafe(ctx, false)
+// for mutations on methods the transport normally retries.
 func (s *SigNoz) callAPI(ctx context.Context, timeout time.Duration, call apiCall) (json.RawMessage, error) {
 	ctx = s.ensureTenantContext(ctx)
 	ctx, cancel := context.WithTimeout(ctx, timeout)

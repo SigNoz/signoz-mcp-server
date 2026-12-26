@@ -12,18 +12,14 @@ import (
 const (
 	FeedbackEnabledEnv = "FEEDBACK_ENABLED"
 
-	// Values of the deployment property on a feedback report.
 	DeploymentCloud      = "cloud"
 	DeploymentSelfHosted = "self_hosted"
 )
 
-// feedbackKey is the Segment write key for agent feedback when the operator
-// set no SEGMENT_KEY. Release builds set it through ldflags; a build from
-// source keeps "<unset>".
+// Release builds supply the fallback Segment key via ldflags.
 var feedbackKey = "<unset>"
 
-// FeedbackConfig is separate from Config on purpose: agent feedback has its own
-// switch and never reads ANALYTICS_ENABLED.
+// FeedbackConfig is independent of ANALYTICS_ENABLED.
 type FeedbackConfig struct {
 	Enabled bool
 	Segment SegmentConfig
@@ -52,9 +48,7 @@ func FeedbackConfigFromEnv(segmentKey string) FeedbackConfig {
 // against a hash of the same org ID made by another application.
 const anonymousIDSalt = "signoz-mcp-server"
 
-// AnonymousID is the identity feedback about a self-hosted SigNoz carries: an
-// HMAC-SHA256 of the SigNoz org ID. It is stable for one org and cannot be turned back into
-// the ID.
+// AnonymousID gives self-hosted feedback a stable identity per organization.
 func AnonymousID(orgID string) string {
 	mac := hmac.New(sha256.New, []byte(anonymousIDSalt))
 	mac.Write([]byte(orgID))

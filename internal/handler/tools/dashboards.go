@@ -24,10 +24,7 @@ import (
 	"github.com/SigNoz/signoz-mcp-server/pkg/util"
 )
 
-// v2 dashboard tool input schemas, extracted from the SigNoz OpenAPI spec
-// (docs/api/openapi.yml) as self-contained JSON Schemas with the Perses plugin
-// oneOf unions intact. They are served to MCP clients verbatim; the handlers
-// are pure pass-throughs to the v2 API, which is the authoritative validator.
+// Keep the generated schemas intact to preserve Perses plugin oneOf unions.
 //
 //go:embed schemas/dashboard_create.json
 var createDashboardSchema []byte
@@ -38,12 +35,10 @@ var updateDashboardSchema []byte
 //go:embed schemas/dashboard_patch.json
 var patchDashboardSchema []byte
 
-// updatableDashboardFields are the PUT body fields (from the update schema);
-// GET-only fields like createdAt/orgId/webUrl must be dropped or v2 rejects them.
+// The v2 PUT decoder rejects GET-only fields such as createdAt, orgId, and webUrl.
 var updatableDashboardFields = updatableFieldsFromSchema(updateDashboardSchema)
 
-// fetchedDashboardFields are the top-level fields of a signoz_get_dashboard
-// body, read from the generated response type, plus the webUrl this server adds.
+// The server adds webUrl, so the generated GET type omits it.
 var fetchedDashboardFields = func() map[string]struct{} {
 	fields := map[string]struct{}{"webUrl": {}}
 	gettable := reflect.TypeFor[apitypes.DashboardtypesGettableDashboardV2]()
@@ -55,19 +50,12 @@ var fetchedDashboardFields = func() map[string]struct{} {
 	return fields
 }()
 
-// textPanelKind is the queryless static Markdown panel added in SigNoz
-// v0.142.0. Its panel spec still requires a queries array, which must be an
-// empty [] (never null) so the strict v2 decoder accepts it.
 const textPanelKind = "signoz/TextPanel"
 
-// rejectDashboardUUIDAlias is the shared coded denial for the removed legacy
-// "uuid" input alias. The id-based tools use "id" for a tenant dashboard.
 func rejectDashboardUUIDAlias() *mcp.CallToolResult {
 	return errorWithCode(CodeValidationFailed, `Parameter validation failed: "uuid" is no longer accepted. Pass the dashboard id as "id".`)
 }
 
-// dashboardIDFromArgs reads the canonical "id" and reports whether the removed
-// legacy "uuid" alias was supplied (which is rejected before any upstream call).
 func dashboardIDFromArgs(args map[string]any) (id string, legacyAlias bool) {
 	if _, present := args["uuid"]; present {
 		return "", true
@@ -76,12 +64,8 @@ func dashboardIDFromArgs(args map[string]any) (id string, legacyAlias bool) {
 	return id, false
 }
 
-// normalizeTextPanelQueries walks spec.panels and, for every signoz/TextPanel,
-// replaces a missing or null queries array with []. The v2 panel spec requires
-// queries on every panel, but a TextPanel carries no query; forwarding null
-// (e.g. from a GET shape round-tripped through a client) would be rejected by
-// the strict decoder. Query-bearing panels are untouched: the backend enforces
-// their exactly-one-query rule.
+// The v2 decoder requires queries even on a queryless TextPanel. A GET may
+// return null, but writes require []. SigNoz enforces one query on other panels.
 func normalizeTextPanelQueries(raw map[string]any) {
 	spec, ok := raw["spec"].(map[string]any)
 	if !ok {
@@ -118,8 +102,7 @@ func normalizeTextPanelSpecQueries(value any) {
 	panelSpec["queries"] = []any{}
 }
 
-// Keep the upstream envelope and number precision while adding reusable dashboard
-// handles and making queryless TextPanels safe to feed back into an update.
+// Preserve the envelope and numeric precision so callers can reuse the dashboard for updates.
 func (h *Handler) normalizeDashboardResponse(ctx context.Context, data []byte, base string, ref dashboardRef) []byte {
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.UseNumber()
@@ -200,18 +183,13 @@ func updatableFieldsFromSchema(schemaJSON []byte) map[string]struct{} {
 	return fields
 }
 
-// rawInputSchema replaces the default object schema with a pre-built schema.
 func rawInputSchema(schema []byte) mcp.ToolOption {
 	return func(t *mcp.Tool) {
 		t.InputSchema = json.RawMessage(schema)
 	}
 }
 
-// Template fetch configuration for signoz_import_dashboard.
-// templateRepoBaseURLVar is a var (not const) so tests can point it at a
-// local httptest server. Templates are fetched from the SigNoz/dashboards
-// `main` branch — we deliberately do not pin a SHA, so new upstream
-// templates become reachable as soon as they land.
+// Track main so imports can use new templates as soon as they land.
 const (
 	templateRepoRef      = "main"
 	templateFetchTimeout = 30 * time.Second
@@ -325,13 +303,10 @@ func (h *Handler) RegisterDashboardHandlers(s *mcp.Server) {
 
 	h.addTool(s, listTemplatesTool, h.handleListDashboardTemplates)
 
-	// resources for create and update dashboard
 	h.registerDashboardResources(s)
 }
 
-// dashboardListMaxLimit is the v2 /api/v2/dashboards server-side page cap
-// (MaxListLimit). Clamping to it keeps the requested limit equal to what the
-// server returns, so paging by offset does not overshoot and silently skip rows.
+// Match the v2 MaxListLimit so advancing by the requested page size cannot skip dashboards.
 const dashboardListMaxLimit = 200
 
 func (h *Handler) handleListDashboards(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -340,9 +315,6 @@ func (h *Handler) handleListDashboards(ctx context.Context, req mcp.CallToolRequ
 	if errResult != nil {
 		return errResult, nil
 	}
-	// v2 caps the page size tighter than the shared MaxLimit; clamp to the
-	// server cap so the requested limit equals what the server returns and
-	// paging by offset does not overshoot total and silently skip rows.
 	if limit > dashboardListMaxLimit {
 		limit = dashboardListMaxLimit
 		limitClamped = true
@@ -364,8 +336,6 @@ func (h *Handler) handleListDashboards(ctx context.Context, req mcp.CallToolRequ
 		return upstreamError(err), nil
 	}
 
-	// Inject a webUrl deep link into each "dashboards" entry (keyed by "id").
-	// Fails open: any parse problem or missing base URL leaves result unchanged.
 	if base != "" {
 		resultJSON = util.InjectListWebURL(resultJSON, base, "dashboard", "dashboards", "id")
 	}
@@ -406,16 +376,12 @@ func (h *Handler) handleCreateDashboard(ctx context.Context, req mcp.CallToolReq
 	}
 	delete(rawConfig, "searchContext")
 
-	// Default to a server-generated name: if no "name" was supplied, set
-	// generateName=true so the v2 API derives a valid DNS-1123 name from
-	// spec.display.name. If a name is given, it is left as-is (generateName stays unset).
+	// With generateName, SigNoz derives a DNS-1123 name from spec.display.name.
 	if name, _ := rawConfig["name"].(string); name == "" {
 		rawConfig["generateName"] = true
 	}
 	normalizeTextPanelQueries(rawConfig)
 
-	// Pass-through: the v2 API is the validator. Marshal the model's object and
-	// forward it to POST /api/v2/dashboards verbatim.
 	markForwardedArguments(ctx, rawConfig)
 	cleanJSON, err := json.Marshal(rawConfig)
 	if err != nil {
@@ -469,10 +435,6 @@ func (h *Handler) handleImportDashboard(ctx context.Context, req mcp.CallToolReq
 		return upstreamResponseError("Template is empty after parsing."), nil
 	}
 
-	// Mirrors handleCreateDashboard: normalize only queryless TextPanels, then let
-	// the v2 API validate the rest of the fetched template unchanged.
-	// Default to a server-generated name when the template carries none, so the
-	// derived DNS-1123 name comes from spec.display.name.
 	if name, _ := rawConfig["name"].(string); name == "" {
 		rawConfig["generateName"] = true
 	}
@@ -496,11 +458,9 @@ func (h *Handler) handleImportDashboard(ctx context.Context, req mcp.CallToolReq
 	return structuredResult(h.normalizeDashboardResponse(ctx, data, base, dashboardRef{})), nil
 }
 
-// fetchTemplate downloads a dashboard template JSON from the SigNoz/dashboards
-// `main` branch. Returns the raw response body.
 func fetchTemplate(ctx context.Context, path string) ([]byte, error) {
 	rel := strings.TrimPrefix(path, "/")
-	// Preserve "/" separators between path segments while encoding each.
+	// Escaping the entire path would encode the separators.
 	segments := strings.Split(rel, "/")
 	for i, seg := range segments {
 		segments[i] = url.PathEscape(seg)
@@ -542,8 +502,7 @@ func (h *Handler) handleListDashboardTemplates(ctx context.Context, req mcp.Call
 	h.logger.DebugContext(ctx, "Tool called: signoz_list_dashboard_templates", slog.String("searchText", searchText))
 
 	entries := searchDashboardTemplates(searchText)
-	// Wrapped in an object because MCP requires structuredContent to be a JSON
-	// object; a bare array fails client-side schema validation.
+	// MCP requires a JSON object for structuredContent.
 	body, err := json.Marshal(map[string]any{"templates": entries, "total": len(entries)})
 	if err != nil {
 		return InternalErrorResult(fmt.Sprintf("failed to encode templates: %s", err.Error())), nil
@@ -559,7 +518,7 @@ func (h *Handler) handleUpdateDashboard(ctx context.Context, req mcp.CallToolReq
 		return notAConfigObjectError(), nil
 	}
 
-	// The schema takes the dashboard body itself, so name the read envelope rather than failing on a missing id.
+	// Check the GET envelope first so callers learn why the top-level id is missing.
 	if _, wrapped := rawConfig["data"].(map[string]any); wrapped {
 		h.logger.WarnContext(ctx, "Received the signoz_get_dashboard response envelope instead of a dashboard body")
 		return errorWithCode(CodeValidationFailed, `Parameter validation failed: pass the dashboard body, not the signoz_get_dashboard response envelope. Extract its "data" object and send that object's fields (schemaVersion, name, tags, spec) at the top level, with "id" as a parameter.`), nil
@@ -597,11 +556,9 @@ func (h *Handler) handleUpdateDashboard(ctx context.Context, req mcp.CallToolReq
 	return structuredResult(h.normalizeDashboardResponse(ctx, data, base, dashboardRef{ID: id})), nil
 }
 
-// updatableDashboardBody keeps the fields the v2 PUT accepts, so a fetched
-// dashboard's read-only fields don't trip its decoder. The description tells
-// agents to send the fetched body back, so those fields are expected copies,
-// not ignored input, except locked=true: SigNoz rejects updating a locked
-// dashboard, so after a successful update it can only be a lock request.
+// Read-only fields copied from GET should not trigger ignored-argument warnings.
+// An exception is locked=true. SigNoz rejects writes to locked dashboards,
+// so on success this can only be an unfulfilled lock request.
 func updatableDashboardBody(ctx context.Context, rawConfig map[string]any) map[string]any {
 	updatable := make(map[string]any, len(rawConfig))
 	for k, v := range rawConfig {
@@ -644,7 +601,6 @@ func (h *Handler) handlePatchDashboard(ctx context.Context, req mcp.CallToolRequ
 	}
 	normalizeTextPanelPatchValues(patch)
 
-	// Forward the JSON Patch op array to PATCH /api/v2/dashboards/{id}.
 	body, err := json.Marshal(patch)
 	if err != nil {
 		return InternalErrorResult(fmt.Sprintf("failed to encode patch: %s", err.Error())), nil
@@ -691,7 +647,6 @@ func (h *Handler) handleDeleteDashboard(ctx context.Context, req mcp.CallToolReq
 	return mcp.NewToolResultText("dashboard deleted"), nil
 }
 
-// registerDashboardResources registers all MCP resources needed for dashboard creation/update.
 func (h *Handler) registerDashboardResources(s *mcp.Server) {
 	clickhouseLogsSchemaResource := mcp.NewResource(
 		"signoz://dashboard/clickhouse-schema-for-logs",

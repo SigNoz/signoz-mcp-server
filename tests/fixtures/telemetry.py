@@ -13,9 +13,7 @@ from fixtures.logger import setup_logger
 
 logger = setup_logger(__name__)
 
-# OTLP/HTTP endpoint of the cast SigNoz's OpenTelemetry collector. The foundry
-# compose flavor publishes it on the host like the standard SigNoz compose
-# deployment.
+# Foundry publishes the collector's OTLP/HTTP port on the host.
 OTLP_ENDPOINT = "http://localhost:4318"
 
 POLL_TIMEOUT = 180.0
@@ -328,7 +326,6 @@ def _attr(key: str, value: str | float) -> dict:
     return {"key": key, "value": {"doubleValue": value}}
 
 
-# The child span seed_ai_trace adds without gen_ai attributes.
 PLAIN_AI_CHILD_SPAN = "SELECT documents"
 
 

@@ -15,9 +15,7 @@ import (
 	signozclient "github.com/SigNoz/signoz-mcp-server/internal/client"
 )
 
-// resultText extracts the first text content block of a tool result, asserting
-// it is an error result. Used to pin the canonical strings the shared helpers
-// produce — the AI assistant branches on these, so they are a contract.
+// The assistant branches on the exact error text in the first block.
 func resultText(t *testing.T, r *mcp.CallToolResult) string {
 	t.Helper()
 	if r == nil {
@@ -36,9 +34,7 @@ func resultText(t *testing.T, r *mcp.CallToolResult) string {
 	return tc.Text
 }
 
-// resultCode extracts the machine-readable error code from an error result's
-// StructuredContent ({"code": ...}). This is a contract: an MCP client branches
-// on the code (retry vs fix args), so it must always be set.
+// Clients use the structured code to decide whether to retry or fix the arguments.
 func resultCode(t *testing.T, r *mcp.CallToolResult) string {
 	t.Helper()
 	m := resultStructuredMap(t, r)
@@ -154,10 +150,7 @@ func TestRequireArgsMap(t *testing.T) {
 		}
 	})
 	t.Run("nil payload becomes an empty map (no error)", func(t *testing.T) {
-		// A nil/untyped-nil payload means "no arguments object" — the common
-		// case of an omitted required param or a no-args call to an all-optional
-		// tool. It must NOT be the JSON-object guard: downstream per-field checks
-		// own the specific diagnosis (e.g. `"ruleId" cannot be empty`).
+		// An omitted arguments object must reach field validation to get a field-specific error.
 		got, errResult := requireArgsMap(nil)
 		if errResult != nil {
 			t.Fatalf("requireArgsMap(nil) = error %v, want empty map + no error", errResult.Content)
@@ -166,8 +159,6 @@ func TestRequireArgsMap(t *testing.T) {
 			t.Fatalf("requireArgsMap(nil) = %#v, want empty non-nil map", got)
 		}
 	})
-	// A genuinely malformed payload — non-nil and not an object — still returns
-	// the shared JSON-object guard, since no per-field check can run against it.
 	for _, raw := range []any{"string-not-object", 42, []any{"x"}} {
 		_, errResult := requireArgsMap(raw)
 		if errResult == nil {
@@ -365,8 +356,7 @@ func TestUpstreamError_UnauthorizedHTTPStatus(t *testing.T) {
 		t.Fatalf("structured content no longer carries assistant-compatible auth code: %s", payload)
 	}
 
-	// The bridge is 401-only: a 403 carrying an auth-looking code is a permission
-	// denial, not a request to re-authenticate.
+	// A 403 is a permissions issue. Treating it as a 401 would prompt unnecessary re-authentication.
 	forbidden := resultStructuredMap(t, upstreamError(&signozclient.HTTPStatusError{
 		StatusCode: http.StatusForbidden,
 		Body:       `{"status":"error","error":{"type":"forbidden","code":"forbidden","message":"permission denied","errors":[],"suggestions":[]}}`,

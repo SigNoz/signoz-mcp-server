@@ -15,9 +15,7 @@ ENDPOINT = "http://localhost:8080"
 
 TESTS_DIR = Path(__file__).resolve().parent.parent
 POURS = TESTS_DIR / "pours"
-# Foundry's container name for the ClickHouse schema migrator job.
 MIGRATOR = "signoz-telemetrystore-migrator"
-# Foundry's container name for the ClickHouse server.
 CLICKHOUSE = "signoz-telemetrystore-clickhouse-0-0"
 
 

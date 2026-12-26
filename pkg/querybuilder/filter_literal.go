@@ -2,9 +2,8 @@ package querybuilder
 
 import "strings"
 
-// QuoteFilterLiteral escapes a value for a single-quoted Query Builder string:
-// each backslash becomes two backslashes first, then each apostrophe is
-// backslash-escaped, matching the backend's FilterStringLiteral rules.
+// QuoteFilterLiteral follows SigNoz's FilterStringLiteral rules. Escaping backslashes
+// first keeps the escape added for each apostrophe intact.
 func QuoteFilterLiteral(value string) string {
 	escaped := strings.ReplaceAll(value, "\\", "\\\\")
 	escaped = strings.ReplaceAll(escaped, "'", "\\'")

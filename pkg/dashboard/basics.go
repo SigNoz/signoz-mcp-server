@@ -1,9 +1,6 @@
 package dashboard
 
-// Basics is the v6 (Perses-schema) dashboard basics guide served at
-// signoz://dashboard/instructions: dashboard display (title/tags/description),
-// the grid layout (positions + the content.$ref panel linkage), and variable
-// configuration (incl. the rule to always ask which panels a variable applies to).
+// Basics is served at signoz://dashboard/instructions.
 const Basics = `
 Follow these rules and examples; refer to the links below when required
 

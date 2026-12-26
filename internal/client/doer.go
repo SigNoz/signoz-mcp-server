@@ -29,9 +29,8 @@ func diagnosticURL(req *http.Request) string {
 	return req.URL.String()
 }
 
-// replaySafeKey carries the retry decision for one call into the transport. The
-// generated client builds requests without knowing which POSTs are reads, so
-// callers mark those on the context.
+// The generated client cannot tell which POSTs are reads, so callers mark
+// those on the context.
 type replaySafeKey struct{}
 
 func withReplaySafe(ctx context.Context, replaySafe bool) context.Context {
@@ -54,8 +53,7 @@ type responseBodyError struct {
 
 func (e *responseBodyError) Unwrap() error { return e.error }
 
-// bufferedBody is a response body doer has already read in full. readResponse takes data as is,
-// because reading it again would hold a second copy of a body that can reach maxResponseBytes.
+// readResponse reuses data to avoid a second copy of up to maxResponseBytes.
 type bufferedBody struct {
 	*bytes.Reader
 	data []byte
@@ -67,10 +65,8 @@ func newBufferedBody(data []byte) *bufferedBody {
 
 func (*bufferedBody) Close() error { return nil }
 
-// doer is the transport shared by the hand-written calls and the generated API
-// client. It stamps SigNoz headers, retries replay-safe requests, and buffers
-// each response under maxResponseBytes. It returns the final response whatever
-// its status, so callers decide how to shape errors.
+// Hand-written and generated requests share this transport. Callers need
+// the final response even on non-2xx statuses to shape their own errors.
 type doer struct {
 	s *SigNoz
 }
@@ -83,7 +79,6 @@ func (d doer) Do(req *http.Request) (*http.Response, error) {
 	s.setRequestHeaders(ctx, req, true)
 
 	maxAttempts := 1
-	// A body without GetBody can't be resent, so such a request gets one attempt.
 	canResend := req.Body == nil || req.Body == http.NoBody || req.GetBody != nil
 	if replaySafeFor(req) && canResend {
 		maxAttempts = maxRetries
@@ -111,7 +106,6 @@ func (d doer) Do(req *http.Request) (*http.Response, error) {
 			if failure, ok := err.(*url.Error); ok && hasPrivateQuery(req) {
 				err = &url.Error{Op: failure.Op, URL: reqURL, Err: failure.Err}
 			}
-			// Don't retry on context cancellation.
 			if ctx.Err() != nil {
 				return nil, fmt.Errorf("request cancelled: %w", err)
 			}
@@ -186,7 +180,6 @@ func (d doer) Do(req *http.Request) (*http.Response, error) {
 			}
 		}
 
-		// Retry on transient server errors.
 		if isRetryableStatus(resp.StatusCode) && attempt < maxAttempts-1 {
 			lastErr = newHTTPStatusError(resp.StatusCode, respBody)
 			s.logger.DebugContext(ctx, "Retryable status, will retry",

@@ -23,26 +23,18 @@ type Handler struct {
 	customHeaders map[string]string
 	meters        *otelpkg.Meters
 	docsIndex     *docsindex.IndexRegistry
-	// feedbackSink is nil when this server sends no analytics.
-	feedbackSink FeedbackSink
-	// validationLogs rate-limits representative validation request WARNs per
-	// bounded tool/direction/path/constraint tuple; counters remain exact.
+	feedbackSink  FeedbackSink
+	// Rate-limit validation warnings per tool, direction, path, and constraint. Counters stay exact.
 	validationLogs sync.Map
 
-	// registrations tracks the names advertised through each composed SDK
-	// server. The official SDK stores registrations in maps and replaces a
-	// prior entry, so every production registration must pass through the
-	// checked helpers in registration.go.
+	// The SDK silently replaces duplicate names. Route all registrations through
+	// the checked helpers in registration.go.
 	registrationMu sync.RWMutex
 	registrations  map[registrationKey]struct{}
-	// validatedTools holds each registered tool's handler behind its schema
-	// validation, for a tool that runs another tool's query. Guarded by
-	// registrationMu.
+	// Nested tool calls must still validate their arguments. Guarded by registrationMu.
 	validatedTools map[registrationKey]mcp.ToolHandlerFunc
 
-	// clientOverride, when non-nil, is returned by GetClient instead of
-	// looking up the cache. This exists solely to support unit testing
-	// with mock clients.
+	// Tests bypass the tenant cache with a mock client.
 	clientOverride signozclient.Client
 }
 
@@ -82,10 +74,7 @@ func (h *Handler) getResourceClient(ctx context.Context) (signozclient.Client, s
 	return client, base, nil
 }
 
-// GetClient returns a cached SigNoz client for the tenant identified by
-// the apiKey and signozURL stored in the request context.
-// Both stdio and HTTP transports guarantee these values are present
-// in the context before any tool handler is called.
+// Both transports put the tenant's API key and SigNoz URL in the context before dispatch.
 func (h *Handler) GetClient(ctx context.Context) (signozclient.Client, error) {
 	if h.clientOverride != nil {
 		return h.clientOverride, nil
@@ -112,9 +101,7 @@ func (h *Handler) GetClient(ctx context.Context) (signozclient.Client, error) {
 		return cachedClient, nil
 	}
 
-	// Only attach custom headers when the tenant URL matches the configured
-	// SIGNOZ_URL to prevent leaking proxy-auth credentials (e.g. Cloudflare
-	// Access tokens) to arbitrary third-party hosts.
+	// Custom headers may contain proxy credentials intended only for SIGNOZ_URL.
 	var headers map[string]string
 	if signozURL == h.config.URL {
 		headers = h.customHeaders

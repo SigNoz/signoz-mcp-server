@@ -16,9 +16,7 @@ import (
 
 const emptyQueryRangeResponse = `{"status":"success","data":{"type":"raw","data":{"results":[{"queryName":"A","rows":[]}]}}}`
 
-// queryRangeRecorder serves one canned query_range response and records the
-// request body each query_range call sent upstream. Other paths, such as the
-// global config read behind webUrl links, get a 404.
+// The webUrl lookup reads global config and shouldn't count as a query.
 func queryRangeRecorder(t *testing.T, response string) (*Handler, *[]map[string]any) {
 	t.Helper()
 	var bodies []map[string]any
@@ -46,7 +44,6 @@ func requireJSONEqual(t *testing.T, want string, got any) {
 	require.JSONEq(t, want, string(body))
 }
 
-// sentEnvelope returns the request type and the single query envelope a call sent.
 func sentEnvelope(t *testing.T, body map[string]any) (string, map[string]any) {
 	t.Helper()
 	queries := body["compositeQuery"].(map[string]any)["queries"].([]any)
@@ -54,9 +51,6 @@ func sentEnvelope(t *testing.T, body map[string]any) (string, map[string]any) {
 	return body["requestType"].(string), queries[0].(map[string]any)
 }
 
-// queryType picks the envelope and requestType the row shape: span rows default
-// to timestamp desc, trace rows leave the order to SigNoz unless orderBy is set,
-// and unknown values of either run as builder_query span rows.
 func TestSearchTraces_QueryTypeRequestTypeAndOrderByReachSigNoz(t *testing.T) {
 	const newestFirst = `[{"key":{"name":"timestamp"},"direction":"desc"}]`
 	tests := []struct {
@@ -64,7 +58,7 @@ func TestSearchTraces_QueryTypeRequestTypeAndOrderByReachSigNoz(t *testing.T) {
 		args            map[string]any
 		wantType        string
 		wantRequestType string
-		wantOrder       string // JSON, or "" when no order is sent
+		wantOrder       string
 	}{
 		{"default is a span search newest first", map[string]any{}, "builder_query", "raw", newestFirst},
 		{"span rows with orderBy", map[string]any{"orderBy": "duration_nano asc"}, "builder_query", "raw",
@@ -107,8 +101,7 @@ func TestSearchTraces_QueryTypeRequestTypeAndOrderByReachSigNoz(t *testing.T) {
 	}
 }
 
-// queryType picks the aggregate envelope; the default order stays the
-// aggregation descending, which SigNoz accepts for per-trace aggregations.
+// SigNoz accepts descending order by the aggregation even for per-trace queries.
 func TestAggregateTraces_QueryTypeReachesSigNoz(t *testing.T) {
 	tests := []struct {
 		name     string

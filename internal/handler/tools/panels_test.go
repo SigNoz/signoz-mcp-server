@@ -22,15 +22,11 @@ import (
 	"github.com/SigNoz/signoz-mcp-server/pkg/util"
 )
 
-// panelDashboardID is the id of testdata/query_panel_dashboard.json, a
-// dashboard with one panel of each kind and one variable of each resolution.
+// Fixture ID from testdata/query_panel_dashboard.json.
 const panelDashboardID = "019b1e3a-7c5d-7a10-9f6e-2b8f4c1d0a01"
 
 const panelScalarResponse = `{"status":"success","data":{"type":"scalar","meta":{"stepIntervals":{"A":60}},"data":{"results":[{"queryName":"A","columns":[{"name":"__result_0","queryName":"A","aggregationIndex":0,"columnType":"aggregation"}],"data":[[7]]}]}}}`
 
-// panelCatalog registers the full catalog over a SigNoz that serves the test
-// dashboard and answers every query_range call with the response for its
-// request type. It records each query_range request.
 func panelCatalog(t *testing.T) (*Handler, *mcp.Server, *[]map[string]any) {
 	t.Helper()
 	dashboard, err := os.ReadFile("testdata/query_panel_dashboard.json")
@@ -43,12 +39,10 @@ func panelCatalogWithDashboard(t *testing.T, dashboard []byte) (*Handler, *mcp.S
 	return panelCatalogAnswering(t, dashboard, panelRawResponse)
 }
 
-// panelRawResponse is SigNoz's answer to a list panel's raw request: two log rows.
 const panelRawResponse = `{"status":"success","data":{"type":"raw","meta":{},"data":{"results":[{"queryName":"A","nextCursor":"","rows":[` +
 	`{"timestamp":"2026-12-06T16:58:00.123456789Z","data":{"id":"b","timestamp":1796576280123456789,"body":"card declined","severity_text":"ERROR","resources_string":{"service.name":"payment-svc"},"attributes_string":{}}},` +
 	`{"timestamp":"2026-12-06T16:57:00Z","data":{"id":"a","timestamp":1796576220000000000,"body":"timeout","severity_text":"ERROR","resources_string":{"service.name":"cart-svc"},"attributes_string":{}}}]}]}}}`
 
-// panelCatalogAnswering is panelCatalogWithDashboard with raw requests answered by rows.
 func panelCatalogAnswering(t *testing.T, dashboard []byte, rows string) (*Handler, *mcp.Server, *[]map[string]any) {
 	t.Helper()
 	return panelCatalogAt(t, "/api/v2/dashboards/"+panelDashboardID, dashboard, rows)
@@ -135,7 +129,6 @@ func TestSystemDashboard_ReadAndQueryUseTheSameDefinitionName(t *testing.T) {
 	require.Equal(t, "scalar", (*bodies)[0]["requestType"])
 }
 
-// savedPanelFilter is the filter of a panel's first query in the test dashboard.
 func savedPanelFilter(t *testing.T, panel string) string {
 	t.Helper()
 	raw, err := os.ReadFile("testdata/query_panel_dashboard.json")
@@ -169,16 +162,13 @@ func panelArguments(panel string, extra string) string {
 	return arguments + "}"
 }
 
-// A panel is drawn from the request the SigNoz UI sends for it: the request
-// type and options of its kind, its saved query inside the right envelope, and
-// the dashboard's variables.
 func TestQueryPanel_SendsTheRequestTheUISendsForEachPanelKind(t *testing.T) {
 	const allServices = `{"type":"dynamic","value":"__all__"}`
 	tests := []struct {
 		panel           string
 		wantRequestType string
 		wantFormat      string
-		// wantEnvelopes is the type of each query sent, in order.
+		// A saved CompositeQuery expands to one envelope per query in panel order.
 		wantEnvelopes []string
 		check         func(t *testing.T, specs []map[string]any)
 	}{
@@ -187,7 +177,6 @@ func TestQueryPanel_SendsTheRequestTheUISendsForEachPanelKind(t *testing.T) {
 			func(t *testing.T, specs []map[string]any) {
 				require.Equal(t, []any{"p50", "p90", "p99"}, []any{specs[0]["legend"], specs[1]["legend"], specs[2]["legend"]})
 			}},
-		// A bar chart fills gaps when the panel says so, and gets a step that keeps the bars readable.
 		{"requests-by-service", "time_series", `{"fillGaps":true,"formatTableResultForUI":false}`, []string{"builder_query"},
 			func(t *testing.T, specs []map[string]any) { require.EqualValues(t, 60, specs[0]["stepInterval"]) }},
 		{"request-share", "time_series", `{"fillGaps":false,"formatTableResultForUI":false}`, []string{"builder_query"}, nil},
@@ -199,14 +188,13 @@ func TestQueryPanel_SendsTheRequestTheUISendsForEachPanelKind(t *testing.T) {
 		// A table asks SigNoz to merge its queries into one set of rows.
 		{"service-summary", "scalar", `{"fillGaps":false,"formatTableResultForUI":true}`, []string{"builder_query", "builder_query"},
 			func(t *testing.T, specs []map[string]any) { require.EqualValues(t, 20, specs[0]["limit"]) }},
-		// A logs list with no saved limit asks for the UI's first page, in a total order that ends in id.
+		// The UI breaks timestamp ties with id when paging through logs.
 		{"recent-errors", "raw", `{"fillGaps":false,"formatTableResultForUI":false}`, []string{"builder_query"},
 			func(t *testing.T, specs []map[string]any) {
 				require.EqualValues(t, 25, specs[0]["limit"])
 				require.EqualValues(t, 0, specs[0]["offset"])
 				requireJSONEqual(t, `[{"key":{"name":"timestamp"},"direction":"desc"},{"key":{"name":"id"},"direction":"desc"}]`, specs[0]["order"])
 			}},
-		// A traces list keeps its saved limit and order.
 		{"slow-spans", "raw", `{"fillGaps":false,"formatTableResultForUI":false}`, []string{"builder_query"},
 			func(t *testing.T, specs []map[string]any) {
 				require.EqualValues(t, 10, specs[0]["limit"])
@@ -238,7 +226,7 @@ func TestQueryPanel_SendsTheRequestTheUISendsForEachPanelKind(t *testing.T) {
 				specs = append(specs, envelope["spec"].(map[string]any))
 			}
 			require.Equal(t, tc.wantEnvelopes, types)
-			// The saved query goes out as stored: its filter still names the variable for SigNoz to fill.
+			// SigNoz substitutes the variables in the saved filter.
 			require.Equal(t, savedPanelFilter(t, tc.panel), specs[0]["filter"].(map[string]any)["expression"])
 			if tc.check != nil {
 				tc.check(t, specs)
@@ -247,13 +235,9 @@ func TestQueryPanel_SendsTheRequestTheUISendsForEachPanelKind(t *testing.T) {
 	}
 }
 
-// The result names the panel that was drawn and carries the request that ran
-// beside SigNoz's answer, so a model can read the numbers and run the query
-// again, and the view can name what it draws.
 func TestQueryPanel_ReturnsThePanelTheRequestAndSigNozsResult(t *testing.T) {
 	_, server, bodies := panelCatalog(t)
 
-	// The dashboard link is built on the SigNoz URL of the request's tenant.
 	ctx := util.SetSigNozURL(testCtx(), "https://signoz.example.com")
 	result := callTool(ctx, t, server, queryPanelToolName, panelArguments("Errors", `"timeRange":"6h"`))
 
@@ -272,17 +256,14 @@ func TestQueryPanel_ReturnsThePanelTheRequestAndSigNozsResult(t *testing.T) {
 	require.Equal(t, panelDashboardID, payload.Dashboard.ID)
 	require.Equal(t, "Checkout overview", payload.Dashboard.Title)
 	require.Equal(t, "https://signoz.example.com/dashboard/"+panelDashboardID, payload.Dashboard.WebURL)
-	// The panel was named by its title; the result gives its id.
 	require.Equal(t, "error-count", payload.Panel.ID)
 	require.Equal(t, "Errors", payload.Panel.Title)
 	require.Equal(t, "signoz/NumberPanel", payload.Panel.Kind)
 	requireJSONEqual(t, `{"unit":"","decimalPrecision":"0"}`, payload.Panel.Options["formatting"])
 	require.JSONEq(t, panelScalarResponse, string(payload.Result))
-	// The request in the result is the one SigNoz received.
 	require.Equal(t, (*bodies)[0], payload.Query)
 	require.EqualValues(t, 6*60*60*1000, payload.Query["end"].(float64)-payload.Query["start"].(float64))
 
-	// The notes reach a client that reads only the structured result, and one that reads only text.
 	require.NotEmpty(t, payload.Notes)
 	require.Contains(t, payload.Notes[0], "window queried: ")
 	require.Contains(t, allTextBlocks(result), payload.Notes[0])
@@ -290,23 +271,19 @@ func TestQueryPanel_ReturnsThePanelTheRequestAndSigNozsResult(t *testing.T) {
 	require.NoError(t, err)
 	require.JSONEq(t, textContent(t, result), string(structured))
 
-	// A panel's saved description comes with it.
 	described := queryPanel(t, server, panelArguments("request-rate", ""))
 	require.False(t, described.IsError, allTextBlocks(described))
 	require.NoError(t, json.Unmarshal([]byte(textContent(t, described)), &payload))
 	require.Equal(t, "Requests per second for each service.", payload.Panel.Description)
-	// Its saved line options come as saved, for the view to draw them as the dashboard does.
 	requireJSONEqual(t, `{"lineInterpolation":"step_after","lineStyle":"dashed","showPoints":true,"fillMode":"gradient","spanGaps":{"fillOnlyBelow":true,"fillLessThan":"5m"}}`, payload.Panel.Options["chartAppearance"])
 }
 
-// A variable takes the caller's value, or else the selection the dashboard
-// opens with: its saved default, or every value when it allows that.
 func TestQueryPanel_FillsTheDashboardsVariables(t *testing.T) {
 	tests := []struct {
 		name      string
 		panel     string
 		variables string
-		// want is the variables the request carries, by name.
+		// The dashboard opens with saved defaults or __all__ where allowed.
 		want map[string]string
 	}{
 		{"no value given", "request-rate", ``, map[string]string{
@@ -334,7 +311,7 @@ func TestQueryPanel_FillsTheDashboardsVariables(t *testing.T) {
 			for name, want := range tc.want {
 				requireJSONEqual(t, want, sent[name])
 			}
-			// A variable no panel query needs and nothing resolves is left out, not guessed.
+			// Only regional-requests needs host, which has no saved default.
 			if tc.panel != "regional-requests" {
 				require.NotContains(t, sent, "host")
 			}
@@ -342,9 +319,6 @@ func TestQueryPanel_FillsTheDashboardsVariables(t *testing.T) {
 	}
 }
 
-// The window is the call's when it gives one, then the panel's own saved
-// range, then the default. A panel's own range that was used or replaced is
-// said, because it differs from what the caller may expect.
 func TestQueryPanel_ResolvesTheWindow(t *testing.T) {
 	const hour = 60 * 60 * 1000
 	tests := []struct {
@@ -377,8 +351,6 @@ func TestQueryPanel_ResolvesTheWindow(t *testing.T) {
 	}
 }
 
-// The dashboard's own default range applies when neither the call nor the
-// panel names one, and a custom variable with no default lists its values.
 func TestQueryPanel_ReadsTheDashboardsDefaultRangeAndCustomValues(t *testing.T) {
 	saved, err := os.ReadFile("testdata/query_panel_dashboard.json")
 	require.NoError(t, err)
@@ -397,8 +369,6 @@ func TestQueryPanel_ReadsTheDashboardsDefaultRangeAndCustomValues(t *testing.T) 
 	require.Contains(t, allTextBlocks(result), `"variables.region" is required for this panel: the dashboard saves no default for it. Its values: us, eu, in`)
 }
 
-// A request that cannot be drawn is rejected before any query runs, with the
-// field and the way out named.
 func TestQueryPanel_RejectsWhatItCannotRun(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -419,7 +389,7 @@ func TestQueryPanel_RejectsWhatItCannotRun(t *testing.T) {
 			`"variables.host" must have one value for this panel`},
 		{"a variable that is an object", panelArguments("request-rate", `"variables":{"service":{"name":"payment-svc"}}`),
 			`"variables.service" must be a string, number, or boolean, or an array of them`},
-		// The UI would pick the first host it finds; the tool asks instead of guessing one.
+		// The UI picks the first available host, which could silently narrow the query here.
 		{"a variable the panel needs and the dashboard saves no value for", panelArguments("regional-requests", ""),
 			`"variables.host" is required for this panel: the dashboard saves no default for it. Find values with signoz_get_field_values (name "host.name", signal "traces")`},
 		{"no panel", `{"dashboardId":"` + panelDashboardID + `"}`, `"panel"`},
@@ -440,8 +410,6 @@ func TestQueryPanel_RejectsWhatItCannotRun(t *testing.T) {
 	}
 }
 
-// SigNoz's own errors come back with their code: a dashboard that does not
-// exist, and a query SigNoz refuses.
 func TestQueryPanel_KeepsSigNozsErrors(t *testing.T) {
 	t.Run("an unknown dashboard", func(t *testing.T) {
 		_, server, bodies := panelCatalog(t)
@@ -478,8 +446,7 @@ func TestQueryPanel_KeepsSigNozsErrors(t *testing.T) {
 	})
 }
 
-// A legend uses group labels. Only an actual query reference should require
-// a value for a variable with no saved selection.
+// In legends, {{host.name}} refers to a group label.
 func TestQueryPanel_UsesOnlyVariablesReferencedByTheQuery(t *testing.T) {
 	dashboard, err := os.ReadFile("testdata/query_panel_dashboard.json")
 	require.NoError(t, err)
@@ -550,7 +517,7 @@ func TestQueryPanel_WarnsWhenSavedOptionsCannotBeRead(t *testing.T) {
 	require.Contains(t, logs.String(), "fillSpans")
 }
 
-// An unset variable still needs a warning when a shorter name is defined.
+// A prefix match on $serv would hide the unresolved $service reference.
 func TestQueryPanel_SaysWhenAFilterNamesAVariableNobodySet(t *testing.T) {
 	dashboard, err := os.ReadFile("testdata/query_panel_dashboard.json")
 	require.NoError(t, err)
@@ -565,7 +532,6 @@ func TestQueryPanel_SaysWhenAFilterNamesAVariableNobodySet(t *testing.T) {
 	require.Contains(t, allTextBlocks(result), "the panel's filter refers to $service, which this request gave no value for")
 	require.Contains(t, logs.String(), panelUnknownReferenceMarker)
 
-	// A dashboard whose variables are all declared gets neither.
 	logs.Reset()
 	h, declared, _ := panelCatalog(t)
 	h.logger = slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelWarn}))
@@ -575,8 +541,6 @@ func TestQueryPanel_SaysWhenAFilterNamesAVariableNobodySet(t *testing.T) {
 	require.NotContains(t, logs.String(), panelUnknownReferenceMarker)
 }
 
-// A client that declared its capabilities without MCP Apps draws nothing, so
-// the model is told not to promise a chart.
 func TestQueryPanel_SaysWhenTheClientShowsNoChart(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
@@ -600,8 +564,7 @@ func TestQueryPanel_SaysWhenTheClientShowsNoChart(t *testing.T) {
 	}
 }
 
-// The step of a bar chart follows the window, as it does in the SigNoz UI, so
-// a week of bars is not ten thousand of them.
+// The SigNoz UI widens the step to avoid drawing thousands of bars for long windows.
 func TestQueryPanel_BarChartStepFollowsTheWindow(t *testing.T) {
 	for _, tc := range []struct {
 		timeRange string
@@ -626,20 +589,15 @@ func TestQueryPanel_BarChartStepFollowsTheWindow(t *testing.T) {
 	}
 }
 
-// recentErrorsFilter is the saved filter of the test dashboard's logs list, where a test changes its query.
+// The replacement depends on the exact indentation in testdata/query_panel_dashboard.json.
 const recentErrorsFilter = `"expression": "service.name IN $service AND severity_text = 'ERROR'"
                       },`
 
-// A list panel's rows are bounded as signoz_get_trace_details bounds a list:
-// long values cut with a marker, and only the rows that fit the size limit.
-// The result says how many came back and gives one way to the next ones:
-// signoz_execute_builder_query with the result's query from nextOffset.
-// SigNoz's own cursor would start after the last row it returned, past the
-// rows the result left out, so it is not passed on.
+// SigNoz's cursor advances past every row it returned, including rows that
+// didn't fit in the tool result. Pagination must resume at the first omitted row.
 func TestQueryPanel_ListPanelRowsStayWithinTheSizeLimit(t *testing.T) {
 	dashboard, err := os.ReadFile("testdata/query_panel_dashboard.json")
 	require.NoError(t, err)
-	// A saved limit of 100 rows, more than fit.
 	dashboard = bytes.Replace(dashboard, []byte(recentErrorsFilter), []byte(recentErrorsFilter+`
                       "limit": 100,`), 1)
 	long := strings.Repeat("stack frame at checkout.Charge(payment.go:42) ", 50)
@@ -650,7 +608,7 @@ func TestQueryPanel_ListPanelRowsStayWithinTheSizeLimit(t *testing.T) {
 	raw := `{"status":"success","data":{"type":"raw","meta":{},"data":{"results":[{"queryName":"A","nextCursor":"eyJ0cyI6MTc5NjU3NjI4MDAwMH0","rows":[` + strings.Join(rows, ",") + `]}]}}}`
 	_, server, bodies := panelCatalogAnswering(t, dashboard, raw)
 
-	// A client without MCP Apps adds a note; the size limit holds with it.
+	// SupportAbsent adds a note that counts toward the size limit.
 	result := callTool(mcpapps.WithSupport(testCtx(), mcpapps.SupportAbsent), t, server, queryPanelToolName, panelArguments("recent-errors", ""))
 
 	require.False(t, result.IsError, allTextBlocks(result))
@@ -683,7 +641,7 @@ func TestQueryPanel_ListPanelRowsStayWithinTheSizeLimit(t *testing.T) {
 	body := listed["rows"].([]any)[0].(map[string]any)["data"].(map[string]any)["body"].(string)
 	require.True(t, strings.HasSuffix(body, fmt.Sprintf("… [cut: %d characters]", len(long))), body)
 	require.LessOrEqual(t, len([]rune(body)), 500)
-	// Only the body is a column of the panel; the stack trace is not in its rows to be cut.
+	// The panel excludes the stack trace, so only the body counts as truncated.
 	require.Equal(t, shown, payload.TruncatedFieldCount)
 	notes := strings.Join(structuredNotes(t, result), "\n")
 	require.Contains(t, notes, fmt.Sprintf("SigNoz returned 100 rows; the first %d fit this result's size limit.", shown))
@@ -692,8 +650,6 @@ func TestQueryPanel_ListPanelRowsStayWithinTheSizeLimit(t *testing.T) {
 	require.Contains(t, notes, "Values over 500 characters are cut")
 	require.Contains(t, notes, traceNotShownNote[:40])
 
-	// The next rows: the result's query with the offset it names, which keeps the panel's order, window, and
-	// variables, and the panel's columns as its selectFields, so SigNoz returns only those.
 	rendered := (*bodies)[0]
 	require.NotContains(t, rendered["compositeQuery"].(map[string]any)["queries"].([]any)[0].(map[string]any)["spec"], "selectFields", "the panel's own request asks for whole records, as the UI's does")
 	var panel struct {
@@ -724,9 +680,7 @@ func TestQueryPanel_ListPanelRowsStayWithinTheSizeLimit(t *testing.T) {
 	require.Equal(t, []any{rendered["start"], rendered["end"]}, []any{(*bodies)[0]["start"], (*bodies)[0]["end"]})
 }
 
-// The rows are fitted against the finished result, notes included, which a
-// client reads twice (in structured content and as text). A note that repeats
-// long input, here the panel's column names, costs rows, never the limit.
+// Long column names count twice in the notes, once as text and once in structured content.
 func TestQueryPanel_ListPanelStaysWithinTheSizeLimitWithItsNotes(t *testing.T) {
 	dashboard, err := os.ReadFile("testdata/query_panel_dashboard.json")
 	require.NoError(t, err)
@@ -770,20 +724,16 @@ func TestQueryPanel_ListPanelStaysWithinTheSizeLimitWithItsNotes(t *testing.T) {
 	require.Equal(t, payload.Pagination.RowsShown, payload.Pagination.NextOffset)
 }
 
-// A row holds the panel's saved columns, as the SigNoz UI shows them after it
-// lifts each map of the record one level, with the fields that name the record
-// and say when it happened. The request SigNoz receives is the panel's query
-// as saved, without the columns, and the result keeps it to read whole records.
+// The SigNoz UI requests whole records, flattens nested maps one level, then selects columns.
 func TestQueryPanel_ListPanelRowsHoldThePanelsColumns(t *testing.T) {
-	// One log record with 96 attributes of 620 characters, which did not fit a result whole.
-	// The record's own fields win over an attribute of the same name: an attribute named id does not name the record.
+	// The full record exceeds the size limit. Its attributes deliberately collide with record fields.
 	attributes := map[string]string{"service.name": "attribute-svc", "id": "invoice-123", "timestamp": "yesterday", "body": "an attribute"}
 	for i := range 96 {
 		attributes[fmt.Sprintf("attr.%02d", i)] = strings.Repeat("x", 620)
 	}
 	row := map[string]any{"timestamp": "2026-12-06T16:58:00Z", "data": map[string]any{
 		"id": "0001", "timestamp": 1796576280000000000, "body": "card declined", "severity_text": "ERROR", "trace_id": "4bf92f35",
-		// When two maps name one field, the later map in name order wins, as SigNoz writes a record's keys in name order.
+		// SigNoz writes keys in name order, so resources_string wins over attributes_string.
 		"resources_string": map[string]any{"service.name": "payment-svc"}, "attributes_string": attributes,
 	}}
 	raw := `{"status":"success","data":{"type":"raw","meta":{},"data":{"results":[{"queryName":"A","nextCursor":"","rows":[` + mustJSON(t, row) + `]}]}}}`
@@ -813,7 +763,6 @@ func TestQueryPanel_ListPanelRowsHoldThePanelsColumns(t *testing.T) {
 	require.Equal(t, (*bodies)[0], payload.Query)
 	require.Contains(t, structuredNotes(t, result), "Each row holds the panel's columns (timestamp, service.name, severity_text, body) and the record's id, not the whole record. signoz_execute_builder_query with this result's query returns whole records, every field of each, often over 1,000 characters a record; to read only the panel's columns, also set compositeQuery.queries[0].spec.selectFields to panel.options.selectFields.")
 
-	// A panel whose saved query selects its own fields: the query returns those fields, not whole records.
 	selecting := bytes.Replace(dashboard, []byte(recentErrorsFilter), []byte(recentErrorsFilter+`
                       "selectFields": [{"name": "body"}, {"name": "severity_text"}],`), 1)
 	require.NotEqual(t, dashboard, selecting, "the test dashboard's logs list moved")
@@ -823,7 +772,7 @@ func TestQueryPanel_ListPanelRowsHoldThePanelsColumns(t *testing.T) {
 	requireJSONEqual(t, `[{"name":"body"},{"name":"severity_text"}]`, (*sentSelect)[0]["compositeQuery"].(map[string]any)["queries"].([]any)[0].(map[string]any)["spec"].(map[string]any)["selectFields"])
 	require.Contains(t, structuredNotes(t, result), "Each row holds the panel's columns (timestamp, service.name, severity_text, body) and the record's id, not the whole record. signoz_execute_builder_query with this result's query returns only the fields its compositeQuery.queries[0].spec.selectFields names.")
 
-	// A traces list keeps its spans' trace and span ids, and a span's name is not its scope's.
+	// Flattening scope.name could overwrite the span name.
 	spans := `{"status":"success","data":{"type":"raw","meta":{},"data":{"results":[{"queryName":"A","nextCursor":"","rows":[{"timestamp":"2026-12-06T16:58:00Z","data":{"trace_id":"4bf92f35","span_id":"00f067aa","name":"POST /charge","duration_nano":250000000,"kind_string":"Server","http_method":"POST","resources_string":{"service.name":"payment-svc"},"response_status_code":"402","attributes_string":{"http.request.body":"{}"},"scope":{"name":"payment-lib"}}}]}]}}}`
 	_, traced, _ := panelCatalogAnswering(t, dashboard, spans)
 	result = queryPanel(t, traced, panelArguments("slow-spans", ""))
@@ -832,8 +781,7 @@ func TestQueryPanel_ListPanelRowsHoldThePanelsColumns(t *testing.T) {
 	requireJSONEqual(t, `{"timestamp":"2026-12-06T16:58:00Z","data":{"trace_id":"4bf92f35","span_id":"00f067aa","timestamp":"2026-12-06T16:58:00Z","service.name":"payment-svc","name":"POST /charge","duration_nano":250000000,"response_status_code":"402"}}`, payload.Result.Data.Data.Results[0].Rows[0])
 	require.Contains(t, structuredNotes(t, result), "Each row holds the panel's columns (service.name, name, duration_nano, response_status_code) and the span's trace_id, span_id, and timestamp, not the whole record. signoz_execute_builder_query with this result's query returns whole records, every field of each, often over 1,000 characters a record; to read only the panel's columns, also set compositeQuery.queries[0].spec.selectFields to panel.options.selectFields.")
 
-	// Columns saved under the legacy trace names SigNoz renamed (its migration of saved views maps them)
-	// are read from the current names, and keep the saved name, so the row has what the panel lists.
+	// SigNoz's saved-view migration maps these legacy column names to current record fields.
 	legacy := dashboard
 	for _, rename := range [][2]string{
 		{`"name": "service.name",
@@ -863,10 +811,7 @@ func TestQueryPanel_ListPanelRowsHoldThePanelsColumns(t *testing.T) {
 	require.Contains(t, allTextBlocks(result), "Each row holds the panel's columns (serviceName, httpMethod, durationNano, responseStatusCode)")
 }
 
-// A list panel that saves no columns shows whole records. One too long to fit
-// the result by itself is shown as a preview: its values cut shorter and then
-// fields left out, the record's id and timestamp last, with the count in
-// pagination and the call that returns it whole.
+// A list panel without saved columns shows whole records.
 func TestQueryPanel_ListPanelShowsAFirstRowTooLongForTheResultAsAPreview(t *testing.T) {
 	dashboard, err := os.ReadFile("testdata/query_panel_dashboard.json")
 	require.NoError(t, err)
@@ -917,7 +862,7 @@ func TestQueryPanel_ListPanelShowsAFirstRowTooLongForTheResultAsAPreview(t *test
 			notes := strings.Join(structuredNotes(t, result), "\n")
 			require.Contains(t, notes, "The first row is too long to show whole: its values are cut to ")
 			require.Contains(t, notes, "signoz_execute_builder_query with this result's query returns it whole.")
-			// A cut value keeps the length SigNoz returned, not that of an earlier cut.
+			// A second cut could replace the original length with the length of the first preview.
 			for name, value := range attributesShown {
 				require.True(t, strings.HasSuffix(value.(string), "… [cut: 620 characters]"), "%s: %s", name, value)
 			}
@@ -929,7 +874,6 @@ func TestQueryPanel_ListPanelShowsAFirstRowTooLongForTheResultAsAPreview(t *test
 	}
 }
 
-// A list that fits says how many rows came back, and that the panel's query asked for no more.
 func TestQueryPanel_ListPanelSaysHowManyRowsCameBack(t *testing.T) {
 	_, server, _ := panelCatalog(t)
 
@@ -944,7 +888,6 @@ func TestQueryPanel_ListPanelSaysHowManyRowsCameBack(t *testing.T) {
 	require.Contains(t, structuredNotes(t, result), "SigNoz returned 2 rows; the panel's query asks for at most 10.")
 	require.NotContains(t, allTextBlocks(result), "More rows may exist")
 
-	// A saved limit past the cap is read as the cap, and said.
 	dashboard, err := os.ReadFile("testdata/query_panel_dashboard.json")
 	require.NoError(t, err)
 	_, capped, bodies := panelCatalogWithDashboard(t, bytes.Replace(dashboard, []byte(`"limit": 10,`), []byte(`"limit": 500,`), 1))
@@ -954,8 +897,7 @@ func TestQueryPanel_ListPanelSaysHowManyRowsCameBack(t *testing.T) {
 	require.EqualValues(t, 100, spec["limit"])
 	require.Contains(t, structuredNotes(t, result), "The panel's query saves a limit of 500 rows; this tool reads at most 100.")
 
-	// A full page with no dashboard variables still names one next call, never a search tool's: a search
-	// over the panel's filter starts at the newest row, whatever the panel's order and offset.
+	// A fresh search starts at the newest row and loses the panel's order and offset.
 	unfiltered := bytes.Replace(bytes.Replace(dashboard, []byte(`"limit": 10,`), []byte(`"limit": 2,`), 1), []byte(`"expression": "service.name IN $service"
                       },
                       "order"`), []byte(`"expression": "duration_nano > 100"
@@ -969,7 +911,7 @@ func TestQueryPanel_ListPanelSaysHowManyRowsCameBack(t *testing.T) {
 	require.Contains(t, notes, "More rows may exist. To read them, call signoz_execute_builder_query with this result's query, its compositeQuery.queries[0].spec.offset set to pagination.nextOffset (2).")
 	require.NotContains(t, notes, "signoz_search_")
 
-	// A logs list that saves its own order gets id after it, in the same direction, as the UI sends it.
+	// The UI uses id as a tiebreaker in the same direction as the saved sort.
 	ordered := bytes.Replace(dashboard, []byte(`"expression": "service.name IN $service AND severity_text = 'ERROR'"
                       },`), []byte(`"expression": "service.name IN $service AND severity_text = 'ERROR'"
                       },
@@ -981,7 +923,7 @@ func TestQueryPanel_ListPanelSaysHowManyRowsCameBack(t *testing.T) {
 	order := (*sent)[0]["compositeQuery"].(map[string]any)["queries"].([]any)[0].(map[string]any)["spec"].(map[string]any)["order"]
 	requireJSONEqual(t, `[{"key":{"name":"severity_text"},"direction":"asc"},{"key":{"name":"id"},"direction":"asc"}]`, order)
 
-	// Rows SigNoz keeps under another key are not an empty list: the result says so, and the server logs it.
+	// A renamed rows field could make an unreadable response look like an empty list.
 	h, moved, _ := panelCatalogAnswering(t, dashboard, `{"status":"success","data":{"type":"raw","meta":{},"data":{"results":[{"queryName":"A","items":[]}]}}}`)
 	var logs bytes.Buffer
 	h.logger = slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelWarn}))

@@ -1,6 +1,3 @@
-// The conversation view's model, over signoz_render_thread results built in
-// fixtures.ts as the server builds them from SigNoz's thread route.
-
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -14,7 +11,7 @@ function thread(view: View): Thread {
 	return (view as Extract<View, { kind: "thread" }>).thread;
 }
 
-// Drawn for en-US, so the numbers in the words do not follow the locale of the machine running the tests.
+// Fix the locale so the host machine cannot change expected number formatting.
 function draw(spans: Record<string, unknown>[], extra: Record<string, unknown> = {}): Thread {
 	return thread(buildView({ traceId: TRACE }, result({ spans, ...extra }), "en-US"));
 }
@@ -42,7 +39,6 @@ test("a conversation reads by turn: the prompt, the work behind a summary, and t
 		"System: You are a support agent for Example Store. Use the tools to look up orders and issue refunds. Never refund more than the captured amount.",
 		"User: I was charged twice for order ord_7719, please refund the duplicate charge.",
 	]);
-	// The agent span and the model steps before the answer are the work; the tool spans are drawn on their calls.
 	assert.deepEqual(
 		first.work.map((card) => card.id),
 		["agent", "llm1", "llm2"],
@@ -51,7 +47,6 @@ test("a conversation reads by turn: the prompt, the work behind a summary, and t
 	assert.deepEqual(words(second.prompt), ["User: Please try again now."]);
 	assert.deepEqual(second.work, []);
 	assert.equal(second.answer?.id, "llm4");
-	// The prompt is lifted out of its card, so it is not drawn twice.
 	assert.deepEqual(byId(view, "llm1").input, []);
 	assert.deepEqual(byId(view, "llm4").input, []);
 });
@@ -60,13 +55,12 @@ test("an LLM call's replay of the conversation so far is kept apart, not drawn a
 	const view = draw(conversation());
 
 	assert.equal(byId(view, "llm1").repeated.length, 0);
-	// llm2 sends the system message, the ask, and the lookup call again; only the lookup's result is new.
+	// Only the lookup result is new in llm2.
 	assert.equal(byId(view, "llm2").repeated.length, 3);
 	assert.equal(byId(view, "llm3").repeated.length, 5);
 	assert.equal(byId(view, "llm4").repeated.length, 7);
 	assert.deepEqual(words(byId(view, "llm4").repeated).slice(0, 2), words(view.turns[0].prompt));
 
-	// Without a run that starts at the first message, nothing is hidden: the same words later in the input stay.
 	const echo = message("user", text("hello"));
 	const shuffled = draw([
 		span({ id: "a", name: "chat", at: 0, took: 10, attributes: llm(1, 1), input: [echo], output: [output("stop", text("hi"))] }),
@@ -93,7 +87,6 @@ test("each tool call is drawn with its result and the span that ran it, and the 
 	assert.equal(refund.ran?.statusMessage, "card network timeout");
 	assert.ok(byId(view, "tool1").merged && byId(view, "tool2").merged);
 
-	// The result in the next call's input is the same one: a mark stays there.
 	const moved = partsOf(byId(view, "llm2").input)[0] as ResultPart;
 	assert.equal(moved.kind, "result");
 	assert.equal(moved.shownWithCall, true);
@@ -125,12 +118,9 @@ test("a tool span with no call drawn before it is a card of its own, its call an
 	assert.equal((partsOf(card.output)[0] as ResultPart).shownWithCall, true);
 	assert.deepEqual(view.turns[0].work.map((each) => each.id), ["t"]);
 	assert.equal(view.turns[0].answer, null);
-	// The span is the run: its step counts as done though no call names it.
 	const steps = workSteps(view, view.turns[0], "en-US");
 	assert.deepEqual(workSummary(view, view.turns[0], steps).tools.map((tool) => [tool.name, tool.state]), [["search", "done"]]);
-	// The row is named for the tool, and its facts do not name it again.
 	assert.deepEqual(steps.map((step) => [step.name, step.facts]), [["search", ["5 ms"]]]);
-	// With no result recorded either: the span still ran.
 	const bare = draw([span({ id: "t", name: "execute_tool search", at: 0, took: 5, attributes: { "gen_ai.tool.name": "search" }, input: [message("assistant", call("c1", "search", { q: "x" }))] })]);
 	assert.deepEqual(workSummary(bare, bare.turns[0], workSteps(bare, bare.turns[0], "en-US")).tools.map((tool) => tool.state), ["done"]);
 });
@@ -153,7 +143,6 @@ test("a tool span SigNoz could not read in full is one step on its call, with th
 	]);
 
 	const steps = workSteps(view, view.turns[0], "en-US");
-	// One row for the one run: failed, with its result and what SigNoz could not read.
 	assert.deepEqual(steps.map((step) => [step.kind, step.name, step.failed]), [["model", "chat", false], ["tool", "lookup_order", true]]);
 	assert.equal(steps[1].call?.result?.content.text, "shipped");
 	assert.deepEqual(steps[1].notes, ["SigNoz could not read all of this span's messages: gen_ai.tool.call.result: not JSON"]);
@@ -164,11 +153,9 @@ test("a tool span with a warning stays a card when its call is not a model call'
 	const lookup = call("c1", "lookup_order", { order_id: "o1" });
 	const tool = span({ id: "t", name: "execute_tool lookup_order", at: 10, took: 5, attributes: { "gen_ai.tool.name": "lookup_order" }, input: [message("assistant", { type: "tool_call", id: "c1", name: "lookup_order" })], output: [message("tool", answer("c1", "shipped"))], warnings: ["gen_ai.tool.call.result: not JSON"] });
 	const warned = ["SigNoz could not read all of this span's messages: gen_ai.tool.call.result: not JSON"];
-	// The agent span records the call; no model call of the page does.
 	const inAgent = draw([span({ id: "agent", name: "invoke_agent", at: 0, took: 50, attributes: { "gen_ai.agent.name": "support-agent" }, input: [message("user", text("Where is my order?"))], output: [message("assistant", lookup)] }), tool]);
 	assert.equal(byId(inAgent, "t").merged, false);
 	assert.deepEqual(workSteps(inAgent, inAgent.turns[0], "en-US").find((step) => step.kind === "tool")?.notes, warned);
-	// Without a warning the span is drawn on the agent's call, as before, and the call takes the arguments only the span recorded.
 	const calm = draw([span({ id: "agent", name: "invoke_agent", at: 0, took: 50, attributes: { "gen_ai.agent.name": "support-agent" }, input: [message("user", text("Where is my order?"))], output: [message("assistant", { type: "tool_call", id: "c1", name: "lookup_order" })] }), span({ id: "t", name: "execute_tool lookup_order", at: 10, took: 5, attributes: { "gen_ai.tool.name": "lookup_order" }, input: [message("assistant", lookup)], output: [message("tool", answer("c1", "shipped"))] })]);
 	assert.equal(byId(calm, "t").merged, true);
 	assert.equal((partsOf(byId(calm, "agent").output)[0] as CallPart).args?.text.includes("o1"), true, "arguments recorded only on the tool span show on the call");
@@ -184,7 +171,7 @@ test("a failed tool and a failed model step are counted together in words", () =
 });
 
 test("a turn's time counts its own spans, not the tools of a turn its input sends again", () => {
-	// A changed system message keeps the second input from folding, so it holds the first turn's call again.
+	// Changing the timestamp prevents prefix folding, exposing the previous turn's tool call.
 	const lookup = call("c1", "lookup_order", { order_id: "o1" });
 	const ask = message("user", text("Where is my order?"));
 	const view = draw([
@@ -232,7 +219,6 @@ test("model calls that overlap are listed with their tools in the order everythi
 		["chat critic", "+10 ms"],
 		["fetch", "+40 ms"],
 		["search", "+100 ms"],
-		// A call no span ran has no time: it stays after the call it followed.
 		["never_ran", ""],
 	]);
 });
@@ -248,12 +234,11 @@ test("without the trace's start, steps show no offsets and the work no duration;
 	assert.deepEqual(steps.map((step) => step.offset), [null, null]);
 	const summed = workSummary(view, view.turns[0], steps);
 	assert.equal(workWords(summed, "en-US"), "Worked, 1 step failed");
-	// The model asked for a tool no span ran and nothing answered: not known, not done.
 	assert.deepEqual(summed.tools.map((tool) => tool.state), ["unknown"]);
 });
 
 test("a call without an id takes no result outside a tool span", () => {
-	// A model call that receives one tool's result and asks for another tool: the two are not a pair.
+	// The incoming result predates the outgoing call, even though both lack IDs.
 	const view = draw([
 		span({
 			id: "a",
@@ -303,7 +288,6 @@ test("an id used again for the same tool is a new call too, and folded history k
 
 	assert.equal((partsOf(byId(view, "a").output)[0] as CallPart).result?.content.text, "hits");
 	assert.equal((partsOf(byId(view, "b").output)[0] as CallPart).result?.content.text, "none");
-	// The last call folds all but the newest result; its folded calls read as the ones they repeat.
 	const folded = partsOf(byId(view, "c").repeated).filter((part): part is CallPart => part.kind === "call");
 	assert.deepEqual(folded.map((part) => part.result?.content.text), ["hits", "none"]);
 	const results = [...partsOf(byId(view, "c").repeated), ...partsOf(byId(view, "c").input)].filter((part): part is ResultPart => part.kind === "result");
@@ -316,7 +300,7 @@ test("a tool run again with the same arguments, or again under the same call id,
 	const tool = { "gen_ai.tool.name": "lookup_order" };
 	const run = (view: Thread): unknown[] => workSteps(view, view.turns[0], "en-US").filter((step) => step.kind === "tool").map((step) => [step.facts, step.failed, step.call?.result?.content.text, step.messages.length]);
 
-	// Two model calls ask for the same lookup under the id the runner uses again: the second span is not a copy of the first.
+	// Two model requests reuse the same ID and arguments.
 	const polled = draw([
 		span({ id: "a", name: "chat", at: 0, took: 10, attributes: llm(1, 1), input: [ask], output: [output("tool_call", poll())] }),
 		span({ id: "t1", name: "execute_tool lookup_order", at: 20, took: 30, attributes: tool, input: [message("assistant", poll())], output: [message("tool", answer("0", "pending"))] }),
@@ -329,7 +313,7 @@ test("a tool run again with the same arguments, or again under the same call id,
 	]);
 	assert.deepEqual(workSummary(polled, polled.turns[0], workSteps(polled, polled.turns[0], "en-US")).tools.map((each) => each.state), ["done", "failed"]);
 
-	// One call, tried three times under its id, then the conversation sent again: each try keeps its own time, error, and result.
+	// One model request triggers three attempts. Only the last result is replayed.
 	const sent = [ask, message("assistant", poll()), message("tool", answer("0", "shipped"))];
 	const retried = draw([
 		span({ id: "a", name: "chat", at: 0, took: 10, attributes: llm(1, 1), input: [ask], output: [output("tool_call", poll())] }),
@@ -343,7 +327,6 @@ test("a tool run again with the same arguments, or again under the same call id,
 		[["3 s"], true, "no answer", 0],
 		[["50 ms"], false, "shipped", 0],
 	]);
-	// The answer's input sends the call again with the result of the last try, and reads as that try.
 	const again = [...partsOf(byId(retried, "b").repeated), ...partsOf(byId(retried, "b").input)];
 	assert.deepEqual(again.flatMap<unknown>((part) => (part.kind === "call" ? [part.result?.content.text] : part.kind === "result" ? [part.shownWithCall] : [])), ["shipped", true]);
 });
@@ -352,13 +335,12 @@ test("a model that sends empty text beside a tool call has no empty bubble on it
 	const ask = message("user", text("Look it up."));
 	const view = draw([span({ id: "a", name: "chat", at: 0, took: 10, attributes: llm(1, 1), input: [ask], output: [output("tool_call", text(""), call("c1", "search", { q: "x" }))] })]);
 	assert.deepEqual(workSteps(view, view.turns[0], "en-US").map((step) => [step.kind, step.parts.map((part) => part.kind)]), [["model", []], ["tool", []]]);
-	// With nothing else in the output, the step still says the model sent no content.
 	const blank = draw([span({ id: "a", name: "chat", at: 0, took: 10, attributes: llm(1, 1), input: [ask], output: [output("stop", text(""))] })]);
 	assert.deepEqual(workSteps(blank, blank.turns[0], "en-US").map((step) => step.parts.map((part) => part.kind)), [["empty"]]);
 });
 
 test("a user message sent again with a changed system message does not start a turn of its own", () => {
-	// Some agents put the time in the system message, so a call's input does not repeat the one before from its first message.
+	// Some agents include a fresh timestamp in each system prompt.
 	const ask = message("user", text("Where is my order?"));
 	const lookup = call("c1", "lookup_order", { order_id: "o1" });
 	const view = draw([
@@ -369,9 +351,7 @@ test("a user message sent again with a changed system message does not start a t
 	assert.equal(view.turns.length, 1);
 	assert.deepEqual(words(view.turns[0].prompt), ["System: It is 10:00.", "User: Where is my order?"]);
 	assert.equal(view.turns[0].answer?.id, "b");
-	// The second call's input is all drawn, as it was sent: nothing is hidden for resembling an earlier message.
 	assert.deepEqual(words(byId(view, "b").input), ["System: It is 10:01.", "User: Where is my order?", "Assistant: call", "Tool: result"]);
-	// The call sent again shows the result, beside the mark that says the result is with its call.
 	const [sentAgain, itsResult] = partsOf(byId(view, "b").input).slice(-2) as [CallPart, ResultPart];
 	assert.equal(sentAgain.result?.content.text, "shipped");
 	assert.equal(itsResult.shownWithCall, true);
@@ -389,7 +369,6 @@ test("the same words asked again after an answer start a new turn", () => {
 		[["User: Continue"], "b", 0],
 	]);
 
-	// The same when a changed system message keeps the second input from folding.
 	const unfolded = draw([
 		span({ id: "a", name: "chat", at: 0, took: 10, attributes: llm(1, 1), input: [message("system", text("It is 10:00.")), again], output: [output("stop", text("Part one."))] }),
 		span({ id: "b", name: "chat", at: 20, took: 10, attributes: llm(1, 1), input: [message("system", text("It is 10:01.")), again, message("assistant", text("Part one.")), again], output: [output("stop", text("Part two."))] }),
@@ -406,22 +385,19 @@ test("a card shows its model, duration, tokens, and cost, and the totals are Sig
 		["LLM calls", "4"],
 		["Tool calls", "2"],
 		["Models (spans shown)", "gpt-4o"],
-		// Input counts the cache read once: OpenAI counts it inside the input.
+		// OpenAI includes cache reads in input tokens.
 		["Tokens", "4,310 in / 380 out"],
-		// The cache has an entry of its own, with the zero SigNoz counted.
 		["Cache tokens", "1,024 read / 0 write"],
 		["Cost", "$0.01853"],
 		["Duration", "9.38 s"],
 		["Errors", "1 span in the trace, 1 shown here"],
 	]);
 
-	// Without SigNoz's ai totals, the counts are added up from the spans shown, and say so.
 	const own = thread(buildView({ traceId: TRACE }, result({ spans: conversation(), summary: summary({ ai: undefined }) })));
 	const rows = Object.fromEntries(totalsRows(own.totals, "en-US"));
 	assert.equal(rows["LLM calls (spans shown)"], "4");
 	assert.equal(rows["Tool calls (spans shown)"], "2");
 	assert.equal(rows["Tokens (spans shown)"], "4,310 in / 380 out");
-	// No span carries a cache count, so the totals claim none.
 	assert.equal(rows["Cache tokens (spans shown)"], undefined);
 	assert.equal(rows["Cost (spans shown)"], "$0.00243");
 	assert.equal(rows.Models, "gpt-4o");
@@ -465,7 +441,6 @@ test("markup, files, and addresses in messages stay words: nothing is a link or 
 		prompt.slice(1).map((part) => (part.kind === "media" ? part.words : part.kind)),
 		["Image (image/png) at https://example.invalid/cat.png, not loaded.", "Image (image/png): 12 characters of inline base64 data, not shown.", "Document: file file-42 uploaded to the provider, not shown."],
 	);
-	// A blob cut to fit says the length SigNoz recorded, written for the host's locale as the view's other numbers are.
 	for (const [locale, length] of [
 		["en-US", "60,000"],
 		["de-DE", "60.000"],
@@ -492,7 +467,7 @@ test("a span with no messages, warnings from SigNoz, and messages left out to fi
 	);
 
 	assert.deepEqual(cardNotes(byId(view, "agent"), "en-US"), ["This span has no input or output messages recorded."]);
-	// A span that left out every message it had recorded some.
+	// Omitted messages still count as recorded.
 	const emptied = draw([span({ id: "c", name: "chat", at: 0, took: 5, attributes: llm(1, 1) })], { omittedMessages: { spanId: "c", formattedInput: 3 } });
 	assert.deepEqual(cardNotes(byId(emptied, "c"), "en-US"), ["To fit, this span leaves out its 3 earliest input messages. To see them, ask the assistant to read span c in full."]);
 	assert.deepEqual(cardNotes(byId(view, "b"), "en-US"), [
@@ -502,8 +477,8 @@ test("a span with no messages, warnings from SigNoz, and messages left out to fi
 });
 
 test("a result captured from SigNoz reads as one turn, its tool call drawn with its result and the replay folded", () => {
-	// fixtures/captured.json: a signoz_render_thread result from the pinned SigNoz for test_render_thread.py's
-	// seeded conversation, with the service and the SigNoz address replaced by synthetic ones.
+	// Captured from the pinned SigNoz release using test_render_thread.py's seeded conversation.
+	// The service name and SigNoz address are synthetic.
 	const captured = JSON.parse(readFileSync(new URL("./fixtures/captured.json", import.meta.url), "utf8")) as Record<string, unknown>;
 	const view = thread(buildView({ traceId: "0b84fef47beb49a6a6a5bda4f72ffa26" }, captured));
 
@@ -522,7 +497,7 @@ test("a result captured from SigNoz reads as one turn, its tool call drawn with 
 	assert.equal(lookup.ran?.name, "execute_tool lookup_order");
 	assert.equal(lookup.result?.content.text, `{\n  "order_id": "ord_7719",\n  "status": "shipped"\n}`);
 	assert.equal((partsOf(turn.answer?.input ?? [])[0] as ResultPart).shownWithCall, true);
-	// SigNoz recorded no cost for these spans, so no cost is shown.
+	// The captured spans have no recorded cost.
 	assert.deepEqual(totalsRows(view.totals, "en-US"), [
 		["LLM calls", "2"],
 		["Tool calls", "1"],
@@ -571,7 +546,7 @@ test("who speaks and where: the user on the right, the agent on the left, a syst
 	const named = draw([span({ id: "a", name: "chat", at: 0, took: 1, attributes: llm(1, 1), input: [{ role: "user", name: "dana", parts: [text("hi")] }], output: [output("stop", text("hello"))] })]);
 	assert.deepEqual(speaker(named.turns[0].prompt[0]), { side: "user", who: "User", name: "dana" });
 	assert.deepEqual(speaker(named.turns[0].answer!.output[0]), { side: "agent", who: "Assistant", name: "" });
-	// A role or a finish reason is the trace's text: one named like a member of every object is shown as sent.
+	// Trace values can collide with inherited object properties.
 	const odd = draw([span({ id: "a", name: "chat", at: 0, took: 1, attributes: llm(1, 1), input: [message("toString", text("a")), message("__proto__", text("b"))], output: [output("constructor", text("c"))] })]);
 	const sent = [...odd.cards[0].input, ...odd.cards[0].output];
 	assert.deepEqual(sent.map((each) => [each.label, each.tone]), [["toString", "info"], ["__proto__", "info"], ["Assistant", "info"]]);
@@ -593,9 +568,7 @@ test("the work is a timeline: model calls and the tools they called, at their of
 	assert.equal(steps[4].error, "card network timeout");
 	assert.equal(steps[4].call?.result?.content.text, "error: card network timeout");
 	assert.deepEqual(steps[1].facts, ["gpt-4o", "1.9 s", "812 in / 41 out tokens", "$0.00243"]);
-	// The agent span's row does not say it records no messages: agent spans rarely do.
 	assert.deepEqual(steps[0].notes, []);
-	// What a model call sent again stays on its row, behind a disclosure.
 	assert.equal(steps[3].context?.words, "3 earlier messages sent again, 1 new message");
 
 	const summed = workSummary(view, view.turns[0], steps);
@@ -627,7 +600,6 @@ test("under a reply: its receipt, an early stop when it did not end as usual, an
 	const cut = draw([span({ id: "a", name: "chat", at: 0, took: 1, attributes: llm(1, 1), input: [message("user", text("go"))], output: [output("length", text("It was a long"))] })]);
 	assert.equal(finishWarning(cut.turns[0].answer!.output[0]), "The reply stopped early: it reached its output limit (finish reason length).");
 	assert.equal(contextOf(cut.turns[0].answer!), null, "a reply sent only its prompt has no context to show");
-	// A finish reason this view does not know is shown as sent, on the receipt.
 	const odd = draw([span({ id: "a", name: "chat", at: 0, took: 1, attributes: llm(1, 1), input: [message("user", text("go"))], output: [output("max_tokens", text("It was a long"))] })]);
 	assert.equal(replyReceipt(odd.turns[0].answer!, "en-US").at(-1), "finish reason max_tokens");
 });
@@ -667,7 +639,6 @@ test("a partial conversation says so above the chat, counting only the spans sho
 		heading: "Partial conversation",
 		lines: ["Showing the first 7 spans. Later messages, including the final reply, may be missing.", "To read the rest, ask the assistant to read the remaining spans of this thread."],
 	});
-	// With the button to open the thread in SigNoz, the banner points at it.
 	assert.equal(partialBanner(more, true, "en-US")?.lines[1], "To read the rest, ask the assistant to read the remaining spans of this thread, or open the thread in SigNoz with the button above.");
 	assert.equal(endNote(more), "The conversation continues past this point. Later messages are not shown.");
 	assert.deepEqual(more.notes, [], "no other note repeats that more follows");
@@ -679,7 +650,6 @@ test("a partial conversation says so above the chat, counting only the spans sho
 });
 
 test("a partial result with spans this view cannot read counts every span sent, and one that draws no conversation still says more follows", () => {
-	// The span left out is the first: the banner and the note agree that one of the two spans sent is shown.
 	const skipped = thread(buildView({ traceId: TRACE }, result({ spans: [{ name: "no id" }, ...conversation().slice(0, 1)], ...MORE }), "en-US"));
 	assert.equal(partialBanner(skipped, false, "en-US")?.lines[0], "Showing 1 of the first 2 spans. Later messages, including the final reply, may be missing.");
 	assert.deepEqual(skipped.notes, ["1 span of the result is not in a shape this view can read, so it is left out."]);
@@ -700,7 +670,7 @@ test("values shortened to fit are a note of their own: with every span there is 
 });
 
 test("when more follows, a call whose result is not in the spans shown does not say it has none", () => {
-	// The first model call asks for a tool; its span and the reply are past the end of the result.
+	// Stop after the model asks for a tool, before its execution span.
 	const view = draw(conversation().slice(0, 2), MORE);
 	const [turn] = view.turns;
 	assert.equal(turn.answer, null);
@@ -716,7 +686,7 @@ test("the link to SigNoz is the server's, unchanged, only when it is an absolute
 	assert.equal(draw(conversation(), { webUrl: url }).webUrl, url);
 	assert.equal(draw(conversation()).webUrl, null, "a server with no SigNoz address sends none");
 	assert.equal(linkTarget("http://localhost:8080/trace/a?tab=thread"), "http://localhost:8080/trace/a?tab=thread");
-	// An address a URL parser would rewrite (scheme and host case, the default port) stays as the server wrote it.
+	// Serializing a parsed URL would change the casing and drop the default port.
 	assert.equal(linkTarget("HTTPS://Monitor.example:443/signoz/trace/abc?tab=thread"), "HTTPS://Monitor.example:443/signoz/trace/abc?tab=thread");
 	for (const value of ["javascript:alert(1)", "data:text/html,hi", `/trace/${TRACE}?tab=thread`, "signoz.example.com/trace/a", "", 42, null]) {
 		assert.equal(linkTarget(value), null, String(value));

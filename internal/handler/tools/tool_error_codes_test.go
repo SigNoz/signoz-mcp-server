@@ -34,8 +34,6 @@ func TestToolHandlers_MissingCredentialsAreCoded(t *testing.T) {
 	}
 }
 
-// newToolServerWithoutSigNoz registers every tool against an upstream that fails
-// the test on any request, for rejections that must happen before SigNoz.
 func newToolServerWithoutSigNoz(t *testing.T) *mcp.Server {
 	t.Helper()
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -83,7 +81,6 @@ func TestToolHandlers_RejectInvalidArgumentsBeforeCallingSigNoz(t *testing.T) {
 		{tool: "signoz_query_dashboard_panel", arguments: `{"systemName":"","panel":"Calls"}`, wantText: `"systemName" cannot be empty`},
 		{tool: "signoz_get_dashboard", arguments: `{"uuid":true}`, wantText: `"uuid" is no longer accepted`},
 		{tool: "signoz_get_view", arguments: `{}`, wantText: `"id" is required`},
-		// The retired flat update body names the "view" wrapper that replaced it.
 		{tool: "signoz_update_view", arguments: `{"id":"019947a7-f200-7000-8000-000000000001","source":"logs","spec":{"displayName":"x"}}`, wantText: `"source" is no longer accepted at the top level; pass the saved view under "view"`},
 		{tool: "signoz_update_view", arguments: `{"id":"019947a7-f200-7000-8000-000000000001"}`, wantText: `"view" is required`},
 		{tool: "signoz_get_notification_channel", arguments: `{}`, wantText: `"id" is required`},
@@ -106,9 +103,7 @@ func TestToolHandlers_RejectInvalidArgumentsBeforeCallingSigNoz(t *testing.T) {
 		{tool: "signoz_query_metrics", arguments: `{"metricName":"x","formulaQueries":[{"name":"B","metricName":"y","groupBy":"[\"host.name\""}]}`, wantText: `formulaQueries[0]`},
 		{tool: "signoz_search_logs", arguments: `{"filter":"{\"expression\":\"service.name = 'api'\"}"}`, wantText: `not {"expression": ...}`},
 		{tool: "signoz_list_alert_rules", arguments: `{"states":["firing",3]}`, wantText: `"states" item 3: each item must be a state string`},
-		// Every time-windowed tool resolves its window before calling SigNoz; which
-		// windows are invalid is pinned in pkg/timeutil. signoz_query_metrics omits
-		// metricType, so a metadata lookup before the window check would reach SigNoz.
+		// Omitting metricType exposes any metadata lookup before window validation.
 		{tool: "signoz_search_logs", arguments: `{"start":"yesterday"}`, wantText: `invalid "start" "yesterday"`},
 		{tool: "signoz_aggregate_logs", arguments: `{"aggregations":"count()","start":"yesterday"}`, wantText: `invalid "start" "yesterday"`},
 		{tool: "signoz_search_traces", arguments: `{"start":"yesterday"}`, wantText: `invalid "start" "yesterday"`},
@@ -431,9 +426,6 @@ func uncodedToolErrorConstructorUses(fileset *token.FileSet, file *ast.File, pat
 	return bypasses, nil
 }
 
-// A missing rule's history comes back as the coded NOT_FOUND error, its
-// StructuredContent left as the error envelope, with the recovery steps added
-// as a text block after the error message.
 func TestAlertHistoryNotFoundAddsRecoveryTextAndKeepsItsCodedError(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

@@ -1,13 +1,6 @@
-// Package promql exposes the canonical PromQL writing guide served as the
-// signoz://promql/instructions MCP resource. The guide is consumed by both
-// promql_rule alerts and PromQL dashboard widgets, so it lives in its own
-// package rather than under pkg/dashboard.
+// Package promql holds signoz://promql/instructions, shared by alert rules and dashboard widgets.
 package promql
 
-// Instructions is the text served as the signoz://promql/instructions MCP
-// resource. Cross-referenced from signoz://alert/instructions, the
-// signoz_create_alert / signoz_update_alert / signoz_execute_builder_query
-// tool descriptions, and the dashboard widgets-instructions resource.
 const Instructions = `
 SigNoz PromQL Guide
 Source: https://signoz.io/docs/userguide/write-a-prom-query-with-new-format/

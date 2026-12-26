@@ -9,15 +9,13 @@ import (
 	"github.com/SigNoz/signoz-mcp-server/internal/apiclient/apitypes"
 )
 
-// GetTraceSummary returns the totals of one trace.
 func (s *SigNoz) GetTraceSummary(ctx context.Context, traceID string) (json.RawMessage, error) {
 	return s.callAPI(ctx, DefaultQueryTimeout, func(ctx context.Context, api *apiclient.Client) (*http.Response, error) {
 		return api.GetTraceSummary(ctx, traceID)
 	})
 }
 
-// GetTraceHighlights returns the first spans of each view of one trace. No
-// views means every view.
+// GetTraceHighlights includes every view when views is empty.
 func (s *SigNoz) GetTraceHighlights(ctx context.Context, traceID string, views []string, limit int) (json.RawMessage, error) {
 	params := &apiclient.GetTraceHighlightsParams{Limit: optInt(limit)}
 	if len(views) > 0 {
@@ -32,16 +30,14 @@ func (s *SigNoz) GetTraceHighlights(ctx context.Context, traceID string, views [
 	})
 }
 
-// GetTraceSpan returns one span with every attribute, event, and link.
 func (s *SigNoz) GetTraceSpan(ctx context.Context, traceID, spanID string) (json.RawMessage, error) {
 	return s.callAPI(ctx, DefaultQueryTimeout, func(ctx context.Context, api *apiclient.Client) (*http.Response, error) {
 		return api.GetTraceSpan(ctx, traceID, spanID)
 	})
 }
 
-// ListTraceSpans returns a page of the spans of a trace. With a spanID, scope
-// picks the spans around that span: descendants, children, or ancestors. The
-// four routes take the same parameters.
+// ListTraceSpans accepts a scope of children, ancestors, or descendants
+// (the default) when spanID is set.
 func (s *SigNoz) ListTraceSpans(ctx context.Context, traceID, spanID, scope, view, query string, selectFields []string, offset, limit int) (json.RawMessage, error) {
 	params := &apiclient.ListTraceSpansParams{
 		View:   optEnum[apitypes.SpantypesSpanListView](view),
@@ -66,8 +62,7 @@ func (s *SigNoz) ListTraceSpans(ctx context.Context, traceID, spanID, scope, vie
 	})
 }
 
-// GetTraceThread returns a page of the AI conversation of a trace. after is
-// the nextCursor of the previous page.
+// GetTraceThread expects the previous page's nextCursor as after.
 func (s *SigNoz) GetTraceThread(ctx context.Context, traceID string, limit int, after string) (json.RawMessage, error) {
 	params := &apiclient.GetTraceThreadParams{Limit: optInt(limit), After: optString(after)}
 	return s.callAPI(ctx, DefaultQueryTimeout, func(ctx context.Context, api *apiclient.Client) (*http.Response, error) {

@@ -12,9 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// deltaFixture returns sitemap entries as the refresher parses them, a
-// baseline snapshot built from those entries, and a fetch map serving a
-// new sitemap revision plus every page body.
+// The extra sitemap newline changes its hash without changing any page content.
 func deltaFixture(t *testing.T, n int) ([]SitemapEntry, CorpusSnapshot, map[string]PageFetch) {
 	t.Helper()
 	sitemap := sitemapForEntries(manyEntries(n))
@@ -298,8 +296,7 @@ func TestFetchDocTimestampNeverRegressesDuringDelta(t *testing.T) {
 	require.Len(t, delta.changed, 1)
 	fresh := delta.changed[0].FetchedAt.UTC().Format(time.RFC3339)
 
-	// Observe the window after the batch commits and before the new
-	// generation is published: the reader still holds the old entry.
+	// Between commit and publication, readers see new content with the old snapshot.
 	var inWindow FetchResult
 	applyDeltaBeforePublish = func() {
 		doc, code, err := reg.FetchDoc(context.Background(), entries[0].URL, "")
@@ -318,7 +315,6 @@ func TestFetchDocTimestampNeverRegressesDuringDelta(t *testing.T) {
 	require.Empty(t, code)
 	require.Equal(t, fresh, after.LastFetchedAt)
 
-	// An untouched page keeps the snapshot timestamp (content gating case).
 	untouched, _, err := reg.FetchDoc(context.Background(), entries[1].URL, "")
 	require.NoError(t, err)
 	require.Equal(t, next.Pages[1].FetchedAt.UTC().Format(time.RFC3339), untouched.LastFetchedAt)

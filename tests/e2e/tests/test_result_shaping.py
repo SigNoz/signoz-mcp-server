@@ -20,7 +20,6 @@ from fixtures.results import (
 )
 from fixtures.telemetry import seed_logs, seed_metrics, seed_traces, wait_for
 
-# SigNoz adds these to every explicit search_logs field list.
 ALWAYS_SELECTED_LOG_FIELDS = {"timestamp", "id"}
 
 
@@ -72,8 +71,7 @@ def test_aggregate_logs_several_aggregations_and_having(mcp_client: MCPClient, t
     columns, rows = aggregate_columns_and_row_count(first_text_block(result))
     assert "__result_0" in columns and "__result_1" in columns, f"both aggregations must be returned: {columns}"
     assert rows == 1, f"having must keep only the service with more than one log: {first_text_block(result)[:600]}"
-    # An alias inside the expression is rejected, and this tool has no alias field, so its aggregations
-    # description says to write none.
+    # The tool has no separate alias field.
     aliased = _aggregate_logs(mcp_client, aggregations="count() as total", filter=scope)
     assert aliased.get("isError", False), first_text_block(aliased)[:300]
     assert "aliasing is not allowed in expression" in first_text_block(aliased)
@@ -135,7 +133,7 @@ def test_aggregate_logs_time_shift_reads_an_earlier_window(
 ) -> None:
     """timeShift reads the window its argument in seconds earlier, on scalar and time_series requests alike."""
     service = f"mcp-e2e-{test_id}"
-    # Three logs 90 minutes ago and one now: the last hour holds one, the hour before it three.
+    # At 90 minutes old, these logs fall midway through the shifted hour.
     seed_logs(service, f"marker-{test_id}", count=3, age_seconds=5400)
     seed_logs(service, f"marker-{test_id}", count=1)
     shift = [{"name": "timeShift", "args": [{"value": 3600}]}]
@@ -187,7 +185,7 @@ def test_query_metrics_applies_functions_before_reduce_to(mcp_client: MCPClient,
     """On a scalar request, functions run on the series before reduceTo turns it into one value."""
     metric = f"mcp_e2e_{test_id.replace('-', '_')}_gauge"
     service = f"mcp-e2e-{test_id}"
-    # Behind the current minute, whose bucket SigNoz leaves out until the minute ends.
+    # SigNoz omits the current minute until it ends.
     seed_metrics(service, metric, value=40.0, count=2, age_seconds=120)
     notes: list[str] = []
 
@@ -335,7 +333,7 @@ def test_query_metrics_limit_order_having_and_typed_formula_queries(
     )
     assert "Input validation notice" not in "".join(text_blocks(ratio)), text_blocks(ratio)
 
-    # having filters query A before the formula; SigNoz ignores a having on the formula itself.
+    # SigNoz ignores having on the formula itself, so the filter must apply to query A.
     filtered_ratio = assert_tool_ok(query(formula="A / B", formulaQueries=formula_queries, having="__result > 500"))
     assert len(formula_rows(filtered_ratio)) == 1, (
         f"having on query A must leave one formula group: {formula_rows(filtered_ratio)}"

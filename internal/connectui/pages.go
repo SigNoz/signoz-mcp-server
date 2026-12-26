@@ -35,7 +35,7 @@ func setHeaders(w http.ResponseWriter, csp string) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 }
 
-// Setup builds the page once, for a published endpoint from the registry.
+// Setup embeds the endpoint in client configs, so it must come from the registry.
 func Setup(endpoint string, regions []signozmcp.CloudRegion) (http.Handler, error) {
 	var page bytes.Buffer
 	err := pages.ExecuteTemplate(&page, "setup.html", struct {
@@ -61,8 +61,7 @@ func Setup(endpoint string, regions []signozmcp.CloudRegion) (http.Handler, erro
 	}), nil
 }
 
-// Authorize serves a script-free form. A form-action 'self' restriction can
-// block the redirect from a successful POST back to the registered client.
+// A form-action 'self' restriction can block the redirect back to the OAuth client.
 func Authorize(w http.ResponseWriter, status int, data any) error {
 	setHeaders(w, policy)
 	w.WriteHeader(status)

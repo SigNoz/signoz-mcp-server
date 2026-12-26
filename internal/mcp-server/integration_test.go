@@ -27,8 +27,6 @@ import (
 
 var initClickhouseSchemaOnce sync.Once
 
-// buildTestServer creates a fully-wired MCPServer suitable for in-process
-// integration testing. It mirrors the real server setup in server.go.
 func buildTestServer(t *testing.T) *mcp.Server {
 	return buildTestServerWithDocs(t, nil)
 }
@@ -38,8 +36,6 @@ func buildTestServerWithDocs(t *testing.T, docs *docsindex.IndexRegistry) *mcp.S
 	return buildTestServerWithDocsAndMeters(t, docs, nil)
 }
 
-// buildTestServerWithDocsAndMeters is buildTestServerWithDocs recording to
-// meters, when set.
 func buildTestServerWithDocsAndMeters(t *testing.T, docs *docsindex.IndexRegistry, meters *otelpkg.Meters) *mcp.Server {
 	t.Helper()
 	initClickhouseSchemaOnce.Do(dashboard.InitClickhouseSchema)
@@ -72,8 +68,7 @@ func newIntegrationClient(t *testing.T, server *mcp.Server) (*integrationClient,
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The client draws MCP Apps views, so tools/list returns the whole catalog
-	// that the catalog checks read.
+	// Declare MCP Apps support so catalog checks include drawing tools.
 	client := mcp.NewClient(&mcp.Implementation{Name: "test-client", Version: version.Version}, &mcp.ClientOptions{Capabilities: appsHostCapabilities()})
 	clientSession, err := client.Connect(context.Background(), clientTransport, nil)
 	if err != nil {
@@ -87,7 +82,6 @@ func newIntegrationClient(t *testing.T, server *mcp.Server) (*integrationClient,
 	return &integrationClient{client: clientSession, server: serverSession}, nil
 }
 
-// appsHostCapabilities are the capabilities of a client that draws MCP Apps views.
 func appsHostCapabilities() *mcp.ClientCapabilities {
 	return &mcp.ClientCapabilities{Extensions: map[string]any{
 		mcpapps.ExtensionID: map[string]any{"mimeTypes": []any{mcpapps.ResourceMIMEType}},
@@ -122,7 +116,6 @@ func TestIntegration_ListedToolNamesMatchManifest(t *testing.T) {
 		t.Fatalf("failed to create in-process client: %v", err)
 	}
 
-	// List tools and verify parity with manifest metadata.
 	toolsResult, err := c.ListTools(ctx, &mcp.ListToolsParams{})
 	if err != nil {
 		t.Fatalf("ListTools failed: %v", err)
@@ -290,12 +283,7 @@ func TestIntegration_AllToolsExposeSearchContext(t *testing.T) {
 	}
 }
 
-// TestIntegration_ToolSchemasNeverExposeLiteralRequiredDescription guards
-// SigNoz/signoz-ai-assistant#359 at the real registration boundary: it lists
-// the registered tools (as a client would) and asserts that no field anywhere
-// in any tool's input schema has the literal description "required" — the
-// artifact google/jsonschema-go produces from a stray `jsonschema:"required"`
-// tag (it uses the `jsonschema` tag value as the field description).
+// google/jsonschema-go treats `jsonschema:"required"` as a literal field description.
 func TestIntegration_ToolSchemasNeverExposeLiteralRequiredDescription(t *testing.T) {
 	s := buildTestServer(t)
 	ctx := context.Background()
@@ -330,8 +318,6 @@ func TestIntegration_ToolSchemasNeverExposeLiteralRequiredDescription(t *testing
 	}
 }
 
-// collectSchemaDescriptions returns every "description" string found anywhere in
-// a JSON-schema-shaped value.
 func collectSchemaDescriptions(node any) []string {
 	var out []string
 	switch v := node.(type) {
@@ -398,10 +384,7 @@ func TestIntegration_FilterExpressionToolsAdvertiseCanonicalFilter(t *testing.T)
 		}
 	}
 
-	// signoz_search_docs was renamed (#367): its free-text param is now the
-	// canonical "searchText". The legacy "query" key is still accepted by the
-	// handler as a PERMANENT silent alias but is no longer advertised in the
-	// schema. Pin both halves of that contract.
+	// The docs handler permanently accepts "query" as an unadvertised alias for "searchText".
 	if tool, ok := toolsByName["signoz_search_docs"]; ok {
 		props := schemaProperties(t, "signoz_search_docs", inputSchema(t, tool))
 		if _, ok := props["searchText"]; !ok {
@@ -537,7 +520,6 @@ func TestIntegration_InitializeListAndReadResources(t *testing.T) {
 		seenURIs[resource.URI] = struct{}{}
 		seenNames[resource.Name] = struct{}{}
 		actualURIs = append(actualURIs, resource.URI)
-		// Clients that read manifest.json must see what resources/list sends; the URI check below covers a missing entry.
 		if want, ok := described[resource.URI]; ok {
 			got := manifestResource{URI: resource.URI, Name: resource.Name, Description: resource.Description, MIMEType: resource.MIMEType}
 			if got != want {
@@ -553,7 +535,6 @@ func TestIntegration_InitializeListAndReadResources(t *testing.T) {
 	for _, resource := range resourcesResult.Resources {
 		resource := resource
 		t.Run(resource.URI, func(t *testing.T) {
-			// Guides are Markdown for agents; a ui:// resource is a page for an MCP Apps host.
 			wantMIME := "text/markdown"
 			wantTTLMs := 0
 			if strings.HasPrefix(resource.URI, "ui://") {
@@ -563,9 +544,7 @@ func TestIntegration_InitializeListAndReadResources(t *testing.T) {
 			if resource.MIMEType != wantMIME {
 				t.Errorf("resource MIME type = %q, want %s", resource.MIMEType, wantMIME)
 			}
-			// The sitemap is backed by the asynchronously built docs index, which
-			// buildTestServer deliberately does not initialize. Its readable-content
-			// contract is covered by TestE2EDocsSearchFetchAndSitemap.
+			// TestE2EDocsSearchFetchAndSitemap covers reads with an initialized index.
 			if resource.URI == "signoz://docs/sitemap" {
 				t.Skip("requires initialized docs index")
 			}
