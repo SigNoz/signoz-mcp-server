@@ -155,6 +155,10 @@ dt { color: var(--l2-foreground); }
 dd { font-weight: 550; overflow-wrap: anywhere; }
 form { display: grid; grid-template-columns: minmax(0, 1fr); padding: 4px var(--space) var(--space); gap: 20px; }
 form strong { white-space: nowrap; }
+.error { padding: 16px var(--space) 0; }
+.authorize form p { font-size: 13px; margin-top: -8px; }
+.authorize details { margin: 0; border-top: 1px solid var(--l2-border); }
+.authorize summary { margin: 14px var(--space); }
 .credential, .action, .copy { border-radius: 4px; }
 .help { text-align: center; font-size: 13px; padding-top: 18px; }
 

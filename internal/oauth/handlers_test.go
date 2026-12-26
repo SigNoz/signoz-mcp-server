@@ -23,6 +23,18 @@ import (
 // come from the user. The page must carry the OAuth request through every retry.
 func authorizationPost(t *testing.T, page *httptest.ResponseRecorder, workspace, key string) *http.Request {
 	t.Helper()
+	req := formPost(t, page, func(fields url.Values) bool { return fields.Has("signoz_url") && fields.Has("api_key") })
+	fields := req.PostForm
+	if workspace != "" {
+		fields.Set("signoz_url", workspace)
+	}
+	fields.Set("api_key", key)
+	return rebuildPost(req, fields)
+}
+
+// formPost returns the submission of the page's first form that matches.
+func formPost(t *testing.T, page *httptest.ResponseRecorder, matches func(url.Values) bool) *http.Request {
+	t.Helper()
 	doc, err := html.Parse(bytes.NewReader(page.Body.Bytes()))
 	if err != nil {
 		t.Fatal(err)
@@ -48,22 +60,27 @@ func authorizationPost(t *testing.T, page *httptest.ResponseRecorder, workspace,
 				fields.Add(attr(input, "name"), attr(input, "value"))
 			}
 		}
-		if !fields.Has("signoz_url") || !fields.Has("api_key") {
-			t.Fatal("authorization needs named workspace and API key inputs")
+		if !matches(fields) {
+			continue
 		}
-		if workspace != "" {
-			fields.Set("signoz_url", workspace)
-		}
-		fields.Set("api_key", key)
-		req := httptest.NewRequest(http.MethodPost, attr(form, "action"), strings.NewReader(fields.Encode()))
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req := httptest.NewRequest(http.MethodPost, attr(form, "action"), nil)
 		for _, cookie := range page.Result().Cookies() {
 			req.AddCookie(cookie)
 		}
+		req.PostForm = fields
 		return req
 	}
-	t.Fatal("authorization response missing form")
+	t.Fatal("authorization response missing the expected form")
 	return nil
+}
+
+func rebuildPost(from *http.Request, fields url.Values) *http.Request {
+	req := httptest.NewRequest(http.MethodPost, from.URL.String(), strings.NewReader(fields.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	for _, cookie := range from.Cookies() {
+		req.AddCookie(cookie)
+	}
+	return req
 }
 
 func TestOAuthAuthorizationFlow(t *testing.T) {

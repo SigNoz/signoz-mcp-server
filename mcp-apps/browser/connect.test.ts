@@ -97,3 +97,27 @@ test("the bad workspace page keeps the submitted address visible and requires a 
 		"a blank key should block submission and focus the password field",
 	);
 });
+
+test("Enter in the workspace address starts sign-in, and the API key form waits until it is opened", async (t) => {
+	const page = await browser.newPage({ javaScriptEnabled: false });
+	t.after(() => page.close());
+	const authorization = "https://mcp.us2.signoz.cloud/oauth/authorize";
+	await serve(page, { [authorization]: "web-signin" });
+	await page.goto(authorization);
+	const key = page.getByLabel("Service account API key");
+	assert.equal(await key.isVisible(), false);
+
+	await page.getByLabel("Workspace URL").first().fill("signoz.example.com");
+	const [request] = await Promise.all([
+		page.waitForRequest((r) => r.method() === "POST"),
+		page.getByLabel("Workspace URL").first().press("Enter"),
+	]);
+	const form = new URLSearchParams(request.postData() ?? "");
+	assert.equal(form.get("method"), "signoz");
+	assert.equal(form.get("signoz_url"), "signoz.example.com");
+	assert.equal(form.has("api_key"), false);
+
+	await page.goto(authorization);
+	await page.getByText("Use a service account API key instead").click();
+	assert.ok(await key.isVisible());
+});

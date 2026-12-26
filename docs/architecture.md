@@ -6,7 +6,7 @@
 flowchart TB
 
 subgraph Startup["Server Initialization"]
-    ENV["Env Vars: SIGNOZ_URL, SIGNOZ_API_KEY,<br/>LOG_LEVEL, TRANSPORT_MODE, MCP_SERVER_PORT,<br/>CLIENT_CACHE_SIZE, CLIENT_CACHE_TTL_MINUTES,<br/>OAUTH_ENABLED, OAUTH_TOKEN_SECRET, OAUTH_ISSUER_URL,<br/>OTEL_EXPORTER_OTLP_*"]
+    ENV["Env Vars: SIGNOZ_URL, SIGNOZ_API_KEY,<br/>LOG_LEVEL, TRANSPORT_MODE, MCP_SERVER_PORT,<br/>CLIENT_CACHE_SIZE, CLIENT_CACHE_TTL_MINUTES,<br/>OAUTH_ENABLED, OAUTH_TOKEN_SECRET, OAUTH_ISSUER_URL,<br/>OAUTH_UPSTREAM_CLIENT_ID,<br/>OTEL_EXPORTER_OTLP_*"]
     ENV --> CFG["config.LoadConfig"]
     CFG --> VALIDATE["config.ValidateConfig"]
     VALIDATE --> LOG["log.New"]
@@ -26,7 +26,7 @@ subgraph StdioPath["Stdio Transport — Single Tenant"]
 end
 
 subgraph HTTPPath["HTTP Transport — Multi Tenant"]
-    MODE -->|http| HTTP["HTTP Server<br/>/mcp + /healthz + /livez + /readyz + /oauth/* + /.well-known/*"]
+    MODE -->|http| HTTP["HTTP Server<br/>/mcp + /healthz + /livez + /readyz + /oauth/* + /mcp/oauth/callback + /.well-known/*"]
     HTTP --> OTELWRAP["otelhttp.NewHandler<br/>(wraps entire mux)"]
     OTELWRAP --> REQ["Incoming HTTP Request"]
     REQ --> HEALTHCHECK{"Path?"}
@@ -34,14 +34,14 @@ subgraph HTTPPath["HTTP Transport — Multi Tenant"]
     HEALTHCHECK -->|/livez| LIVE["200 OK — liveness only, no dependency checks"]
     HEALTHCHECK -->|/healthz| HC200["Legacy health check<br/>same strict status as /readyz"]
     HEALTHCHECK -->|/readyz| READY["200 when docs index is ready<br/>503 while docs index is warming"]
-    HEALTHCHECK -->|/.well-known/*<br/>/oauth/*| OAUTHFLOW["OAuth 2.1 Endpoints<br/>(no auth required)"]
+    HEALTHCHECK -->|/.well-known/*<br/>/oauth/*<br/>/mcp/oauth/callback| OAUTHFLOW["OAuth 2.1 Endpoints<br/>(no auth required)"]
     HEALTHCHECK -->|"/mcp/server-card"| CARD["Public server card (OAuth with HTTPS origin)"]
     HEALTHCHECK -->|/mcp| AUTH["authMiddleware"]
     HEALTHCHECK -->|"Cloud /mcp browser GET accepting HTML"| GUIDE["Public setup HTML"]
 
     AUTH --> APIKEY{"Authorization header?"}
     APIKEY -->|Yes + OAuth enabled| TRYDECRYPT["Try decrypt as OAuth token"]
-    TRYDECRYPT -->|Success| OAUTHCTX["Extract apiKey + signozURL<br/>from encrypted token"]
+    TRYDECRYPT -->|Success| OAUTHCTX["Extract API key or user session<br/>+ signozURL from encrypted token"]
     TRYDECRYPT -->|Expired| EXPIRED["401 + WWW-Authenticate challenge"]
     TRYDECRYPT -->|Not OAuth format| RAWKEY["Forward token upstream<br/>as Authorization: Bearer"]
     APIKEY -->|Yes + OAuth disabled| PARSE["Forward token upstream<br/>as Authorization: Bearer"]
@@ -80,6 +80,13 @@ subgraph OAuthFlow["OAuth 2.1 Flow (Stateless)"]
     REGCLIENT --> ENCID["client_id = encrypt(redirect_uris, name)"]
     ENCID --> AUTHPAGE["GET /oauth/authorize<br/>Browser opens, user sees form"]
     AUTHPAGE --> SUBMIT["POST /oauth/authorize<br/>User submits SigNoz URL + API key"]
+    AUTHPAGE --> SIGNIN["POST /oauth/authorize, method=signoz<br/>User submits SigNoz URL"]
+    SIGNIN --> UPSTREAM["302 to the instance's /oauth/authorize<br/>Instance runs login (password or SSO) and consent"]
+    UPSTREAM --> CALLBACK["GET /mcp/oauth/callback<br/>Check state and cookie, exchange SigNoz's code"]
+    CALLBACK -->|approved| ENCSESSION["auth_code = encrypt(user session, signoz_url,<br/>client_id, redirect_uri, code_challenge)"]
+    CALLBACK -->|denied| DENIED["302 to client with error=access_denied"]
+    CALLBACK -->|expired / other browser / refused| AUTHPAGEERR
+    ENCSESSION --> REDIRECT
     SUBMIT --> VALIDATE["Normalize SigNoz URL and validate<br/>credentials against SigNoz API"]
     VALIDATE -->|success| ENCCODE["auth_code = encrypt(api_key, signoz_url,<br/>client_id, redirect_uri, code_challenge)"]
     VALIDATE -->|invalid URL / rejected creds / unreachable API / HTML response| AUTHPAGEERR["Re-render authorize page<br/>with inline error"]
@@ -282,10 +289,36 @@ Each blob is prefixed with a type byte to prevent cross-type confusion:
 
 | Type | Blob | Contents | Created At | Used At |
 |------|------|----------|------------|---------|
-| `0x01` | `client_id` | `{redirect_uris, client_name, created_at}` | `/oauth/register` | `/oauth/authorize` |
-| `0x02` | `authorization_code` | `{api_key, signoz_url, client_id, redirect_uri, code_challenge, expires_at}` | `/oauth/authorize` (form submit) | `/oauth/token` |
-| `0x03` | `refresh_token` | `{api_key, signoz_url, client_id, expires_at}` | `/oauth/token` | `/oauth/token` (refresh grant) |
-| (untagged) | `access_token` | `{api_key, signoz_url, client_id, expires_at}` | `/oauth/token` | `/mcp` (every request) |
+| `0x02` | `client_id` | `{redirect_uris, client_name, created_at}` | `/oauth/register` | `/oauth/authorize` |
+| `0x03` | `authorization_code` | `{api_key, signoz_url, client_id, redirect_uri, code_challenge, expires_at}` | `/oauth/authorize` (form submit) | `/oauth/token` |
+| `0x04` | `refresh_token` | `{api_key, signoz_url, client_id, expires_at}` | `/oauth/token` | `/oauth/token` (refresh grant) |
+| `0x01` | `access_token` | `{api_key, signoz_url, client_id, expires_at}` | `/oauth/token` | `/mcp` (every request) |
+| `0x05` | `state` sent to SigNoz | `{nonce, signoz_url, signoz_code_verifier, client request, expires_at}` | `/oauth/authorize` (sign-in) | `/mcp/oauth/callback` |
+| `0x06` | `authorization_code` (session) | `{session, client_id, redirect_uri, code_challenge, expires_at}` | `/mcp/oauth/callback` | `/oauth/token` |
+| `0x07` | `access_token` (session) | `{signoz_url, SigNoz access token, client_id, expires_at}` | `/oauth/token` | `/mcp` (every request) |
+| `0x08` | `refresh_token` (session) | `{signoz_url, SigNoz refresh token, client_id, expires_at}` | `/oauth/token` | `/oauth/token` (refresh grant) |
+
+### Sign-in with SigNoz
+
+With `OAUTH_UPSTREAM_CLIENT_ID` set, this server is also an OAuth client of the user's SigNoz
+instance. The instance runs login and consent on its own origin, so an identity provider only sees
+the SigNoz callback URL it already has. An earlier version passed this server's callback into
+SigNoz's login instead, and providers rejected it as an unregistered redirect URI.
+
+- **Consent on both pages.** Anyone can register an MCP client, so the user always confirms the
+  client on this server's page, even when SigNoz skips its own consent.
+- **Browser binding.** The encrypted `state` carries the pending request. An `HttpOnly`,
+  `SameSite=Lax` cookie holds its nonce, so only the browser that approved the client can finish.
+- **Two PKCE pairs.** One covers the MCP client and this server, the other this server and SigNoz.
+- **Endpoint trust.** The instance names its own authorization endpoint. Its host must pass
+  `SIGNOZ_INSTANCE_URL_ALLOWLIST` unless the instance is the operator's `SIGNOZ_URL`. Server-side
+  calls always use the URL that was approved.
+- **Lifetime.** An access token expires with the SigNoz token inside it, or sooner under
+  `OAUTH_ACCESS_TOKEN_TTL_MINUTES`. A refresh rotates the SigNoz pair. If SigNoz refuses it, the
+  client gets `invalid_grant` and signs in again. If SigNoz is unreachable, the client gets a 502
+  and keeps its refresh token.
+- **Revocation.** Requests are not checked against SigNoz first. After a revocation, tools return
+  an unauthorized error until the access token expires.
 
 ### Multi-Instance Deployment
 
@@ -298,7 +331,7 @@ The auth middleware forwards each credential upstream on the **header the client
 - `SIGNOZ-API-KEY: <key>` → forwarded as `SIGNOZ-API-KEY` (service-account API keys).
 - `Authorization: [Bearer] <token>` → forwarded as `Authorization: Bearer <token>` (user/session tokens, JWT **or** opaque).
 
-When OAuth is enabled, the middleware first tries to decrypt an `Authorization` Bearer token as a server-issued OAuth access token; a valid one unwraps to a stored API key forwarded via `SIGNOZ-API-KEY`. Only if decryption fails (and a SigNoz URL is available) is the token treated as a direct credential and forwarded on `Authorization`.
+When OAuth is enabled, the middleware first tries to decrypt an `Authorization` Bearer token as a server-issued OAuth access token; a valid one unwraps to a stored API key forwarded via `SIGNOZ-API-KEY`, or to a user session forwarded as `Authorization: Bearer`. Only if decryption fails (and a SigNoz URL is available) is the token treated as a direct credential and forwarded on `Authorization`.
 
 > **Removed (breaking):** earlier versions used a shape heuristic (`isJWTToken`) to reroute non-JWT `Authorization` tokens to `SIGNOZ-API-KEY`. That heuristic misrouted opaque user/session tokens (which SigNoz only accepts on `Authorization`) and has been removed. Clients sending a service-account API key must use the `SIGNOZ-API-KEY` header, not `Authorization`.
 

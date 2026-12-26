@@ -415,6 +415,9 @@ type UpdateSavedViewJSONRequestBody = apitypes.SavedviewtypesUpdatableSavedView
 // QueryRangeV5JSONRequestBody defines body for QueryRangeV5 for application/json ContentType.
 type QueryRangeV5JSONRequestBody = apitypes.Querybuildertypesv5QueryRangeRequest
 
+// CreateOAuthTokenFormdataRequestBody defines body for CreateOAuthToken for application/x-www-form-urlencoded ContentType.
+type CreateOAuthTokenFormdataRequestBody = apitypes.FormDataAuthtypesPostableOAuthToken
+
 // RequestEditorFn is the function signature for the RequestEditor callback function
 type RequestEditorFn func(ctx context.Context, req *http.Request) error
 
@@ -488,6 +491,13 @@ func WithRequestEditorFn(fn RequestEditorFn) ClientOption {
 
 // The interface specification for the client above.
 type ClientInterface interface {
+
+	// GetOAuthServerMetadata Get OAuth authorization server metadata
+	//
+	// Returns the RFC 8414 authorization server metadata, built from global.external_url including its path prefix.
+	//
+	// Corresponds with GET /.well-known/oauth-authorization-server (the `GetOAuthServerMetadata` operationId).
+	GetOAuthServerMetadata(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetAIObservabilityFieldsKeys Get AI observability field keys
 	//
@@ -1212,6 +1222,41 @@ type ClientInterface interface {
 	//
 	// Corresponds with POST /api/v5/query_range (the `QueryRangeV5` operationId).
 	QueryRangeV5(ctx context.Context, body QueryRangeV5JSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateOAuthTokenWithBody Create an OAuth token
+	//
+	// Issues a token for the authorization_code grant (with PKCE S256) or rotates one for the refresh_token grant. Responses are never cached.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /oauth/token (the `CreateOAuthToken` operationId).
+	CreateOAuthTokenWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateOAuthTokenWithFormdataBody Create an OAuth token
+	//
+	// Issues a token for the authorization_code grant (with PKCE S256) or rotates one for the refresh_token grant. Responses are never cached.
+	//
+	// Takes a body of the `application/x-www-form-urlencoded` content type.
+	//
+	// Corresponds with POST /oauth/token (the `CreateOAuthToken` operationId).
+	CreateOAuthTokenWithFormdataBody(ctx context.Context, body CreateOAuthTokenFormdataRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+}
+
+// GetOAuthServerMetadata Get OAuth authorization server metadata
+//
+// Returns the RFC 8414 authorization server metadata, built from global.external_url including its path prefix.
+//
+// Corresponds with GET /.well-known/oauth-authorization-server (the `GetOAuthServerMetadata` operationId).
+func (c *Client) GetOAuthServerMetadata(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetOAuthServerMetadataRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
 }
 
 // GetAIObservabilityFieldsKeys Get AI observability field keys
@@ -2856,6 +2901,71 @@ func (c *Client) QueryRangeV5(ctx context.Context, body QueryRangeV5JSONRequestB
 		return nil, err
 	}
 	return c.Client.Do(req)
+}
+
+// CreateOAuthTokenWithBody Create an OAuth token
+//
+// Issues a token for the authorization_code grant (with PKCE S256) or rotates one for the refresh_token grant. Responses are never cached.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /oauth/token (the `CreateOAuthToken` operationId).
+func (c *Client) CreateOAuthTokenWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateOAuthTokenRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateOAuthTokenWithFormdataBody Create an OAuth token
+//
+// Issues a token for the authorization_code grant (with PKCE S256) or rotates one for the refresh_token grant. Responses are never cached.
+//
+// Takes a body of the `application/x-www-form-urlencoded` content type.
+//
+// Corresponds with POST /oauth/token (the `CreateOAuthToken` operationId).
+func (c *Client) CreateOAuthTokenWithFormdataBody(ctx context.Context, body CreateOAuthTokenFormdataRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateOAuthTokenRequestWithFormdataBody(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// NewGetOAuthServerMetadataRequest constructs an http.Request for the GetOAuthServerMetadata method
+func NewGetOAuthServerMetadataRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/.well-known/oauth-authorization-server")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
 }
 
 // NewGetAIObservabilityFieldsKeysRequest constructs an http.Request for the GetAIObservabilityFieldsKeys method
@@ -6903,6 +7013,46 @@ func NewQueryRangeV5RequestWithBody(server string, contentType string, body io.R
 	return req, nil
 }
 
+// NewCreateOAuthTokenRequestWithFormdataBody calls the generic CreateOAuthToken builder with application/x-www-form-urlencoded body
+func NewCreateOAuthTokenRequestWithFormdataBody(server string, body CreateOAuthTokenFormdataRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	bodyStr, err := runtime.MarshalForm(body, nil)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = strings.NewReader(bodyStr.Encode())
+	return NewCreateOAuthTokenRequestWithBody(server, "application/x-www-form-urlencoded", bodyReader)
+}
+
+// NewCreateOAuthTokenRequestWithBody constructs an http.Request for the CreateOAuthToken method, with any body, and a specified content type
+func NewCreateOAuthTokenRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/oauth/token")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 func (c *Client) applyEditors(ctx context.Context, req *http.Request, additionalEditors []RequestEditorFn) error {
 	for _, r := range c.RequestEditors {
 		if err := r(ctx, req); err != nil {
@@ -6946,6 +7096,15 @@ func WithBaseURL(baseURL string) ClientOption {
 
 // ClientWithResponsesInterface is the interface specification for the client with responses above.
 type ClientWithResponsesInterface interface {
+
+	// GetOAuthServerMetadataWithResponse Get OAuth authorization server metadata
+	//
+	// Returns the RFC 8414 authorization server metadata, built from global.external_url including its path prefix.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /.well-known/oauth-authorization-server (the `GetOAuthServerMetadata` operationId).
+	GetOAuthServerMetadataWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetOAuthServerMetadataResponse, error)
 
 	// GetAIObservabilityFieldsKeysWithResponse Get AI observability field keys
 	//
@@ -7774,6 +7933,79 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with POST /api/v5/query_range (the `QueryRangeV5` operationId).
 	QueryRangeV5WithResponse(ctx context.Context, body QueryRangeV5JSONRequestBody, reqEditors ...RequestEditorFn) (*QueryRangeV5Response, error)
+
+	// CreateOAuthTokenWithBodyWithResponse Create an OAuth token
+	//
+	// Issues a token for the authorization_code grant (with PKCE S256) or rotates one for the refresh_token grant. Responses are never cached.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /oauth/token (the `CreateOAuthToken` operationId).
+	CreateOAuthTokenWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateOAuthTokenResponse, error)
+
+	// CreateOAuthTokenWithFormdataBodyWithResponse Create an OAuth token
+	//
+	// Issues a token for the authorization_code grant (with PKCE S256) or rotates one for the refresh_token grant. Responses are never cached.
+	//
+	// Takes a body of the `application/x-www-form-urlencoded` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /oauth/token (the `CreateOAuthToken` operationId).
+	CreateOAuthTokenWithFormdataBodyWithResponse(ctx context.Context, body CreateOAuthTokenFormdataRequestBody, reqEditors ...RequestEditorFn) (*CreateOAuthTokenResponse, error)
+}
+
+type GetOAuthServerMetadataResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *apitypes.AuthtypesOAuthServerMetadata
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *apitypes.RenderErrorResponse
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *apitypes.AuthtypesOAuthError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetOAuthServerMetadataResponse) GetJSON200() *apitypes.AuthtypesOAuthServerMetadata {
+	return r.JSON200
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r GetOAuthServerMetadataResponse) GetJSON404() *apitypes.RenderErrorResponse {
+	return r.JSON404
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r GetOAuthServerMetadataResponse) GetJSON500() *apitypes.AuthtypesOAuthError {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r GetOAuthServerMetadataResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetOAuthServerMetadataResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetOAuthServerMetadataResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetOAuthServerMetadataResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
 }
 
 type GetAIObservabilityFieldsKeysResponse struct {
@@ -13092,6 +13324,90 @@ func (r QueryRangeV5Response) ContentType() string {
 	return ""
 }
 
+type CreateOAuthTokenResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *apitypes.AuthtypesOAuthToken
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *apitypes.AuthtypesOAuthError
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *apitypes.AuthtypesOAuthError
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *apitypes.RenderErrorResponse
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *apitypes.AuthtypesOAuthError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r CreateOAuthTokenResponse) GetJSON200() *apitypes.AuthtypesOAuthToken {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r CreateOAuthTokenResponse) GetJSON400() *apitypes.AuthtypesOAuthError {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r CreateOAuthTokenResponse) GetJSON401() *apitypes.AuthtypesOAuthError {
+	return r.JSON401
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r CreateOAuthTokenResponse) GetJSON404() *apitypes.RenderErrorResponse {
+	return r.JSON404
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r CreateOAuthTokenResponse) GetJSON500() *apitypes.AuthtypesOAuthError {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r CreateOAuthTokenResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateOAuthTokenResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateOAuthTokenResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CreateOAuthTokenResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// GetOAuthServerMetadataWithResponse Get OAuth authorization server metadata
+//
+// Returns the RFC 8414 authorization server metadata, built from global.external_url including its path prefix.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /.well-known/oauth-authorization-server (the `GetOAuthServerMetadata` operationId).
+func (c *ClientWithResponses) GetOAuthServerMetadataWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetOAuthServerMetadataResponse, error) {
+	rsp, err := c.GetOAuthServerMetadata(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetOAuthServerMetadataResponse(rsp)
+}
+
 // GetAIObservabilityFieldsKeysWithResponse Get AI observability field keys
 //
 // # This endpoint returns the field keys the AI observability explorer can filter on, including the computed per-trace aggregates
@@ -14470,6 +14786,76 @@ func (c *ClientWithResponses) QueryRangeV5WithResponse(ctx context.Context, body
 		return nil, err
 	}
 	return ParseQueryRangeV5Response(rsp)
+}
+
+// CreateOAuthTokenWithBodyWithResponse Create an OAuth token
+//
+// Issues a token for the authorization_code grant (with PKCE S256) or rotates one for the refresh_token grant. Responses are never cached.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /oauth/token (the `CreateOAuthToken` operationId).
+func (c *ClientWithResponses) CreateOAuthTokenWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateOAuthTokenResponse, error) {
+	rsp, err := c.CreateOAuthTokenWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateOAuthTokenResponse(rsp)
+}
+
+// CreateOAuthTokenWithFormdataBodyWithResponse Create an OAuth token
+//
+// Issues a token for the authorization_code grant (with PKCE S256) or rotates one for the refresh_token grant. Responses are never cached.
+//
+// Takes a body of the `application/x-www-form-urlencoded` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /oauth/token (the `CreateOAuthToken` operationId).
+func (c *ClientWithResponses) CreateOAuthTokenWithFormdataBodyWithResponse(ctx context.Context, body CreateOAuthTokenFormdataRequestBody, reqEditors ...RequestEditorFn) (*CreateOAuthTokenResponse, error) {
+	rsp, err := c.CreateOAuthTokenWithFormdataBody(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateOAuthTokenResponse(rsp)
+}
+
+// ParseGetOAuthServerMetadataResponse parses an HTTP response from a GetOAuthServerMetadataWithResponse call
+func ParseGetOAuthServerMetadataResponse(rsp *http.Response) (*GetOAuthServerMetadataResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetOAuthServerMetadataResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest apitypes.AuthtypesOAuthServerMetadata
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest apitypes.RenderErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest apitypes.AuthtypesOAuthError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
 }
 
 // ParseGetAIObservabilityFieldsKeysResponse parses an HTTP response from a GetAIObservabilityFieldsKeysWithResponse call
@@ -18553,6 +18939,60 @@ func ParseQueryRangeV5Response(rsp *http.Response) (*QueryRangeV5Response, error
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest apitypes.RenderErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateOAuthTokenResponse parses an HTTP response from a CreateOAuthTokenWithResponse call
+func ParseCreateOAuthTokenResponse(rsp *http.Response) (*CreateOAuthTokenResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateOAuthTokenResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest apitypes.AuthtypesOAuthToken
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest apitypes.AuthtypesOAuthError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest apitypes.AuthtypesOAuthError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest apitypes.RenderErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest apitypes.AuthtypesOAuthError
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}

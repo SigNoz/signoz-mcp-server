@@ -189,7 +189,9 @@ func (s *SigNoz) ensureTenantContext(ctx context.Context) context.Context {
 
 func (s *SigNoz) setRequestHeaders(ctx context.Context, req *http.Request, warnReserved bool) {
 	req.Header.Set(ContentType, "application/json")
-	req.Header.Set(s.authHeaderName, s.apiKey)
+	if s.authHeaderName != "" {
+		req.Header.Set(s.authHeaderName, s.apiKey)
+	}
 	req.Header.Set(UserAgent, defaultUserAgent)
 
 	for name, value := range s.customHeaders {
