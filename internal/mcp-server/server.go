@@ -763,6 +763,7 @@ func (m *MCPServer) receivingMiddleware(isRegisteredTool, isRegisteredResource f
 					span.SetName("tools/call " + toolName)
 					span.SetAttributes(otelpkg.GenAIOperationNameKey.String("execute_tool"), otelpkg.GenAIToolNameKey.String(toolName))
 					result = m.completeToolObservation(ctx, request, result, err, start, toolName, aiQueryUsed)
+					recordSessionOutcome(ctx, result, err)
 				} else if shouldObserveMethod(method) {
 					m.completeMethodObservation(ctx, method, start, err, appsAttrs...)
 				} else if err != nil {
@@ -1166,6 +1167,7 @@ const (
 
 	authFailureExpiredOAuthToken   = "expired_oauth_token"
 	authFailureInvalidOAuthToken   = "invalid_oauth_token"
+	authFailureRejectedSession     = "rejected_session"
 	authFailureInvalidSignozURL    = "invalid_signoz_url"
 	authFailureMissingCredential   = "missing_credentials"
 	authFailureMissingSignozURL    = "missing_signoz_url"
@@ -1365,6 +1367,10 @@ func (m *MCPServer) authMiddleware(next http.Handler) http.Handler {
 			}
 			decorateAuthSpan(ctx, r, authMode)
 			r = r.WithContext(ctx)
+			if authMode == authModeOAuthUserSession {
+				m.serveUserSession(w, r, next)
+				return
+			}
 			next.ServeHTTP(w, r)
 			return
 		}
