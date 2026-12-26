@@ -1,7 +1,3 @@
-# If you prefer the allow list template instead of the deny list, see community template:
-# https://github.com/github/gitignore/blob/main/community/Golang/Go.AllowList.gitignore
-#
-# Binaries for programs and plugins
 *.exe
 *.exe~
 *.dll
@@ -9,21 +5,17 @@
 *.so
 *.dylib
 signoz-mcp-server
-
-# Test binary, built with `go test -c`
 *.test
 
-# Code coverage profiles and other test artifacts
 *.out
 coverage.*
 *.coverprofile
 profile.cov
 
-# Dependency directories (remove the comment below to include it)
 vendor/
 bin/
 bundle/
-# Go workspace file
+
 go.work
 go.work.sum
 
@@ -33,23 +25,15 @@ go.work.sum
 !/scripts/test-mcp-conformance.sh
 !/scripts/test-mcp-protocol.sh
 
-# env file
 .env
-
-# MCP Registry tokens
 .mcpregistry_github_token
 .mcpregistry_registry_token
 
-# Editor/IDE
 .idea/
 .vscode/
 .cursor/
-
-# Claude Code local state (agent worktrees, settings)
 .claude/
 
-### macOS ###
-# General
 .DS_Store
 .AppleDouble
 .LSOverride
@@ -58,10 +42,8 @@ go.work.sum
 Icon
 
 
-# Thumbnails
 ._*
 
-# Files that might appear in the root of a volume
 .DocumentRevisions-V100
 .fseventsd
 .Spotlight-V100
@@ -70,20 +52,14 @@ Icon
 .VolumeIcon.icns
 .com.apple.timemachine.donotpresent
 
-# Directories potentially created on remote AFP share
 .AppleDB
 .AppleDesktop
 Network Trash Folder
 Temporary Items
 .apdisk
 
-### macOS Patch ###
-# iCloud generated files
 *.icloud
 
-# End of https://www.toptal.com/developers/gitignore/api/macos
-
-### E2E Tests ###
 tests/**/pours/
 tests/**/casting.yaml.lock
 tests/**/.venv/

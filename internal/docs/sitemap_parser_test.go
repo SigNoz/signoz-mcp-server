@@ -36,8 +36,7 @@ func TestParseSitemapMarkdownEmptySection(t *testing.T) {
 	require.NoError(t, err)
 	entries, err := ParseSitemapMarkdown(string(raw))
 	require.NoError(t, err)
-	// "Deprecated Section" and "Reserved > Internal" have no docs links and
-	// must be skipped without tripping the "no docs links" error.
+	// The fixture has two empty branches, "Deprecated Section" and "Reserved > Internal".
 	require.Len(t, entries, 3)
 	urls := make([]string, 0, len(entries))
 	for _, e := range entries {

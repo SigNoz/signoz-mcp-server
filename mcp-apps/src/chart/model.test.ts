@@ -1,11 +1,6 @@
-// The fixtures are results captured from a live SigNoz through the query tools
-// and then sanitized: structure and values are as returned, names are synthetic.
-// Each holds the query tool, the arguments sent to it, the JSON of the first
-// result block, and the text of the blocks after it.
-//
-// The panel-* fixtures are results of signoz_query_dashboard_panel for the dashboard in
-// internal/handler/tools/testdata/query_panel_dashboard.json. The tool built
-// each one; the SigNoz answer inside it is synthetic, in the captured shape.
+// Query fixtures preserve live SigNoz responses with synthetic names. For panel fixtures,
+// signoz_query_dashboard_panel used internal/handler/tools/testdata/query_panel_dashboard.json
+// and synthetic responses matching the captured shape.
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -94,7 +89,6 @@ test("two aggregations become two panels that share series colors and durations 
 		const normalized = chart(buildView({ ...input, queryArguments: { aggregations } }, result));
 		assert.deepEqual(normalized.panels, view.panels);
 	}
-	// Each service is one entity: it keeps one color slot in both panels.
 	assert.equal(view.colorOrder.length, 3);
 	for (const panel of view.panels) {
 		assert.deepEqual([...panel.series.map((series) => series.key)].sort(), [...view.colorOrder].sort());
@@ -122,7 +116,7 @@ test("a formula call draws its inputs and the formula, each named from the reque
 	const { input, result } = load("09-builder-formula-time-series");
 	const view = chart(buildView(input, result));
 
-	// The result lists B, F1, A; the view orders them by query name.
+	// The fixture returns B, F1, A.
 	assert.deepEqual(
 		view.panels.map((panel) => `${panel.id} ${panel.title}`),
 		["A:0 countIf(has_error = true)", "B:0 count()", "F1:0 A / B"],
@@ -227,7 +221,7 @@ test("a scalar formula call is one section per query, named from the request", (
 		view.sections.map((section) => `${section.id} ${section.form} ${section.title}`),
 		["A bars countIf(has_error = true) by service.name", "B bars count() by service.name", "F1 bars A / B by service.name"],
 	);
-	// The builder request carries its own bounds, and its result has no window note.
+	// The builder fixture has request bounds but no window note.
 	assert.deepEqual(view.window, { startMs: 1796575980000, endMs: 1796576880000 });
 });
 
@@ -256,7 +250,6 @@ test("queries SigNoz merged into one table keep a column per aggregation and a g
 	assert.equal(table.totalRows, 7);
 });
 
-// SigNoz results in the shapes the fixtures do not cover, built by hand.
 function scalarResult(columns: [name: string, type: "group" | "aggregation", index?: number][], rows: unknown[][]): ToolResult {
 	const payload = {
 		status: "success",
@@ -297,7 +290,6 @@ test("a few ungrouped values are headline numbers, each named after its aggregat
 		section.columns.map((column) => `${column.label} [${column.unit}]`),
 		["count() []", "p99(duration_nano) [ns]"],
 	);
-	// No tool note and no bounds in the arguments: the window is the range the caller asked for.
 	assert.deepEqual(view.window, { last: "6h" });
 });
 
@@ -349,7 +341,6 @@ test("series and rows this view cannot read are counted and said to be unreadabl
 		assert.equal(view.kind, "empty");
 		return view as Extract<View, { kind: "empty" }>;
 	};
-	// A query that matched nothing: SigNoz's empty shapes.
 	for (const name of ["07-empty-metrics-time-series", "07-empty-metrics-scalar", "07-empty-traces-scalar"]) {
 		const { input, result } = load(name);
 		assert.equal(emptyMessage(empty(buildView(input, result))), "The query returned no data for this window.", name);
@@ -359,7 +350,6 @@ test("series and rows this view cannot read are counted and said to be unreadabl
 		assert.equal(empty(buildView({}, { content: [{ type: "text", text: series(values) }] })).unread, null, JSON.stringify(values));
 	}
 
-	// Every series with its values under another name, or with no point that has a time.
 	const { input, result } = load("02-metrics-time-series-grouped");
 	const renamed = (count: number): ToolResult => {
 		const payload = JSON.parse((result.content as { text: string }[])[0].text);
@@ -372,14 +362,12 @@ test("series and rows this view cannot read are counted and said to be unreadabl
 	const none = empty(buildView(input, renamed(3)));
 	assert.equal(emptyMessage(none), "SigNoz returned 3 series that are not in a shape this view can read, so nothing is drawn. The tool result still has their data.");
 	assert.equal(empty(buildView({}, { content: [{ type: "text", text: series([{ value: 1 }]) }] })).unread?.count, 1);
-	// Some: the others are drawn, and the note says how many are not.
 	const some = chart(buildView(input, renamed(1)));
 	assert.deepEqual(
 		some.panels[0].series.map((entry) => entry.label),
 		["cart-svc", "payment-svc"],
 	);
 	assert.equal(unreadNote(some.unread as NonNullable<typeof some.unread>), "1 series of the result is not in a shape this view can read, so it is not drawn. The tool result still has its data.");
-	// The same for a saved panel's chart.
 	const saved = empty(
 		withPanel("13-panel-time-series-grouped", (payload) => {
 			for (const entry of payload.result.data.data.results[0].aggregations[0].series as Record<string, unknown>[]) {
@@ -390,7 +378,6 @@ test("series and rows this view cannot read are counted and said to be unreadabl
 	);
 	assert.deepEqual(saved.unread, { count: 3, of: "series" });
 
-	// A scalar row that is not a row, and rows under no columns.
 	const columns: Parameters<typeof scalarResult>[0] = [["service.name", "group"], ["__result_0", "aggregation"]];
 	const call: ToolInput = { queryTool: "signoz_aggregate_logs", queryArguments: { aggregations: "count()" } };
 	const oneRow = scalar(buildView(call, scalarResult(columns, [["a", 5], { "service.name": "b", value: 2 } as unknown as unknown[], ["c", 1]])));
@@ -400,14 +387,12 @@ test("series and rows this view cannot read are counted and said to be unreadabl
 	);
 	assert.equal(unreadNote(oneRow.unread as NonNullable<typeof oneRow.unread>), "1 row of the result is not in a shape this view can read, so it is not shown. The tool result still has its data.");
 	assert.equal(emptyMessage(empty(buildView(call, scalarResult([], [["a", 5], ["b", 2]])))), "SigNoz returned 2 rows that are not in a shape this view can read, so nothing is drawn. The tool result still has their data.");
-	// A pie chart panel and a number panel read the same rows.
 	const pie = withPanel("18-panel-top-list", (payload) => {
 		payload.panel.kind = "signoz/PieChartPanel";
 		(payload.result.data.data.results[0] as unknown as { data: unknown[] }).data[2] = "payment-svc";
 	});
 	assert.deepEqual(scalar(pie).unread, { count: 1, of: "rows" });
 
-	// A list row that is not a record.
 	assert.deepEqual(list(buildView({}, listResult("logs", ["body"], [{ data: { body: "a" } }, "b"]))).unread, { count: 1, of: "rows" });
 	assert.deepEqual(empty(buildView({}, listResult("logs", ["body"], ["a", 2]))).unread, { count: 2, of: "rows" });
 });
@@ -461,13 +446,11 @@ function sparse(timestamps: number[], stepSeconds?: number): string {
 }
 
 test("a bucket SigNoz left out is a gap, not a line drawn across it", () => {
-	// Errors in three scattered one-minute buckets.
 	const text = sparse([60_000, 300_000, 360_000], 60);
 	const [panel] = chart(buildView({}, { content: [{ type: "text", text }] })).panels;
 
 	assert.deepEqual(panel.times, [60, 120, 180, 240, 300, 360]);
 	assert.deepEqual(panel.series[0].values, [1, null, null, null, 1, 1]);
-	// signoz_render_chart keeps straight lines that break at a gap; the first value has no line, so it is a dot.
 	assert.equal(panel.line, null);
 	const [drawn] = plotPanel(panel).series;
 	assert.deepEqual(drawn.values, [1, null, null, null, 1, 1]);
@@ -531,8 +514,6 @@ test("only a value aggregate over duration_nano reads as a duration", () => {
 	}
 });
 
-// signoz_query_dashboard_panel: the saved panel decides the title, the unit, and the marks.
-
 test("a saved time series panel is one chart under the panel's title and the dashboard's name", () => {
 	const { input, result } = load("13-panel-time-series-grouped");
 	const view = chart(buildView(input, result));
@@ -543,7 +524,6 @@ test("a saved time series panel is one chart under the panel's title and the das
 	const [panel] = view.panels;
 	assert.equal(panel.mark, "line");
 	assert.equal(panel.stack, "none");
-	// The panel saves its unit and decimal places; the expression implies neither.
 	assert.equal(panel.unit, "reqps");
 	assert.equal(panel.decimals, 1);
 	assert.deepEqual(panel.groupKeys, ["service.name"]);
@@ -551,7 +531,7 @@ test("a saved time series panel is one chart under the panel's title and the das
 		panel.series.map((series) => series.label),
 		["checkout-svc", "cart-svc", "payment-svc"],
 	);
-	// The disclosure shows the request that ran, which the call's arguments do not hold.
+	// Only the panel result contains the executed request.
 	assert.ok(view.details.some((line) => line.includes('"requestType": "time_series"')));
 	assert.ok(view.details.some((line) => line.includes("Request rate (TimeSeriesPanel)")));
 });
@@ -618,7 +598,6 @@ test("a capped percent chart keeps every series in the bucket total", () => {
 	assert.deepEqual(panel.partial, [false, false, true]);
 });
 
-// A panel result with its options changed, for the saved settings the fixtures do not cover.
 function withPanel(name: string, change: (payload: { panel: { kind: string; title: string; options: Record<string, unknown> }; result: { data: { data: { results: { aggregations: { series: { values: { value: number }[] }[] }[] }[] } } } }) => void): View {
 	const { input, result } = load(name);
 	const payload = JSON.parse((result.content as { text: string }[])[0].text);
@@ -647,11 +626,7 @@ const MINUTE_ONE = 1796575980000;
 const TIME_SERIES_PANEL = "signoz/TimeSeriesPanel";
 const AREA_PANEL = "signoz/AreaChartPanel";
 
-/**
- * Fixture 13 as a panel of the given kind, chartAppearance, and stacking, with
- * one series per entry of series: [seconds after the first bucket, value]
- * pairs. step null drops the bucket width SigNoz reported.
- */
+/** Points are [seconds since first bucket, value]. A null step omits the reported bucket width. */
 function savedPanel(saved: { kind?: string; appearance?: Record<string, unknown>; stack?: string; step?: number | null }, series: [number, number][][]): Panel {
 	const view = withPanel("13-panel-time-series-grouped", (payload) => {
 		payload.panel.kind = saved.kind ?? TIME_SERIES_PANEL;
@@ -673,7 +648,7 @@ function savedPanel(saved: { kind?: string; appearance?: Record<string, unknown>
 	return chart(view).panels[0];
 }
 
-/** A saved panel with one series per entry of buckets: a value at each listed one-minute bucket. */
+/** Each inner array lists one series' occupied minute offsets. */
 function savedLines(appearance: Record<string, unknown> | undefined, buckets: number[][], kind = TIME_SERIES_PANEL): Panel {
 	return savedPanel({ kind, appearance }, buckets.map((at, index) => at.map((bucket): [number, number] => [bucket * 60, 10 - index])));
 }
@@ -682,7 +657,6 @@ test("a saved panel that saves no line options is drawn with the SigNoz UI's, ac
 	const panel = savedLines(undefined, [[0, 1, 3, 4]]);
 
 	assert.deepEqual(panel.line, { interpolation: "spline", dashed: false, points: false, fill: "none", opacity: DEFAULT_FILL_OPACITY, spans: "all" });
-	// The line crosses bucket 2, and the value there is still missing for the tooltip, the table, and the average.
 	assert.deepEqual(panel.series[0].values, [10, 10, null, 10, 10]);
 	assert.equal(panel.series[0].mean, 10);
 	const [drawn] = plotPanel(panel).series;
@@ -692,9 +666,8 @@ test("a saved panel that saves no line options is drawn with the SigNoz UI's, ac
 	assert.deepEqual([drawn.path, drawn.fill, drawn.dashed, drawn.points], ["spline", { kind: "none" }, false, false]);
 	assert.equal(bridgeNote(panel), "As the panel is saved, lines are drawn across a bucket with no value. The tooltip and the data table leave it empty.");
 
-	// An area chart panel is filled when it saves nothing.
 	assert.deepEqual(plotPanel(savedLines(undefined, [[0, 1]], AREA_PANEL)).series[0].fill, { kind: "solid", opacity: DEFAULT_FILL_OPACITY, opaque: false });
-	// A bar chart panel has no line options, also when its series are drawn as lines: straight, and broken at a missing value.
+	// A bar panel drawn as lines still lacks the saved time series defaults.
 	const bars = savedLines(undefined, [[0, 2], [1]], "signoz/BarChartPanel");
 	assert.equal(bars.line, null);
 	assert.deepEqual(
@@ -708,7 +681,7 @@ test("a saved panel that saves no line options is drawn with the SigNoz UI's, ac
 
 test("a saved panel's line options are read as the panel saves them", () => {
 	const time = savedLines({ lineInterpolation: "step_after", lineStyle: "dashed", showPoints: true, fillMode: "gradient", fillOpacity: 0.3 }, [[0, 1]]);
-	// A time series panel saves no fill opacity, so a stray one is not read.
+	// Only area panels save fill opacity.
 	assert.deepEqual(time.line, { interpolation: "step_after", dashed: true, points: true, fill: "gradient", opacity: DEFAULT_FILL_OPACITY, spans: "all" });
 	const [stepped] = plotPanel(time).series;
 	assert.deepEqual([stepped.path, stepped.dashed, stepped.points, stepped.fill], ["step_after", true, true, { kind: "gradient", opacity: DEFAULT_FILL_OPACITY, opaque: false }]);
@@ -717,31 +690,26 @@ test("a saved panel's line options are read as the panel saves them", () => {
 	assert.deepEqual(area.line, { interpolation: "linear", dashed: false, points: false, fill: "solid", opacity: 0.3, spans: "all" });
 	assert.deepEqual([plotPanel(area).series[0].path, plotPanel(area).series[0].fill], ["linear", { kind: "solid", opacity: 0.3, opaque: false }]);
 	assert.equal(savedLines({ fillOpacity: 7 }, [[0, 1]], AREA_PANEL).line?.opacity, 1);
-	// A stacked band is painted over the one under it, so its fill is opaque.
 	const stacked = savedPanel({ kind: AREA_PANEL, stack: "normal", appearance: { fillMode: "gradient" } }, [[[0, 2], [60, 2]], [[0, 1], [60, 1]]]);
 	assert.deepEqual(plotPanel(stacked).series.map((series) => series.fill), [
 		{ kind: "gradient", opacity: DEFAULT_FILL_OPACITY, opaque: true },
 		{ kind: "gradient", opacity: DEFAULT_FILL_OPACITY, opaque: true },
 	]);
 
-	// A value the SigNoz UI does not know draws as its default.
 	const unknown = savedLines({ lineInterpolation: "cubic", lineStyle: "dotted", fillMode: "hatched" }, [[0, 1]]);
 	assert.deepEqual(unknown.line, { interpolation: "spline", dashed: false, points: false, fill: "none", opacity: DEFAULT_FILL_OPACITY, spans: "all" });
 });
 
 test("a stacked series adds nothing where it has no value or is hidden, and is drawn across only the buckets no series has", () => {
-	// One-minute buckets. Series 0 has no value in bucket 2, which series 1 has; neither has bucket 4.
 	const series: [number, number][][] = [
 		[[0, 90], [60, 90], [180, 90], [300, 90]],
 		[[0, 10], [60, 10], [120, 10], [180, 10], [300, 10]],
 	];
 	const shares = savedPanel({ kind: AREA_PANEL, stack: "percent" }, series);
 	assert.equal(shares.stack, "percent");
-	// The tooltip, the data table, and the averages still read series 0 as missing there.
 	assert.deepEqual(shares.series[0].values, [90, 90, null, 90, null, 90]);
 
-	// Series 0 has the higher average, so it is the bottom band. As the SigNoz UI stacks it
-	// (stackSeries), it is 0 in bucket 2 and series 1 fills the bucket.
+	// SigNoz's stackSeries counts the missing bottom value as zero in bucket 2.
 	const [top, bottom] = plotPanel(shares).series;
 	assert.deepEqual([top.index, bottom.index], [1, 0]);
 	assert.deepEqual(bottom.values, [90, 90, 0, 90, undefined, 90]);
@@ -753,13 +721,11 @@ test("a stacked series adds nothing where it has no value or is hidden, and is d
 	assert.deepEqual(sums[1].values, [90, 90, 0, 90, undefined, 90]);
 	assert.deepEqual(sums[0].values, [100, 100, 10, 100, undefined, 100]);
 
-	// A series the legend hides adds nothing, and the bucket stays where it is.
 	const alone = plotPanel(shares, new Set([shares.series[1].key])).series;
 	assert.deepEqual(alone[0].values, [null, null, null, null, null, null]);
 	assert.deepEqual(alone[1].values, [100, 100, 0, 100, undefined, 100]);
 
-	// Without a stack a hidden series moves no other, so it keeps its values: a chart drawn
-	// while it is hidden (after a locale change, say) draws it again when the legend shows it.
+	// A hidden, unstacked series needs its values after a redraw so the legend can restore it.
 	const apart = savedPanel({ kind: AREA_PANEL, stack: "none" }, series);
 	const [kept] = plotPanel(apart, new Set([apart.series[0].key])).series;
 	assert.deepEqual(kept.values, plotPanel(apart).series[0].values);
@@ -767,37 +733,32 @@ test("a stacked series adds nothing where it has no value or is hidden, and is d
 });
 
 test("a saved gap duration draws lines across shorter gaps only, and never across another series' value", () => {
-	// The step is 60 s. Series 0 has gaps of one bucket (0 to 2), of three (2 to 6), and of one bucket in which series 1 has its only value (7 to 9).
 	const buckets = [[0, 2, 6, 7, 9], [8]];
 	const below = savedLines({ spanGaps: { fillOnlyBelow: true, fillLessThan: "2m" } }, buckets);
 	assert.equal(below.line?.spans, 120);
 	const [first, second] = plotPanel(below).series;
 	assert.deepEqual(first.crossed, [1]);
-	// No line reaches the last value of series 0, or the lone value of series 1.
 	assert.deepEqual(first.isolated, [9]);
 	assert.deepEqual(second.isolated, [8]);
 
-	// Where the other series' value is beside empty buckets, the whole stretch is a break:
-	// uPlot would clip only around the bucket itself and leave both ends of the line drawn.
+	// Clipping only the other series' bucket would leave line stubs on both sides.
 	const sparse = plotPanel(savedLines({ spanGaps: { fillOnlyBelow: true, fillLessThan: "5m" } }, [[0, 4], [2]]));
 	assert.deepEqual(sparse.series[0].values, [10, null, null, null, 10]);
 	assert.deepEqual(sparse.series[0].isolated, [0, 4]);
 	assert.deepEqual(sparse.series[1].values, [null, null, 9, null, null]);
 
-	// A duration under one bucket would break the line at every value, so it is raised to the step.
+	// A gap limit below the step would isolate every point.
 	const short = savedLines({ spanGaps: { fillOnlyBelow: true, fillLessThan: "30s" } }, buckets);
 	assert.equal(short.line?.spans, 60);
 	assert.deepEqual(plotPanel(short).series[0].crossed, []);
 	assert.deepEqual(plotPanel(short).series[0].isolated, [0, 2, 9]);
 	assert.equal(bridgeNote(short), null);
 
-	// fillOnlyBelow false keeps a saved duration and crosses every gap.
 	const every = savedLines({ spanGaps: { fillOnlyBelow: false, fillLessThan: "2m" } }, buckets);
 	assert.equal(every.line?.spans, "all");
 	assert.deepEqual(plotPanel(every).series[0].crossed, [1, 3, 4, 5, 8]);
 	assert.match(bridgeNote(every) ?? "", /across 5 buckets with no value/);
 
-	// A duration that is not one crosses every gap, and the chart says why.
 	const unread = savedLines({ spanGaps: { fillOnlyBelow: true, fillLessThan: "5x" } }, buckets);
 	assert.equal(unread.line?.spans, "all");
 	assert.match(unread.drawingRemarks[0], /"5x" .* not a duration/);
@@ -805,21 +766,19 @@ test("a saved gap duration draws lines across shorter gaps only, and never acros
 
 test("a saved gap duration breaks a line between two values further apart, also with no empty bucket between them", () => {
 	const twoMinutes = { spanGaps: { fillOnlyBelow: true, fillLessThan: "2m" } };
-	// With no bucket width reported, values four minutes apart are each a bucket of their own.
-	// The SigNoz UI breaks the line between every two of them (applySpanGapsToAlignedData).
+	// With no reported step, adjacent points can exceed the gap limit in applySpanGapsToAlignedData.
 	const unstepped = plotPanel(savedPanel({ appearance: twoMinutes, step: null }, [[[0, 5], [240, 5], [480, 5]]]));
 	assert.deepEqual(unstepped.buckets, [0, -1, 1, -1, 2]);
 	assert.deepEqual(unstepped.times.map((time) => time - MINUTE_ONE / 1000), [0, 120, 240, 360, 480]);
 	assert.deepEqual(unstepped.series[0].values, [5, null, 5, null, 5]);
 	assert.deepEqual(unstepped.series[0].isolated, [0, 2, 4]);
 
-	// Times off the reported grid are drawn as returned; the line breaks between the two that are four minutes apart.
 	const irregular = plotPanel(savedPanel({ appearance: twoMinutes }, [[[0, 5], [60, 5], [300, 5], [330, 5]]]));
 	assert.deepEqual(irregular.buckets, [0, 1, -1, 2, 3]);
 	assert.deepEqual(irregular.series[0].values, [5, 5, null, 5, 5]);
 	assert.deepEqual(irregular.series[0].isolated, []);
 
-	// So is a grid too long to fill.
+	// The last offset exceeds the grid allocation limit.
 	const long = plotPanel(savedPanel({ appearance: twoMinutes }, [[[0, 5], [60, 5], [300, 5], [360, 5], [360_000, 5]]]));
 	assert.deepEqual(long.buckets, [0, 1, -1, 2, 3, -1, 4]);
 	assert.deepEqual(long.at, [0, 1, 3, 4, 6]);
@@ -828,16 +787,11 @@ test("a saved gap duration breaks a line between two values further apart, also 
 
 test("a drag zooms every chart to the buckets inside it, and only when that leaves two or more and some out", () => {
 	const minutes = [0, 60, 120, 180, 240, 300];
-	// Dragged from 50 s to 200 s: the buckets at 60, 120, and 180.
 	assert.deepEqual(zoomTo([{ times: minutes }], 50, 200), { from: 60, to: 180 });
-	// A drag from right to left zooms the same way.
 	assert.deepEqual(zoomTo([{ times: minutes }], 200, 50), { from: 60, to: 180 });
-	// Charts of one view with buckets of their own: the range covers each chart's buckets inside the drag.
 	assert.deepEqual(zoomTo([{ times: minutes }, { times: [30, 90, 150, 210] }], 50, 200), { from: 60, to: 180 });
 	assert.deepEqual(zoomTo([{ times: minutes }, { times: [30, 90, 150, 210] }], 80, 260), { from: 90, to: 240 });
-	// A chart with only one bucket inside the drag keeps it in the range too.
 	assert.deepEqual(zoomTo([{ times: minutes }, { times: [190, 400] }], 50, 200), { from: 60, to: 190 });
-	// One bucket compares nothing, and a range over every bucket hides nothing.
 	assert.equal(zoomTo([{ times: minutes }], 50, 100), null);
 	assert.equal(zoomTo([{ times: minutes }], -10, 400), null);
 	assert.equal(zoomTo([{ times: [] }], 0, 100), null);
@@ -851,29 +805,24 @@ test("a zoomed chart reads out only the buckets it shows", () => {
 	const zoom = zoomTo([ten, firstTwo], 170, 430);
 	assert.deepEqual(zoom, { from: 180, to: 420 });
 
-	// The pointer over a chart whose buckets are all outside the zoom reads nothing, not its nearest bucket.
 	const nothing = { buckets: [0, 1] };
 	assert.equal(cursorBucket(firstTwo, nothing, 1, 200, zoom), null);
 	assert.equal(cursorBucket(firstTwo, nothing, 1, 60, null), 1);
-	// A break point between two buckets reads as the nearer one, if the zoom shows it.
 	const broken = { buckets: [0, 1, 2, 3, -1, 4, 5, 6, 7, 8, 9] };
 	assert.equal(cursorBucket(ten, broken, 4, 200, zoom), 3);
 	assert.equal(cursorBucket(ten, broken, 4, 230, zoom), 4);
 	assert.equal(cursorBucket(ten, broken, 9, 480, zoom), null);
 
-	// The arrow keys walk the shown buckets, from the first or the last, and stop at the ends.
 	assert.equal(nextBucket(ten, zoom, null, 1), 3);
 	assert.equal(nextBucket(ten, zoom, null, -1), 7);
 	assert.equal(nextBucket(ten, zoom, 7, 1), 7);
 	assert.equal(nextBucket(ten, zoom, 0, 1), 3);
-	// A chart the zoom shows nothing of has nothing to walk, and says so.
 	assert.equal(nextBucket(firstTwo, zoom, null, 1), null);
 	assert.equal(emptyNote(firstTwo, zoom), "None of this chart's buckets is in the zoomed range.");
 	assert.equal(emptyNote(ten, zoom), null);
 });
 
 test("a chart's notes and accessible name describe what it shows after a zoom or a legend change", () => {
-	// Ten one-minute buckets: the first and last partial, and bucket 1 empty, which the saved line crosses.
 	const panel = savedPanel({}, [[[0, 5], [120, 6], [180, 7], [240, 8], [300, 9], [360, 8], [420, 7], [480, 6], [540, 5]]]);
 	panel.series[0].partial[0] = true;
 	panel.series[0].partial[9] = true;
@@ -886,7 +835,6 @@ test("a chart's notes and accessible name describe what it shows after a zoom or
 		`Line chart of ${panel.title}, 10 buckets, 1 series. svc-0 averages 6.8 req/s. As the panel is saved, lines are drawn across a bucket with no value. The tooltip and the data table leave it empty. Use the left and right arrow keys to read each bucket. The data table below shows up to 12 series.`,
 	);
 
-	// Zoomed to four complete middle buckets: no partial bucket, no crossed bucket, and the average is the whole result's.
 	const start = panel.times[0];
 	const middle = { hidden: new Set<string>(), zoom: { from: start + 240, to: start + 420 } };
 	assert.equal(partialNote(panel, middle), null);
@@ -895,10 +843,8 @@ test("a chart's notes and accessible name describe what it shows after a zoom or
 		chartLabel(panel, middle, where, null),
 		`Line chart of ${panel.title}, zoomed to 4 of 10 buckets, 1 series. Over every bucket of the result, not only the zoomed ones: svc-0 averages 6.8 req/s. Use the left and right arrow keys to read each bucket. The data table below shows up to 12 series.`,
 	);
-	// A zoom that keeps the last bucket keeps its mark.
 	assert.equal(partialNote(panel, { hidden: new Set<string>(), zoom: { from: start + 420, to: start + 540 } }), "Dashed ring: the last bucket covers only part of its interval, so it does not compare with a full one.");
 
-	// Hiding the only series with a crossed bucket takes the note away.
 	const two = savedLines(undefined, [[0, 1, 3, 4], [0, 1, 2, 3, 4]]);
 	const hidden = { hidden: new Set([two.series[0].key]), zoom: null };
 	assert.equal(bridgeNote(two, hidden), null);
@@ -917,29 +863,23 @@ test("a zoom is named to the second when its buckets are shorter than a minute",
 });
 
 test("full screen is offered only when the host lists the mode it switches to, and only the host's own mode change moves the view", () => {
-	// A control to enter, and one to leave, each when the host lists the mode it asks for.
 	assert.deepEqual(screenControl("inline", ["inline", "fullscreen"], new Set()), { target: "fullscreen", label: "Full screen" });
 	assert.deepEqual(screenControl("fullscreen", ["inline", "fullscreen"], new Set()), { target: "inline", label: "Exit full screen" });
-	// A host that offers only full screen gets no request to leave it, and one that offers none gets no control.
 	assert.equal(screenControl("fullscreen", ["fullscreen"], new Set()), null);
 	assert.equal(screenControl("inline", ["inline"], new Set()), null);
 	assert.equal(screenControl("inline", undefined, new Set()), null);
-	// A mode the host refused is not asked for again.
 	assert.equal(screenControl("inline", ["inline", "fullscreen"], new Set(["fullscreen"])), null);
 	assert.equal(screenControl("fullscreen", ["inline", "fullscreen"], new Set(["inline"])), null);
 
-	// The host's answer is the mode the view is in; another mode than the one asked for is a refusal.
 	assert.deepEqual(modeAnswered("fullscreen", "inline", "fullscreen"), { mode: "fullscreen", refused: false });
 	assert.deepEqual(modeAnswered("inline", "fullscreen", "fullscreen"), { mode: "fullscreen", refused: true });
 	assert.deepEqual(modeAnswered("fullscreen", "inline", null), { mode: "inline", refused: true });
-	// A host context change moves the view only when it names a mode: a size change after a granted request keeps full screen.
 	assert.equal(modeAfterChange("fullscreen", { containerDimensions: { width: 700, maxHeight: 5000 } }), "fullscreen");
 	assert.equal(modeAfterChange("fullscreen", { displayMode: "inline" }), "inline");
 });
 
 test("a saved gap duration is read as the SigNoz UI reads it", () => {
-	// What resolveSpanGaps of the SigNoz frontend returns through rangeUtil of @grafana/data 11.6.15:
-	// the first part of a duration only, or else a number of seconds.
+	// Expected values come from SigNoz's resolveSpanGaps with @grafana/data 11.6.15.
 	const read: [string, number][] = [
 		["30s", 30],
 		["5m", 300],
@@ -958,7 +898,7 @@ test("a saved gap duration is read as the SigNoz UI reads it", () => {
 	for (const [text, seconds] of read) {
 		assert.equal(durationSeconds(text), seconds, text);
 	}
-	// The UI crosses every gap for these, or throws for the last three; this view crosses every gap.
+	// Grafana throws on the last three inputs. The view bridges all gaps in these cases.
 	for (const unread of ["", "0s", "0", "-5m", "now-5m", "1.5h", " 5m", "m", "0x10", "Infinity", "5x", "$gap", "now/d"]) {
 		assert.equal(durationSeconds(unread), null, unread);
 	}
@@ -980,7 +920,6 @@ test("a saved number panel is a headline number with the panel's decimal places"
 	const [section] = view.sections;
 	assert.equal(section.form, "stat");
 	assert.deepEqual(section.columns, [{ label: "count()", role: "value", unit: "", decimals: 0 }]);
-	// One value is all there is: no note, and nothing else for a data table.
 	assert.deepEqual(section.remarks, []);
 	assert.deepEqual(view.tables, []);
 
@@ -994,7 +933,7 @@ test("a saved number panel is a headline number with the panel's decimal places"
 test("a saved number panel shows the number the dashboard shows, and the data table has the rest", () => {
 	const { input, result } = load("17-panel-number");
 	const payload = JSON.parse((result.content as { text: string }[])[0].text);
-	// The fixture colors above 10,000 and above 1,000; this one colors only a number below 1.
+	// The extra rule distinguishes a null coerced to zero from a skipped result.
 	payload.panel.options.thresholds.push({ color: "#3BA55C", format: "text", operator: "below", value: 1 });
 	const value = (queryName: string): Record<string, unknown> => ({ name: "__result_0", queryName, aggregationIndex: 0, columnType: "aggregation" });
 	const grouped = [{ name: "service.name", queryName: "B", aggregationIndex: 0, columnType: "group" }, value("B")];
@@ -1009,15 +948,13 @@ test("a saved number panel shows the number the dashboard shows, and the data ta
 		return scalar(buildView(input, { structuredContent: payload }));
 	};
 
-	// As prepareNumberData: the first result with rows, in the order SigNoz returned them, and its first row's value.
-	// D's is empty, which the dashboard reads as Number(null), 0. It never takes B's 12,000 instead.
+	// SigNoz's prepareNumberData treats D's null as zero before considering B.
 	const view = show([results.none, results.empty, results.grouped, results.single]);
 	assert.equal(view.sections.length, 1);
 	const [number] = view.sections;
 	assert.equal(number.form, "stat");
 	assert.deepEqual(number.rows, [[0]]);
 	assert.equal(number.columns[0].label, "D");
-	// The thresholds are compared with the 0 shown.
 	assert.equal(number.paints[0][0]?.color, "#3BA55C");
 	assert.deepEqual(number.remarks, [
 		"The first value of the result is empty, which the SigNoz dashboard shows as 0.",
@@ -1032,13 +969,11 @@ test("a saved number panel shows the number the dashboard shows, and the data ta
 		],
 	);
 
-	// With B first, its first row is the number, and the first threshold it meets colors it.
 	const grouping = show([results.grouped, results.single]).sections[0];
 	assert.deepEqual(grouping.rows, [[12_000]]);
 	assert.equal(grouping.columns[0].label, "B (cart-svc)");
 	assert.equal(grouping.paints[0][0]?.color, "#F1575F");
 
-	// One query whose first value is empty: 0, and the data table keeps its rows.
 	const alone = show([{ queryName: "A", columns: [value("A")], data: [[null], [42]] }]);
 	assert.deepEqual(alone.sections[0].rows, [[0]]);
 	assert.deepEqual(
@@ -1046,11 +981,9 @@ test("a saved number panel shows the number the dashboard shows, and the data ta
 		[[[null], [42]]],
 	);
 
-	// A query with more rows than the table keeps says so.
 	const many = show([{ queryName: "A", columns: [value("A")], data: Array.from({ length: MAX_ROWS + 1 }, (_, at) => [at + 1]) }]);
 	assert.deepEqual(many.sections[0].remarks, [`The result holds ${MAX_ROWS + 1} values. A number panel shows only the first, as in SigNoz; the data table has the first ${MAX_ROWS} rows of each query.`]);
 
-	// No rows anywhere is an empty view, as the SigNoz UI shows "No Data".
 	payload.result.data.data.results = [results.none];
 	assert.equal(buildView(input, { structuredContent: payload }).kind, "empty");
 });
@@ -1067,7 +1000,6 @@ test("a saved top list panel is a bar per row in the order the query ranked them
 });
 
 test("a number panel and a top list draw and color their first value only", () => {
-	// A second aggregation of the query, which SigNoz ignores on both panels.
 	const second = (payload: Parameters<Parameters<typeof withPanel>[1]>[0]): void => {
 		const table = payload.result.data.data.results[0] as unknown as { columns: Record<string, unknown>[]; data: unknown[][] };
 		const value = table.columns.findIndex((column) => column.columnType === "aggregation");
@@ -1082,7 +1014,6 @@ test("a number panel and a top list draw and color their first value only", () =
 	assert.equal(number.rows.flat().includes(999_999), false);
 	assert.equal(number.paints.flat().filter((paint) => paint !== null).length, 1);
 	assert.match(number.remarks.join(" "), /The result holds 2 values\. A number panel shows only the first, as in SigNoz; the data table has the others\./);
-	// The number panel's data table has the value it does not draw, and no threshold colors it: SigNoz compares only the number shown.
 	assert.equal(numberView.tables.flatMap((table) => table.rows.flat()).includes(999_999), true);
 	assert.deepEqual(
 		numberView.tables.flatMap((table) => table.paints.flat()),
@@ -1094,7 +1025,6 @@ test("a number panel and a top list draw and color their first value only", () =
 	assert.equal(top.rows.flat().includes(999_999), false);
 	assert.match(top.remarks.join(" "), /One other value of its query is in the result and not drawn/);
 
-	// A table panel has a column for every value.
 	const [table] = scalar(
 		withPanel("18-panel-top-list", (payload) => {
 			second(payload);
@@ -1110,9 +1040,7 @@ test("a chart with one bucket spans that bucket, and a zoomed chart spans the zo
 	const two = { times: [1_800_000_000, 1_800_000_060] };
 	assert.deepEqual(timeAxisRange(one, null, 60, false), [1_799_999_970, 1_800_000_030]);
 	assert.deepEqual(timeAxisRange(two, null, 60, false), [1_800_000_000, 1_800_000_060]);
-	// A zoom's range, never the whole one: a chart with coarser buckets can show one bucket of it.
 	assert.deepEqual(timeAxisRange({ times: [1_800_000_000, 1_800_000_060, 1_800_000_120] }, { from: 1_800_000_060, to: 1_800_000_120 }, 60, false), [1_800_000_060, 1_800_000_120]);
-	// A bar is centered on its bucket, so a bar chart always leaves half a bucket at each end.
 	assert.deepEqual(timeAxisRange(two, null, 60, true), [1_799_999_970, 1_800_000_090]);
 	assert.deepEqual(timeAxisRange(one, null, 60, true), [1_799_999_970, 1_800_000_030]);
 });
@@ -1133,7 +1061,7 @@ test("a saved table panel stays a table, with each column's legend and unit", ()
 	}));
 	assert.equal(plain.sections[0].columns[2].unit, "");
 
-	// One group column and one value column would be bars anywhere else.
+	// Without the saved panel kind this input would produce bars.
 	const narrow = scalar(withPanel("18-panel-top-list", (payload) => (payload.panel.kind = "signoz/TablePanel")));
 	assert.equal(narrow.sections[0].form, "table");
 });
@@ -1166,9 +1094,6 @@ test("a saved SQL table uses each result alias, even when its query has a legend
 	assert.deepEqual(section.columns.slice(1).map(({ label, unit }) => [label, unit]), [["requests", ""], ["latency", "ns"]]);
 });
 
-// What a panel saves beyond its query: colors and thresholds.
-
-// The payload with its queries open to change, for the cases where the name SigNoz gives a series depends on them.
 type Queries = { query: { compositeQuery: { queries: { spec: Record<string, unknown> }[] } } };
 
 function saved(name: string): View {
@@ -1177,7 +1102,7 @@ function saved(name: string): View {
 }
 
 test("a series takes the color its panel saved under the name SigNoz shows for it", () => {
-	// One grouped query with no legend: SigNoz names the series {key="value"}.
+	// SigNoz keys grouped series without a legend by {key="value"}.
 	const grouped = chart(saved("13-panel-time-series-grouped"));
 	assert.deepEqual(
 		grouped.panels[0].series.map((series) => [series.label, series.color]),
@@ -1188,11 +1113,10 @@ test("a series takes the color its panel saved under the name SigNoz shows for i
 		],
 	);
 
-	// Several queries with no grouping: SigNoz names each series by its query's legend.
+	// Ungrouped queries in this fixture use their legends as color keys.
 	const queries = chart(saved("14-panel-time-series-three-queries"));
 	assert.deepEqual(Object.fromEntries(queries.panels[0].series.map((series) => [series.label, series.color])), { p50: null, p90: null, p99: "#b44be1" });
 
-	// A legend with a placeholder: SigNoz fills it in, and the color is saved under the result.
 	const legend = chart(
 		withPanel("13-panel-time-series-grouped", (payload) => {
 			(payload as unknown as Queries).query.compositeQuery.queries[0].spec.legend = "{{service.name}}";
@@ -1201,7 +1125,7 @@ test("a series takes the color its panel saved under the name SigNoz shows for i
 	);
 	assert.deepEqual(Object.fromEntries(legend.panels[0].series.map((series) => [series.label, series.color])), { "checkout-svc": null, "cart-svc": null, "payment-svc": "teal" });
 
-	// SigNoz fills a placeholder with a replacement string, so "$$" in a value names the series "$".
+	// SigNoz uses String.replace, so "$$" becomes "$" in the color key.
 	const dollars = chart(
 		withPanel("13-panel-time-series-grouped", (payload) => {
 			const data = payload as unknown as Queries & { result: { data: { data: { results: { aggregations: { series: { labels: { value: string }[] }[] }[] }[] } } } };
@@ -1212,7 +1136,7 @@ test("a series takes the color its panel saved under the name SigNoz shows for i
 	);
 	assert.equal(dollars.panels[0].series.find((series) => series.label === "$$")?.color, "#445566");
 
-	// A grouped query with two aggregations: SigNoz puts the aggregation before the name.
+	// SigNoz prefixes grouped series with the aggregation when there are several.
 	const two = chart(
 		withPanel("13-panel-time-series-grouped", (payload) => {
 			(payload as unknown as Queries).query.compositeQuery.queries[0].spec.aggregations = [{ expression: "rate()" }, { expression: "count()" }];
@@ -1223,7 +1147,6 @@ test("a series takes the color its panel saved under the name SigNoz shows for i
 
 	type Labels = { result: { data: { data: { results: { aggregations: { series: { labels: { key: { name: string }; value: string }[] }[] }[] }[] } } } };
 
-	// An empty label value and the text "(empty)" read alike here, and are two series with a color each.
 	const alike = chart(
 		withPanel("13-panel-time-series-grouped", (payload) => {
 			const { series } = (payload as unknown as Labels).result.data.data.results[0].aggregations[0];
@@ -1236,7 +1159,7 @@ test("a series takes the color its panel saved under the name SigNoz shows for i
 	assert.notEqual(twins[0].key, twins[1].key);
 	assert.deepEqual(twins.map((series) => series.color).sort(), ["#111111", "#222222"]);
 
-	// SigNoz reads the labels off an object, which lists a whole-number name before the others.
+	// SigNoz's object enumeration puts numeric keys first.
 	const numbered = chart(
 		withPanel("13-panel-time-series-grouped", (payload) => {
 			const { series } = (payload as unknown as Labels).result.data.data.results[0].aggregations[0];
@@ -1249,7 +1172,7 @@ test("a series takes the color its panel saved under the name SigNoz shows for i
 	);
 	assert.equal(numbered.panels[0].series.find((series) => series.label === "west, x")?.color, "#333333");
 
-	// With no __name__ label, SigNoz puts the label named "undefined" before the braces, and it keeps none named "__proto__".
+	// SigNoz falls back to the "undefined" label for a missing __name__ and drops __proto__.
 	const quirks = chart(
 		withPanel("13-panel-time-series-grouped", (payload) => {
 			const { series } = (payload as unknown as Labels).result.data.data.results[0].aggregations[0];
@@ -1263,7 +1186,7 @@ test("a series takes the color its panel saved under the name SigNoz shows for i
 		["#444444", "#555555", null],
 	);
 
-	// "$'" in a value is the rest of the name, as SigNoz's own replace has it.
+	// String.replace expands "$'" to the suffix after the placeholder.
 	const rest = chart(
 		withPanel("13-panel-time-series-grouped", (payload) => {
 			const data = payload as unknown as Queries & Labels;
@@ -1274,7 +1197,6 @@ test("a series takes the color its panel saved under the name SigNoz shows for i
 	);
 	assert.equal(rest.panels[0].series.find((series) => series.label === "$' here")?.color, "#666666");
 
-	// The color of the series whose label value is `value`, on a panel with this legend and these saved colors.
 	const named = (legend: string, value: string, customColors: Record<string, string>): string | null | undefined =>
 		chart(
 			withPanel("13-panel-time-series-grouped", (payload) => {
@@ -1285,16 +1207,14 @@ test("a series takes the color its panel saved under the name SigNoz shows for i
 			}),
 		).panels[0].series[1].color;
 
-	// A name of 1,024 characters is looked up, and one of 1,025 is given up, though a color is saved under it.
 	assert.equal(named("{{service.name}}", "x".repeat(1024), { ["x".repeat(1024)]: "#777777" }), "#777777");
 	assert.equal(named("ab{{service.name}}", "x".repeat(1023), { [`ab${"x".repeat(1023)}`]: "#777777" }), null);
-	// "$'" 61 times over fills in nothing 61 times: the name is "cart", well inside the limit.
+	// Here "$'" expands to the empty suffix every time.
 	assert.equal(named("{{service.name}}", `${"$'".repeat(61)}cart`, { cart: "#888888" }), "#888888");
 	// "$&" is the placeholder itself and "$`" the name before it.
 	assert.equal(named("a-{{service.name}}", "$&|$`", { "a-{{service.name}}|a-": "#999999" }), "#999999");
-	// Forty placeholders, each tripling the name, would make one of a quintillion characters: given up at once.
+	// Repeated suffix substitutions would grow exponentially without the length limit.
 	assert.equal(named("{{service.name}}".repeat(40), "$'$'", { anything: "#aaaaaa" }), null);
-	// A key the series lacks reads "undefined", or what every object has under that name.
 	assert.equal(named("{{missing}} {{__proto__}} {{service.name}}", "cart-svc", { "undefined [object Object] cart-svc": "#bbbbbb" }), "#bbbbbb");
 });
 
@@ -1306,17 +1226,16 @@ test("a saved threshold is a line at its value in the panel's unit", () => {
 	const [latency] = chart(saved("14-panel-time-series-three-queries")).panels;
 	assert.deepEqual(latency.thresholds, [{ value: 300_000_000, label: "SLO", color: "#F1575F" }]);
 
-	// The panel saves no unit and its queries imply nanoseconds: 300 ms is still 300 ms on that axis.
 	const [inferred] = chart(withPanel("14-panel-time-series-three-queries", (payload) => (payload.panel.options.formatting = {}))).panels;
 	assert.equal(inferred.unit, "ns");
 	assert.deepEqual(inferred.thresholds, [{ value: 300_000_000, label: "SLO", color: "#F1575F" }]);
 
-	// The panel editor saves "none" when nobody chose a unit: the value is in the panel's unit.
+	// The panel editor uses "none" for an unset unit.
 	const [unitless] = chart(withPanel("14-panel-time-series-three-queries", (payload) => (payload.panel.options.thresholds = [{ value: 250_000_000, unit: "none", color: "Red", label: "" }]))).panels;
 	assert.deepEqual(unitless.thresholds, [{ value: 250_000_000, label: "", color: "Red" }]);
 	assert.deepEqual(unitless.remarks, []);
 
-	// 60 a minute is 1 a second. SigNoz's own table has it the other way round, at 3,600 a second.
+	// SigNoz's inverted rate factor would give 3,600/s here.
 	const [minute] = chart(
 		withPanel("13-panel-time-series-grouped", (payload) => {
 			payload.panel.options.formatting = { unit: "{count}/s" };
@@ -1325,7 +1244,7 @@ test("a saved threshold is a line at its value in the panel's unit", () => {
 	).panels;
 	assert.deepEqual(minute.thresholds, [{ value: 1, label: "", color: "red" }]);
 
-	// 10 MB a second on an axis of bytes a second. SigNoz has no factor for MBy/s and draws this line at zero.
+	// SigNoz lacks an MBy/s factor and places this line at zero.
 	const [mega] = chart(
 		withPanel("13-panel-time-series-grouped", (payload) => {
 			payload.panel.options.formatting = { unit: "By/s" };
@@ -1336,18 +1255,15 @@ test("a saved threshold is a line at its value in the panel's unit", () => {
 });
 
 test("a threshold the chart cannot place is left out, and the chart says so", () => {
-	// Bytes on a panel of durations.
 	const [bytes] = chart(withPanel("14-panel-time-series-three-queries", (payload) => (payload.panel.options.thresholds = [{ value: 5, unit: "By", color: "red", label: "Size" }]))).panels;
 	assert.deepEqual(bytes.thresholds, []);
 	assert.match(bytes.remarks.join(" "), /One threshold is left out/);
 
-	// A panel saved as shares has thresholds in shares, which have no place on the chart's own scale.
 	const [shares] = chart(withPanel("16-panel-area-chart-percent", (payload) => (payload.panel.options.thresholds = [{ value: 80, color: "red", label: "Peak" }]))).panels;
 	assert.equal(shares.stack, "percent");
 	assert.deepEqual(shares.thresholds, []);
 	assert.match(shares.drawingRemarks.join(" "), /threshold is not drawn/);
 
-	// The same panel filtered down to one series is still drawn as shares, and still draws no threshold.
 	const [alone] = chart(
 		withPanel("16-panel-area-chart-percent", (payload) => {
 			payload.panel.options.thresholds = [{ value: 80, color: "red", label: "Peak" }];
@@ -1358,7 +1274,6 @@ test("a threshold the chart cannot place is left out, and the chart says so", ()
 	assert.equal(alone.stack, "percent");
 	assert.deepEqual(alone.thresholds, []);
 
-	// A count is not a duration: a threshold in ms has no place on an axis of {count}.
 	const [counts] = chart(
 		withPanel("13-panel-time-series-grouped", (payload) => {
 			payload.panel.options.formatting = { unit: "{count}" };
@@ -1368,12 +1283,11 @@ test("a threshold the chart cannot place is left out, and the chart says so", ()
 	assert.deepEqual(counts.thresholds, []);
 	assert.match(counts.remarks.join(" "), /One threshold is left out/);
 
-	// 1e300 hours in nanoseconds is more than a number holds: no line, where an infinite one would break the axis.
+	// An overflow during conversion to nanoseconds would put infinity on the axis.
 	const [huge] = chart(withPanel("14-panel-time-series-three-queries", (payload) => (payload.panel.options.thresholds = [{ value: 1e300, unit: "h", color: "red", label: "" }]))).panels;
 	assert.deepEqual(huge.thresholds, []);
 	assert.match(huge.remarks.join(" "), /One threshold is left out/);
 
-	// The same threshold on an axis of days is a number, and is drawn.
 	const [days] = chart(
 		withPanel("14-panel-time-series-three-queries", (payload) => {
 			payload.panel.options.formatting = { unit: "d" };
@@ -1387,7 +1301,7 @@ test("the first saved threshold a number meets colors it", () => {
 	const { input, result } = load("17-panel-number");
 	const [section] = scalar(buildView(input, result)).sections;
 
-	// 50,495 is above both saved thresholds; the one saved first applies.
+	// Both thresholds in the fixture match 50,495.
 	assert.deepEqual(section.paints, [[{ color: "#F1575F", on: "background", comparison: "above", limit: 10000, unit: "", compared: 50_495, plain: false }]]);
 
 	const quiet = scalar(withPanel("17-panel-number", (payload) => (payload.panel.options.thresholds = [{ value: 60000, color: "red", operator: "above", format: "text" }])));
@@ -1395,7 +1309,7 @@ test("the first saved threshold a number meets colors it", () => {
 });
 
 test("a number is compared in the threshold's unit when the panel's unit converts to it", () => {
-	// The panel's value is 50,495 ms, which is 50.495 s: under a threshold of 60 s, though 50,495 is over 60.
+	// The fixture's 50,495 ms falls below 60 s only after conversion.
 	const under = scalar(
 		withPanel("17-panel-number", (payload) => {
 			payload.panel.options.formatting = { unit: "ms" };
@@ -1414,7 +1328,6 @@ test("a number is compared in the threshold's unit when the panel's unit convert
 });
 
 test("a threshold whose unit does not convert is compared number to number, and says so", () => {
-	// Bytes are not a duration. SigNoz then compares 50,495 with 5 as they are.
 	const mixed = scalar(
 		withPanel("17-panel-number", (payload) => {
 			payload.panel.options.formatting = { unit: "ms" };
@@ -1423,7 +1336,6 @@ test("a threshold whose unit does not convert is compared number to number, and 
 	);
 	assert.deepEqual(mixed.sections[0].paints[0][0], { color: "red", on: "text", comparison: "above", limit: 5, unit: "By", compared: 50_495, plain: true });
 
-	// The panel editor saves "none" where nobody chose a unit: the limit is then in the value's unit, 40,000 ms.
 	const bare = scalar(
 		withPanel("17-panel-number", (payload) => {
 			payload.panel.options.formatting = { unit: "ms" };
@@ -1432,7 +1344,6 @@ test("a threshold whose unit does not convert is compared number to number, and 
 	);
 	assert.deepEqual(bare.sections[0].paints[0][0], { color: "red", on: "text", comparison: "above", limit: 40_000, unit: "ms", compared: 50_495, plain: false });
 
-	// A value with no unit against a limit in ms: SigNoz compares 50,495 with 60,000, not with 60 s.
 	const unitless = scalar(withPanel("17-panel-number", (payload) => (payload.panel.options.thresholds = [{ value: 60_000, unit: "ms", color: "red", operator: "below", format: "text" }])));
 	assert.deepEqual(unitless.sections[0].paints[0][0], { color: "red", on: "text", comparison: "below", limit: 60_000, unit: "ms", compared: 50_495, plain: true });
 });
@@ -1447,14 +1358,11 @@ test("a converted value is compared as SigNoz's arithmetic gives it, and the pai
 			}),
 		).sections[0].paints[0][0];
 
-	// 0.07 as a ratio is 7.000000000000001 percent in floating point, which SigNoz colors as above 7 and not as equal to it.
 	assert.equal(at(0.07, "percentunit", { value: 7, unit: "percent", operator: "above" })?.compared, 7.000000000000001);
 	assert.equal(at(0.07, "percentunit", { value: 7, unit: "percent", operator: "equal" }), null);
-	// Two ids of one unit: the value is not scaled, so it is not below itself.
 	assert.equal(at(0.03, "{req}/s", { value: 0.03, unit: "reqps", operator: "below" }), null);
-	// One byte above 2 PiB is above 2 PiB.
 	assert.equal(at(2 ** 51 + 1, "By", { value: 2, unit: "PiBy", operator: "above" })?.compared, 2 + 2 ** -50);
-	// 1e300 PiB is 1.024e303 TiB, above 1e301 TiB, though as plain numbers 1e300 is below 1e301.
+	// Comparing the raw numbers would reverse this result.
 	assert.deepEqual(at(1e300, "PiBy", { value: 1e301, unit: "TiBy", operator: "above" }), { color: "red", on: "text", comparison: "above", limit: 1e301, unit: "TiBy", compared: 1.024e303, plain: false });
 	assert.equal(at(1e300, "PiBy", { value: 1e301, unit: "TiBy", operator: "below" }), null);
 });
@@ -1464,26 +1372,21 @@ test("the words for a colored value give the two numbers as they were compared",
 	const says = (...parts: Parameters<typeof paint>): string => verdictText(paint(...parts), "en-US");
 
 	assert.equal(says("above", 50_495, 10_000, ""), "50,495 is above the saved threshold of 10,000");
-	// 50,495 ms against a limit of 40 s: the value as it was compared, in the limit's unit.
 	assert.equal(says("above", 50.495, 40, "s"), "50.495 s is above the saved threshold of 40 s");
 	assert.equal(says("below_or_equal", 0.25, 0.25, "s"), "250 ms is at or below the saved threshold of 250 ms");
 	assert.equal(says("not_equal", 3, 7, "percent"), "3% is not equal to the saved threshold of 7%");
-	// Bytes against a value in ms: plain numbers, and the limit keeps the unit it was saved in.
 	assert.equal(says("above", 50_495, 500, "By", true), "As plain numbers, 50,495 is above the saved threshold of 500 By");
 
-	// 0.07 as a ratio is 7.000000000000001 percent in floating point. At fifteen digits both read 7%.
+	// At fifteen significant digits both values display as 7%.
 	assert.equal(says("above", 7.000000000000001, 7, "percent"), "7.000000000000001 percent is above the saved threshold of 7 percent");
-	// Scaled to their units these read "1,000 ms" and "1 s", the wrong way round for "below".
+	// Scaling would make the two values look equal at 1,000 ms and 1 s.
 	assert.equal(says("below", 0.9999999999999999, 1, "s"), "0.9999999999999999 s is below the saved threshold of 1 s");
 	assert.equal(says("above", 0.1 + 0.2, 0.3, "s", true), "As plain numbers, 0.30000000000000004 is above the saved threshold of 0.3 s");
-	// Numbers that read apart at fifteen digits are left as they read.
 	assert.equal(says("above", 7.00000000001, 7, "percent"), "7.00000000001% is above the saved threshold of 7%");
 
-	// What a column is colored for, with no one value to give.
 	assert.equal(ruleText(paint("above", 231_660_000, 220_000_000, "ns"), "en-US"), "above the saved threshold of 220 ms");
 	assert.equal(ruleText(paint("below", 3, 500, "By", true), "en-US"), "below the saved threshold of 500 By, compared as plain numbers");
 
-	// Through a panel: the number panel's 50,495 against its first saved threshold.
 	const { input, result } = load("17-panel-number");
 	const [first] = scalar(buildView(input, result)).sections[0].paints[0];
 	assert.equal(verdictText(first as Paint, "en-US"), "50,495 is above the saved threshold of 10,000");
@@ -1494,14 +1397,12 @@ test("a threshold with a comparison this view does not know colors nothing, and 
 	assert.deepEqual(view.sections[0].paints, [[null]]);
 	assert.match(view.sections[0].remarks.join(" "), /One saved threshold uses a comparison this view does not know/);
 
-	// A threshold that names no comparison is "above", the default of the saved-panel schema.
 	const unnamed = scalar(withPanel("17-panel-number", (payload) => (payload.panel.options.thresholds = [{ value: 5, color: "red" }])));
 	assert.equal(unnamed.sections[0].paints[0][0]?.comparison, "above");
 	assert.deepEqual(unnamed.sections[0].remarks, []);
 });
 
 test("a value is compared in the unit it is shown in", () => {
-	// 5,120 bytes a second is 5 KiB a second, which is not above 10.
 	const rate = scalar(
 		withPanel("17-panel-number", (payload) => {
 			(payload as unknown as { result: { data: { data: { results: { data: number[][] }[] } } } }).result.data.data.results[0].data = [[5120]];
@@ -1511,8 +1412,7 @@ test("a value is compared in the unit it is shown in", () => {
 	);
 	assert.deepEqual(rate.sections[0].paints, [[null]]);
 
-	// SigNoz lists binBps in no unit category and compares it unconverted, which colors this value.
-	// Here it is 5 KiB a second like the value above, and is not colored.
+	// SigNoz leaves binBps uncategorized. Convert it here so the threshold matches the displayed rate.
 	const legacy = scalar(
 		withPanel("17-panel-number", (payload) => {
 			(payload as unknown as { result: { data: { data: { results: { data: number[][] }[] } } } }).result.data.data.results[0].data = [[5120]];
@@ -1522,7 +1422,7 @@ test("a value is compared in the unit it is shown in", () => {
 	);
 	assert.deepEqual(legacy.sections[0].paints, [[null]]);
 
-	// 2 a second is 120 a minute, which is above 60. SigNoz's own table makes it a thirtieth of one.
+	// SigNoz's inverted factor would turn 2/s into 1/30 per minute.
 	const minute = scalar(
 		withPanel("17-panel-number", (payload) => {
 			(payload as unknown as { result: { data: { data: { results: { data: number[][] }[] } } } }).result.data.data.results[0].data = [[2]];
@@ -1532,8 +1432,7 @@ test("a value is compared in the unit it is shown in", () => {
 	);
 	assert.equal(minute.sections[0].paints[0][0]?.limit, 60);
 
-	// 5,000,000 bytes a second is 5 MB a second, which is not above 10. SigNoz has no factor for
-	// MBy/s, compares 5,000,000 with 10, and colors the value.
+	// Without an MBy/s factor SigNoz compares 5,000,000 directly with 10.
 	const mega = scalar(
 		withPanel("17-panel-number", (payload) => {
 			(payload as unknown as { result: { data: { data: { results: { data: number[][] }[] } } } }).result.data.data.results[0].data = [[5_000_000]];
@@ -1543,7 +1442,6 @@ test("a value is compared in the unit it is shown in", () => {
 	);
 	assert.deepEqual(mega.sections[0].paints, [[null]]);
 
-	// A table column with no saved unit is shown as the duration its expression implies, and compared as one.
 	const [table] = scalar(withPanel("19-panel-table-merged", (payload) => (payload.panel.options.formatting = {}))).sections;
 	assert.equal(table.columns[2].unit, "ns");
 	assert.deepEqual(
@@ -1562,7 +1460,6 @@ test("a table column's own unit wins over its query's", () => {
 		}),
 	);
 	const [section] = view.sections;
-	// The cell is shown in ms and compared in ms: 231,660,000 is above 220,000,000.
 	assert.equal(section.columns[2].unit, "ms");
 	assert.deepEqual(
 		section.paints.map((row) => row[2]?.on ?? null),
@@ -1571,7 +1468,6 @@ test("a table column's own unit wins over its query's", () => {
 });
 
 test("a SQL column takes only the unit saved under its own alias", () => {
-	// One SQL query returns the columns "A" and "value"; the panel saves seconds for "A".
 	const view = scalar(
 		withPanel("19-panel-table-merged", (payload) => {
 			const data = payload as unknown as Queries & { query: { compositeQuery: { queries: { type: string }[] } }; result: { data: { data: { results: { columns: { name: string; queryName: string }[]; data: unknown[][] }[] } } } };
@@ -1592,9 +1488,8 @@ test("a SQL column takes only the unit saved under its own alias", () => {
 		section.columns.map((column) => column.unit),
 		["", "s", ""],
 	);
-	// 10 with no unit of its own is compared as it is, and is not above 50. As seconds it would be.
+	// Inheriting seconds from query A would put 10 above the 50 ms threshold.
 	assert.equal(section.paints[0][2], null);
-	// 80 is above 50, and the threshold names the column by its alias: only that column is colored.
 	assert.deepEqual(
 		section.paints[1].map((paint) => paint?.on ?? null),
 		[null, null, "text"],
@@ -1605,7 +1500,7 @@ test("a top list keeps its saved bar color, and a threshold recolors the bar or 
 	const { input, result } = load("18-panel-top-list");
 	const [section] = scalar(buildView(input, result)).sections;
 
-	// Not the blue SigNoz gives a top list by default, which a view could have built in.
+	// The fixture's purple distinguishes a saved color from SigNoz's blue default.
 	assert.deepEqual(section.colors, [
 		[null, "#9C27B0"],
 		[null, "#9C27B0"],
@@ -1621,7 +1516,7 @@ test("a table threshold colors only the column it names, compared in that column
 	const { input, result } = load("19-panel-table-merged");
 	const [section] = scalar(buildView(input, result)).sections;
 
-	// Column B is in nanoseconds and the threshold is 220 ms: only 231.66 ms is above it.
+	// The fixture stores column B in nanoseconds. Only 231.66 ms exceeds 220 ms.
 	assert.deepEqual(
 		section.paints.map((row) => row.map((paint) => paint && paint.on)),
 		[
@@ -1647,13 +1542,11 @@ test("a saved pie chart panel is a donut of its slices, named and ordered as Sig
 		{ label: '{service.name="payment-svc"}', value: 234_110, color: null, index: 2 },
 	]);
 	assert.deepEqual(section.remarks, []);
-	// The data table keeps every row, colored as before.
 	assert.deepEqual(
 		view.tables[0].colors.map((row) => row[1]),
 		[null, "#eccd03", null],
 	);
 
-	// A query with two value columns names each slice after its group and its column, as SigNoz does.
 	const [two] = scalar(
 		withPanel("19-panel-table-merged", (payload) => {
 			payload.panel.kind = "signoz/PieChartPanel";
@@ -1696,19 +1589,16 @@ test("a value of zero, below zero, or not a number is no slice, and the panel sa
 	assert.equal(none.tables[0].rows.length, 3);
 });
 
-/** Slices as pieSlices makes them, for the donut's geometry. */
 function slices(values: number[]): PieSlice[] {
 	return values.map((value, index) => ({ label: `s${index}`, value, color: null, index }));
 }
 
 test("slices at or under 1% of the total, or past the 14th largest, fold into Other, which closes the circle", () => {
-	// 20 slices: 16 of 6% and up, and 4 under 1%.
 	const many = donut(slices([...Array.from({ length: 16 }, (_, at) => 100 + at), 1, 1, 1, 1]), new Set(), 700, 280);
 	assert.equal(many.arcs.length, 15);
 	const other = many.arcs.at(-1) as DonutArc;
 	assert.equal(other.name, "Other (6)");
 	assert.equal(other.index, null);
-	// The two smallest of the 16 fold in too: no more than 14 slices are drawn beside Other.
 	assert.deepEqual(
 		other.members.map((member) => member.label),
 		["s1", "s0", "s16", "s17", "s18", "s19"],
@@ -1719,17 +1609,15 @@ test("slices at or under 1% of the total, or past the 14th largest, fold into Ot
 		["s0", "s1", "s16", "s17", "s18", "s19"],
 	);
 
-	// Two slices at or under 1% fold, however few slices there are.
 	assert.deepEqual(
 		donut(slices([100, 100, 1, 1]), new Set(), 700, 280).arcs.map((arc) => arc.name),
 		["s0", "s1", "Other (2)"],
 	);
-	// One small slice alone does not make an Other.
 	assert.deepEqual(
 		donut(slices([100, 100, 1]), new Set(), 700, 280).arcs.map((arc) => arc.name),
 		["s0", "s1", "s2"],
 	);
-	// When no slice is over 1%, the 14 largest stay, so the donut is never one Other.
+	// Keep the largest slices even when all fall below 1% to avoid a single Other arc.
 	const flat = donut(slices(Array.from({ length: 200 }, () => 1)), new Set(), 700, 280);
 	assert.equal(flat.arcs.length, 15);
 	assert.equal(flat.arcs.at(-1)?.name, "Other (186)");
@@ -1757,18 +1645,16 @@ test("arcs run largest first, clockwise from 12 o'clock, with a label outside ea
 	assert.equal(shape.arcs[0].start, 0);
 	assert.ok(Math.abs((shape.arcs.at(-1) as DonutArc).end - 2 * Math.PI) < 1e-9);
 	assert.equal(shape.total, 100);
-	// A long name is cut as the SigNoz UI cuts it; a slice of 2% has no label.
 	assert.equal(shape.arcs[0].label?.text, "a very long ...");
 	assert.equal(shape.arcs[0].label?.anchor, "start");
 	assert.equal(shape.arcs[1].label?.anchor, "end");
 	assert.equal(shape.arcs[2].label, null);
-	// The hole is 0.6 of the radius, and the radius leaves room for the labels.
 	assert.equal(shape.inner, shape.radius * 0.6);
 	assert.equal(shape.radius, (140 - 22) / 1.3);
 	const narrow = donut(slices([1, 2]), new Set(), 320, 280);
 	assert.equal(narrow.radius, (160 - 76) / 1.3);
 	assert.ok(narrow.radius * 1.3 + 76 <= 160, "a label leaves a 320 px box");
-	// Labels never overlap: a smaller slice's label that would is left out, as the SigNoz UI does not.
+	// This view drops overlapping labels even though the SigNoz UI keeps them.
 	const named = slices(Array.from({ length: 14 }, (_, at) => 1000 - at)).map((slice) => ({ ...slice, label: `{service.name="svc-${slice.index}"}` }));
 	const crowded = donut(named, new Set(), 360, 280);
 	const boxes = crowded.arcs.flatMap((arc) => (arc.label ? [[arc.label.anchor === "start" ? arc.label.x : arc.label.x - arc.label.text.length * 5.5, arc.label.y - 13, arc.label.text.length * 5.5, 26]] : []));
@@ -1804,13 +1690,12 @@ test("a hidden slice leaves the donut, its total, and the shares of the others",
 	assert.equal(shown.empty, null);
 	const none = donut(all, new Set(["s0", "s1", "s2"]), 700, 280);
 	assert.deepEqual([none.arcs, none.total], [[], 0]);
-	// Every slice hidden is the legend's doing, and the legend undoes it; no slice at all has no legend to select in.
 	assert.equal(none.empty, "all hidden");
 	assert.equal(donut([], new Set(), 700, 280).empty, "no slices");
 });
 
 test("the total in the hole shrinks as it grows, and a share reads to a tenth of a percent", () => {
-	// Short text grows a little past the base size, as getScaledFontSize scales it.
+	// SigNoz's getScaledFontSize enlarges short totals beyond the base size.
 	assert.equal(donutTotalSize("123", 100, 60), 30);
 	assert.ok(Math.abs(donutTotalSize("42", 100, 60) - 32.7) < 1e-9);
 	assert.equal(donutTotalSize("19.09M", 100, 60), 30 * (1 - 3 * 0.09));
@@ -1821,7 +1706,6 @@ test("the total in the hole shrinks as it grows, and a share reads to a tenth of
 	assert.equal(shareText(0.0004, "en-US"), "<0.1%");
 });
 
-/** A signoz_query_dashboard_panel result for a list panel, as the server returns it. */
 function listResult(signal: string, selectFields: string[], rows: unknown[], pagination?: Record<string, unknown>): ToolResult {
 	const payload = {
 		dashboard: { id: "d1", title: "Checkout overview" },
@@ -1846,7 +1730,7 @@ test("a saved logs list panel is a table of its saved columns, timestamp first, 
 				"logs",
 				["service.name", "severity_text", "body"],
 				[
-					// SigNoz's raw log row: the record's own timestamp (nanoseconds) wins over the row's, as in the UI.
+					// SigNoz prefers the record's nanosecond timestamp to the outer row timestamp.
 					{ timestamp: "2026-12-06T16:58:00.999Z", data: { timestamp: 1796576280123456789, body: { message: "card declined" }, severity_text: "ERROR", resources_string: { "service.name": "payment-svc" }, attributes_string: { "http.status_code": "402" } } },
 					{ timestamp: "2026-12-06T16:57:00Z", data: { body: "plain text", severity_text: "WARN", resources_string: { "service.name": "cart-svc" } } },
 				],
@@ -1888,14 +1772,12 @@ test("a list panel that saves no columns shows every column its rows have; one w
 	);
 	assert.equal(buildView({}, listResult("logs", ["body"], [])).kind, "empty");
 
-	// A field of the record wins over a map's child of the same name: a span's name is not its scope's.
 	const span = list(buildView({}, listResult("traces", ["name", "service.name"], [{ data: { name: "POST /charge", scope: { name: "payment-lib" }, resources_string: { "service.name": "payment-svc" } } }])));
 	assert.deepEqual(
 		span.rows[0].map((cell) => listCellText(cell, {})),
 		["POST /charge", "payment-svc"],
 	);
 
-	// A first row too long for the result is a preview, and the list says so.
 	const preview = list(buildView({}, listResult("logs", [], [{ data: { id: "1", body: "a" } }], { hasMore: false, rowsReturned: 1, rowsShown: 1, limit: 25, firstRowOmittedFields: 60 })));
 	assert.equal(listRowsNote(preview), "1 row. Row 1 is a preview: 60 of its fields did not fit the result.");
 });
@@ -1915,7 +1797,6 @@ test("only the series SigNoz marked partial is marked in a bucket", () => {
 		[true, false, false],
 	);
 
-	// A bucket SigNoz marked partial and gave no value has no point to mark.
 	const [empty] = chart(
 		withPanel("13-panel-time-series-grouped", (payload) => {
 			const [first] = payload.result.data.data.results[0].aggregations[0].series;

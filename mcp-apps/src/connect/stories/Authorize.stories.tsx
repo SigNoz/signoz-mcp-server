@@ -3,12 +3,7 @@ import { ServerPage } from "./ServerPage";
 
 type Args = { client: "terminal" | "web" | "desktop"; signIn: boolean; wrongURL: boolean };
 
-/**
- * The consent form identifies the requesting client and where it will return.
- * These sample requests use synthetic data. The preview blocks submission.
- *
- * Route: `/oauth/authorize`.
- */
+/** The /oauth/authorize preview uses synthetic requests and blocks submission. */
 const meta = {
 	title: "Pages/Auth/Authorize MCP",
 	parameters: { layout: "fullscreen" },
@@ -26,11 +21,8 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** A terminal client returns to a loopback address. */
 export const Default: Story = {};
 
-/** Without an OAuth client at SigNoz, only a service account key can authorize. */
 export const APIKeyOnly: Story = { args: { signIn: false } };
 
-/** The workspace address stays editable while the key is cleared. */
 export const WrongWorkspaceURL: Story = { args: { wrongURL: true } };

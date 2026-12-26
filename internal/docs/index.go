@@ -33,9 +33,8 @@ import (
 const fetchContentByteLimit = 256 * 1024
 const snippetRuneLimit = 200
 
-// indexBatchSize bounds how many analysed documents a build holds in one
-// bleve batch. Keep 64-page batches for build-heap headroom; smaller chunks
-// increase resident memory because in-memory scorch never merges.
+// Bleve retains analyzed documents until commit. Smaller batches lower peak
+// heap but raise resident memory because in-memory Scorch never merges segments.
 const indexBatchSize = 64
 
 func init() {
@@ -46,7 +45,6 @@ func init() {
 
 var urlSearchTokenReplacer = strings.NewReplacer("/", " ", "-", " ", "_", " ", ".", " ")
 
-// ErrInvalidSearchQuery marks empty or whitespace-only search text.
 var ErrInvalidSearchQuery = errors.New("invalid docs search query")
 
 type invalidSearchQueryError struct {
@@ -66,16 +64,11 @@ var embeddedAssets embed.FS
 
 type IndexRegistry struct {
 	mu sync.RWMutex
-	// writeMu serializes Swap, PublishSnapshot and ApplyDelta against each
-	// other so no two writers mutate the live index or the current pointer
-	// concurrently. Readers only take mu.
+	// Writers hold writeMu across index changes and publication. Readers need only mu.
 	writeMu sync.Mutex
 	current *IndexEntry
 	closed  atomic.Bool
-	// ready flips to true only after a Swap with a real corpus succeeds.
-	// NewIndexRegistry(ctx, snapshot) sets ready=true because the caller
-	// supplied the corpus up-front; NewPlaceholderRegistry leaves it false
-	// so handlers return INDEX_NOT_READY until the async boot build lands.
+	// Handlers return INDEX_NOT_READY until the first swap replaces the startup placeholder.
 	ready atomic.Bool
 }
 
@@ -83,9 +76,7 @@ type IndexEntry struct {
 	idx      bleve.Index
 	handle   *indexHandle
 	snapshot CorpusSnapshot
-	// fetchedAt serves last_fetched_at from the published snapshot. Content
-	// gating leaves unchanged pages un-reindexed, so the stored field can lag
-	// behind a successful revalidation; the snapshot never does.
+	// Revalidating an unchanged page advances its timestamp without reindexing it.
 	fetchedAt  map[string]time.Time
 	refs       int64
 	generation uint64
@@ -101,16 +92,12 @@ func fetchedAtIndex(snapshot CorpusSnapshot) map[string]time.Time {
 	return out
 }
 
-// indexHandle owns one bleve index. Several IndexEntry generations may share
-// a handle when only the snapshot metadata changed (PublishSnapshot) or when a
-// delta was applied to the live index; the index is closed when the last
-// entry referencing it drains.
+// Generations share a Bleve index across metadata updates and deltas.
+// Only the last entry to drain may close it.
 type indexHandle struct {
 	idx     bleve.Index
 	entries int64
-	// incrementalApplies counts the deltas applied to this live index.
-	// In-memory scorch never merges segments, so the count bounds how long a
-	// handle may accumulate segments before a rebuild compacts it.
+	// Count updates per handle so a new generation cannot reset the compaction limit.
 	incrementalApplies int64
 }
 
@@ -119,8 +106,7 @@ func newIndexEntry(idx bleve.Index, snapshot CorpusSnapshot, generation uint64) 
 	return &IndexEntry{idx: idx, handle: handle, snapshot: snapshot, fetchedAt: fetchedAtIndex(snapshot), generation: generation}
 }
 
-// shareIndex returns a new entry that serves snapshot from the same live index
-// as entry. The caller must hold r.mu so the handle cannot drain concurrently.
+// The caller must hold r.mu to keep the shared handle alive.
 func (e *IndexEntry) shareIndex(snapshot CorpusSnapshot) *IndexEntry {
 	atomic.AddInt64(&e.handle.entries, 1)
 	return &IndexEntry{idx: e.idx, handle: e.handle, snapshot: snapshot, fetchedAt: fetchedAtIndex(snapshot), generation: e.generation + 1}
@@ -141,10 +127,6 @@ func NewIndexRegistry(ctx context.Context, snapshot CorpusSnapshot) (*IndexRegis
 	return reg, nil
 }
 
-// NewPlaceholderRegistry returns an IndexRegistry whose Ready() is false until
-// the first successful Swap. Intended for async boot flows that want the
-// *IndexRegistry pointer available immediately for handler wiring while the
-// real corpus is still being assembled.
 func NewPlaceholderRegistry(ctx context.Context) (*IndexRegistry, error) {
 	idx, err := BuildIndex(EmptyCorpus())
 	if err != nil {
@@ -152,7 +134,6 @@ func NewPlaceholderRegistry(ctx context.Context) (*IndexRegistry, error) {
 	}
 	reg := &IndexRegistry{}
 	reg.current = newIndexEntry(idx, EmptyCorpus(), 0)
-	// ready intentionally left false.
 	go func() {
 		<-ctx.Done()
 		reg.Close(context.Background())
@@ -195,8 +176,7 @@ func (r *IndexRegistry) swapLocked(ctx context.Context, snapshot CorpusSnapshot)
 	}
 	r.current = newIndexEntry(idx, snapshot, generation)
 	r.mu.Unlock()
-	// Only flip ready after the current pointer swap is visible, so any
-	// Ready()==true observer is guaranteed to see the new entry via acquire().
+	// Publish the new entry before readers can observe Ready.
 	r.ready.Store(true)
 	if old != nil {
 		go closeWhenDrained(ctx, old)
@@ -204,10 +184,7 @@ func (r *IndexRegistry) swapLocked(ctx context.Context, snapshot CorpusSnapshot)
 	return nil
 }
 
-// PublishSnapshot replaces the served snapshot metadata (sitemap, hashes,
-// page records) without touching the live bleve index. It is the cheap path
-// for a refresh whose page contents all matched what is already indexed.
-// It falls back to Swap when there is no current index to share.
+// PublishSnapshot reuses the live index, so all indexed content must be unchanged.
 func (r *IndexRegistry) PublishSnapshot(ctx context.Context, snapshot CorpusSnapshot) error {
 	r.writeMu.Lock()
 	defer r.writeMu.Unlock()
@@ -227,21 +204,16 @@ func (r *IndexRegistry) PublishSnapshot(ctx context.Context, snapshot CorpusSnap
 	return nil
 }
 
-// deltaApplyMaxFraction caps how much of the corpus may change before a delta
-// stops being cheaper than a rebuild. maxIncrementalApplies caps how many
-// deltas one live index may accumulate; the next refresh rebuilds instead,
-// which is the only compaction an in-memory scorch index gets.
+// Large deltas cost more than a rebuild. Even small ones add segments that
+// in-memory Scorch can only compact through a rebuild.
 const (
 	deltaApplyMaxFraction = 0.25
 	maxIncrementalApplies = 24
 )
 
-// applyDeltaBeforePublish is a test seam that runs after the batch commits
-// and before the new generation is published. Nil in production.
+// Tests pause here to observe a committed batch before its snapshot is visible.
 var applyDeltaBeforePublish func()
 
-// CanApplyDelta reports whether delta is small enough, and the live index
-// young enough, to update in place instead of rebuilding.
 func (r *IndexRegistry) CanApplyDelta(delta snapshotDelta, nextPages int) bool {
 	if r == nil || r.closed.Load() || nextPages <= 0 || delta.empty() {
 		return false
@@ -259,9 +231,6 @@ func (r *IndexRegistry) CanApplyDelta(delta snapshotDelta, nextPages int) bool {
 	return atomic.LoadInt64(&entry.handle.incrementalApplies) < maxIncrementalApplies
 }
 
-// ApplyDelta indexes the added and changed pages and deletes the removed ones
-// on the live index, then publishes next over the same handle. It avoids the
-// rebuild peak entirely at the cost of one extra scorch segment.
 func (r *IndexRegistry) ApplyDelta(ctx context.Context, next CorpusSnapshot, delta snapshotDelta) error {
 	r.writeMu.Lock()
 	defer r.writeMu.Unlock()
@@ -274,8 +243,7 @@ func (r *IndexRegistry) ApplyDelta(ctx context.Context, next CorpusSnapshot, del
 		r.mu.Unlock()
 		return r.swapLocked(ctx, next)
 	}
-	// Hold a reference across the batch so the handle cannot be closed under
-	// us if the previous generation drains mid-apply.
+	// Keep the handle alive if the previous generation drains during the batch.
 	atomic.AddInt64(&old.handle.entries, 1)
 	r.mu.Unlock()
 	release := func() {
@@ -334,9 +302,7 @@ func (r *IndexRegistry) Close(ctx context.Context) {
 	if r == nil {
 		return
 	}
-	// Serialize with writers so an in-flight Swap or ApplyDelta cannot publish
-	// a new generation after the current one has been detached and drained,
-	// which would leak a fresh index or drain a shared handle twice.
+	// A writer publishing after shutdown could leak an index or drain a shared handle twice.
 	r.writeMu.Lock()
 	defer r.writeMu.Unlock()
 	if !r.closed.CompareAndSwap(false, true) {
@@ -374,17 +340,14 @@ func (r *IndexRegistry) Search(ctx context.Context, query, sectionSlug string, l
 	}
 	req := bleve.NewSearchRequestOptions(finalQuery, limit, 0, false)
 	req.Fields = []string{"title", "url", "section_slug", "section_breadcrumb", "section_map", "body_markdown"}
-	// Use bleve's built-in highlighter + default fragmenter so snippets are
-	// anchored on the matched terms rather than picked by manual substring
-	// scan. We rune-trim afterwards to honor the snippetRuneLimit contract.
+	// Anchor snippets on the terms Bleve matched, including expanded synonyms.
 	req.Highlight = bleve.NewHighlight()
 	req.Highlight.AddField("body")
 	res, err := entry.idx.SearchInContext(ctx, req)
 	if err != nil {
 		return SearchResponse{}, err
 	}
-	// Results must be non-nil: the advertised output schema promises an
-	// array, and a zero-hit search serializing "results": null violates it.
+	// The output schema requires an array even when there are no hits.
 	out := SearchResponse{Query: query, TotalMatches: res.Total, Results: []SearchResult{}}
 	for _, hit := range res.Hits {
 		body := stringField(hit.Fields, "body_markdown")
@@ -421,8 +384,7 @@ func sectionBreadcrumbForFilter(fields map[string]any, sectionSlug string) (stri
 	return breadcrumb, ok
 }
 
-// maxSearchTextRunes bounds analyzer and clause work per request; the longest
-// observed production search string is under 400 characters.
+// Cap analyzer work well above the longest observed query (under 400 runes).
 const maxSearchTextRunes = 2048
 
 func boostedDocsQuery(ctx context.Context, raw string) (bleveQuery.Query, error) {
@@ -470,7 +432,7 @@ func boostedDocsQuery(ctx context.Context, raw string) (bleveQuery.Query, error)
 	return bleve.NewDisjunctionQuery(clauses...), nil
 }
 
-// Long query bags get a preference for matching most distinct non-stopword terms.
+// For long queries, favor matches covering at least 60% of distinct non-stopword terms.
 func minimumMatchClauses(raw string, titleBoost, bodyBoost float64) []bleveQuery.Query {
 	const maxDistinctTerms = 64
 	tokens := docsQueryAnalyzer.Analyze([]byte(raw))
@@ -481,7 +443,6 @@ func minimumMatchClauses(raw string, titleBoost, bodyBoost float64) []bleveQuery
 		if seen[term] {
 			continue
 		}
-		// Skip oversized expansions; the original search clauses still apply.
 		if len(terms) == maxDistinctTerms {
 			return nil
 		}
@@ -539,8 +500,7 @@ func (r *IndexRegistry) FetchDoc(ctx context.Context, rawURL, heading string) (F
 		return FetchResult{}, CodeDocNotFound, nil
 	}
 	fields := res.Hits[0].Fields
-	// Non-nil for the same reason as SearchResponse.Results: the output
-	// schema promises an array even for headingless or unparseable metadata.
+	// The schema requires an array even when heading metadata is missing or invalid.
 	headings := []Heading{}
 	_ = json.Unmarshal([]byte(stringField(fields, "available_headings")), &headings)
 	if headings == nil {
@@ -571,12 +531,8 @@ func (r *IndexRegistry) FetchDoc(ctx context.Context, rawURL, heading string) (F
 	}, "", nil
 }
 
-// newestFetchedAt reconciles the timestamp stored in the document with the
-// one carried by the served snapshot. Content gating leaves an unchanged
-// document's stored value behind the snapshot; a delta applied to the live
-// index can briefly put a re-indexed document ahead of the entry a reader
-// already holds. Whichever is newer is the truth, and the stored value is
-// the fallback when the snapshot has none.
+// A delta can commit before publication, leaving readers with a newer
+// indexed timestamp than the one in their snapshot.
 func newestFetchedAt(stored string, snapshot time.Time) string {
 	if snapshot.IsZero() {
 		return stored
@@ -603,12 +559,7 @@ func (r *IndexRegistry) acquire() (*IndexEntry, func(), bool) {
 	return entry, func() { atomic.AddInt64(&entry.refs, -1) }, true
 }
 
-// closeWhenDrained waits until no search is holding a ref on entry and only
-// then calls Close(). ctx.Done() signals shutdown but MUST NOT trigger
-// a premature Close while refs>0 — that would race mid-query and crash
-// bleve. After ctx is done we tighten the poll interval so the goroutine
-// exits as soon as the in-flight readers release, respecting the request
-// timeouts that bound how long they can hold a ref.
+// Even after cancellation, closing Bleve while a query holds a reference can crash it.
 func closeWhenDrained(ctx context.Context, entry *IndexEntry) {
 	ticker := time.NewTicker(25 * time.Millisecond)
 	defer ticker.Stop()
@@ -637,13 +588,8 @@ func BuildIndex(snapshot CorpusSnapshot) (bleve.Index, error) {
 	if snapshot.SchemaVersion != CorpusSchemaVersion {
 		return nil, fmt.Errorf("unsupported corpus schema version %d", snapshot.SchemaVersion)
 	}
-	// In-memory scorch index. scorch (bleve's default on-disk backend) supports
-	// a path-less in-memory mode and is dramatically more memory-efficient than
-	// the legacy upsidedown+gtreap store that bleve.NewMemOnly uses: profiling
-	// the 777-page corpus showed ~323 MiB resident + ~1.5 GiB allocation churn
-	// per rebuild on upsidedown/gtreap, which dominated the server's footprint
-	// and made the periodic docs refresh a latent OOM trigger on the
-	// memory-limited multi-tenant pod.
+	// An empty path keeps Scorch in memory. bleve.NewMemOnly uses a different
+	// backend whose higher memory usage can exhaust the pod during refresh.
 	idx, err := bleve.NewUsing("", newIndexMapping(), scorch.Name, scorch.Name, nil)
 	if err != nil {
 		return nil, err
@@ -666,8 +612,6 @@ func BuildIndex(snapshot CorpusSnapshot) (bleve.Index, error) {
 			return nil, err
 		}
 		pending++
-		// Commit in chunks: the analysed form of every pending document stays
-		// live in the batch until it does, which is what drives the peak.
 		if pending >= indexBatchSize {
 			if err := idx.Batch(batch); err != nil {
 				_ = idx.Close()
@@ -686,9 +630,7 @@ func BuildIndex(snapshot CorpusSnapshot) (bleve.Index, error) {
 	return idx, nil
 }
 
-// indexDocument maps a page record to its bleve document. BuildIndex and
-// ApplyDelta share it so an incrementally updated index is byte-identical to
-// a rebuilt one. ok is false when the URL is out of scope.
+// Rebuilds and deltas must produce identical documents for the same page.
 func indexDocument(page PageRecord) (string, map[string]any, bool) {
 	canonical, ok := CanonicalDocURL(page.URL)
 	if !ok {
@@ -725,9 +667,8 @@ func indexDocument(page PageRecord) (string, map[string]any, bool) {
 	}, true
 }
 
-// NormalizePages returns one PageRecord per canonical URL while retaining all
-// section associations. The first record supplies stable navigation metadata;
-// a fresher duplicate may replace only the fetched page payload.
+// Keep all sections for each canonical URL. The first record anchors navigation
+// even when a fresher duplicate supplies the page content.
 func NormalizePages(pages []PageRecord) []PageRecord {
 	type accumulator struct {
 		page         PageRecord
@@ -871,8 +812,7 @@ func newIndexMapping() *mapping.IndexMappingImpl {
 	docMapping := bleve.NewDocumentMapping()
 	docMapping.Dynamic = false
 
-	// Note: bleve v2 removed per-mapping Boost. Boost is applied at query time
-	// via DisjunctionQuery of per-field queries where necessary (see Search).
+	// Bleve v2 only supports field boosts at query time (see boostedDocsQuery).
 	title := bleve.NewTextFieldMapping()
 	title.Analyzer = "en"
 	docMapping.AddFieldMappingsAt("title", title)
@@ -1012,8 +952,6 @@ func truncateContent(s string, maxBytes int) (string, string) {
 	}
 	var bytesUsed int
 	var out []rune
-	// Range over the string directly — Go iterates by rune, avoiding a
-	// []rune(s) allocation the linter flags (staticcheck SA6003).
 	for _, r := range s {
 		runeLen := utf8.RuneLen(r)
 		if runeLen < 0 {
@@ -1028,10 +966,6 @@ func truncateContent(s string, maxBytes int) (string, string) {
 	return string(out), "size"
 }
 
-// chooseSnippet prefers bleve's highlighter fragment when it produced a match,
-// and falls back to the manual term-anchored scan when the query matched via
-// title/headings only (no body fragment). The returned string is trimmed to
-// maxRunes on a rune boundary.
 func chooseSnippet(fragments []string, body, query string, maxRunes int) string {
 	if maxRunes <= 0 {
 		return ""

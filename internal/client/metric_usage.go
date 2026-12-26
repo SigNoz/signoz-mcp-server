@@ -15,12 +15,8 @@ import (
 )
 
 const (
-	// MaxMetricUsageNames is the per-call soft cap on metric names.
-	// Each name makes 2 sequential HTTP calls.
-	// Callers with more names should batch into groups of this size.
-	MaxMetricUsageNames = 50
-
-	// metricUsageTotalTimeout bounds the whole batch.
+	// MaxMetricUsageNames bounds the batch because each name costs two sequential requests.
+	MaxMetricUsageNames     = 50
 	metricUsageTotalTimeout = 30 * time.Second
 )
 
@@ -34,17 +30,15 @@ type metricAlertRef struct {
 	AlertID   string  `json:"alertId"`
 }
 
-// MetricUsage is the compact usage summary returned to the caller for each metric.
 type MetricUsage struct {
 	Dashboards []string `json:"dashboards"`
 	Alerts     []string `json:"alerts"`
 	Error      string   `json:"error,omitempty"`
 }
 
-// CheckMetricUsage returns dashboard and alert references for each metric.
-// Per-metric lookup failures are stored on that metric, while auth/permission
-// failures cancel the batch. Metric-not-found 404s are treated as empty usage;
-// route-level 404s are reported as per-metric errors.
+// CheckMetricUsage reports lookup errors alongside partial results per metric.
+// Auth and permission failures cancel the batch. Only metric-not-found 404s
+// count as empty usage.
 func (s *SigNoz) CheckMetricUsage(ctx context.Context, names []string) (map[string]MetricUsage, error) {
 	ctx = s.ensureTenantContext(ctx)
 
@@ -93,7 +87,6 @@ func (s *SigNoz) CheckMetricUsage(ctx context.Context, names []string) (map[stri
 				if isMetricUsageAuthzError(err) {
 					return err
 				}
-				// Preserve partial data; the error only marks unknown portions.
 				if usage.Dashboards == nil {
 					usage.Dashboards = []string{}
 				}
@@ -140,7 +133,6 @@ func (s *SigNoz) fetchMetricUsage(ctx context.Context, name string) (MetricUsage
 			errs = append(errs, fmt.Sprintf("dashboards lookup for %q: %v", name, err))
 		}
 	} else {
-		// Warn on contract drift while keeping fail-open behavior.
 		var dashProbe struct {
 			Data *struct {
 				Dashboards []json.RawMessage `json:"dashboards"`
@@ -171,7 +163,6 @@ func (s *SigNoz) fetchMetricUsage(ctx context.Context, name string) (MetricUsage
 			errs = append(errs, fmt.Sprintf("alerts lookup for %q: %v", name, err))
 		}
 	} else {
-		// Warn on contract drift while keeping fail-open behavior.
 		var alertProbe struct {
 			Data *struct {
 				Alerts []json.RawMessage `json:"alerts"`
@@ -203,8 +194,7 @@ func isMetricUsageAuthzError(err error) bool {
 	return statusErr.StatusCode == http.StatusUnauthorized || statusErr.StatusCode == http.StatusForbidden
 }
 
-// isMetricNotFound404 accepts only the live SigNoz metric-not-found envelope,
-// not generic route/proxy 404s.
+// A proxy or missing route can also return 404.
 func isMetricNotFound404(err error) bool {
 	if err == nil {
 		return false

@@ -132,8 +132,6 @@ func TestReceivingMiddlewareKeepsClientMetadataOutOfMetricLabels(t *testing.T) {
 	}
 }
 
-// Clients before protocol 2026-07-28 send clientInfo only in initialize, and
-// this server keeps no session, so their later calls carry no client name.
 func TestRequestSpansIdentifyClientsThatSendClientInfoOnlyInInitialize(t *testing.T) {
 	const userAgent = "codex-mcp-client/0.48.0 (Mac OS 26.1.0; arm64)"
 	tests := []struct {
@@ -561,9 +559,6 @@ func TestSecretBearingToolTelemetryExcludesCredentials(t *testing.T) {
 	}
 }
 
-// The share of clients in each declared MCP Apps state is measurable from the
-// three methods that state shapes: a span and metric attribute with one of
-// three values, and the clientApps property on the initialize event.
 func TestDiscoveryTelemetryRecordsTheDeclaredAppsState(t *testing.T) {
 	appsHost := map[string]any{"extensions": map[string]any{"io.modelcontextprotocol/ui": map[string]any{"mimeTypes": []any{"text/html;profile=mcp-app"}}}}
 	tests := []struct {

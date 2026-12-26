@@ -9,10 +9,8 @@ import (
 	"testing"
 )
 
-// TestGuardrail_StructuredResultNotesGoThroughAppendNotes catches a note added
-// to a result as a bare text block, which clients that show the model only
-// StructuredContent (Claude Code) never see. appendNotes is the one function
-// allowed to add result blocks; it also lists the notes in StructuredContent.
+// Clients such as Claude Code can show the model only StructuredContent.
+// Bypassing appendNotes would hide notes sent as bare text blocks.
 func TestGuardrail_StructuredResultNotesGoThroughAppendNotes(t *testing.T) {
 	t.Run("detects a direct append and a direct assignment", func(t *testing.T) {
 		fileset := token.NewFileSet()
@@ -56,9 +54,7 @@ func bypass(res *Result) {
 	}
 }
 
-// resultBlockWritesOutsideAppendNotes reports every assignment to a .Content
-// field outside the appendNotes function. Writes to a single block
-// (res.Content[i] = ...) edit existing text and are allowed.
+// Assignments to res.Content[i] only edit existing blocks, so they're allowed.
 func resultBlockWritesOutsideAppendNotes(fileset *token.FileSet, file *ast.File) []token.Position {
 	var found []token.Position
 	for _, decl := range file.Decls {

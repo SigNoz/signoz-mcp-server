@@ -166,7 +166,9 @@ copying an existing resource's shape over hand-crafting one.
 
 ## Code Style
 
-- Comments: only for a non-obvious *why* (gotcha, invariant, cross-cutting reason), in 1–3 lines.
+- Default to no comment. Prefer clearer names, stronger types, better APIs, and lint rules.
+  Use 1–3 lines only for a constraint, external quirk, or invariant the code can't express.
+  Skip restatements of names, obvious behavior, and test steps. Run `make check-comments`.
 - Logging: structured `log/slog`, with variable data in attributes rather than the message. Never
   log API keys, `Authorization` headers, OAuth tokens or encrypted blobs, or other credentials.
 - Errors: tool handlers return coded results (`upstreamError`, `errorWithCode`) instead of Go

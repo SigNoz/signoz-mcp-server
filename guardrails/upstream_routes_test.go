@@ -12,16 +12,12 @@ import (
 	"testing"
 )
 
-// handWrittenRequestHelpers send a request the generated client did not build;
-// the value is the index of the URL argument.
+// Values are the indices of the URL arguments.
 var handWrittenRequestHelpers = map[string]int{"doRequest": 2, "doReplaySafePost": 1, "doRequestWithReplayPolicy": 2}
 
-// rawRequestBuilders may build an *http.Request only inside the shared sender.
 var rawRequestBuilders = []string{"NewRequest", "NewRequestWithContext"}
 
-// TestGuardrail_HandWrittenUpstreamRoutesAreAllowlisted needs each hand-written call in
-// internal/client to pass s.baseURL+"/api/..." so the whole path is checked against
-// HandWrittenUpstreamRoutes. docs/architecture.md says what it does not check.
+// The check needs the full path as a literal. See docs/architecture.md for its limits.
 func TestGuardrail_HandWrittenUpstreamRoutesAreAllowlisted(t *testing.T) {
 	fset := token.NewFileSet()
 	files, err := filepath.Glob(filepath.Join("..", "internal", "client", "*.go"))
@@ -83,8 +79,6 @@ func TestGuardrail_HandWrittenUpstreamRoutesAreAllowlisted(t *testing.T) {
 	}
 }
 
-// baseURLRoute returns the path when a helper's URL argument is exactly
-// <x>.baseURL + "/api/...", and "" for any other expression.
 func baseURLRoute(call *ast.CallExpr, urlArg int) string {
 	if urlArg >= len(call.Args) {
 		return ""

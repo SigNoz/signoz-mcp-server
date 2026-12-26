@@ -40,12 +40,7 @@ func TestListNotificationChannels_MalformedSearchContextDoesNotBlock(t *testing.
 	require.NotContains(t, calls[0].Query, "searchContext")
 }
 
-// TestNotificationChannelFailuresKeepTheProviderSecretOutOfLogs pins the
-// credential contract from CLAUDE.md through the full production path (real
-// client against a canned upstream): when SigNoz rejects a channel write or a
-// post-write test send with a body that echoes the provider URL, the handler's
-// logs never carry the secret-bearing URL, while the tool result still surfaces
-// the coded failure.
+// SigNoz can echo a provider URL containing credentials in a parse error.
 func TestNotificationChannelFailuresKeepTheProviderSecretOutOfLogs(t *testing.T) {
 	const secret = "https://hooks.example.test/provider-secret-canary"
 	secretEchoBody := `{"status":"error","error":{"code":"invalid_input","type":"invalid-input","message":"parse \"` + secret + `\": net/url: invalid control character"}}`
@@ -132,8 +127,7 @@ func TestNotificationChannelFailuresKeepTheProviderSecretOutOfLogs(t *testing.T)
 	})
 }
 
-// SigNoz names an alert rule's own routing policy with the rule's ID, so the
-// error says how to tell a rule from a routing policy and re-route each.
+// SigNoz uses an alert rule's ID as the name of its routing policy.
 func TestDeleteNotificationChannel_InUseSaysTheIDsCanBeAlertRules(t *testing.T) {
 	h, _ := newAIToolsHandler(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
@@ -152,8 +146,6 @@ func TestDeleteNotificationChannel_InUseSaysTheIDsCanBeAlertRules(t *testing.T) 
 			text.WriteString(block.Text + "\n")
 		}
 	}
-	// SigNoz's refusal is kept; the recovery says a UUID name is an alert rule to check with
-	// signoz_get_alert and re-route with signoz_update_alert, and any other name a routing policy.
 	for _, want := range []string{"used by the following routing policies", "UUID", "signoz_get_alert", "signoz_update_alert", "routing policy in SigNoz settings"} {
 		if !strings.Contains(text.String(), want) {
 			t.Fatalf("delete error lacks %q:\n%s", want, text.String())

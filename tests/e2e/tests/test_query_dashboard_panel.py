@@ -43,10 +43,9 @@ def _panel(title: str, kind: str, options: dict, request_type: str, plugin: dict
     }
 
 
-# Not #4E74F8, which SigNoz writes for a top list that saves no bar color.
+# Nondefault colors, threshold units and line options expose settings lost on save.
 TOP_LIST_BAR_COLOR = "#9C27B0"
 
-# The line options the chart view reads from a time series and an area chart panel.
 TIME_SERIES_LINES = {
     "lineInterpolation": "step_after",
     "lineStyle": "dashed",
@@ -89,24 +88,20 @@ def _columns(signal: str, *names: tuple[str, str]) -> list[dict]:
 def _dashboard(title: str, small: str, large: str) -> dict:
     both = f"service.name IN ('{small}', '{large}')"
     panels = {
-        # Every value of a dynamic variable: SigNoz drops the condition, and the literal one keeps the two services.
+        # SigNoz drops the variable condition for __all__, so the literal filter limits results to our two services.
         "by-service": _panel(
             "Spans by service",
             "signoz/TimeSeriesPanel",
             {
                 "visualization": {"timePreference": "global_time", "fillSpans": False},
                 "formatting": {"unit": "none"},
-                # SigNoz names a grouped series {key="value"}, and saves its color under that name.
                 "legend": {"position": "bottom", "customColors": {_series_name(small): "#eccd03"}},
-                # A unit SigNoz would not write by itself, so a server that reset it would fail this test.
                 "thresholds": [{"value": 4, "color": "#F1575F", "label": "Busy", "unit": "ms"}],
-                # Every option differs from the default, so a server that dropped one would fail this test.
                 "chartAppearance": TIME_SERIES_LINES,
             },
             "time_series",
             _builder(_query("A", ["count()"], f"service.name IN $service AND {both}", grouped=True)),
         ),
-        # A saved default.
         "pinned-count": _panel(
             "Spans of the pinned service",
             "signoz/NumberPanel",
@@ -118,7 +113,7 @@ def _dashboard(title: str, small: str, large: str) -> dict:
             "scalar",
             _builder(_query("A", ["count()"], "service.name = $pinned", grouped=False)),
         ),
-        # No saved default and no "all": the UI would pick a first value.
+        # Without a default or "all", the UI would pick the first value.
         "needs-host": _panel(
             "Spans of one host",
             "signoz/NumberPanel",
@@ -183,7 +178,7 @@ def _dashboard(title: str, small: str, large: str) -> dict:
                 _query("A", ["count()"], both, grouped=True, order=[{"key": {"name": "count()"}, "direction": "desc"}])
             ),
         ),
-        # A logs list with no saved limit: the UI's first page, ordered to the log's id.
+        # With no saved limit, the UI requests 25 logs and breaks timestamp ties by ID.
         "recent-logs": _panel(
             "Recent logs",
             "signoz/ListPanel",
@@ -199,7 +194,6 @@ def _dashboard(title: str, small: str, large: str) -> dict:
             "raw",
             _builder(_list_query("logs", f"service.name = '{small}'")),
         ),
-        # A traces list with a saved limit.
         "slow-spans": _panel(
             "Slow spans",
             "signoz/ListPanel",
@@ -317,7 +311,7 @@ def test_saved_panels_run_with_the_dashboards_variables(mcp_client: MCPClient, t
     payload = first_block_json(created)
     dashboard_id = payload.get("data", payload)["id"]
     try:
-        # A saved default reaches SigNoz and selects the pinned service's spans.
+
         def pinned_rows() -> list[list] | None:
             result = _render(mcp_client, dashboard_id, "pinned-count")
             if result.get("isError", False):
@@ -327,26 +321,23 @@ def test_saved_panels_run_with_the_dashboards_variables(mcp_client: MCPClient, t
 
         wait_for(pinned_rows, "the pinned service's three spans in the number panel")
 
-        # The caller's value replaces the saved default.
         overridden = assert_tool_ok(_render(mcp_client, dashboard_id, "pinned-count", variables={"pinned": large}))
         assert _scalar_rows(overridden) == [[5]], (
             f"the caller's variable did not select the large service: {overridden}"
         )
 
-        # Equality would silently select just the first service. The same pair works with IN below.
+        # SigNoz silently uses only the first value with equality.
         multiple = _render(mcp_client, dashboard_id, "pinned-count", variables={"pinned": [small, large]})
         assert multiple.get("isError", False), "the equality filter silently discarded a service"
         assert result_code(multiple) == "VALIDATION_FAILED"
         assert "variables.pinned" in first_text_block(multiple)
 
-        # The panel can be named by its title, and the result says which panel that was.
         by_title = first_block_json(assert_tool_ok(_render(mcp_client, dashboard_id, "spans of the pinned service")))
         assert by_title["panel"]["id"] == "pinned-count"
         assert by_title["panel"]["kind"] == "signoz/NumberPanel"
         assert by_title["panel"]["options"]["formatting"] == {"unit": "none", "decimalPrecision": "0"}, (
             f"the panel's saved display options moved: {by_title['panel']}"
         )
-        # The chart view colors a number by the thresholds its panel saves.
         number_rules = [
             (t["value"], t["color"], t["operator"], t["format"]) for t in by_title["panel"]["options"]["thresholds"]
         ]
@@ -358,11 +349,9 @@ def test_saved_panels_run_with_the_dashboards_variables(mcp_client: MCPClient, t
         assert by_title["query"]["variables"]["pinned"] == {"type": "custom", "value": small}
         assert "window queried: " in note_blocks(_render(mcp_client, dashboard_id, "pinned-count"))
 
-        # Every value of a dynamic variable: SigNoz drops that condition and keeps the rest of the filter.
         everything = assert_tool_ok(_render(mcp_client, dashboard_id, "by-service"))
         assert first_block_json(everything)["query"]["variables"]["service"] == {"type": "dynamic", "value": "__all__"}
         assert _series_services(everything) == {small, large}, f"every value did not return both services: {everything}"
-        # The chart view draws the colors and the threshold lines a panel saves, from these fields.
         drawn = first_block_json(everything)["panel"]["options"]
         assert drawn["legend"]["customColors"] == {_series_name(small): "#eccd03"}, f"the saved series colors: {drawn}"
         lines = [(t["value"], t["color"], t["label"], t["unit"]) for t in drawn["thresholds"]]
@@ -373,13 +362,11 @@ def test_saved_panels_run_with_the_dashboards_variables(mcp_client: MCPClient, t
         several = assert_tool_ok(_render(mcp_client, dashboard_id, "by-service", variables={"service": [small, large]}))
         assert _series_services(several) == {small, large}
 
-        # A variable the panel needs and the dashboard saves no value for is asked for, not guessed.
         missing = _render(mcp_client, dashboard_id, "needs-host")
         assert missing.get("isError", False), "a panel with an unresolved variable was run"
         assert result_code(missing) == "VALIDATION_FAILED"
         assert "variables.host" in first_text_block(missing)
 
-        # A table: SigNoz merges both queries into one set of rows, with a column per query.
         table = first_block_json(assert_tool_ok(_render(mcp_client, dashboard_id, "summary")))
         assert table["query"]["formatOptions"] == {"formatTableResultForUI": True, "fillGaps": False}
         assert table["panel"]["options"]["formatting"]["columnUnits"] == {"B": "ns"}
@@ -399,7 +386,6 @@ def test_saved_panels_run_with_the_dashboards_variables(mcp_client: MCPClient, t
         assert {row[0]: row[1] for row in merged["data"]} == {small: 3, large: 5}, f"merged rows: {merged['data']}"
         assert all(200_000_000 <= row[2] <= 300_000_000 for row in merged["data"]), f"p99 is not nanoseconds: {merged}"
 
-        # A bar chart: a time series with gaps filled and the step the UI gives a one-hour window.
         bars = first_block_json(assert_tool_ok(_render(mcp_client, dashboard_id, "bars")))
         assert bars["query"]["requestType"] == "time_series"
         assert bars["query"]["formatOptions"] == {"formatTableResultForUI": False, "fillGaps": True}
@@ -413,7 +399,7 @@ def test_saved_panels_run_with_the_dashboards_variables(mcp_client: MCPClient, t
         }
         assert totals == {small: 3, large: 5}, f"the bars do not add up to the seeded spans: {totals}"
 
-        # An area chart: its line options, with the fill opacity only an area chart saves.
+        # Only area charts save fillOpacity.
         share = first_block_json(assert_tool_ok(_render(mcp_client, dashboard_id, "share")))
         assert share["query"]["requestType"] == "time_series"
         assert _saved(AREA_LINES, share["panel"]["options"].get("chartAppearance")), (
@@ -421,7 +407,6 @@ def test_saved_panels_run_with_the_dashboards_variables(mcp_client: MCPClient, t
         )
         assert share["panel"]["options"]["visualization"]["stack"] == "normal"
 
-        # A top list: ranked rows, ten at most when the panel saves no limit.
         top = first_block_json(assert_tool_ok(_render(mcp_client, dashboard_id, "top")))
         assert top["query"]["compositeQuery"]["queries"][0]["spec"]["limit"] == 10
         (top_query,) = top["result"]["data"]["data"]["results"]
@@ -430,7 +415,6 @@ def test_saved_panels_run_with_the_dashboards_variables(mcp_client: MCPClient, t
             f"the saved bar color: {top['panel']}"
         )
 
-        # A logs list: raw rows in the shape the view reads, at the UI's first page of 25.
         def log_rows() -> dict | None:
             result = _render(mcp_client, dashboard_id, "recent-logs")
             if result.get("isError", False):
@@ -448,7 +432,7 @@ def test_saved_panels_run_with_the_dashboards_variables(mcp_client: MCPClient, t
         assert (page["hasMore"], page["rowsReturned"], page["limit"]) == (True, 25, 25), page
         assert 1 <= page["rowsShown"] <= 25 and page["nextOffset"] == page["rowsShown"], page
         row = logs["result"]["data"]["data"]["results"][0]["rows"][0]
-        # A row holds the panel's columns, its maps lifted one level as the UI lifts them, and the record's id.
+        # The UI flattens attribute maps by one level.
         assert row["data"]["body"] == f"mcp-e2e-{test_id}-list-log", row
         assert row["data"]["severity_text"] == "INFO", row
         assert row["data"]["service.name"] == small, row
@@ -458,7 +442,7 @@ def test_saved_panels_run_with_the_dashboards_variables(mcp_client: MCPClient, t
         assert "nextCursor" not in logs["result"]["data"]["data"]["results"][0], "a raw cursor would skip rows"
         spec_sent = logs["query"]["compositeQuery"]["queries"][0]["spec"]
         assert "selectFields" not in spec_sent, spec_sent
-        # The UI's default logs columns start with timestamp, which SigNoz selects for every raw log anyway.
+        # The UI lists timestamp explicitly even though SigNoz selects it for every raw log.
         assert [field["name"] for field in logs["panel"]["options"]["selectFields"]] == [
             "timestamp",
             "service.name",
@@ -469,8 +453,7 @@ def test_saved_panels_run_with_the_dashboards_variables(mcp_client: MCPClient, t
         assert "More rows may exist" in more_rows
         assert "spec.selectFields to panel.options.selectFields" in more_rows, more_rows
 
-        # The continuation the note names, with the panel's columns as its selectFields: the next rows,
-        # holding those columns and the record's id and timestamp, not whole records.
+        # Without the panel's selectFields, the continuation would return whole records.
         follow = copy.deepcopy(logs["query"])
         follow_spec = follow["compositeQuery"]["queries"][0]["spec"]
         follow_spec["offset"] = page["nextOffset"]
@@ -493,7 +476,6 @@ def test_saved_panels_run_with_the_dashboards_variables(mcp_client: MCPClient, t
             "the continuation repeated row 1"
         )
 
-        # A traces list keeps its saved limit; its spans carry their duration in nanoseconds.
         spans = first_block_json(assert_tool_ok(_render(mcp_client, dashboard_id, "slow-spans")))
         assert spans["query"]["compositeQuery"]["queries"][0]["spec"]["limit"] == 3
         span_rows = spans["result"]["data"]["data"]["results"][0]["rows"]
@@ -504,7 +486,6 @@ def test_saved_panels_run_with_the_dashboards_variables(mcp_client: MCPClient, t
         assert span["service.name"] in {small, large}, span
         assert isinstance(span["trace_id"], str) and isinstance(span["span_id"], str), span
 
-        # A panel the dashboard does not have is rejected with the ones it does.
         unknown = _render(mcp_client, dashboard_id, "no such panel")
         assert unknown.get("isError", False)
         assert result_code(unknown) == "VALIDATION_FAILED"

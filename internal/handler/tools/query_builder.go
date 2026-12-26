@@ -17,7 +17,6 @@ import (
 func (h *Handler) RegisterQueryBuilderV5Handlers(s *mcp.Server) {
 	h.logger.Debug("Registering query builder v5 handlers")
 
-	// SigNoz Query Builder v5 tool - LLM builds structured query JSON and executes it
 	executeQuery := mcp.NewTool("signoz_execute_builder_query", "Run a Query Builder query",
 		withReadOnlyToolAnnotations(),
 		mcp.WithDescription(
@@ -119,8 +118,6 @@ func (h *Handler) handleExecuteBuilderQuery(ctx context.Context, req mcp.CallToo
 		return validationError("query", "must be a JSON object"), nil
 	}
 
-	// A query needs an explicit time range, so a missing or 0 start is rejected
-	// before the request is sent.
 	if start, isNumber := queryObj["start"].(float64); queryObj["start"] == nil || isNumber && start == 0 {
 		return validationError("query.start", `is required: set start and end to Unix milliseconds, for example "start": 1697385600000`), nil
 	}

@@ -19,8 +19,7 @@ import (
 	"github.com/SigNoz/signoz-mcp-server/pkg/util"
 )
 
-// renderTraceServer registers the whole catalog over a SigNoz that answers the
-// trace detail routes as routes says (see traceUpstream), and records each request.
+// Trace and thread views run in the browser, so the server must log unreadable responses.
 func renderTraceServer(t *testing.T, routes map[string]traceRoute) (*mcp.Server, *[]string, *bytes.Buffer) {
 	t.Helper()
 	h, requests := traceUpstream(t, routes)
@@ -31,8 +30,6 @@ func renderTraceServer(t *testing.T, routes map[string]traceRoute) (*mcp.Server,
 	return server, requests, &logs
 }
 
-// renderTrace calls the registered tool, for a tenant whose SigNoz is at
-// signoz.example.com, so results carry a webUrl.
 func renderTrace(t *testing.T, ctx context.Context, server *mcp.Server, args map[string]any) (*mcp.CallToolResult, map[string]any) {
 	t.Helper()
 	raw, err := json.Marshal(args)
@@ -46,7 +43,6 @@ func renderTrace(t *testing.T, ctx context.Context, server *mcp.Server, args map
 	return result, payload
 }
 
-// fixtureData is the data object of a recorded trace route response.
 func fixtureData(t *testing.T, name string) map[string]any {
 	t.Helper()
 	var envelope struct {
@@ -64,8 +60,7 @@ func spanIDs(items any) []string {
 	return ids
 }
 
-// listItem is a span list item as SigNoz lists it: the span with service.name
-// only, and its place in the tree.
+// SigNoz's span list includes only service.name in the resource.
 func listItem(id, parent string, level, subtree int, name string) map[string]any {
 	return map[string]any{
 		"span": map[string]any{
@@ -78,9 +73,6 @@ func listItem(id, parent string, level, subtree int, name string) map[string]any
 	}
 }
 
-// With traceId alone, the trace is drawn from its root: SigNoz's summary and
-// the first page of its span list, in tree order, with the trace's span count.
-// The rest is one signoz_get_trace_details call away, with a cursor that tool takes.
 func TestRenderTrace_DrawsATraceFromItsRootInTreeOrder(t *testing.T) {
 	server, requests, logs := renderTraceServer(t, map[string]traceRoute{
 		testTraceBase + "/summary":    traceFixture(t, "summary.json"),
@@ -88,17 +80,15 @@ func TestRenderTrace_DrawsATraceFromItsRootInTreeOrder(t *testing.T) {
 		testTraceBase + "/highlights": traceFixture(t, "highlights.json"),
 	})
 
-	// A traceparent header is read as the trace it names, as signoz_get_trace_details reads it.
 	result, payload := renderTrace(t, testCtx(), server, map[string]any{"traceId": "00-" + testTraceID + "-00f067aa0ba902b7-01", "searchContext": "show me this trace"})
 
 	require.False(t, result.IsError, allTextBlocks(result))
-	// The spans do not all fit, so SigNoz's highlights of the whole trace are read once, after the spans.
+	// Highlights cover the whole trace, including spans missing from this page.
 	require.Equal(t, []string{testTraceBase + "/summary?", testTraceBase + "/spans?limit=200", testTraceBase + "/highlights?limit=3&views=error_origins&views=unmarked_failures&views=time_spent"}, *requests)
 	requireJSONEqual(t, mustJSON(t, fixtureData(t, "summary.json")), payload["summary"])
 	require.Equal(t, testTraceID, payload["traceId"])
 	require.EqualValues(t, 10, payload["traceSpanCount"], "the whole trace's span count")
 	require.NotContains(t, payload, "total")
-	// Every listed span is compact: what the waterfall draws of it, and nothing else.
 	require.Equal(t, []string{"9720b2d6d4ac4b5c", "03ad10a0d89b4150", "9ddcfc2c88864c10"}, spanIDs(payload["items"]))
 	requireJSONEqual(t, `{"span":{"span_id":"9720b2d6d4ac4b5c","parent_span_id":"","name":"POST /api/documents/{id}/archive","service.name":"documents-api","kind_string":"Server","time_unix":1795684155621,"duration_nano":412000000,"has_error":true,"status_code_string":"Error","status_message":"archive failed: storage lock conflict"},"treeStats":{"level":0,"childCount":1,"subtreeSpanCount":9,"ownTimeNano":10000000,"errorAncestorCount":0}}`, payload["items"].([]any)[0])
 	require.Contains(t, structuredNotes(t, result), "Each span in items is compact: its ids, service.name, name, kind, start, duration, status, and treeStats, with no attributes or events; signoz_get_trace_details with traceId and its spanId returns one whole. A span whose treeStats.subtreeSpanCount is more than the spans listed under it has spans below it that are not loaded.")
@@ -108,7 +98,6 @@ func TestRenderTrace_DrawsATraceFromItsRootInTreeOrder(t *testing.T) {
 	require.Contains(t, structuredNotes(t, result), holds+" pagination.nextCall lists the spans that follow. To draw the spans below one span, call signoz_render_trace with its spanId.")
 	require.Empty(t, logs.String(), "a result the view reads logged a warning")
 
-	// highlights holds the views SigNoz recorded, each span compact as in items, with SigNoz's totals.
 	highlights := payload["highlights"].(map[string]any)
 	require.ElementsMatch(t, []string{"errorOrigins", "unmarkedFailures", "timeSpent"}, slices.Collect(maps.Keys(highlights)))
 	requireJSONEqual(t, `{"total":1,"items":[{"span":{"span_id":"03ad10a0d89b4150","parent_span_id":"9720b2d6d4ac4b5c","name":"ArchiveService.archive","service.name":"documents-api","kind_string":"Internal","time_unix":1795684155625,"duration_nano":402000000,"has_error":true,"status_code_string":"Error","status_message":"archive failed: storage lock conflict"},"treeStats":{"level":1,"childCount":5,"subtreeSpanCount":8,"ownTimeNano":189000000,"errorAncestorCount":1}}]}`, highlights["errorOrigins"])
@@ -119,7 +108,6 @@ func TestRenderTrace_DrawsATraceFromItsRootInTreeOrder(t *testing.T) {
 	require.Equal(t, []string{"03ad10a0d89b4150", "1640a75d0d5544a7"}, spanIDs(highlights["timeSpent"].(map[string]any)["items"]))
 	require.Contains(t, structuredNotes(t, result), `highlights holds where to look in the whole trace, also among the spans items leaves out. errorOrigins (1 of 1): error spans with no failing direct child, where an error starts, in start order. unmarkedFailures (2 of 4): spans not marked as errors that SigNoz found failing, in start order; unmarkedFailureKind says how. timeSpent (2 of 10): groups of same-name sibling spans, most summed own time first, each shown by its longest span; treeStats.sameNameSiblings gives the group's spanCount and ownTimeNano, and a span without it is a group of one with its own treeStats.ownTimeNano. Each list keeps SigNoz's order and total, and each span is compact, as in items. For more of a list, call signoz_get_trace_details with traceId, scope "all", and its view: "error_origins", "unmarked_failures", or "time_spent". To draw the spans around a highlighted span, call signoz_render_trace with its spanId.`)
 
-	// The next call is signoz_get_trace_details, and that tool takes it as its own next page.
 	next := payload["pagination"].(map[string]any)["nextCall"].(map[string]any)
 	require.Equal(t, "signoz_get_trace_details", next["tool"])
 	*requests = nil
@@ -127,14 +115,12 @@ func TestRenderTrace_DrawsATraceFromItsRootInTreeOrder(t *testing.T) {
 	require.False(t, listed.IsError, allTextBlocks(listed))
 	require.Equal(t, []string{testTraceBase + "/spans?offset=3"}, *requests)
 
-	// More of a highlighted list, as the note names it: the details tool's list of that view.
 	*requests = nil
 	more := callTool(testCtx(), t, server, "signoz_get_trace_details", `{"traceId":"`+testTraceID+`","scope":"all","view":"error_origins"}`)
 	require.False(t, more.IsError, allTextBlocks(more))
 	require.Equal(t, []string{testTraceBase + "/spans?view=error_origins"}, *requests)
 }
 
-// A trace that fits whole says so, and says nothing follows.
 func TestRenderTrace_SaysWhenItHoldsTheWholeTrace(t *testing.T) {
 	whole := traceJSON(map[string]any{"total": 2, "items": []any{listItem("a1", "", 0, 1, "GET /orders"), listItem("b2", "a1", 1, 0, "SELECT orders")}})
 	server, requests, _ := renderTraceServer(t, map[string]traceRoute{
@@ -147,11 +133,10 @@ func TestRenderTrace_SaysWhenItHoldsTheWholeTrace(t *testing.T) {
 	require.False(t, result.IsError, allTextBlocks(result))
 	require.Equal(t, map[string]any{"hasMore": false}, payload["pagination"])
 	require.Contains(t, structuredNotes(t, result), "items holds all 2 spans of the trace, in tree order from the root.")
-	// Every span is drawn, so no highlights are asked for.
 	require.Equal(t, []string{testTraceBase + "/summary?", testTraceBase + "/spans?limit=200"}, *requests)
 	require.NotContains(t, payload, "highlights")
 
-	// So is a trace near the size limit: the room set aside for a partial trace's notes does not cost a whole one its last spans.
+	// Reserving space for partial-trace notes would push the last spans off this page.
 	var many []any
 	for i := range 95 {
 		many = append(many, listItem(fmt.Sprintf("s%03d", i), "s000", min(i, 1), 0, fmt.Sprintf("operation %03d", i)))
@@ -169,11 +154,8 @@ func TestRenderTrace_SaysWhenItHoldsTheWholeTrace(t *testing.T) {
 	require.NotContains(t, payload, "highlights")
 }
 
-// With spanId, the waterfall opens on that span: its parents from the root
-// down, the span whole with its attributes and events, and the spans below it.
 func TestRenderTrace_CentersOnASpan(t *testing.T) {
 	spans := testTraceBase + "/spans/" + testSpanID
-	// SigNoz lists the parent first.
 	ancestors := traceJSON(map[string]any{"total": 2, "items": []any{listItem("03ad10a0d89b4150", "9720b2d6d4ac4b5c", 1, 8, "ArchiveService.archive"), listItem("9720b2d6d4ac4b5c", "", 0, 9, "POST /api/documents/{id}/archive")}})
 	below := traceJSON(map[string]any{"total": 1, "items": []any{listItem("c3", testSpanID, 3, 0, "retry lock")}})
 	server, requests, _ := renderTraceServer(t, map[string]traceRoute{
@@ -186,7 +168,6 @@ func TestRenderTrace_CentersOnASpan(t *testing.T) {
 	result, payload := renderTrace(t, testCtx(), server, map[string]any{"traceId": testTraceID, "spanId": testSpanID})
 
 	require.False(t, result.IsError, allTextBlocks(result))
-	// Centered on a span, the drawing reads no highlights.
 	require.Equal(t, []string{testTraceBase + "/summary?", spans + "?", spans + "/ancestors?limit=1000", spans + "/descendants?limit=200"}, *requests)
 	require.NotContains(t, payload, "highlights")
 	require.Equal(t, testSpanID, payload["spanId"])
@@ -194,7 +175,6 @@ func TestRenderTrace_CentersOnASpan(t *testing.T) {
 	requireJSONEqual(t, mustJSON(t, fixtureData(t, "span.json")), payload["span"])
 	require.Equal(t, map[string]any{"hasMore": false}, payload["spanPagination"], "the span is whole")
 	require.Equal(t, []string{"c3"}, spanIDs(payload["items"]))
-	// The whole trace's count and the counts around the span are separate fields.
 	require.EqualValues(t, 10, payload["traceSpanCount"])
 	require.EqualValues(t, 2, payload["ancestorCount"])
 	require.EqualValues(t, 1, payload["descendantCount"])
@@ -203,10 +183,7 @@ func TestRenderTrace_CentersOnASpan(t *testing.T) {
 	require.Contains(t, structuredNotes(t, result), "span holds span 97adbaac06644874, ancestors its parents from the root down, and items 1 of the 1 spans below it, in tree order. Spans beside this path are not loaded; the trace has 10 spans.")
 }
 
-// A span the trace does not have is the caller's mistake, named by field. The
-// trace itself is checked first, so an unknown trace is still NOT_FOUND.
-// SigNoz says so with its span-not-found code; any other 404 on a span route,
-// such as a router's plain one, is SigNoz's answer as signoz_get_trace_details gives it.
+// Only trace_span_not_found identifies a bad spanId. A plain 404 can mean the route is missing.
 func TestRenderTrace_RejectsASpanTheTraceDoesNotHave(t *testing.T) {
 	server, requests, _ := renderTraceServer(t, map[string]traceRoute{
 		testTraceBase + "/summary":                traceFixture(t, "summary.json"),
@@ -238,9 +215,6 @@ func TestRenderTrace_RejectsASpanTheTraceDoesNotHave(t *testing.T) {
 	}
 }
 
-// SigNoz's errors reach the agent as they do from signoz_get_trace_details:
-// the same code for an unknown trace, a refused or unknown key, and a SigNoz
-// without the trace routes, so a client re-authenticates or reports it alike.
 func TestRenderTrace_ReportsSigNozErrorsAsTheDetailsToolDoes(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -269,8 +243,6 @@ func TestRenderTrace_ReportsSigNozErrorsAsTheDetailsToolDoes(t *testing.T) {
 	}
 }
 
-// A result stays within signoz_get_trace_details' size budget, notes included,
-// and says how many spans it holds and where the rest are.
 func TestRenderTrace_StaysWithinTheSizeBudget(t *testing.T) {
 	long := strings.Repeat("checkout ", 60)
 	var many, chain []any
@@ -290,7 +262,7 @@ func TestRenderTrace_StaysWithinTheSizeBudget(t *testing.T) {
 		spans + "/ancestors":       traceJSON(map[string]any{"total": 300, "items": chain}),
 		spans + "/descendants":     traceJSON(map[string]any{"total": 5000, "items": many}),
 	})
-	// A client without MCP Apps adds a note; the budget holds with it.
+	// SupportAbsent adds a note that counts toward the size limit.
 	ctx := mcpapps.WithSupport(testCtx(), mcpapps.SupportAbsent)
 
 	result, payload := renderTrace(t, ctx, server, map[string]any{"traceId": testTraceID})
@@ -300,7 +272,6 @@ func TestRenderTrace_StaysWithinTheSizeBudget(t *testing.T) {
 	require.Less(t, shown, 100)
 	require.Contains(t, structuredNotes(t, result), traceNotShownNote)
 	require.Contains(t, allTextBlocks(result), fmt.Sprintf("items holds %d of the trace's 5000 spans", shown))
-	// The next call starts right after the last span shown.
 	*requests = nil
 	next := callTool(testCtx(), t, server, "signoz_get_trace_details", mustJSON(t, payload["pagination"].(map[string]any)["nextCall"].(map[string]any)["arguments"]))
 	require.False(t, next.IsError, allTextBlocks(next))
@@ -318,10 +289,6 @@ func TestRenderTrace_StaysWithinTheSizeBudget(t *testing.T) {
 	require.Contains(t, payload["pagination"].(map[string]any)["nextCall"].(map[string]any)["arguments"], "spanId")
 }
 
-// A span's details give up entries to fit the result, never what the
-// waterfall draws of it. The result says what it left out, and names the
-// signoz_get_trace_details call that returns the span whole: in one result,
-// or for a span too long for that, as its JSON in parts from the first.
 func TestRenderTrace_KeepsWhatTheWaterfallDrawsOfALargeFocusedSpan(t *testing.T) {
 	linked := fixtureData(t, "span.json")
 	var links []any
@@ -329,7 +296,7 @@ func TestRenderTrace_KeepsWhatTheWaterfallDrawsOfALargeFocusedSpan(t *testing.T)
 		links = append(links, map[string]any{"traceId": testTraceID, "spanId": fmt.Sprintf("%016x", i), "refType": "FOLLOWS_FROM"})
 	}
 	linked["references"] = links
-	// 124 attributes and 12 events, too long even for signoz_get_trace_details to return in one result.
+	// This span forces signoz_get_trace_details to split its JSON across results.
 	heavy := fixtureData(t, "span.json")
 	attributes := heavy["attributes"].(map[string]any)
 	for i := range 120 {
@@ -381,7 +348,6 @@ func TestRenderTrace_KeepsWhatTheWaterfallDrawsOfALargeFocusedSpan(t *testing.T)
 			}
 			require.Contains(t, allTextBlocks(result), "span is cut to fit: it leaves out ")
 
-			// The next call returns the span whole.
 			next := more["nextCall"].(map[string]any)
 			require.Equal(t, "signoz_get_trace_details", next["tool"])
 			requireJSONEqual(t, mustJSON(t, tc.span), readWholeSpan(t, server, next["arguments"].(map[string]any)))
@@ -389,9 +355,7 @@ func TestRenderTrace_KeepsWhatTheWaterfallDrawsOfALargeFocusedSpan(t *testing.T)
 	}
 }
 
-// One detail too large for the room, such as an embedding vector no value cut
-// can shorten, gives up its place alone: every other entry that fits stays, in
-// name order, and the count and the next call still cover the one left out.
+// Truncating strings can't shrink a numeric embedding vector.
 func TestRenderTrace_KeepsEveryDetailThatFitsBesideOneTooLarge(t *testing.T) {
 	vector := make([]any, 2800)
 	for i := range vector {
@@ -402,7 +366,6 @@ func TestRenderTrace_KeepsEveryDetailThatFitsBesideOneTooLarge(t *testing.T) {
 		attributes[name] = fmt.Sprintf("value %02d", i)
 	}
 	require.Len(t, attributes, 19)
-	// With the vector left out there is room, so a value under the usual cut is not shortened further.
 	prompt := strings.Repeat("summarize the document. ", 12)
 	attributes["gen_ai.operation.name"] = prompt
 	embedded := fixtureData(t, "span.json")
@@ -432,9 +395,6 @@ func TestRenderTrace_KeepsEveryDetailThatFitsBesideOneTooLarge(t *testing.T) {
 	requireJSONEqual(t, mustJSON(t, embedded), readWholeSpan(t, server, more["nextCall"].(map[string]any)["arguments"].(map[string]any)))
 }
 
-// A value of the span the call opened on is read whole through
-// spanPagination.nextCall, which the span's note names; the note on cut
-// values does not send the agent back to the call it just made.
 func TestRenderTrace_PointsAtTheSpansOwnNextCallForItsCutValues(t *testing.T) {
 	long := fixtureData(t, "span.json")
 	long["attributes"].(map[string]any)["db.statement"] = strings.Repeat("SELECT 1; ", 80)
@@ -456,7 +416,6 @@ func TestRenderTrace_PointsAtTheSpansOwnNextCallForItsCutValues(t *testing.T) {
 	require.NotContains(t, allTextBlocks(result), "Open a span with spanId", "the note sends the agent back to the call it made")
 	require.EqualValues(t, 1, payload["truncatedFieldCount"])
 
-	// A value of another span is still read by opening that span.
 	parent := listItem("03ad10a0d89b4150", "9720b2d6d4ac4b5c", 1, 8, strings.Repeat("ArchiveService.archive ", 30))
 	server, _, _ = renderTraceServer(t, map[string]traceRoute{
 		testTraceBase + "/summary": traceFixture(t, "summary.json"),
@@ -469,8 +428,6 @@ func TestRenderTrace_PointsAtTheSpansOwnNextCallForItsCutValues(t *testing.T) {
 	require.Contains(t, structuredNotes(t, result), "Shortened values include span.attributes.db.statement (800 characters), ancestors[0].span.name (690 characters). For a value outside span, open its span with spanId to read more.")
 }
 
-// readWholeSpan calls signoz_get_trace_details with arguments for one span and
-// returns the span: whole, or joined from its parts, cursor by cursor.
 func readWholeSpan(t *testing.T, server *mcp.Server, arguments map[string]any) map[string]any {
 	t.Helper()
 	var joined strings.Builder
@@ -497,9 +454,7 @@ func readWholeSpan(t *testing.T, server *mcp.Server, arguments map[string]any) m
 	return nil
 }
 
-// SigNoz names the root's entry point after its span, so a long root name is
-// in the summary as well as in the spans. Both are cut before the spans get
-// their room, and the finished result, notes included, stays within budget.
+// SigNoz repeats the root span's name as the summary's entry point.
 func TestRenderTrace_CutsALongRootNameInTheSummaryAndTheSpans(t *testing.T) {
 	long := strings.Repeat("POST /api/documents/{id}/archive ", 1400)
 	summary := fixtureData(t, "summary.json")
@@ -536,9 +491,7 @@ func TestRenderTrace_CutsALongRootNameInTheSummaryAndTheSpans(t *testing.T) {
 	}
 }
 
-// When a span has more parents than fit, the result keeps the nearest, lists
-// them from the root down, and has a continuation of its own for the parents
-// above them, apart from the one for the spans below the span.
+// SigNoz returns ancestors nearest first, while the waterfall draws them from the root down.
 func TestRenderTrace_ContinuesTheParentsAboveTheNearestOnes(t *testing.T) {
 	var chain []any
 	for i := range 100 {
@@ -564,7 +517,6 @@ func TestRenderTrace_ContinuesTheParentsAboveTheNearestOnes(t *testing.T) {
 	require.Less(t, kept, 100)
 	require.Equal(t, "p000", parents[kept-1], "the nearest parent is last, from the root down")
 	require.EqualValues(t, 100, payload["ancestorCount"])
-	// Only the nearest parent's name is cut, and the cut names its place in the result.
 	require.Contains(t, allTextBlocks(result), fmt.Sprintf("ancestors[%d].span.name (2000 characters)", kept-1))
 	require.Equal(t, map[string]any{"hasMore": false}, payload["pagination"], "the spans below the span are whole")
 
@@ -576,9 +528,6 @@ func TestRenderTrace_ContinuesTheParentsAboveTheNearestOnes(t *testing.T) {
 	require.Equal(t, []string{fmt.Sprintf("%s/ancestors?offset=%d", spans, kept)}, *requests, "the next call starts after the parents kept")
 }
 
-// The next call for the spans below a span starts where the result stops, in
-// the same tree order, so the next span it lists is the one the result left
-// out, however deep it is.
 func TestRenderTrace_ContinuesBelowAFocusedSpanWhereTheResultStops(t *testing.T) {
 	below := []any{listItem("c1", testSpanID, 4, 399, "child")}
 	for i := range 199 {
@@ -601,7 +550,6 @@ func TestRenderTrace_ContinuesBelowAFocusedSpanWhereTheResultStops(t *testing.T)
 	left := below[shown].(map[string]any)["span"].(map[string]any)["span_id"].(string)
 	require.Equal(t, "g", left[:1], "the fixture's next span left out is not a grandchild")
 
-	// SigNoz's next page, from the span the result left out.
 	routes[spans+"/descendants"] = traceJSON(map[string]any{"total": 400, "items": below[shown:]})
 	*requests = nil
 	next := callTool(testCtx(), t, server, "signoz_get_trace_details", mustJSON(t, payload["pagination"].(map[string]any)["nextCall"].(map[string]any)["arguments"]))
@@ -612,9 +560,7 @@ func TestRenderTrace_ContinuesBelowAFocusedSpanWhereTheResultStops(t *testing.T)
 	require.Equal(t, left, spanIDs(page["items"])[0])
 }
 
-// A list whose total is not a non-negative integer is SigNoz's answer in an
-// unexpected shape, as signoz_get_trace_details reports it, and an empty page
-// below SigNoz's own total has no next call.
+// An empty page can't advance the offset, even when the reported total promises more spans.
 func TestRenderTrace_ReportsMalformedTotalsAndEmptyPagesAsTheDetailsToolDoes(t *testing.T) {
 	spans := testTraceBase + "/spans/" + testSpanID
 	fractional := traceRoute{http.StatusOK, `{"status":"success","data":{"total":0.2,"items":[` + mustJSON(t, listItem("c3", testSpanID, 3, 0, "retry lock")) + `]}}`}
@@ -656,7 +602,6 @@ func TestRenderTrace_ReportsMalformedTotalsAndEmptyPagesAsTheDetailsToolDoes(t *
 	require.Contains(t, allTextBlocks(result), "items is empty: SigNoz reported 4 spans below it but listed none.")
 	require.Contains(t, logs.String(), "Empty trace page before the reported total")
 
-	// The same for a span's parents: no next call, and no note that names one.
 	server, _, logs = renderTraceServer(t, map[string]traceRoute{
 		testTraceBase + "/summary": traceFixture(t, "summary.json"),
 		spans:                      traceFixture(t, "span.json"),
@@ -671,10 +616,6 @@ func TestRenderTrace_ReportsMalformedTotalsAndEmptyPagesAsTheDetailsToolDoes(t *
 	require.Contains(t, logs.String(), "Empty trace page before the reported total")
 }
 
-// As with the chart tools, a client that declared its capabilities without
-// MCP Apps is told no waterfall is shown; any other client gets the plain result.
-// The note is in the text blocks and in structured content, because some
-// clients read only one of the two.
 func TestRenderTrace_SaysWhenTheClientShowsNoWaterfall(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
@@ -705,8 +646,7 @@ func TestRenderTrace_SaysWhenTheClientShowsNoWaterfall(t *testing.T) {
 	}
 }
 
-// SigNoz lists a span whose parent it has no record of at the top of its tree;
-// the result says how to read such a span.
+// SigNoz lists spans with missing parents at level zero even when parent_span_id is set.
 func TestRenderTrace_SaysWhatASpanWithAMissingParentIs(t *testing.T) {
 	summary := fixtureData(t, "summary.json")
 	summary["hasMissingSpans"] = true
@@ -720,8 +660,6 @@ func TestRenderTrace_SaysWhatASpanWithAMissingParentIs(t *testing.T) {
 	require.Contains(t, structuredNotes(t, result), "Some spans name a parent SigNoz has no record of: each is listed at treeStats.level 0 with that parent_span_id.")
 }
 
-// The view runs in the user's browser and cannot report a result it could not
-// read, so the server logs one; the result still goes out.
 func TestRenderTrace_WarnsWhenTheViewCannotReadTheResult(t *testing.T) {
 	noBounds := fixtureData(t, "summary.json")
 	delete(noBounds, "endTimestampMillis")
@@ -747,7 +685,7 @@ func TestRenderTrace_WarnsWhenTheViewCannotReadTheResult(t *testing.T) {
 		})
 	}
 
-	// Around a span, the view also reads the span itself, and the trace's span count comes from the summary.
+	// For a focused span, only the summary gives the total span count.
 	uncounted := fixtureData(t, "summary.json")
 	delete(uncounted, "totalSpansCount")
 	unnamed := fixtureData(t, "span.json")
@@ -786,9 +724,7 @@ func mustJSON(t *testing.T, value any) string {
 	return string(raw)
 }
 
-// The budget is measured on the finished result, notes and next calls
-// included, so it holds even when they repeat an input too long for the room
-// set aside for them: a trace ID in every next call, a span ID in the notes too.
+// Long IDs repeat in notes and next calls and can exceed the space reserved for them.
 func TestRenderTrace_HoldsTheBudgetOnTheFinishedResult(t *testing.T) {
 	var many []any
 	for i := range 200 {
@@ -827,8 +763,6 @@ func TestRenderTrace_HoldsTheBudgetOnTheFinishedResult(t *testing.T) {
 	}
 }
 
-// highlightItem is a highlighted span as SigNoz lists it: a list item with the
-// fields that say why it is highlighted.
 func highlightItem(id string, level int, name string, ownTime int, extra map[string]any) map[string]any {
 	item := listItem(id, "p"+id, level, 0, name)
 	item["treeStats"].(map[string]any)["ownTimeNano"] = ownTime
@@ -845,9 +779,6 @@ func highlightItem(id string, level int, name string, ownTime int, extra map[str
 	return item
 }
 
-// syntheticHighlights is SigNoz's highlights answer for the three views a
-// waterfall reads, with names made long by pad, and with everyString each
-// span's service, kind, status, and status message as well.
 func syntheticHighlights(pad string, everyString bool) traceRoute {
 	answer := map[string]any{
 		"services": []any{map[string]any{"serviceName": "documents-api", "spanCount": 5000, "errorSpanCount": 12, "ownTimeNano": 1}},
@@ -879,9 +810,6 @@ func syntheticHighlights(pad string, everyString bool) traceRoute {
 	return traceJSON(answer)
 }
 
-// The highlights take their room out of the result's budget, measured on the
-// finished result, and the spans give it up from the end of the tree order:
-// pagination.nextCall still starts at the span after the last one drawn.
 func TestRenderTrace_HighlightsTakeTheirRoomFromTheSpans(t *testing.T) {
 	var many []any
 	for i := range 200 {
@@ -910,7 +838,6 @@ func TestRenderTrace_HighlightsTakeTheirRoomFromTheSpans(t *testing.T) {
 	require.Contains(t, allTextBlocks(result), fmt.Sprintf("items holds %d of the trace's 5000 spans", shown))
 	require.Contains(t, allTextBlocks(result), "errorOrigins (3 of 12): ")
 
-	// SigNoz's next page, from the span after the last one drawn.
 	routes[fmt.Sprintf("%s/spans?offset=%d", testTraceBase, shown)] = traceJSON(map[string]any{"total": 5000, "items": many[shown:]})
 	*requests = nil
 	next := callTool(testCtx(), t, server, "signoz_get_trace_details", mustJSON(t, payload["pagination"].(map[string]any)["nextCall"].(map[string]any)["arguments"]))
@@ -921,8 +848,6 @@ func TestRenderTrace_HighlightsTakeTheirRoomFromTheSpans(t *testing.T) {
 	require.Equal(t, fmt.Sprintf("s%03d", shown), spanIDs(page["items"])[0], "the next call skipped or repeated a span")
 }
 
-// Highlights too long for their share of the room give up spans, time spent
-// first and error origins last, and the result says which view is shortened.
 func TestRenderTrace_ShortensHighlightsThatOutgrowTheirRoom(t *testing.T) {
 	server, _, _ := renderTraceServer(t, map[string]traceRoute{
 		testTraceBase + "/summary":    traceFixture(t, "summary.json"),
@@ -940,14 +865,12 @@ func TestRenderTrace_ShortensHighlightsThatOutgrowTheirRoom(t *testing.T) {
 	require.Len(t, highlights["errorOrigins"].(map[string]any)["items"], 3, "error origins gave up spans before time spent")
 	require.NotContains(t, highlights["errorOrigins"], "shortened")
 	require.Contains(t, structuredNotes(t, result), fmt.Sprintf("highlights.timeSpent shows %d of 40 to fit the size limit.", len(timeSpent["items"].([]any))))
-	// A long name is cut as elsewhere, and named by its place in the result.
 	name := highlights["errorOrigins"].(map[string]any)["items"].([]any)[0].(map[string]any)["span"].(map[string]any)["name"].(string)
 	require.True(t, strings.HasSuffix(name, "… [cut: 6011 characters]"), name)
 	require.Contains(t, allTextBlocks(result), "highlights.errorOrigins.items[0].span.name (6011 characters)")
 }
 
-// SigNoz's 401 and 403 on the highlights fail the call, as on every route.
-// Any other failure draws the spans as without highlights, says so, and logs it.
+// Even an optional highlights request can reveal a 401 or 403 that the client needs to handle.
 func TestRenderTrace_DrawsWithoutHighlightsWhenSigNozCannotGiveThem(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -1000,8 +923,6 @@ func TestRenderTrace_DrawsWithoutHighlightsWhenSigNozCannotGiveThem(t *testing.T
 	}
 }
 
-// A highlighted span without a field the view reads stays in the result, and
-// the server logs it with the render drift marker: the view cannot report it.
 func TestRenderTrace_WarnsWhenAHighlightLacksAFieldTheViewReads(t *testing.T) {
 	unnamed := highlightItem("e1", 7, "charge card", 1, map[string]any{"has_error": true})
 	delete(unnamed["span"].(map[string]any), "span_id")

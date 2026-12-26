@@ -10,23 +10,20 @@ import (
 
 const tracesLegacyQueryAliasError = `parameter validation failed: "query" is not accepted by trace tools; use "filter" with a Query Builder filter expression (see signoz://traces/query-builder-guide)`
 
-// readTraceFilterExpr reads the canonical filter parameter for trace tools.
 func readTraceFilterExpr(args map[string]any) (string, error) {
 	return readFilterRejectingQueryAlias(args, tracesLegacyQueryAliasError)
 }
 
-// SearchTracesRequest holds the parsed parameters for a trace search query.
 type SearchTracesRequest struct {
 	FilterExpression string
-	// SelectFields is nil when the caller named none, so SigNoz returns each
-	// span's complete record.
+	// A nil selection asks SigNoz for complete span records.
 	SelectFields []querybuilder.FieldKey
 	Limit        int
 	LimitClamped bool
 	Offset       int
 	StartTime    int64
 	EndTime      int64
-	QueryType    string // envelope type, forwarded as given; "" means builder_query
+	QueryType    string // "" means builder_query
 	RequestType  string // "trace" lists one row per trace; anything else lists spans
 	OrderExpr    string // "" keeps the query type's default order
 	OrderDir     string
@@ -92,7 +89,6 @@ func parseSearchTracesArgs(args map[string]any) (*SearchTracesRequest, error) {
 	}, nil
 }
 
-// parseAggregateTracesArgs validates and parses arguments for the aggregate_traces tool.
 func parseAggregateTracesArgs(args map[string]any) (*AggregateRequest, error) {
 	service, _ := args["service"].(string)
 	operation, _ := args["operation"].(string)
@@ -118,8 +114,7 @@ func parseAggregateTracesArgs(args map[string]any) (*AggregateRequest, error) {
 	return request, nil
 }
 
-// readTraceDurations reads minDuration and maxDuration as strings. A JSON
-// number is nanoseconds; dropping it would silently widen the search.
+// Numeric durations are nanoseconds. Ignoring them would silently widen the search.
 func readTraceDurations(args map[string]any) (string, string, error) {
 	var out [2]string
 	for i, key := range []string{"minDuration", "maxDuration"} {
@@ -136,10 +131,7 @@ func readTraceDurations(args map[string]any) (string, string, error) {
 	return out[0], out[1], nil
 }
 
-// buildTraceFilterExpr combines the caller's filter with the trace shortcut
-// filters. The filter is parenthesized when shortcuts join it, because AND
-// binds tighter than OR, and shortcut values are quoted literals. The error
-// shortcut applies only when errorPresent is true.
+// Parenthesize the filter because AND binds more tightly than OR.
 func buildTraceFilterExpr(filter, service, operation string, errorFilter, errorPresent bool, minDuration, maxDuration string) string {
 	var parts []string
 	if service != "" {
@@ -168,9 +160,6 @@ func buildTraceFilterExpr(filter, service, operation string, errorFilter, errorP
 	return "(" + filter + ") AND " + strings.Join(parts, " AND ")
 }
 
-// parseTraceSelectFields returns the fields the caller named. It accepts an
-// array of names or a comma-separated string; a resource., attribute., tag., or
-// span. prefix sets the field context.
 func parseTraceSelectFields(raw any) ([]querybuilder.FieldKey, error) {
 	names, err := parseFieldNameList("selectFields", raw)
 	if err != nil {
@@ -200,8 +189,7 @@ func parseTraceSelectFields(raw any) ([]querybuilder.FieldKey, error) {
 	return fields, nil
 }
 
-// traceSelectFieldContexts maps accepted name prefixes to the Query Builder
-// field context. "tag." is the legacy spelling of "attribute.".
+// Keep the legacy "tag." alias for "attribute.".
 var traceSelectFieldContexts = []struct{ prefix, context string }{
 	{"resource.", "resource"},
 	{"attribute.", "attribute"},
@@ -209,9 +197,7 @@ var traceSelectFieldContexts = []struct{ prefix, context string }{
 	{"span.", "span"},
 }
 
-// traceSelectField keeps a context prefix the caller wrote and otherwise
-// sends the bare name, which SigNoz resolves against the workspace's own
-// field metadata, type included.
+// SigNoz resolves unqualified fields and their types from workspace metadata.
 func traceSelectField(name string) (querybuilder.FieldKey, bool) {
 	if name == "" {
 		return querybuilder.FieldKey{}, false

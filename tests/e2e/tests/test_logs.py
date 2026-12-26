@@ -177,7 +177,6 @@ def test_explicit_search_scopes_quoting_and_warning_round_trip(
         "body-only token incorrectly matched the log-field scope"
     )
 
-    # searchText is body-only and must not silently become cross-field search().
     missed = assert_tool_ok(
         mcp_client.call_tool(
             "signoz_search_logs",
@@ -334,8 +333,7 @@ def test_negative_filters_also_match_rows_missing_the_field(
 ) -> None:
     """Pins the negative-filter rule the instructions and guides teach: != and NOT IN keep rows with no such key."""
     service = f"mcp-e2e-{test_id}"
-    # A key SigNoz has not indexed yet also matches as a body JSON path, which the e2e ClickHouse rejects;
-    # a per-run key takes that path every run, so the wait below covers it.
+    # Until SigNoz indexes this per-run key, it tries a body JSON path that the e2e ClickHouse rejects.
     key = f"mcp_e2e_team_{test_id.replace('-', '_')}"
     now = time.time_ns()
     records = []

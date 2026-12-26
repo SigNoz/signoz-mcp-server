@@ -1,6 +1,5 @@
 #!/bin/bash
 # Opens a SigNoz/charts PR that bumps charts/signoz-mcp-server to a release tag.
-# The chart's version is the tag without its leading v, and its appVersion is the tag.
 # Usage: GITHUB_TOKEN=... GIT_USER=... GIT_EMAIL=... scripts/chart.sh vX.Y.Z
 
 set -euo pipefail
@@ -15,8 +14,7 @@ readonly BASE="${CHARTS_BASE:-main}"
 
 readonly CHART="charts/signoz-mcp-server"
 
-# Rewrites version and appVersion in the Chart.yaml at $1, in place, and leaves
-# the rest alone. yq would reindent every sequence in it.
+# Use sed because yq would reindent every sequence in Chart.yaml.
 version() {
   sed -E \
     -e "s|^version: .*|version: ${VERSION#v}|" \
@@ -55,8 +53,7 @@ trap 'rm -rf "${WORK}"' EXIT
 readonly BRANCH="release/signoz-mcp-server-${VERSION#v}"
 
 echo ">> Cloning ${REPO}"
-# Anonymously, so the token never reaches the fetch URL; only the push and the
-# pull request need it.
+# Keep the token out of the fetch URL.
 git clone --quiet --depth 1 --branch "${BASE}" "https://github.com/${REPO}.git" "${WORK}"
 
 if [[ ! -f "${WORK}/${CHART}/Chart.yaml" ]]; then
@@ -65,8 +62,7 @@ if [[ ! -f "${WORK}/${CHART}/Chart.yaml" ]]; then
 fi
 
 if git -C "${WORK}" ls-remote --exit-code --heads origin "${BRANCH}" >/dev/null; then
-  # Any state, so a bump pull request someone closed is neither reopened nor
-  # opened again.
+  # Include closed PRs so a rejected bump stays closed.
   prs="$(GH_TOKEN="${TOKEN}" gh pr list --repo "${REPO}" --head "${BRANCH}" --state all --json number --jq length)"
   if [[ "${prs}" != "0" ]]; then
     echo ">> Branch ${BRANCH} and its pull request already exist, nothing to do"
@@ -81,8 +77,7 @@ echo ">> Setting chart version to ${VERSION#v}"
 version "${WORK}/${CHART}/Chart.yaml"
 
 echo ">> Regenerating chart docs"
-# Through the chart repository's own target, after the bump, since the README's
-# badges read Chart.yaml. A stale badge is not worth holding back a release.
+# Badges read the updated Chart.yaml. A stale badge should not hold up a release.
 stale=""
 if ! make -C "${WORK}" chart-docs CHARTS="${CHART}"; then
   echo ">> Could not regenerate chart docs, leaving the README as it was" >&2

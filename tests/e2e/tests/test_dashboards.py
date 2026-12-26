@@ -167,7 +167,6 @@ def test_text_panel_create_get_update_patch_defaults_layout_and_cleanup(mcp_clie
         assert patched_spec["headerOptions"] == {"hide": False}
         assert patched_data["spec"]["layouts"] == dashboard["spec"]["layouts"]
 
-        # The patch guide's rejections: a grid item left pointing at a removed panel, and overlapping items.
         def rejected_patch(description: str, patch: list) -> str:
             result = mcp_client.call_tool(
                 "signoz_patch_dashboard", {"searchContext": description, "id": dashboard_id, "patch": patch}
@@ -189,7 +188,6 @@ def test_text_panel_create_get_update_patch_defaults_layout_and_cleanup(mcp_clie
         )
         assert "overlap" in overlap, overlap
 
-        # The list-filter guide: REGEXP and EXISTS on a reserved key are rejected, EXISTS on a tag key is not.
         def listed(filter_expression: str) -> dict:
             return mcp_client.call_tool(
                 "signoz_list_dashboards", {"searchContext": "find dashboards", "filter": filter_expression}
@@ -199,8 +197,7 @@ def test_text_panel_create_get_update_patch_defaults_layout_and_cleanup(mcp_clie
         assert "EXISTS is not allowed" in text_blocks(listed("name EXISTS"))
         assert not listed("mcp_e2e_tag EXISTS").get("isError", False)
 
-        # SigNoz stores dashboards with Bun, which narrows the offset to int32. An offset past
-        # int32 must return an empty page, not wrap to offset 0 and return this dashboard.
+        # Bun narrows offsets to int32, so 2**32 can wrap to the first page.
         past_int32 = _data(
             first_json(
                 assert_tool_ok(
@@ -300,11 +297,10 @@ def test_dashboard_web_urls_follow_global_config_and_keep_request_backend_routin
         configured = MCPClient(server.mcp_url)
         clients.callback(configured.close)
         routes = [("configured", configured, server.external_url or server.backend_url)]
-        # Per-request routing accepts origins only; the path case uses SIGNOZ_URL.
+        # Per-request routing accepts only origins. Paths require SIGNOZ_URL.
         if not urlsplit(server.backend_url).path:
             other_backend = server.backend_url.replace("localhost", "127.0.0.1")
-            # A caller-chosen instance needs a caller-supplied credential; the
-            # server-held key only ever goes to SIGNOZ_URL.
+            # The server sends its own key only to SIGNOZ_URL.
             alternate = MCPClient(
                 server.mcp_url,
                 headers={"X-SigNoz-URL": other_backend, "SIGNOZ-API-KEY": signoz.access_token},
@@ -329,8 +325,6 @@ def test_dashboard_web_urls_follow_global_config_and_keep_request_backend_routin
             assert created["spec"]["display"]["name"] == title
             assert_persisted(created)
 
-            # Both URL spellings discover the same real configuration. With no
-            # external URL, links fall back to each caller's own API destination.
             for label, client, origin in routes:
                 web_url = f"{origin}/dashboard/{dashboard_id}"
                 fetched = _data(first_json(assert_tool_ok(client.call_tool("signoz_get_dashboard", args))))

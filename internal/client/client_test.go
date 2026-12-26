@@ -118,8 +118,8 @@ const expiredWorkspaceHTML = `<!DOCTYPE html>
 func TestValidateCredentials(t *testing.T) {
 	tests := []struct {
 		name          string
-		saStatus      int    // status for /api/v1/service_accounts/me
-		saBody        string // body for service_accounts/me; defaults to JSON
+		saStatus      int
+		saBody        string
 		expectedError bool
 		checkErr      func(t *testing.T, err error)
 	}{
@@ -303,8 +303,6 @@ func TestGetAnalyticsIdentity_ConcurrentCallsDedupe(t *testing.T) {
 	}
 	wg.Wait()
 
-	// The mutex serializes lookups; the first request populates the cache
-	// and every other caller observes the cached result.
 	assert.Equal(t, int32(1), requests.Load(), "expected concurrent callers to share a single upstream request")
 }
 
@@ -506,8 +504,6 @@ func TestListServices(t *testing.T) {
 	require.NoError(t, err)
 }
 
-// The dependency graph is a read-only POST, so a retryable status is replayed
-// with the same body, and an absent tag filter goes out as an empty array.
 func TestGetServiceMapPostsWindowAndRetries(t *testing.T) {
 	var attempts atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -533,7 +529,6 @@ func TestGetServiceMapPostsWindowAndRetries(t *testing.T) {
 
 func TestGetAlertHistory(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// v2 timeline is a GET; params ride on the query string, not a body.
 		assert.Equal(t, http.MethodGet, r.Method)
 		assert.Equal(t, "/api/v2/rules/ruleid-abc/history/timeline", r.URL.Path)
 
@@ -757,8 +752,6 @@ func TestGuardrail_MutatingPOSTNotRetriedAfterAmbiguousTransportFailure(t *testi
 	assert.JSONEq(t, `{"title":"created-once"}`, string(requestBody))
 }
 
-// Each audited read-only POST: the query itself, and the attribute mapping
-// test, which simulates the mapping in memory and saves nothing.
 func TestGuardrail_ReadOnlyPOSTRetries(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -807,11 +800,9 @@ func TestNewClient_SetsCustomHeaders(t *testing.T) {
 	}
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Verify standard headers are present
 		assert.Equal(t, "application/json", r.Header.Get("Content-Type"))
 		assert.Equal(t, "test-api-key", r.Header.Get("SIGNOZ-API-KEY"))
 
-		// Verify custom headers are injected
 		assert.Equal(t, "test-id.access", r.Header.Get("CF-Access-Client-Id"))
 		assert.Equal(t, "test-secret", r.Header.Get("CF-Access-Client-Secret"))
 
@@ -836,12 +827,10 @@ func TestNewClient_ReservedHeadersSkippedWithoutLoggingTheirValues(t *testing.T)
 	}
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Reserved headers should NOT be overridden by custom headers
 		assert.Equal(t, "application/json", r.Header.Get("Content-Type"))
 		assert.Equal(t, "test-api-key", r.Header.Get("SIGNOZ-API-KEY"))
 		assert.Equal(t, "custom-client/1.0 "+version.UserAgent(), r.Header.Get("User-Agent"))
 
-		// Non-reserved custom headers should still be injected
 		assert.Equal(t, "test-id", r.Header.Get("CF-Access-Client-Id"))
 
 		w.WriteHeader(http.StatusOK)
@@ -920,7 +909,6 @@ func TestTestNotificationChannel_UsesNewPath(t *testing.T) {
 	err := client.TestNotificationChannel(context.Background(), []byte(`{"config":{"kind":"webhook","spec":{"url":"https://example.test/hook"}}}`))
 	require.NoError(t, err)
 	assert.Equal(t, "/api/v2/notification_channels/test", gotPath)
-	// The body is forwarded verbatim; SigNoz is the only validator of its shape.
 	assert.JSONEq(t, `{"config":{"kind":"webhook","spec":{"url":"https://example.test/hook"}}}`, string(gotBody))
 }
 
@@ -993,7 +981,6 @@ func TestListDashboards_ForwardsFilterSortOrder(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, http.MethodGet, gotMethod)
 	assert.Equal(t, "/api/v2/dashboards", gotPath)
-	// The MCP `filter` maps to the v2 API's `query` param; sort/order pass through as-is.
 	assert.Equal(t, "name CONTAINS 'overview'", gotQuery.Get("query"))
 	assert.Equal(t, "name", gotQuery.Get("sort"))
 	assert.Equal(t, "asc", gotQuery.Get("order"))
@@ -1129,11 +1116,8 @@ func TestDoRequest_ResponseBodyFailures(t *testing.T) {
 	}
 }
 
-// TestDoRequest_AllowsLargeUnderCapResponse verifies a large-but-under-cap
-// response is returned intact, so the guard does not regress legitimate large
-// (e.g. ~10k-row) results.
 func TestDoRequest_AllowsLargeUnderCapResponse(t *testing.T) {
-	body := bytes.Repeat([]byte("b"), 4<<20) // 4 MiB, well under cap
+	body := bytes.Repeat([]byte("b"), 4<<20)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write(body)

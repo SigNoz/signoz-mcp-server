@@ -1,7 +1,6 @@
 package querybuilder
 
-// AIQueryBuilderGuide is the signoz://ai/query-builder-guide resource. Its
-// per-trace column list mirrors SigNoz's AI trace scope (aistatementbuilder).
+// The per-trace columns mirror SigNoz's AI trace scope (aistatementbuilder).
 const AIQueryBuilderGuide = `
 === SIGNOZ QUERY BUILDER V5: AI GUIDE ===
 

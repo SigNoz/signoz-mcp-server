@@ -18,7 +18,6 @@ import (
 	logpkg "github.com/SigNoz/signoz-mcp-server/pkg/log"
 )
 
-// recordedRequest is one request the fake SigNoz received.
 type recordedRequest struct {
 	Method string
 	Path   string
@@ -26,8 +25,6 @@ type recordedRequest struct {
 	Body   string
 }
 
-// newAIToolsHandler runs the real client against a fake SigNoz and records
-// every request it receives.
 func newAIToolsHandler(t *testing.T, serve func(w http.ResponseWriter, r *http.Request)) (*Handler, func() []recordedRequest) {
 	t.Helper()
 	var mu sync.Mutex
@@ -149,8 +146,6 @@ func TestGetAIPricing_PermissionDeniedIsCoded(t *testing.T) {
 	}
 }
 
-// Invalid limits and offsets are covered for every list tool by
-// TestListToolsRejectInvalidPageArgumentsBeforeCallingSigNoz.
 func TestGetAIPricing_RejectsAnUnknownViewBeforeCallingSigNoz(t *testing.T) {
 	h, requests := newAIToolsHandler(t, func(http.ResponseWriter, *http.Request) {})
 	result, _ := h.handleGetAIPricing(testCtx(), makeToolRequest("signoz_get_ai_pricing", map[string]any{"view": "prices"}))

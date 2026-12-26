@@ -19,9 +19,6 @@ type deliveredFeedback struct {
 	feedback Feedback
 }
 
-// newFeedbackServer registers every tool against a SigNoz upstream served by
-// identity. A nil identity fails the test on any upstream request. Reports the
-// tool accepts are appended to the returned slice.
 func newFeedbackServer(t *testing.T, feedbackOn bool, identity http.HandlerFunc) (*mcp.Server, *[]deliveredFeedback) {
 	t.Helper()
 	if identity == nil {
@@ -93,7 +90,7 @@ func TestSubmitFeedback_DeliversAReportAtTheLengthLimitWhole(t *testing.T) {
 	server, delivered := newFeedbackServer(t, true, func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"status":"success","data":{"id":"sa-1","orgId":"org-1"}}`))
 	})
-	// Counted in characters, not bytes: the multi-byte prefix must not eat into the limit.
+	// With "é", the message is 8,000 characters but 8,001 bytes.
 	message := "é" + strings.Repeat("a", 7999)
 
 	result := callRegisteredTool(t, server, "signoz_submit_feedback", `{"message":"`+message+`"}`)

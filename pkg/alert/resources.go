@@ -1,6 +1,5 @@
 package alert
 
-// Instructions is the MCP resource content for signoz://alert/instructions.
 const Instructions = `# SigNoz Alert Rule — Instructions
 
 ## Overview

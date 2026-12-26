@@ -23,7 +23,6 @@ import (
 )
 
 const (
-	// traceResultLimit is counted on the text as a client counts it: JSON-escaped.
 	traceResultLimit = 40_000
 	// Notes appear twice in a result: in its structured content and as text blocks.
 	traceNoteRoom           = 4_000
@@ -36,9 +35,7 @@ const (
 
 var (
 	traceScopeRoutes = map[string]string{traceScopeAll: "", "descendants": "descendants", "children": "children", "ancestors": "ancestors"}
-	// traceShortenFirst lists the overview's views, as SigNoz keys them, in the
-	// order they give up spans when the overview is too long. A view not named
-	// here gives up spans before any of them; errorOrigins is last.
+	// Shorten unlisted views first, preserving error origins as long as possible.
 	traceShortenFirst = []string{"links", "aiUsage", "timeSpent", "unmarkedFailures", "errorOrigins"}
 	traceparentHeader = regexp.MustCompile(`^[0-9a-f]{2}-([0-9a-f]{32})-[0-9a-f]{16}-[0-9a-f]{2}$`)
 	camelBoundary     = regexp.MustCompile(`([a-z])([A-Z])`)
@@ -85,8 +82,7 @@ func (h *Handler) handleGetTraceDetails(ctx context.Context, req mcp.CallToolReq
 	}
 }
 
-// parseTraceDetailsCall checks only what this tool decides: which inputs pick
-// which result. SigNoz validates view names and page sizes.
+// SigNoz defines the valid view names and page size limits.
 func parseTraceDetailsCall(args map[string]any) (*traceDetailsCall, *mcp.CallToolResult) {
 	rawTraceID, errResult := requireStringArg(args, "traceId")
 	if errResult != nil {
@@ -336,8 +332,7 @@ func (h *Handler) traceSingleSpan(ctx context.Context, client signozclient.Clien
 	return h.traceResult(ctx, payload, webURL, notes)
 }
 
-// fitTraceSpan keeps a span within limit. Values are cut before whole fields
-// are dropped, because a cut value still shows what the field holds.
+// Shorten values before dropping fields so callers can still see what each field holds.
 func fitTraceSpan(span map[string]any, path string, original []byte, limit, valueLimit int) (traceCuts, []string) {
 	var notes []string
 	var cut traceCuts
@@ -394,8 +389,6 @@ func fitTraceSpan(span map[string]any, path string, original []byte, limit, valu
 	return cut, notes
 }
 
-// keepFittingPrefix applies the longest prefix, of at most n entries, with
-// which span fits within limit, and returns its length.
 func keepFittingPrefix(span map[string]any, n, limit int, apply func(int)) int {
 	kept := max(sort.Search(n+1, func(k int) bool {
 		apply(k)
@@ -420,8 +413,7 @@ func decodeTraceObject(data []byte) map[string]any {
 	return object
 }
 
-// traceListPlan is the list a call reads: its scope, its view, and the kind its
-// cursors carry, so a cursor made for one list is refused by another.
+// Bind cursors to the list so a different query cannot resume from the same position.
 func traceListPlan(call *traceDetailsCall) (scope, view, kind string) {
 	scope = call.scope
 	if scope == "" {
@@ -436,9 +428,7 @@ func traceListPlan(call *traceDetailsCall) (scope, view, kind string) {
 	return scope, view, traceCallKind(call.traceID, call.spanID, scope, view, call.filter, call.selectFields)
 }
 
-// fitTraceItems keeps the leading items of a span list that fit within room,
-// each with its long values cut. A first item too long by itself has its span
-// fitted instead, and notes say what it lost.
+// An oversized first span must still advance the cursor.
 func fitTraceItems(items []any, field string, room int) (shown []any, cut traceCuts, notes []string, firstShortened bool) {
 	shown = make([]any, 0, len(items))
 	size := 0
@@ -541,8 +531,6 @@ func (h *Handler) traceSpanList(ctx context.Context, client signozclient.Client,
 	return h.traceResult(ctx, data, webURL, notes)
 }
 
-// traceListTotal reads the total of a span list, which pages and notes count
-// from: a non-negative integer, or the list is SigNoz's answer in an unexpected shape.
 func (h *Handler) traceListTotal(ctx context.Context, traceID string, data map[string]any) (int64, *mcp.CallToolResult) {
 	total, _, valid := looseInt(data["total"])
 	if !valid || total < 0 {
@@ -551,7 +539,6 @@ func (h *Handler) traceListTotal(ctx context.Context, traceID string, data map[s
 	return total, nil
 }
 
-// warnEmptyTracePage logs a span list page SigNoz returned empty below its own total.
 func (h *Handler) warnEmptyTracePage(ctx context.Context, offset int, total int64) {
 	h.logger.WarnContext(ctx, "Empty trace page before the reported total", slog.Int("offset", offset), slog.Int64("total", total))
 }
@@ -627,11 +614,8 @@ func (h *Handler) traceThread(ctx context.Context, client signozclient.Client, c
 	return h.traceResult(ctx, map[string]any{"spans": fit, "pagination": pagination}, webURL, notes)
 }
 
-// shortThreadCursor asks SigNoz again for only the spans kept of a thread
-// page. SigNoz builds the cursor, so this is how the next page starts at the
-// first span left out. same is false when the shorter page does not start with
-// the kept spans: a late span changed the thread between the two requests, and
-// no cursor is safe to give.
+// Only SigNoz can issue a cursor at the first omitted span. Re-fetch the shorter
+// page and discard its cursor if late arrivals changed the span order.
 func (h *Handler) shortThreadCursor(ctx context.Context, traceID string, kept []any, fetch func(limit int) (map[string]any, *mcp.CallToolResult)) (next string, same bool, errResult *mcp.CallToolResult) {
 	shorter, errResult := fetch(len(kept))
 	if errResult != nil {
@@ -655,7 +639,6 @@ func sameThreadSpan(a, b any) bool {
 	return id != "" && id == right["span_id"]
 }
 
-// Fields SigNoz adds to a thread span later pass through.
 func trimTraceThreadSpan(raw any) any {
 	span, ok := raw.(map[string]any)
 	if !ok {
@@ -670,8 +653,6 @@ func trimTraceThreadSpan(raw any) any {
 	return span
 }
 
-// fetchTrace decodes the data object of a trace route. A response whose keys
-// the handler reads are missing or of another JSON type is reported, not read as empty.
 func (h *Handler) fetchTrace(ctx context.Context, traceID, route string, required map[string]string, call func() (json.RawMessage, error)) (map[string]any, *mcp.CallToolResult) {
 	body, err := call()
 	if err != nil {
@@ -729,7 +710,6 @@ func (h *Handler) traceResult(ctx context.Context, payload map[string]any, webUR
 	return res
 }
 
-// traceResultTextSize is the size of a result's text blocks as a client counts them.
 func traceResultTextSize(res *mcp.CallToolResult) int {
 	size := 0
 	for _, block := range res.Content {
@@ -740,7 +720,6 @@ func traceResultTextSize(res *mcp.CallToolResult) int {
 	return size
 }
 
-// checkTraceResultSize logs and notes a result over traceResultLimit, as a client counts it.
 func (h *Handler) checkTraceResultSize(ctx context.Context, res *mcp.CallToolResult) {
 	size := traceResultTextSize(res)
 	if size > traceResultLimit {
@@ -767,7 +746,6 @@ func jsonKind(value any) string {
 	return "unknown"
 }
 
-// unusedTraceInputs names the inputs a result did not use, so none is ignored silently.
 func unusedTraceInputs(call *traceDetailsCall, list bool) []string {
 	var notes []string
 	if call.includeOverview {
@@ -905,7 +883,7 @@ func encodeJSON(value any) []byte {
 	return bytes.TrimSuffix(buffer.Bytes(), []byte("\n"))
 }
 
-// clientLen is the length a client counts for a text block: the text as a JSON string.
+// Clients count a text block after JSON escaping, including the surrounding quotes.
 func clientLen(text []byte) int {
 	quoted, err := json.Marshal(string(text))
 	if err != nil {

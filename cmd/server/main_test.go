@@ -11,8 +11,7 @@ import (
 
 const runMainEnv = "SIGNOZ_MCP_TEST_RUN_MAIN"
 
-// runMain re-executes this test binary with runMainEnv set, which runs main
-// instead of the tests, with real argv, stdout, stderr, and exit code.
+// Reuse the test binary so runMain can observe the CLI's real exit code.
 func TestMain(m *testing.M) {
 	if os.Getenv(runMainEnv) == "1" {
 		main()
@@ -21,8 +20,6 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// runMain runs main in a child process with no server configuration in its
-// environment, as on a fresh install.
 func runMain(t *testing.T, args ...string) (code int, stdout, stderr string) {
 	t.Helper()
 	cmd := exec.Command(os.Args[0], args...)
@@ -68,8 +65,6 @@ func TestVersionFlag_PrintsVersionAndExitsWithoutConfig(t *testing.T) {
 }
 
 func TestUnrecognizedArgs_StartServerAsBefore(t *testing.T) {
-	// Before cobra the binary ignored every argument, and MCP client configs
-	// may still pass some, so they must reach normal startup, not a usage error.
 	for _, args := range [][]string{
 		{"--", "--version"},
 		{"--unknown-flag"},

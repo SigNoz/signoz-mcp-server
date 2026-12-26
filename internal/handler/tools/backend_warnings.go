@@ -8,9 +8,7 @@ import (
 	"strings"
 )
 
-// extractBackendWarningMessages parses non-fatal QB v5 warning messages from a
-// success response. It fails open: malformed or unexpected response shapes
-// simply produce no notes and never block returning the raw backend payload.
+// Malformed QB warnings must never block a successful query response.
 func extractBackendWarningMessages(response json.RawMessage) []string {
 	var resp struct {
 		Data struct {
@@ -50,10 +48,7 @@ func warnBackendWarnings(ctx context.Context, logger *slog.Logger, toolName stri
 	)
 }
 
-// warnUnparsedWarningEnvelope detects QB warning-envelope drift: it counts
-// data.warning.warnings entries and warns only when entries exist but zero
-// messages were extracted (a renamed message field). Empty/absent envelopes
-// stay silent. Fails open.
+// Nonempty warnings without readable messages can signal a renamed QB field.
 func warnUnparsedWarningEnvelope(ctx context.Context, logger *slog.Logger, toolName string, payload []byte, extractedCount int) {
 	if extractedCount > 0 {
 		return
@@ -72,7 +67,7 @@ func warnUnparsedWarningEnvelope(ctx context.Context, logger *slog.Logger, toolN
 	for _, raw := range probe.Data.Warning.Warnings {
 		switch string(bytes.TrimSpace(raw)) {
 		case "", "null", "{}":
-			continue // empty/degenerate entry — not drift
+			continue
 		}
 		entries++
 	}

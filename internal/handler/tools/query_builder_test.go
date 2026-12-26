@@ -125,7 +125,6 @@ func TestExecuteBuilderQuery_DropsMisplacedSearchContext(t *testing.T) {
 	require.NotContains(t, logs.String(), "Count logs in that window")
 }
 
-// A missing or 0 start is a validation error, so the request is never sent.
 func TestExecuteBuilderQuery_RejectsMissingStartBeforeCallingSigNoz(t *testing.T) {
 	var upstreamCalls atomic.Int32
 	upstream := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { upstreamCalls.Add(1) }))

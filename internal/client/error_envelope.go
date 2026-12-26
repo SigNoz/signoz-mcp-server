@@ -443,8 +443,7 @@ func (e *UpstreamErrorBody) addDrift(field string) {
 	e.DriftFields = append(e.DriftFields, field)
 }
 
-// FoldedMessage combines the summary and distinct detail messages for clients
-// that only have a single text field. Structured details remain unchanged.
+// Some clients have a single text field for the summary and details.
 func (e UpstreamErrorBody) FoldedMessage() string {
 	seen := map[string]struct{}{}
 	if e.Message != "" {
@@ -470,8 +469,6 @@ func (e UpstreamErrorBody) FoldedMessage() string {
 	return logpkg.TruncBody([]byte(e.Message + " (" + strings.Join(details, "; ") + ")"))
 }
 
-// ClientSafeText renders recognized guidance without serializing the raw
-// upstream envelope.
 func (e UpstreamErrorBody) ClientSafeText() string {
 	parts := make([]string, 0, 4+len(e.Details))
 	if message := e.FoldedMessage(); message != "" {

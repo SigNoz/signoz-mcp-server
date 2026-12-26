@@ -18,13 +18,9 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// externalLoad matches markup that would fetch a script or stylesheet.
 var externalLoad = regexp.MustCompile(`(?i)<script[^>]+\bsrc=|<link[^>]+\bhref=`)
 
-// An MCP Apps host learns that a tool has a view from the tool's _meta, then
-// fetches the view with resources/read. Every link has to resolve to a page the
-// host will accept, and the server has to declare the extension for a host to
-// look at all.
+// Hosts look for view URIs in tool _meta only if the server advertises MCP Apps.
 func TestMCPApps_EveryToolViewIsAPageTheHostCanLoad(t *testing.T) {
 	s := buildTestServer(t)
 	ctx := context.Background()
@@ -115,16 +111,12 @@ func TestMCPApps_EveryToolViewIsAPageTheHostCanLoad(t *testing.T) {
 	}
 }
 
-// seriesHTTPHandler is the production stateless HTTP handler over a SigNoz
-// that answers every query_range call with one series.
 func seriesHTTPHandler(t *testing.T) http.Handler {
 	t.Helper()
 	m, s := seriesServer(t)
 	return m.buildHTTP(s).Handler
 }
 
-// seriesServer is the production server over a SigNoz that answers every
-// query_range call with one series.
 func seriesServer(t *testing.T) (*MCPServer, *mcp.Server) {
 	t.Helper()
 	initClickhouseSchemaOnce.Do(dashboard.InitClickhouseSchema)
@@ -146,9 +138,6 @@ func seriesServer(t *testing.T) (*MCPServer, *mcp.Server) {
 	return m, s
 }
 
-// A client with a session, such as Claude Desktop over stdio, declares its
-// capabilities once in initialize. A host that draws views must not be told
-// that it shows no chart, and a client that draws none must be.
 func TestMCPApps_ChartNoteFollowsWhatASessionDeclared(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -161,7 +150,6 @@ func TestMCPApps_ChartNoteFollowsWhatASessionDeclared(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			m, s := seriesServer(t)
-			// The stdio transport seeds the tenant the same way before it serves.
 			ctx := util.SetSigNozURL(util.SetAPIKey(context.Background(), m.config.APIKey), m.config.URL)
 			serverTransport, clientTransport := mcp.NewInMemoryTransports()
 			serverSession, err := s.Connect(ctx, serverTransport, nil)
@@ -200,10 +188,7 @@ func TestMCPApps_ChartNoteFollowsWhatASessionDeclared(t *testing.T) {
 	}
 }
 
-// Over stateless HTTP the server sees a client's capabilities only on protocol
-// versions that send them with each request. A client on an older version
-// declared them in an initialize this request cannot see, and it may well draw
-// the chart, so it must not be told that it shows none.
+// A stateless client that declared Apps only during initialize may still draw the chart.
 func TestMCPApps_ChartNoteFollowsWhatTheRequestDeclares(t *testing.T) {
 	handler := seriesHTTPHandler(t)
 	call := map[string]any{

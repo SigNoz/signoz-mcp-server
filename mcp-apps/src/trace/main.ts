@@ -1,9 +1,4 @@
-// The trace view: what an MCP Apps host shows for a signoz_render_trace call.
-//
-// The host loads this page in a sandboxed iframe and sends it the call's
-// arguments and result over postMessage. The page draws them and asks the
-// server for nothing: every span on screen came from the one tool result the
-// model also received. model.ts decides the rows; this file draws them.
+// The sandboxed iframe cannot fetch additional spans.
 
 import { App, applyDocumentTheme, applyHostStyleVariables } from "@modelcontextprotocol/ext-apps";
 import type { McpUiHostContext } from "@modelcontextprotocol/ext-apps";
@@ -36,7 +31,7 @@ import {
 } from "./model.ts";
 import type { Highlight, Highlights, Row, Span, ToolInput, ToolResult, Trace } from "./model.ts";
 
-/** Categorical color slots defined in the shared theme. Later services share one gray. */
+/** Match the numbered --series-* slots in shared/theme.css. */
 const SERVICE_SLOTS = 8;
 
 const root = document.getElementById("app") as HTMLElement;
@@ -52,14 +47,12 @@ let input: ToolInput | undefined;
 let result: ToolResult | undefined;
 let cancelled: string | undefined;
 let where: Locale = {};
-/** Spans whose children the reader closed, by index. */
 const collapsed = new Set<number>();
-/** The span whose details are open, and the row that has the keyboard focus. */
+/** Keyboard focus can move independently of the selected span. */
 let selected: number | null = null;
-/** The highlight whose details are open, when it is a span the tree does not load. */
+/** Only highlights outside the loaded tree need a separate selection. */
 let selectedHighlight: number | null = null;
 let focused = 0;
-/** The first row drawn: the waterfall draws MAX_ROWS rows from here. */
 let windowFrom = 0;
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] {
@@ -67,7 +60,7 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, t
 	if (className) {
 		node.className = className;
 	}
-	// Names, attributes, and messages come from the tool result: text, never markup.
+	// Treat all span names, attributes and messages as untrusted text.
 	if (text !== undefined) {
 		node.textContent = text;
 	}
@@ -112,10 +105,9 @@ function subtitleFor(trace: Trace): string {
 
 let measurer: CanvasRenderingContext2D | null | undefined;
 
-/** The width of a ruler label in pixels, in the font the ruler draws it in. */
 function labelWidth(lane: HTMLElement, label: string): number {
 	if (measurer === undefined) {
-		// A client can refuse a canvas by throwing: labels are then measured by their length, as with null.
+		// A host can deny canvas access by throwing or returning null.
 		try {
 			measurer = document.createElement("canvas").getContext("2d");
 		} catch {
@@ -129,7 +121,6 @@ function labelWidth(lane: HTMLElement, label: string): number {
 	return Math.ceil(measurer.measureText(label).width);
 }
 
-/** The time ruler over the bars: a tick at each round step of the trace's duration, as many as the lane has room for. */
 function ruler(trace: Trace): { node: HTMLElement; destroy(): void } {
 	const line = el("div", "ruler");
 	line.setAttribute("aria-hidden", "true");
@@ -174,7 +165,7 @@ function renderTrace(trace: Trace, title: string): () => void {
 	const waterfall = el("div", "waterfall");
 	const timeRuler = ruler(trace);
 	waterfall.append(timeRuler.node);
-	// SigNoz's highlights of the whole trace, on the same ruler: buttons, not rows of the tree, so the tree's keys and paging do not see them.
+	// Keep highlights outside the tree so they don't affect keyboard navigation or paging.
 	const marked = trace.highlights ? el("section", "highlights") : null;
 	if (marked) {
 		waterfall.append(marked);
@@ -183,7 +174,6 @@ function renderTrace(trace: Trace, title: string): () => void {
 	tree.setAttribute("role", "tree");
 	tree.setAttribute("aria-label", `Spans of the trace. Up and down arrow keys move between spans, right and left open and close a span's children, and Enter shows a span's details.`);
 	const more = el("p", "panel-note");
-	// Paging buttons are in the tab order; the arrow keys move the window too.
 	const paging = el("div", "paging");
 	const earlier = el("button", "control", "Earlier rows");
 	const later = el("button", "control", "Later rows");
@@ -196,13 +186,13 @@ function renderTrace(trace: Trace, title: string): () => void {
 	details.setAttribute("aria-label", "Span details");
 	root.append(details);
 
-	/** Every row not under a collapsed span; MAX_ROWS of them are drawn. */
+	/** Includes rows outside the current window so arrow keys can cross page boundaries. */
 	let rows: Row[] = [];
 
 	function drawRows(): void {
 		rows = visibleRows(trace, collapsed);
 		if (!rows.some((row) => row.span.index === focused)) {
-			// The focused row went under a collapsed span: focus moves to the nearest row above.
+			// Collapsing an ancestor can hide the focused row.
 			focused = [...rows].reverse().find((row) => row.span.index < focused)?.span.index ?? rows[0]?.span.index ?? 0;
 		}
 		const shown = rowWindow(
@@ -220,21 +210,18 @@ function renderTrace(trace: Trace, title: string): () => void {
 		later.hidden = shown.to >= rows.length;
 	}
 
-	/** Moves the drawn rows by a page, and the keyboard focus to the first of them. */
 	function page(step: 1 | -1): void {
 		const shown = rowWindow(rows.length, windowFrom + step * MAX_ROWS, null);
 		windowFrom = shown.from;
 		focused = rows[shown.from]?.span.index ?? focused;
 		drawRows();
 		readout.textContent = more.textContent ?? "";
-		// The pressed button keeps the focus unless the last page hid it.
 		const pressed = step === 1 ? later : earlier;
 		(pressed.hidden ? (step === 1 ? earlier : later) : pressed).focus();
 	}
 	earlier.addEventListener("click", () => page(-1));
 	later.addEventListener("click", () => page(1));
 
-	/** A span's lane: its bar placed by start and duration, and the duration where it does not cover the bar's ends. */
 	function lane(span: { start: number; duration: number; service: string }): HTMLElement {
 		const node = el("div", "lane");
 		const { left, width } = placement(span, trace.total);
@@ -249,14 +236,12 @@ function renderTrace(trace: Trace, title: string): () => void {
 		} else if (side === "before") {
 			time.style.right = `calc(${(1 - left) * 100}% + 4px)`;
 		} else {
-			// On the bar's middle, so both of its ends stay visible.
 			time.style.left = `${(left + width / 2) * 100}%`;
 		}
 		node.append(bar, time);
 		return node;
 	}
 
-	/** The highlights block: a heading with each view's counts, and a row per highlighted span. */
 	function drawHighlights(highlights: Highlights): void {
 		if (!marked) {
 			return;
@@ -301,7 +286,6 @@ function renderTrace(trace: Trace, title: string): () => void {
 		return button;
 	}
 
-	/** Selects a highlight: its row in the tree when the tree loads it, opening the spans above it; else its details. */
 	function selectHighlight(at: number): void {
 		const highlight = trace.highlights?.items[at];
 		if (!highlight) {
@@ -367,14 +351,12 @@ function renderTrace(trace: Trace, title: string): () => void {
 			name.append(badge("error-badge", "!", "Error"));
 		}
 		if (span.rootReason !== null) {
-			// A loop is SigNoz's own cut, so it gets its own mark; a missing or unknown parent gets the question mark.
 			const words = ROOT_WORDS[span.rootReason];
 			name.append(badge("orphan-badge", span.rootReason === "loop" ? "↺" : "?", `${words.charAt(0).toUpperCase()}${words.slice(1)}`));
 		}
 		if (span.parentNotLoaded) {
 			name.append(badge("orphan-badge", "↑", "Its parent span is not loaded"));
 		}
-		// Children the result does not hold cannot be opened: the row says how many instead of offering to.
 		const unloaded = unloadedWords(span, where.locale);
 		if (unloaded) {
 			const count = span.unloaded === null ? "+" : `+${formatNumber(span.unloaded, where.locale)}`;
@@ -389,7 +371,6 @@ function renderTrace(trace: Trace, title: string): () => void {
 		return row;
 	}
 
-	/** Moves the keyboard focus to a span's row, moving the drawn rows first when it is not among them. */
 	function focusRow(index: number): void {
 		focused = index;
 		if (!tree.querySelector(`[data-index="${index}"]`)) {
@@ -466,7 +447,6 @@ function renderTrace(trace: Trace, title: string): () => void {
 		}
 	}
 
-	/** A heading's count: how many entries, or how many are shown of how many when the result left some out. */
 	function countText(shown: number, count: { shown: number; total: number } | null): string {
 		return count === null ? formatNumber(shown, where.locale) : `${formatNumber(count.shown, where.locale)} of ${formatNumber(count.total, where.locale)} shown`;
 	}
@@ -524,10 +504,8 @@ function renderTrace(trace: Trace, title: string): () => void {
 	return () => timeRuler.destroy();
 }
 
-/** Tears down what the current render observes. */
 let dispose: (() => void) | undefined;
 
-/** Set when the result did not come within the wait. */
 let late = false;
 const waiting = resultWait(() => {
 	if (!result && cancelled === undefined) {
@@ -536,10 +514,8 @@ const waiting = resultWait(() => {
 	}
 });
 
-/** Set once the current render has said that an error stopped part of it. */
 let faulted = false;
 
-/** Says, once per render, that an error stopped part of the view, under the title and over whatever was drawn. */
 function fault(): void {
 	if (faulted) {
 		return;
@@ -576,7 +552,7 @@ function draw(): void {
 	}
 	if (!result) {
 		const message = el("p", lateNow ? "message" : "message pending", lateNow ? LATE_RESULT.trace : "Reading the trace…");
-		// The readout announces the late result; this copy is for the eye.
+		// The persistent readout already announces a late result.
 		if (!lateNow) {
 			message.setAttribute("role", "status");
 		}
@@ -598,10 +574,8 @@ function draw(): void {
 	}
 }
 
-/** What the host last sent of the things the page is drawn with. */
 let painted = "";
 
-/** Applies what the host sent and reports whether the page needs a redraw. A size change alone does not. */
 function applyHostContext(context: McpUiHostContext | undefined): boolean {
 	if (!context) {
 		return false;
@@ -612,8 +586,7 @@ function applyHostContext(context: McpUiHostContext | undefined): boolean {
 	if (context.styles?.variables) {
 		applyHostStyleVariables(context.styles.variables);
 	}
-	// Not the host's font CSS: it can load fonts from the network, which this page never does.
-	// The host's --font-sans still names its family, with local fallbacks in theme.css.
+	// Skip host font CSS because it can trigger network requests.
 	if (context.locale) {
 		where = { ...where, locale: context.locale };
 	}
@@ -624,18 +597,17 @@ function applyHostContext(context: McpUiHostContext | undefined): boolean {
 		const { top, right, bottom, left } = context.safeAreaInsets;
 		root.style.padding = `${16 + top}px ${16 + right}px ${16 + bottom}px ${16 + left}px`;
 	}
-	// The theme and styles are CSS and need no redraw; text in the locale does.
+	// Only localized text needs a redraw. CSS handles theme and style changes.
 	const now = JSON.stringify(where);
 	const changed = now !== painted;
 	painted = now;
 	return changed;
 }
 
-// The specification requires a view to declare the modes it can be shown in. The waterfall asks for none other.
+// MCP Apps requires views to declare their supported display modes.
 const app = new App({ name: "SigNoz Trace", version: "1.0.0" }, { availableDisplayModes: ["inline"] }, { autoResize: true });
 
-// Handlers go on before connect(): a host may send the arguments and the
-// result as soon as the handshake completes.
+// Register before connect() because tool messages can arrive as soon as the handshake completes.
 app.ontoolinput = guarded(fault, (params) => {
 	input = (params.arguments ?? {}) as ToolInput;
 	result = undefined;
@@ -654,7 +626,7 @@ app.ontoolresult = guarded(fault, (params) => {
 	late = false;
 	result = params as ToolResult;
 	cancelled = undefined;
-	// A call that names a span opens on it, once per result: a later redraw keeps the reader's own selection.
+	// Apply the requested span once per result so redraws preserve the reader's selection.
 	try {
 		const view = buildView(input, result);
 		if (view.kind === "trace" && view.trace.focus !== null) {
@@ -662,7 +634,7 @@ app.ontoolresult = guarded(fault, (params) => {
 			focused = view.trace.focus;
 		}
 	} catch {
-		// render() builds the view again and says what went wrong.
+		// render() rebuilds the view and reports the failure.
 	}
 	render();
 });
@@ -681,7 +653,7 @@ app.onteardown = () => {
 	try {
 		dispose?.();
 	} catch {
-		// The view is going away: nothing is left to say it in.
+		// The view is closing and can no longer display errors.
 	}
 	dispose = undefined;
 	return {};
@@ -690,7 +662,6 @@ app.onteardown = () => {
 render();
 app.connect().then(
 	guarded(fault, () => {
-		// The handshake is done: from now on the host owes the view a result.
 		if (!result && cancelled === undefined) {
 			waiting.start();
 		}

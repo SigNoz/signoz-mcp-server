@@ -15,7 +15,6 @@ import (
 func (h *Handler) RegisterLogsHandlers(s *mcp.Server) {
 	h.logger.Debug("Registering logs handlers")
 
-	// aggregate_logs: compute statistics over logs with GROUP BY
 	aggregateLogsTool := mcp.NewTool("signoz_aggregate_logs", "Aggregate logs",
 		withReadOnlyToolAnnotations(),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
@@ -39,8 +38,6 @@ func (h *Handler) RegisterLogsHandlers(s *mcp.Server) {
 
 	h.addTool(s, aggregateLogsTool, h.handleAggregateLogs)
 
-	// search_logs: log search with optional filters
-	// ToDo: use this function for error logs or logs by service
 	searchLogsTool := mcp.NewTool("signoz_search_logs", "Search logs",
 		withReadOnlyToolAnnotations(),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
@@ -63,7 +60,6 @@ func (h *Handler) RegisterLogsHandlers(s *mcp.Server) {
 	h.addTool(s, searchLogsTool, h.handleSearchLogs)
 }
 
-// aggregateSpec maps parsed aggregate arguments onto the request builder.
 func aggregateSpec(signal string, reqData *AggregateRequest) querybuilder.AggregateSpec {
 	return querybuilder.AggregateSpec{
 		Signal:       signal,

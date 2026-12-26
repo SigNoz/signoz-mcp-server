@@ -16,8 +16,6 @@ import (
 	"github.com/SigNoz/signoz-mcp-server/pkg/util"
 )
 
-// upstreamSpecs runs a query tool against a fake SigNoz and returns the result
-// and the specs of the query_range body it sent, keyed by query name.
 func upstreamSpecs(t *testing.T, tool string, args map[string]any) (string, map[string]map[string]any) {
 	t.Helper()
 	var body struct {

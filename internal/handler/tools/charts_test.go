@@ -22,8 +22,6 @@ const chartScalarResponse = `{"status":"success","data":{"type":"scalar","meta":
 
 const chartSeriesResponse = `{"status":"success","data":{"type":"time_series","meta":{"stepIntervals":{"A":60}},"data":{"results":[{"queryName":"A","aggregations":[{"index":0,"alias":"__result_0","meta":{},"series":[{"values":[{"timestamp":1796575980000,"value":7}]}]}]}]}}}`
 
-// chartCatalog registers the full catalog on a server whose SigNoz answers
-// every query_range call with response, and records what each call sent.
 func chartCatalog(t *testing.T, response string) (*mcp.Server, *[]map[string]any) {
 	t.Helper()
 	h, bodies := queryRangeRecorder(t, response)
@@ -39,16 +37,13 @@ func callTool(ctx context.Context, t *testing.T, server *mcp.Server, name string
 	return callTestToolFromJSONRPC(ctx, t, server, message)
 }
 
-// The chart tool is the query tool plus a view: a client without MCP Apps must
-// get exactly what the query tool returns, and SigNoz must get the same request.
+// Clients without MCP Apps depend on the query result alone.
 func TestRenderChart_ReturnsWhatTheQueryToolReturns(t *testing.T) {
 	const builderQuery = `{"query":{"schemaVersion":"v1","start":1796575980000,"end":1796576880000,"requestType":"time_series","compositeQuery":{"queries":[{"type":"builder_query","spec":{"name":"A","signal":"traces","aggregations":[{"expression":"count()"}]}}]}}}`
 	scalarBuilderQuery := strings.Replace(builderQuery, `"time_series"`, `"scalar"`, 1)
 	tests := []struct {
-		name      string
-		queryTool string
-		// arguments leaves requestType out wherever a time series is wanted
-		// and the query tool has the parameter.
+		name            string
+		queryTool       string
 		arguments       string
 		directArgs      string
 		wantSignal      string
@@ -94,8 +89,6 @@ func TestRenderChart_ReturnsWhatTheQueryToolReturns(t *testing.T) {
 	}
 }
 
-// A request the view cannot draw (rows, or no request at all) is rejected
-// before SigNoz is called, with the field and the fix named.
 func TestRenderChart_RejectsWhatItCannotChart(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -132,8 +125,6 @@ func TestRenderChart_RejectsWhatItCannotChart(t *testing.T) {
 	}
 }
 
-// Errors and notices of the query tool reach the caller as they would on a
-// direct call: its own validation text, and its notice for a mistyped argument.
 func TestRenderChart_KeepsTheQueryToolsErrorsAndNotices(t *testing.T) {
 	t.Run("validation error", func(t *testing.T) {
 		server, bodies := chartCatalog(t, chartSeriesResponse)
@@ -177,9 +168,7 @@ func TestRenderChart_KeepsTheQueryToolsErrorsAndNotices(t *testing.T) {
 	})
 }
 
-// A client that declared its capabilities without MCP Apps draws nothing, so
-// the model is told not to promise a chart. A client that declared nothing
-// (most stateless HTTP clients) or declared the extension gets the plain result.
+// Most stateless HTTP clients omit capabilities, leaving MCP Apps support unknown.
 func TestRenderChart_SaysWhenTheClientShowsNoChart(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -210,15 +199,13 @@ func TestRenderChart_SaysWhenTheClientShowsNoChart(t *testing.T) {
 			} else {
 				require.NotContains(t, allTextBlocks(result), "MCP Apps")
 			}
-			// The first block stays the query result either way, for the view and for parsers.
+			// The view and parsers read the first block.
 			require.JSONEq(t, chartSeriesResponse, textContent(t, result))
 		})
 	}
 }
 
-// The chart view runs in the user's browser and cannot report a result it
-// could not read. When a query comes back in another shape than its request
-// type returns, the server logs it; the result still goes out unchanged.
+// The browser view can't report unreadable results back to the server.
 func TestRenderChart_WarnsWhenSigNozReturnsAnotherShape(t *testing.T) {
 	const empty = `{"status":"success","data":{"type":"time_series","data":{"results":[{"queryName":"A","aggregations":null}]}}}`
 	const emptyScalar = `{"status":"success","data":{"type":"scalar","data":{"results":[{"queryName":"A","columns":null,"data":[]}]}}}`
@@ -267,8 +254,6 @@ func TestMCPAppsSupportFromClientExtensions(t *testing.T) {
 		{"another extension only", map[string]any{"io.modelcontextprotocol/events": map[string]any{}}, true, mcpapps.SupportAbsent},
 		{"the extension with the view MIME type", map[string]any{mcpapps.ExtensionID: map[string]any{"mimeTypes": mime}}, true, mcpapps.SupportPresent},
 		{"the extension with another MIME type", map[string]any{mcpapps.ExtensionID: map[string]any{"mimeTypes": []any{"text/uri-list"}}}, true, mcpapps.SupportAbsent},
-		// A host that names the extension without listing MIME types is taken
-		// at its word: telling it "no chart is shown" would be the worse mistake.
 		{"the extension with no settings", map[string]any{mcpapps.ExtensionID: map[string]any{}}, true, mcpapps.SupportPresent},
 		{"the extension as a non-object", map[string]any{mcpapps.ExtensionID: true}, true, mcpapps.SupportPresent},
 		{"the extension with an empty MIME type list", map[string]any{mcpapps.ExtensionID: map[string]any{"mimeTypes": []any{}}}, true, mcpapps.SupportAbsent},

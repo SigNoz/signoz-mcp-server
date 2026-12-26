@@ -92,8 +92,6 @@ func TestParseFilterExpressionParam_CanonicalFilterContract(t *testing.T) {
 		}
 	})
 
-	// Every supplied query form is rejected at the parser layer
-	// (TestReadLogFilterExpr); each query tool only has to route through it.
 	t.Run("every query tool rejects the retired query alias", func(t *testing.T) {
 		for parser, want := range map[*parserCase]string{
 			&parsers[0]: logsLegacyQueryAliasError,
@@ -111,8 +109,7 @@ func TestParseFilterExpressionParam_CanonicalFilterContract(t *testing.T) {
 		}
 	})
 
-	// Sent as text, the wire object is a full-text search on logs that matches nothing;
-	// sent as an object, it used to be dropped and the query ran unfiltered.
+	// Stringifying the object turns it into a full-text log search.
 	t.Run("every query tool rejects the filter wire object", func(t *testing.T) {
 		const want = `Parameter validation failed: "filter" takes the expression text as a string, such as "service.name = 'api'", not {"expression": ...}`
 		for _, filter := range []any{
@@ -175,9 +172,6 @@ func TestExtractBackendWarningMessages(t *testing.T) {
 	}
 }
 
-// The raw JSON payload is always the first, independently parseable content
-// block; the clamp note appears only when clamped and is never prepended into
-// the JSON.
 func TestRawSearchResult_KeepsRawJSONFirstAndAppendsNoteBlocks(t *testing.T) {
 	payload := []byte(`{"status":"success","data":{"warning":{"warnings":[{"message":"ambiguous key"}]},"data":{"results":[]}}}`)
 	var logs bytes.Buffer
@@ -204,7 +198,6 @@ func TestRawSearchResult_KeepsRawJSONFirstAndAppendsNoteBlocks(t *testing.T) {
 	if completenessNote := noteText(t, result, 2); !strings.Contains(completenessNote, "hasMore") {
 		t.Fatalf("block 2 = %q, want completeness note", completenessNote)
 	}
-	// The backend warning stays in block 0's data.warning and is not repeated in a note.
 	for i := 1; i < len(result.Content); i++ {
 		if note := noteText(t, result, i); strings.Contains(note, "ambiguous key") {
 			t.Fatalf("block %d = %q repeats the backend warning from block 0", i, note)

@@ -5,7 +5,6 @@ import (
 	"time"
 )
 
-// SignozSession is a user's SigNoz session, issued by the instance's own OAuth server.
 type SignozSession struct {
 	SignozURL    string    `json:"signoz_url"`
 	AccessToken  string    `json:"access_token,omitempty"`
@@ -13,8 +12,7 @@ type SignozSession struct {
 	ExpiresAt    time.Time `json:"session_expires_at"`
 }
 
-// pendingSignIn is the MCP client's authorization request while the browser is
-// at the SigNoz instance. It travels as the encrypted OAuth state.
+// The encrypted OAuth state carries the MCP request through SigNoz sign-in.
 type pendingSignIn struct {
 	Nonce               string    `json:"nonce"`
 	SignozURL           string    `json:"signoz_url"`
@@ -37,8 +35,7 @@ type sessionCodePayload struct {
 	ExpiresAt           time.Time     `json:"expires_at"`
 }
 
-// sessionTokenPayload backs both session access and refresh tokens. The blob
-// type tells them apart.
+// Access and refresh tokens share this payload type. The blob type distinguishes them.
 type sessionTokenPayload struct {
 	Session   SignozSession `json:"session"`
 	ClientID  string        `json:"client_id"`
@@ -78,8 +75,7 @@ func decryptSessionToken(token string, blobType byte, secret []byte) (sessionTok
 	return p, expiredErr(p.ExpiresAt)
 }
 
-// EncryptSessionAccessToken seals a session for the MCP client, without the
-// refresh token: the access token goes out on every request.
+// The access token travels with every request, so exclude the refresh token.
 func EncryptSessionAccessToken(session SignozSession, clientID string, expiresAt time.Time, secret []byte) (string, error) {
 	session.RefreshToken = ""
 	return encryptTypedBlob(blobTypeSessionAccessToken, sessionTokenPayload{
@@ -94,10 +90,8 @@ func encryptSessionRefreshToken(session SignozSession, clientID string, expiresA
 	}, secret)
 }
 
-// Credential is what an access token this server issued stands for upstream.
 type Credential struct {
-	SignozURL string
-	// AuthHeader and Value are the header SigNoz expects the credential on.
+	SignozURL  string
 	AuthHeader string
 	Value      string
 }
@@ -115,12 +109,9 @@ func sessionCredential(s SignozSession) Credential {
 	return Credential{SignozURL: s.SignozURL, AuthHeader: authorizationHeader, Value: "Bearer " + s.AccessToken}
 }
 
-// IsUserSession reports whether the credential acts as a SigNoz user rather
-// than a service account.
 func (c Credential) IsUserSession() bool { return c.AuthHeader == authorizationHeader }
 
-// ResolveAccessToken decrypts an access token issued by this server. With
-// ErrExpiredToken the credential is still returned, to attribute the failure.
+// Return the credential with ErrExpiredToken so telemetry can attribute the failure.
 func ResolveAccessToken(token string, secret []byte) (Credential, error) {
 	apiKey, signozURL, _, _, err := DecryptToken(token, secret)
 	if err == nil || errors.Is(err, ErrExpiredToken) {

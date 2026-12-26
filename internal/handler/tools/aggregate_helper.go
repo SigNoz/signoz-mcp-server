@@ -12,16 +12,12 @@ import (
 	"github.com/SigNoz/signoz-mcp-server/pkg/querybuilder"
 )
 
-// legacyAggregationParamsError names the replacement for the retired
-// aggregation and aggregateOn inputs (the CMP-2 compatibility path).
 func legacyAggregationParamsError() error {
 	return fmt.Errorf(`%s "aggregation" and "aggregateOn" were replaced by "aggregations", which takes the full expressions; for example {"aggregations": ["count()", "p99(duration_nano)"]}`, validationErrorPrefix)
 }
 
-// AggregateRequest keeps parameters for any aggregation query.
 type AggregateRequest struct {
-	// Aggregations are the expressions sent, in caller order; AggregationExpr is
-	// the first one, which the default order and the log lines use.
+	// The first expression in caller order determines the default sort and appears in logs.
 	Aggregations     []string
 	AggregationExpr  string
 	FilterExpression string
@@ -35,18 +31,14 @@ type AggregateRequest struct {
 	RequestType      string // "scalar" (default) or "time_series"
 	QueryType        string // traces only; builder_ai_query selects the AI envelope
 	Source           string // logs only; "audit" reads SigNoz audit events
-	SourceIgnored    bool   // logs only; an unsupported source was dropped
+	SourceIgnored    bool
 	StepInterval     *int64 // nil = let backend auto-select
 	Having           string
 	Functions        []querybuilder.Function
-	// StepIntervalWarning is set when a stepInterval value was provided but could
-	// not be parsed as a positive integer. The handler logs it (WARN) so a
-	// silently-dropped value is detectable rather than vanishing.
+	// Log invalid step intervals so fallback to automatic sizing is visible.
 	StepIntervalWarning string
 }
 
-// parseAggregateArgs validates and parses  aggregate arguments.
-// this is crucial as the input is provided by llm and if there is an error it must be suggested how to correct
 func parseAggregateArgs(args map[string]any, signal string, filterExpr string) (*AggregateRequest, error) {
 	aggregations, err := parseAggregationsArg(args)
 	if err != nil {
@@ -77,8 +69,6 @@ func parseAggregateArgs(args map[string]any, signal string, filterExpr string) (
 	if err != nil {
 		return nil, err
 	}
-	// Bound the group limit (high-cardinality groupBy). Surfaced via
-	// aggregateResult's note since aggregations have no offset pagination.
 	limit, limitClamped := clampLimit(limit)
 
 	startTime, endTime, err := resolveTimestamps(args, "1h")
@@ -118,9 +108,7 @@ func parseAggregateArgs(args map[string]any, signal string, filterExpr string) (
 	}, nil
 }
 
-// aggregateNotes returns the advisory notes an aggregate request earns before
-// the result is read: today only that functions other than timeShift do
-// nothing on scalar results.
+// Only timeShift affects scalar results.
 func aggregateNotes(reqData *AggregateRequest) []string {
 	if reqData.RequestType != "scalar" {
 		return nil
@@ -134,11 +122,9 @@ func aggregateNotes(reqData *AggregateRequest) []string {
 	return nil
 }
 
-// parseAggregationsArg reads aggregations: one expression string, an array of
-// expression strings, or a JSON-encoded array. Expressions are forwarded
-// verbatim for SigNoz to validate. The retired aggregation and aggregateOn
-// inputs get a coded error naming their replacement.
+// SigNoz validates the expressions. Some clients send arrays as JSON strings.
 func parseAggregationsArg(args map[string]any) ([]string, error) {
+	// Keep the CMP-2 migration error even if the caller also supplies aggregations.
 	if _, legacy := args["aggregation"]; legacy {
 		return nil, legacyAggregationParamsError()
 	}
@@ -184,14 +170,12 @@ func parseAggregationsArg(args map[string]any) ([]string, error) {
 	return expressions, nil
 }
 
-// aggregateGroupByField sends a bare name; SigNoz resolves its context and
-// type against the workspace's field metadata.
+// SigNoz resolves the field's context and type from workspace metadata.
 func aggregateGroupByField(signal, name string) querybuilder.FieldKey {
 	return querybuilder.NewFieldKey(name, signal, "", "")
 }
 
-// aggregateResult is the result wrapper for aggregation tools. Aggregations
-// have no offset pagination, so the note advises narrowing the query instead.
+// Aggregations have no offset pagination, so callers must narrow a capped query.
 func aggregateResult(ctx context.Context, logger *slog.Logger, toolName string, payload []byte, limitClamped bool, extraNotes ...string) *mcp.CallToolResult {
 	notes := append([]string(nil), extraNotes...)
 	if limitClamped {

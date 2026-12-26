@@ -23,8 +23,7 @@ from fixtures.mcpclient import MCPClient, assert_tool_ok, first_json
 from fixtures.results import first_block_json, first_text_block, note_blocks, query_range_rows, result_code, scalar_rows
 from fixtures.telemetry import PLAIN_AI_CHILD_SPAN, seed_ai_trace, seed_traces, wait_for
 
-# gen_ai spans of seed_ai_trace: an agent root span plus the LLM and tool calls.
-# Each trace also has one plain child span, PLAIN_AI_CHILD_SPAN.
+# Count the agent root, LLM calls and tool calls. PLAIN_AI_CHILD_SPAN lacks gen_ai attributes.
 LOOPING_SPAN_COUNT = 1 + 2 + 12
 CHEAP_SPAN_COUNT = 1 + 1 + 2
 
@@ -43,9 +42,9 @@ PER_TRACE_COLUMNS = {
 
 class Seeded(NamedTuple):
     service: str
-    looping: str  # two LLM calls and twelve tool calls: the expensive, slowest trace
-    cheap: str  # one LLM call and two tool calls
-    plain: str  # one span, no gen_ai attributes
+    looping: str
+    cheap: str
+    plain: str
 
 
 @pytest.fixture(scope="module")
@@ -314,8 +313,7 @@ def test_ai_aggregate_takes_arithmetic_between_aggregations_not_inside_one(
         queryType="builder_ai_query",
         aggregations="sum(trace.tool_call_count) / sum(trace.llm_call_count)",
     )
-    # 12 + 2 tool calls over 2 + 1 LLM calls, which SigNoz returns as 4.667. The average of the two
-    # per-trace ratios would be 4.
+    # SigNoz rounds 14/3 to 4.667. Averaging the per-trace ratios would give 4.
     assert float(only_value(between)) == pytest.approx(14 / 3, abs=0.001), between
 
 
@@ -484,7 +482,6 @@ def test_ai_dashboard_panel_round_trips_and_runs(mcp_client: MCPClient, seeded: 
         saved = fetched.get("data", fetched)["spec"]["panels"]["traces"]["spec"]["queries"][0]["spec"]["plugin"]
         assert saved["kind"] == "signoz/AIBuilderQuery", f"plugin kind did not round-trip: {saved}"
 
-        # The saved panel spec runs as a builder_ai_query, so the panel shows the AI trace count.
         query = scalar_ai_request(saved["spec"])
         result = assert_tool_ok(
             mcp_client.call_tool(

@@ -11,10 +11,9 @@ import (
 
 var rawMessageType = reflect.TypeFor[json.RawMessage]()
 
-// unionTypeSchemas maps every oapi-codegen union type reachable from t to a
-// schema listing the JSON types of its variants. The generated union hides its
-// variants behind one unexported json.RawMessage field, which reflection would
-// otherwise render as an empty object and so reject a string or number value.
+// oapi-codegen hides union variants in an unexported json.RawMessage.
+// Without explicit variant types, reflection produces an object schema
+// that rejects valid strings and numbers.
 func unionTypeSchemas(t reflect.Type) map[reflect.Type]*jsonschema.Schema {
 	schemas := map[reflect.Type]*jsonschema.Schema{}
 	visited := map[reflect.Type]bool{}
@@ -50,8 +49,7 @@ func isGeneratedUnion(t reflect.Type) bool {
 	return t.NumField() == 1 && t.Field(0).Name == "union" && t.Field(0).Type == rawMessageType
 }
 
-// unionVariantSchema reads the variant types off the union's generated As*
-// accessors. A union with no readable variant accepts any JSON value.
+// If no generated As* accessor reveals a variant, allow any JSON value.
 func unionVariantSchema(t reflect.Type) *jsonschema.Schema {
 	var types []string
 	for method := range t.Methods() {

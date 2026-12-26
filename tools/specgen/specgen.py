@@ -46,7 +46,6 @@ SEARCH_CONTEXT = {
 SCHEMA_PREFIX = "#/components/schemas/"
 DEFS_PREFIX = "#/$defs/"
 
-# OAS-only keywords that are not valid JSON Schema 2020-12 vocabulary.
 OAS_ONLY_KEYWORDS = ("xml", "externalDocs", "nullable", "example")
 
 
@@ -55,8 +54,6 @@ class Spec:
         with open(path, encoding="utf-8") as fh:
             self.doc = yaml.safe_load(fh)
         self.schemas: dict = self.doc["components"]["schemas"]
-
-    # ---- JSON Schema extraction -------------------------------------------------
 
     def closure(self, root: str) -> set[str]:
         seen: set[str] = set()
@@ -80,8 +77,6 @@ class Spec:
 
     def root_schema(self, root: str) -> dict:
         return rewrite_schema(self.schemas[root])
-
-    # ---- examples ---------------------------------------------------------------
 
     def operation(self, path: str, method: str) -> dict:
         return self.doc["paths"][path][method]
@@ -197,8 +192,7 @@ def dashboard_schemas(spec: Spec) -> dict[str, dict]:
     create.setdefault("properties", {})["searchContext"] = SEARCH_CONTEXT
     create["$defs"] = spec.build_defs("DashboardtypesPostableDashboardV2")
 
-    # Canonical `id` is advertised and not schema-required: the handler
-    # validates presence. No `uuid` alias is generated.
+    # Canonical `id` is advertised and not schema-required: the handler validates presence.
     uroot = spec.root_schema("DashboardtypesUpdatableDashboardV2")
     update = {"$schema": draft, "type": "object", "properties": {}, "required": []}
     update["properties"]["id"] = {"type": "string", "description": "Dashboard id (UUID) to update."}
@@ -224,9 +218,6 @@ def dashboard_schemas(spec: Spec) -> dict[str, dict]:
     for name, doc in out.items():
         assert_no_oas_refs(doc, name)
     return out
-
-
-# ---- examples rendering -----------------------------------------------------------
 
 
 def render_examples(spec: Spec, title: str, operations: Iterable[tuple[str, str, str]], extra: str = "") -> str:
@@ -320,9 +311,6 @@ def render_channel_kinds(spec: Spec) -> str:
         lines += render_fields(spec, config, 0, {target})
         lines.append("")
     return "\n".join(lines).rstrip("\n") + "\n"
-
-
-# ---- main -------------------------------------------------------------------------
 
 
 def write(path: str, content: str) -> None:

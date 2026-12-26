@@ -1,17 +1,7 @@
-/*
- * Thread view styles. The theme and the page chrome are in ../shared/theme.css.
- *
- * The page reads as a chat: a header with the agent's avatar, a strip of
- * totals, then the transcript. The user's words sit in bubbles on the right,
- * the agent's on the left beside its avatar, system messages in closed pills
- * in the middle, and a time between turns. The agent's work between a prompt
- * and its reply is one line that opens onto a timeline rail: the one bold
- * element of the page. Everything wraps, so nothing scrolls sideways in a
- * narrow host column.
- */
+/* Trace text can contain unbroken names and JSON. Keep it within the host's narrowest column. */
 
 :root {
-	/* The user's bubble: the host's accent mixed into its surface, so text keeps the surface's contrast. */
+	/* Tint the host surface lightly to preserve text contrast. */
 	--thread-user: color-mix(in srgb, var(--color-ring-primary) 14%, var(--color-background-primary));
 	--thread-user-edge: color-mix(in srgb, var(--color-ring-primary) 28%, var(--color-background-primary));
 	--thread-agent: var(--color-background-secondary);
@@ -20,17 +10,15 @@
 	--thread-avatar: color-mix(in srgb, var(--series-7) 22%, var(--color-background-primary));
 	--thread-avatar-text: color-mix(in srgb, var(--series-7) 70%, var(--color-text-primary));
 	--thread-done: light-dark(#007a5e, #3cc9a5);
-	/* Where the conversation is cut: the rule under the partial banner and over the line that ends the transcript. */
 	--thread-cut: color-mix(in srgb, var(--color-text-warning) 55%, var(--color-background-primary));
 	--thread-mono: var(--font-mono), ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
-/* No scrollbar while the host sizes the frame to the page; main.ts sets .scrolls when the page is taller than the frame gets. */
+/* Avoid text reflow while the host resizes the iframe. See fitScrollbar in main.ts. */
 html:not(.scrolls) {
 	scrollbar-width: none;
 }
 
-/* Header: the agent's avatar and name, the trace as a quiet second line. */
 .chat-header {
 	align-items: center;
 }
@@ -59,7 +47,6 @@ html:not(.scrolls) {
 	visibility: hidden;
 }
 
-/* Totals: one strip of facts that wraps. */
 .totals {
 	margin: 0 0 12px;
 	padding-bottom: 10px;
@@ -92,7 +79,6 @@ html:not(.scrolls) {
 	overflow-wrap: anywhere;
 }
 
-/* The button that opens the thread in SigNoz, under the trace line, and what it says when the host would not. */
 .open-link {
 	display: flex;
 	flex-wrap: wrap;
@@ -126,14 +112,8 @@ html:not(.scrolls) {
 	user-select: all;
 }
 
-/*
- * A partial conversation, above the first turn. No box and no fill: a label
- * with one dot of the warning colour beside what it says, closed by the dashed
- * rule that also ends the transcript, so the two read as the edges of a cut.
- */
 .partial {
 	display: grid;
-	/* The label takes at most two fifths, so a long one leaves the lines their room. */
 	grid-template-columns: fit-content(40%) minmax(0, 1fr);
 	gap: 2px 16px;
 	margin: 0 0 12px;
@@ -153,7 +133,6 @@ html:not(.scrolls) {
 	font-weight: var(--font-weight-semibold);
 }
 
-/* The one mark of colour: the rest is the page's own text and rules. */
 .partial-heading::before {
 	content: "";
 	flex: none;
@@ -174,7 +153,7 @@ html:not(.scrolls) {
 	color: var(--color-text-secondary);
 }
 
-/* Forced colours paint the dot's fill as the page: an edge keeps it. */
+/* Forced colors can hide the dot's fill against the page, so keep its outline. */
 @media (forced-colors: active) {
 	.partial-heading::before {
 		border: 1px solid CanvasText;
@@ -223,7 +202,6 @@ html:not(.scrolls) {
 	margin-bottom: 8px;
 }
 
-/* The transcript. */
 .turns {
 	display: flex;
 	flex-direction: column;
@@ -240,7 +218,6 @@ html:not(.scrolls) {
 	min-width: 0;
 }
 
-/* A time between turns, as chat apps show one. */
 .divider {
 	display: flex;
 	align-items: center;
@@ -302,7 +279,6 @@ html:not(.scrolls) {
 	min-width: 0;
 }
 
-/* Bubbles. Each keeps a narrow column wide enough to read, and wraps long JSON and unbroken strings. */
 .bubble {
 	display: flex;
 	flex-direction: column;
@@ -338,7 +314,6 @@ html:not(.scrolls) {
 	line-height: var(--font-text-xs-line-height);
 }
 
-/* The agent is typing. */
 .bubble.typing {
 	flex-direction: row;
 	align-items: center;
@@ -380,7 +355,6 @@ html:not(.scrolls) {
 	}
 }
 
-/* A system or developer message: a closed pill in the middle. */
 .pill {
 	align-self: center;
 	min-width: 0;
@@ -401,7 +375,6 @@ html:not(.scrolls) {
 	padding: 2px 12px;
 	cursor: pointer;
 	text-align: center;
-	/* A sender's name is text from the trace: it wraps, however long. */
 	overflow-wrap: anywhere;
 }
 
@@ -413,7 +386,6 @@ html:not(.scrolls) {
 	color: var(--color-text-primary);
 }
 
-/* Under a reply: a quiet receipt, and an early stop when the reply did not end as usual. */
 .receipt {
 	margin: 0 0 0 4px;
 	color: var(--color-text-secondary);
@@ -449,7 +421,6 @@ html:not(.scrolls) {
 	font-weight: var(--font-weight-semibold);
 }
 
-/* Disclosures: the work, a step's tool input and output, context sent again, thinking. */
 details > summary {
 	cursor: pointer;
 }
@@ -490,7 +461,6 @@ details > summary:focus-visible,
 	color: var(--color-text-primary);
 }
 
-/* The agent's work: one line in its column, the summary of what ran. */
 .work {
 	align-self: stretch;
 	min-width: 0;
@@ -516,7 +486,7 @@ details > summary:focus-visible,
 	display: none;
 }
 
-/* A chevron drawn with borders, so it is the same size in every font, and turned when open. */
+/* Borders keep the chevron the same size across host fonts. */
 .work > summary {
 	cursor: pointer;
 }
@@ -569,7 +539,6 @@ details > summary:focus-visible,
 	font-weight: var(--font-weight-semibold);
 }
 
-/* The rail: one row per step, a dot by kind on a line down the work. */
 .rail {
 	position: relative;
 	display: flex;
@@ -621,7 +590,7 @@ details > summary:focus-visible,
 	background-color: var(--series-7);
 }
 
-/* A failed step: a square dot as well as red, so its shape says it too. */
+/* A square distinguishes failures even without color. */
 .step.failed > .dot {
 	border-radius: 2px;
 	background-color: var(--color-text-danger);
@@ -670,7 +639,6 @@ code.step-name,
 	overflow-wrap: anywhere;
 }
 
-/* Message parts. */
 .long {
 	display: flex;
 	flex-direction: column;
@@ -737,7 +705,6 @@ code.step-name,
 .call-kind,
 .quiet-role {
 	margin: 0;
-	/* A role, a sender's name, or a part's type is text from the trace: it wraps, however long. */
 	min-width: 0;
 	overflow-wrap: anywhere;
 	color: var(--color-text-secondary);

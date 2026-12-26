@@ -14,8 +14,6 @@ import (
 	"github.com/SigNoz/signoz-mcp-server/pkg/views"
 )
 
-// RegisterViewHandlers registers the saved-views CRUD tools plus the
-// signoz://view/instructions and signoz://view/examples resources.
 func (h *Handler) RegisterViewHandlers(s *mcp.Server) {
 	h.logger.Debug("Registering view handlers")
 
@@ -34,8 +32,7 @@ func (h *Handler) RegisterViewHandlers(s *mcp.Server) {
 		withReadOnlyToolAnnotations(),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
 		mcp.WithDescription("Use this when the user wants the complete definition of one known saved view. Use signoz_list_views first when its UUID is unknown. The returned data object is the required base for signoz_update_view because updates fully replace a view. Do not use this for multi-widget dashboards; use signoz_get_dashboard."),
-		// Not mcp.Required(): the legacy alias "viewId" must remain a valid call
-		// for schema-aware clients. The handler validates id/viewId presence.
+		// Requiring id in the schema would reject clients that still send viewId.
 		mcp.WithString("id", mcp.Description("Saved view UUID. Use signoz_list_views to discover IDs. Required.")),
 	)
 	h.addTool(s, getTool, h.handleGetView)
@@ -101,16 +98,11 @@ func (h *Handler) RegisterViewHandlers(s *mcp.Server) {
 	})
 }
 
-// serverPopulatedViewFields are set by the SigNoz API on create/read and
-// must not be echoed back on create or update — upstream ignores them at
-// best and rejects them at worst.
+// SigNoz may reject these read-only fields on write.
 var serverPopulatedViewFields = []string{
 	"id", "createdAt", "createdBy", "updatedAt", "updatedBy",
 }
 
-// stripNonBodyFields removes MCP-specific metadata (searchContext, viewId)
-// and server-populated SavedView fields from a map so what remains is a
-// clean request body.
 func stripNonBodyFields(m map[string]any) {
 	delete(m, "searchContext")
 	delete(m, "viewId")
@@ -119,36 +111,25 @@ func stripNonBodyFields(m map[string]any) {
 	}
 }
 
-// marshalViewBody strips non-body fields and marshals the remainder as a
-// SavedView body.
 func marshalViewBody(ctx context.Context, args map[string]any) ([]byte, error) {
 	stripNonBodyFields(args)
 	markForwardedArguments(ctx, args)
 	return json.Marshal(args)
 }
 
-// unwrapViewEnvelope handles callers who passed the full response of
-// signoz_get_view (shape: {"status":"success","data":{...}}) straight
-// into signoz_create_view / signoz_update_view. If the args look like
-// that envelope — a `data` field holding an object, and no top-level
-// `source` / `name` — replace args' contents with data's and report true. The
-// tool descriptions explicitly instruct this flow, so supporting it
-// avoids a misleading "name is required" validation error.
+// Callers sometimes pass the entire signoz_get_view response back on write.
+// A view can have its own data field, so check for name and source before unwrapping.
 func unwrapViewEnvelope(args map[string]any) bool {
 	data, ok := args["data"].(map[string]any)
 	if !ok {
 		return false
 	}
-	// Only unwrap when the outer object lacks the SavedView identity
-	// fields; otherwise the caller is legitimately sending a view that
-	// happens to have a `data` subfield.
 	if _, hasName := args["name"]; hasName {
 		return false
 	}
 	if _, hasSource := args["source"]; hasSource {
 		return false
 	}
-	// Preserve searchContext and viewId (MCP-level fields) across the swap.
 	preserved := map[string]any{}
 	if v, ok := args["searchContext"]; ok {
 		preserved["searchContext"] = v
@@ -200,9 +181,7 @@ func (h *Handler) handleListViews(ctx context.Context, req mcp.CallToolRequest) 
 		h.logger.ErrorContext(ctx, "Failed to parse views response", logpkg.ErrAttr(err))
 		return upstreamResponseError("failed to parse response: " + err.Error()), nil
 	}
-	// Upstream returns `data: null`, omits `data`, or — on some deployments —
-	// returns an empty object/scalar when there are no views. Treat any
-	// non-array shape as zero rows rather than surfacing a format error.
+	// An empty list can arrive with data missing, null, or an empty object or scalar.
 	var data []any
 	if raw, present := parsed["data"]; present && raw != nil {
 		if arr, ok := raw.([]any); ok {
@@ -255,13 +234,9 @@ func (h *Handler) handleCreateView(ctx context.Context, req mcp.CallToolRequest)
 		markArgumentsHandled(ctx, "status", "data")
 	}
 
-	// SigNoz is the only validator of the view body (name/generateName,
-	// source, spec); its rejection comes back as a coded VALIDATION_FAILED
-	// with the upstream message.
+	// SigNoz validates the view body on both create and update.
 	name, _ := args["name"].(string)
 	source, _ := args["source"].(string)
-	// schemaVersion is not a supported input; force "v2" so a caller-supplied
-	// value can never reach upstream.
 	args["schemaVersion"] = "v2"
 	body, err := marshalViewBody(ctx, args)
 	if err != nil {
@@ -293,10 +268,6 @@ func (h *Handler) handleUpdateView(ctx context.Context, req mcp.CallToolRequest)
 		return errorWithCode(CodeValidationFailed, `Parameter validation failed: "id" is required. Use signoz_list_views to find the UUID.`), nil
 	}
 
-	// The input schema requires the body under "view". The retired flat shape
-	// ({id, source, spec} at the top level) gets a coded error naming the
-	// replacement, not a bare "view is required". The signoz_get_view envelope
-	// ({status, data: {...}}) pasted under "view" is still unwrapped.
 	view, ok := args["view"].(map[string]any)
 	if !ok {
 		for _, legacy := range []string{"source", "spec", "name", "schemaVersion", "generateName"} {
@@ -311,16 +282,10 @@ func (h *Handler) handleUpdateView(ctx context.Context, req mcp.CallToolRequest)
 		return errorWithCode(CodeValidationFailed, `Parameter validation failed: "view" is required. Pass the SavedView body under "view". Call signoz_get_view first and use the "data" field it returns.`), nil
 	}
 
-	// SigNoz is the only validator of the view body; its rejection comes back
-	// as a coded VALIDATION_FAILED with the upstream message.
 	source, _ := view["source"].(string)
-	// schemaVersion is not a supported input; force "v2" so a caller-supplied
-	// value can never reach upstream.
 	view["schemaVersion"] = "v2"
 
-	// Upstream v2 update (UpdatableSavedView) has no "name": name is
-	// immutable and the decoder rejects unknown fields, so echoing back a
-	// fetched view's name would 400. spec.displayName carries the label.
+	// SigNoz rejects the immutable name on update. The editable label is spec.displayName.
 	delete(view, "name")
 
 	stripNonBodyFields(view)
@@ -339,8 +304,7 @@ func (h *Handler) handleUpdateView(ctx context.Context, req mcp.CallToolRequest)
 		h.logUpstreamFailure(ctx, "Failed to update view", err, slog.String("viewId", viewID))
 		return upstreamError(err), nil
 	}
-	// v2 returns 204 with an empty body; report success rather than an empty
-	// text block.
+	// A successful v2 update can return 204 No Content.
 	if len(data) == 0 {
 		data = json.RawMessage(`{"status":"success","data":null}`)
 	}
@@ -367,8 +331,7 @@ func (h *Handler) handleDeleteView(ctx context.Context, req mcp.CallToolRequest)
 		h.logUpstreamFailure(ctx, "Failed to delete view", err, slog.String("viewId", viewID))
 		return upstreamError(err), nil
 	}
-	// v2 returns 204 with an empty body; report success rather than an empty
-	// text block.
+	// A successful v2 delete can return 204 No Content.
 	if len(data) == 0 {
 		data = json.RawMessage(`{"status":"success"}`)
 	}

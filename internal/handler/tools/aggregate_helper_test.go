@@ -48,10 +48,7 @@ func TestParseAggregateArgs_DefaultLimit(t *testing.T) {
 	}
 }
 
-// TestParseAggregateArgs_NonStringRequestTypeErrors pins that a
-// present-but-non-string requestType is rejected loudly at the parse layer
-// instead of the failed type assertion coercing it to "" and silently
-// defaulting to "scalar".
+// Ignoring a failed string assertion would silently default requestType to "scalar".
 func TestParseAggregateArgs_NonStringRequestTypeErrors(t *testing.T) {
 	for _, bad := range []any{true, 123, float64(1)} {
 		if _, err := parseAggregateArgs(map[string]any{
@@ -62,7 +59,6 @@ func TestParseAggregateArgs_NonStringRequestTypeErrors(t *testing.T) {
 			t.Fatalf("parseAggregateArgs with requestType=%v (%T) = nil error, want validation error", bad, bad)
 		}
 	}
-	// A valid string requestType still parses.
 	if _, err := parseAggregateArgs(map[string]any{
 		"aggregations": "count()",
 		"timeRange":    "1h",
@@ -72,9 +68,6 @@ func TestParseAggregateArgs_NonStringRequestTypeErrors(t *testing.T) {
 	}
 }
 
-// TestParseMetricsQueryArgs_NonStringRequestTypeErrors pins the same
-// loud-rejection contract for the metrics arg parser (stringArg previously
-// dropped a non-string value to "").
 func TestParseMetricsQueryArgs_NonStringRequestTypeErrors(t *testing.T) {
 	if _, err := parseMetricsQueryArgs(map[string]any{
 		"metricName":  "system.cpu.time",

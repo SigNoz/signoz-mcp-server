@@ -48,7 +48,6 @@ var knownCodes = map[string]struct{}{
 	CodeIndexNotReady:      {},
 }
 
-// Code extracts a known structured code from an MCP tool error result.
 func Code(result *mcp.CallToolResult) string {
 	if result == nil || !result.IsError {
 		return ""
@@ -57,8 +56,6 @@ func Code(result *mcp.CallToolResult) string {
 	return code
 }
 
-// NormalizeStructuredContent returns a JSON-object representation and its
-// known error code, if present. Integer precision is preserved.
 func NormalizeStructuredContent(content any) (map[string]any, string) {
 	if content == nil {
 		return nil, ""
@@ -70,6 +67,7 @@ func NormalizeStructuredContent(content any) (map[string]any, string) {
 			return nil, ""
 		}
 		decoder := json.NewDecoder(bytes.NewReader(encoded))
+		// Converting typed results through float64 can round large integers.
 		decoder.UseNumber()
 		if err := decoder.Decode(&object); err != nil || object == nil {
 			return nil, ""

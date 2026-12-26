@@ -37,14 +37,12 @@ def test_view_crud_round_trip(mcp_client: MCPClient, test_id: str) -> None:
         clone_id = extract_view_data(created).get("id", "")
         assert clone_id, f"could not extract created view id from create_view response: {created}"
 
-        # Read back via BOTH the canonical id and the legacy viewId.
         for key in ("id", "viewId"):
             fetched = assert_tool_ok(
                 mcp_client.call_tool("signoz_get_view", {"searchContext": f"get view {clone_id}", key: clone_id})
             )
             assert extract_view_name(fetched) == name, f"get_view via {key!r}: name round-trip mismatch"
 
-        # Delete via the legacy key to prove the alias works on the mutation path.
         delete_view(mcp_client, clone_id, key="viewId")
         deleted = True
 
@@ -82,8 +80,7 @@ def test_list_views_without_source_spans_explorers(mcp_client: MCPClient, test_i
                 "queries": [{"type": "builder_query", "spec": {"name": "A", "signal": "traces", "limit": 100}}],
             },
         )
-        # Filter server-side by the run's unique test id so a reused
-        # environment with more than one page of views cannot hide the pins.
+        # In reused environments, unrelated views can push ours off the first page.
         listed = assert_tool_ok(
             mcp_client.call_tool(
                 "signoz_list_views",

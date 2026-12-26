@@ -13,14 +13,13 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// etagServer serves a sitemap and pages with stable weak ETags and honours
-// If-None-Match with 304, mirroring what signoz.io does for docs markdown.
+// Mirror the weak ETags and 304 responses signoz.io serves for Markdown pages.
 type etagServer struct {
 	mu          sync.Mutex
 	sitemap     string
-	bodies      map[string]string // path → body
-	etags       map[string]string // path → etag
-	conditional atomic.Int64      // requests carrying If-None-Match
+	bodies      map[string]string
+	etags       map[string]string
+	conditional atomic.Int64
 	served200   atomic.Int64
 	served304   atomic.Int64
 }
@@ -77,9 +76,7 @@ func conditionalFixture(t *testing.T) ([]SitemapEntry, CorpusSnapshot, *etagServ
 		"/docs/install/docker/": "# Install SigNoz Using Docker\n\nDocker Compose setup.\n",
 		"/docs/logs/overview/":  "# Logs Overview\n\nCollect logs.\n",
 	}
-	// Build the baseline from the entries the refresher will parse out of the
-	// served sitemap so section metadata matches what a live fetch produces;
-	// the content-gating diff compares those fields too.
+	// Use the parsed sitemap because section metadata counts as indexed content.
 	sitemap := sitemapForEntries(entries)
 	parsed, err := ParseSitemapMarkdown(sitemap)
 	require.NoError(t, err)
@@ -159,8 +156,7 @@ func TestRefreshRevalidatesWithETagAndKeepsIndex(t *testing.T) {
 
 func TestRevalidatedPageAdoptsRenamedSitemapTitle(t *testing.T) {
 	verifyNoDocsLeaks(t)
-	// A body without a level-1 heading takes its title from the sitemap link
-	// text, so a sitemap rename must surface even when the body is a 304.
+	// Without a level-one heading, the sitemap supplies the title even after a 304.
 	sitemap := "# SigNoz Docs\n- [Old Name](https://signoz.io/docs/logs/overview/)\n"
 	parsed, err := ParseSitemapMarkdown(sitemap)
 	require.NoError(t, err)
@@ -237,7 +233,6 @@ func TestDiffSnapshots(t *testing.T) {
 	next := snapshotForEntries(entries, bodies)
 	require.True(t, diffSnapshots(current, next).empty(), "identical content is an empty delta")
 
-	// Bookkeeping-only differences are not content changes.
 	for i := range next.Pages {
 		next.Pages[i].FetchedAt = next.Pages[i].FetchedAt.Add(time.Hour)
 		next.Pages[i].SourceETag = "changed"

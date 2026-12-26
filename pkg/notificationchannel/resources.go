@@ -1,19 +1,12 @@
-// Package notificationchannel holds the MCP resource content served at
-// signoz://notification-channel/examples: the provider kinds SigNoz accepts,
-// every config.spec field per kind, and the request examples the SigNoz
-// OpenAPI spec publishes, all rendered by tools/specgen/specgen.py.
+// Package notificationchannel serves the provider reference and examples generated
+// from the SigNoz OpenAPI spec at signoz://notification-channel/examples.
 package notificationchannel
 
 import _ "embed"
 
-// generatedExamples is rendered by tools/specgen/specgen.py from the pinned
-// OpenAPI spec: the per-kind config.spec field reference and the request
-// examples of the notification-channel operations.
-//
 //go:embed examples.generated.md
 var generatedExamples string
 
-// Examples is the body of signoz://notification-channel/examples.
 var Examples = examplesPreamble + generatedExamples
 
 const examplesPreamble = `# Notification Channel Reference and Examples

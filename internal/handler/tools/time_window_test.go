@@ -17,11 +17,7 @@ import (
 	"github.com/SigNoz/signoz-mcp-server/pkg/timeutil"
 )
 
-// TestTimeWindowedTools_SendTheResolvedWindowUpstream pins that every
-// time-windowed tool sends SigNoz the window it was given as its start and end
-// bounds, in the unit its route takes (milliseconds, or nanoseconds for the
-// service routes), reports that window in its result, and without bounds
-// queries the timeRange default its schema advertises, ending at the call.
+// SigNoz service routes expect nanoseconds. The other routes here expect milliseconds.
 func TestTimeWindowedTools_SendTheResolvedWindowUpstream(t *testing.T) {
 	const (
 		window = `"start":"2026-11-19T14:30:00+05:30","end":"2026-11-19T10:00:00Z"`
@@ -60,8 +56,8 @@ func TestTimeWindowedTools_SendTheResolvedWindowUpstream(t *testing.T) {
 
 	tests := []struct {
 		tool     string
-		required string // arguments the tool needs besides its window
-		nanos    bool   // the route takes Unix nanoseconds
+		required string
+		nanos    bool
 	}{
 		{tool: "signoz_search_logs"},
 		{tool: "signoz_aggregate_logs", required: `"aggregations":"count()"`},
@@ -76,8 +72,6 @@ func TestTimeWindowedTools_SendTheResolvedWindowUpstream(t *testing.T) {
 		{tool: "signoz_get_service_top_operations", required: `"service":"frontend"`, nanos: true},
 		{tool: "signoz_get_service_map", nanos: true},
 	}
-	// Structured results carry the window as a field, because a client may
-	// show the model only StructuredContent.
 	structuredTools := map[string]bool{"signoz_list_services": true, "signoz_get_service_map": true}
 	for _, tt := range tests {
 		t.Run(tt.tool+" given window", func(t *testing.T) {
@@ -152,11 +146,8 @@ func TestTimeWindowedTools_SendTheResolvedWindowUpstream(t *testing.T) {
 	}
 }
 
-// sentBounds is the start and end a request sent SigNoz, as written.
 type sentBounds struct{ start, end string }
 
-// requestBounds reads start and end from a request's query parameters or from
-// the top level of its JSON body, the two places time-windowed routes put them.
 func requestBounds(r *http.Request) (sentBounds, bool) {
 	query := r.URL.Query()
 	if query.Has("start") && query.Has("end") {
@@ -185,7 +176,6 @@ func boundText(v any) (string, bool) {
 	}
 }
 
-// toolArguments joins a tool's required arguments and a window into one JSON object.
 func toolArguments(required, window string) string {
 	switch {
 	case required == "":
@@ -197,7 +187,6 @@ func toolArguments(required, window string) string {
 	}
 }
 
-// advertisedTimeRangeDefault returns the default a tool's schema advertises for timeRange.
 func advertisedTimeRangeDefault(t *testing.T, tool *registeredTool) string {
 	t.Helper()
 	if tool == nil {
@@ -219,7 +208,6 @@ func advertisedTimeRangeDefault(t *testing.T, tool *registeredTool) string {
 	return schema.Properties.TimeRange.Default
 }
 
-// hasNoteBlock reports whether a block after the result's first holds note.
 func hasNoteBlock(result *mcp.CallToolResult, note string) bool {
 	for _, block := range result.Content[1:] {
 		if text, ok := mcp.AsTextContent(block); ok && text.Text == note {

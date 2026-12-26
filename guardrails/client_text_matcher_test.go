@@ -2,7 +2,6 @@ package guardrails
 
 import "testing"
 
-// The client-text lint's own contract: what it flags and what it lets through.
 func TestClientTextLintFlagsProseAndAllowsTablesAndHeadings(t *testing.T) {
 	tests := []struct {
 		line string

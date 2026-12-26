@@ -10,7 +10,7 @@ from fixtures.mcpclient import MCPClient
 from fixtures.mcpserver import MCPServer
 from fixtures.results import first_text_block, result_code
 
-GHOST_RULE_ID = "01900000-0000-7000-8000-000000000000"  # valid UUIDv7, nonexistent
+GHOST_RULE_ID = "01900000-0000-7000-8000-000000000000"
 
 
 def test_unknown_rule_id_is_coded_not_found(mcp_client: MCPClient) -> None:

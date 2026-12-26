@@ -1,17 +1,9 @@
-// signoz_render_thread results as the server builds them from SigNoz's thread
-// route: the summary with its ai totals, and the trace's AI spans in time
-// order, each with its formatted messages and the attributes the view reads.
-// The shapes are those of pkg/types/spantypes thread.go and
-// pkg/types/aiobservabilitytypes at the pinned release; names are synthetic,
-// and test_render_thread.py checks the fields against it.
-//
-// The view model's tests and the browser tests (mcp-apps/browser) both build
-// their results here. No view imports it.
+// Synthetic names, with message shapes from SigNoz's pkg/types/spantypes/thread.go and
+// pkg/types/aiobservabilitytypes. test_render_thread.py checks the pinned release.
 
 import type { ToolResult } from "./model.ts";
 
 export const TRACE = "95097b57a88e4bf7a28d424a9f13276c";
-/** 10:00:00 UTC on 2026-12-14, in Unix milliseconds. */
 export const T0 = Date.UTC(2026, 11, 14, 10);
 
 type Json = Record<string, unknown>;
@@ -50,7 +42,6 @@ export interface SpanSpec {
 	warnings?: string[];
 }
 
-/** A thread span as the server sends it. */
 export function span(spec: SpanSpec): Json {
 	return {
 		span_id: spec.id,
@@ -89,7 +80,7 @@ export function summary(extra: Json = {}): Json {
 	};
 }
 
-/** A result as signoz_render_thread returns it: block 0 is the structured content as JSON. */
+/** signoz_render_thread puts the JSON envelope in the first text block. */
 export function result(envelope: Json): ToolResult {
 	return { content: [{ type: "text", text: JSON.stringify({ traceId: TRACE, summary: summary(), pagination: { hasMore: false }, ...envelope }) }] };
 }
@@ -103,16 +94,10 @@ const FAILED = "error: card network timeout";
 const SORRY = output("stop", text("I could not refund the duplicate charge: the card network timed out. Please try again in a few minutes."));
 const AGAIN = message("user", text("Please try again now."));
 
-/** The final answer of the second turn: long enough that it shows its start first. */
+/** Long enough to exercise the collapsed preview. */
 export const LONG_ANSWER = `Done. ${"The duplicate charge ch_2 of 42.00 USD was refunded to the card ending 4242. ".repeat(16)}It can take five to ten business days to show.`;
 
-/**
- * An agent's conversation over two turns: the agent span, then a model call
- * that asks for an order, the tool that looks it up, a model call that asks
- * for a refund, the tool that fails, the model's apology, and, after the
- * user asks again, a long answer. Each model call sends the conversation so far
- * again, as LLM calls do.
- */
+/** Each model call replays the history so far. The second turn includes the first turn's failed refund. */
 export function conversation(): Json[] {
 	return [
 		span({ id: "agent", name: "invoke_agent support-agent", at: 0, took: 9380, attributes: { "gen_ai.agent.name": "support-agent" } }),
@@ -133,16 +118,10 @@ export function conversation(): Json[] {
 	];
 }
 
-/**
- * The same agent's work as spans that record no messages, as a workspace
- * whose instrumentation does not capture content sends it: model and tool
- * spans with their models, tokens, and times, and a failed tool call.
- */
 export function silent(): Json[] {
 	return conversation().map((each) => ({ ...each, formattedInput: [], formattedOutput: [] }));
 }
 
-/** A conversation the page meets in the middle: no user's words, a tool's result, then the answer. */
 export function midway(): Json[] {
 	return [
 		span({ id: "tool9", name: "execute_tool lookup_order", at: 0, took: 80, attributes: { "gen_ai.tool.name": "lookup_order" }, input: [message("assistant", call("call_9", "lookup_order", { order_id: "ord_7719" }))], output: [message("tool", answer("call_9", ORDER))] }),
@@ -150,7 +129,7 @@ export function midway(): Json[] {
 	];
 }
 
-/** A turn that ends before any reply: the model asks for a tool, the tool fails, and the trace ends. */
+/** Stop at the failed tool span, before the model replies. */
 export function unanswered(): Json[] {
 	return conversation().slice(0, 5);
 }

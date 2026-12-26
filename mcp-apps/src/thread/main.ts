@@ -1,16 +1,5 @@
-// The thread view: what an MCP Apps host shows for a signoz_render_thread call.
-//
-// The host loads this page in a sandboxed iframe and sends it the call's
-// arguments and result over postMessage. The page draws them and asks the
-// server for nothing: every message on screen came from the one tool result
-// the model also received. model.ts decides what each turn, card, and part
-// says; this file draws it. The one thing it asks of the host is to open the
-// result's webUrl, unchanged, when the reader presses its button and the host
-// declared it can open links.
-//
-// Message text is the user's data. It goes into the page with textContent
-// only, never as markup, and no part is loaded: the page has no img, no link,
-// and makes no request.
+// Treat messages as untrusted text. Never load attachments or fetch more data.
+// Forward webUrl unchanged only on a click and only if the host advertised openLinks.
 
 import { App, applyDocumentTheme, applyHostStyleVariables } from "@modelcontextprotocol/ext-apps";
 import type { McpUiHostContext } from "@modelcontextprotocol/ext-apps";
@@ -34,13 +23,11 @@ let input: ToolInput | undefined;
 let result: ToolResult | undefined;
 let cancelled: string | undefined;
 let where: Locale = {};
-/** The link the host last refused to open, kept so a redraw still shows the address to copy. */
 let refusedLink: string | null = null;
-/** Counts presses of the button and results received: an answer to a request counted before the latest is dropped. A new tool input needs no count: it draws no button, and its result counts. */
+// Invalidate pending openLink replies on each click or new result. Input alone
+// hides the button until the next result arrives.
 let asks = 0;
-/** The result the page last drew, so a redraw of it can keep focus where it was. */
 let drawnFor: ToolResult | undefined;
-/** Whether the last drawing of a conversation showed the button. */
 let drewLink = false;
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] {
@@ -48,7 +35,6 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, t
 	if (className) {
 		node.className = className;
 	}
-	// Names and messages come from the tool result: text, never markup.
 	if (text !== undefined) {
 		node.textContent = text;
 	}
@@ -73,7 +59,6 @@ function header(title: string, subtitle?: string): HTMLElement {
 	return block;
 }
 
-/** One line of quiet facts, separated by middots that assistive tech skips. */
 function facts(className: string, items: string[]): HTMLElement {
 	const line = el("p", className);
 	items.forEach((item, at) => {
@@ -87,10 +72,6 @@ function facts(className: string, items: string[]): HTMLElement {
 	return line;
 }
 
-/**
- * Text that shows its start first when it is long, with a control for the
- * rest. JSON reads in a fixed-width block.
- */
 function longText(content: Text, className: string): HTMLElement {
 	const block = el("div", `long ${className}`);
 	const body = el(content.json ? "pre" : "div", content.json ? "json" : "text", content.preview ?? content.text);
@@ -118,7 +99,6 @@ function label(text: string): HTMLElement {
 	return el("span", "io-label", text);
 }
 
-/** A tool's arguments and result. A short plain result reads on the label's line. */
 function drawCallBody(part: CallPart): HTMLElement[] {
 	const nodes: HTMLElement[] = [];
 	if (part.args) {
@@ -134,7 +114,7 @@ function drawCallBody(part: CallPart): HTMLElement[] {
 	} else if (part.result) {
 		box.append(label("Result"), longText(part.result.content, "result-body"));
 	} else if (part.id !== "") {
-		// Without an id, a result elsewhere cannot be told apart from another call's, so nothing is claimed.
+		// Without a call ID we cannot tell whether a result elsewhere belongs here.
 		box.append(el("p", "quiet", "No result for this call in the spans shown."));
 	}
 	if (box.childElementCount > 0) {
@@ -143,7 +123,6 @@ function drawCallBody(part: CallPart): HTMLElement[] {
 	return nodes;
 }
 
-/** A tool call inside a message: its name, the span that ran it, and its arguments and result. */
 function drawCall(part: CallPart): HTMLElement {
 	const box = el("div", `call${part.ran?.error ? " failed" : ""}`);
 	const line = el("p", "call-head");
@@ -208,12 +187,10 @@ function drawResult(part: Extract<Part, { kind: "result" }>): HTMLElement {
 	return box;
 }
 
-/** Who speaks, said to assistive tech at the start of a bubble. */
 function whoSays(who: string): HTMLElement {
 	return el("span", "sr-only", `${who}:`);
 }
 
-/** A system or developer message: a closed pill in the middle of the conversation. */
 function drawPill(message: Message): HTMLElement {
 	const box = el("details", "pill");
 	const summary = el("summary", undefined, message.name ? `${pillLabel(message)} (${message.name})` : pillLabel(message));
@@ -224,7 +201,6 @@ function drawPill(message: Message): HTMLElement {
 	return box;
 }
 
-/** A user's message: a bubble on the right, with the sender's own name above it when it has one. */
 function drawUser(message: Message): HTMLElement {
 	const who = speaker(message);
 	const row = el("div", "row user");
@@ -237,7 +213,6 @@ function drawUser(message: Message): HTMLElement {
 	return row;
 }
 
-/** A message as the transcript draws it: a pill, a user's bubble, or the agent's. */
 function drawChatMessage(message: Message, persona: Persona): HTMLElement {
 	const who = speaker(message);
 	if (who.side === "system") {
@@ -253,10 +228,9 @@ function drawChatMessage(message: Message, persona: Persona): HTMLElement {
 	return row.node;
 }
 
-/** A row in the agent's column: the avatar's gutter, and a column for what the agent says and does. */
 function agentRow(persona: Persona, avatarShown = true): { node: HTMLElement; column: HTMLElement } {
 	const node = el("div", "row agent");
-	// As in a chat, the avatar marks the first of the agent's rows in a turn; the rest keep its gutter.
+	// Reserve the avatar gutter so later rows in the turn stay aligned.
 	const avatar = el("span", avatarShown ? "avatar small" : "avatar small blank", persona.initials);
 	avatar.setAttribute("aria-hidden", "true");
 	const column = el("div", "column");
@@ -264,7 +238,6 @@ function agentRow(persona: Persona, avatarShown = true): { node: HTMLElement; co
 	return { node, column };
 }
 
-/** A compact message inside a step or a context disclosure: who sent it, then its parts. */
 function drawQuietMessage(message: Message): HTMLElement {
 	const box = el("div", `quiet-message role-${speaker(message).side}`);
 	const who = speaker(message);
@@ -276,14 +249,12 @@ function drawQuietMessage(message: Message): HTMLElement {
 	return box;
 }
 
-/** Input a model call sent that the chat shows elsewhere, behind a small disclosure. */
 function drawContext(context: Context, summary: string): HTMLElement {
 	const box = el("details", "context");
 	box.append(el("summary", undefined, `${summary}: ${context.words}`), ...context.messages.map(drawQuietMessage));
 	return box;
 }
 
-/** One row of the rail: a dot by kind, the offset from the turn's start, the step, and what it holds. */
 function drawStep(step: Step): HTMLElement {
 	const row = el("li", `step kind-${step.kind}${step.failed ? " failed" : ""}`);
 	const dot = el("span", "dot");
@@ -309,7 +280,6 @@ function drawStep(step: Step): HTMLElement {
 		body.append(el("p", "card-note", note));
 	}
 	if (step.parts.length > 0) {
-		// A model step's own words read as a small agent bubble on the rail.
 		const said = el("div", "bubble agent small");
 		said.append(whoSays("Assistant"), ...step.parts.map(drawPart));
 		body.append(said);
@@ -318,7 +288,6 @@ function drawStep(step: Step): HTMLElement {
 		const io = drawCallBody(step.call);
 		if (io.length > 0) {
 			const box = el("details", "io-box");
-			// A failed step opens on what went wrong.
 			box.open = step.failed;
 			box.append(el("summary", undefined, "Arguments and result"), ...io);
 			body.append(box);
@@ -332,7 +301,6 @@ function drawStep(step: Step): HTMLElement {
 	return row;
 }
 
-/** The agent's work in a turn: one line that says how long it worked and which tools ran, opening onto the rail. */
 function drawWork(steps: Step[], summary: WorkSummary): HTMLElement {
 	const box = el("details", `work${summary.failed > 0 ? " failed" : ""}`);
 	box.open = summary.open;
@@ -358,7 +326,6 @@ function drawWork(steps: Step[], summary: WorkSummary): HTMLElement {
 	return box;
 }
 
-/** The agent's reply: its words in a bubble, a quiet receipt under it, and what it did not say outright. */
 function drawReply(card: Card, persona: Persona, avatarShown: boolean): HTMLElement {
 	const { node, column } = agentRow(persona, avatarShown);
 	node.classList.add("reply");
@@ -413,29 +380,20 @@ function drawTurn(thread: Thread, turn: Turn, at: number, persona: Persona): HTM
 	return box;
 }
 
-/** Whether the host declared it opens links for a view. Known once the handshake is done. */
 function hostOpensLinks(): boolean {
 	return app.getHostCapabilities()?.openLinks !== undefined;
 }
 
-/** Says the host did not open the link, with the address as plain text to copy. */
 function showRefusal(status: Element, url: string): void {
 	status.replaceChildren(el("span", undefined, OPEN_FAILED), " ", el("span", "link-address", url));
 }
 
-/** Takes a refusal off the page: a new press starts clean, and a link that then opens leaves no failure behind. */
 function clearRefusal(): void {
 	refusedLink = null;
 	root.querySelector(".link-status[role='status']")?.replaceChildren();
 	root.querySelector(".link-kept")?.remove();
 }
 
-/**
- * Asks the host to open the server's link as sent. A refusal, answered or
- * thrown, is said in words; nothing leaves the click. Only the latest press on
- * the result now shown has an outcome: an answer to an earlier press, or to a
- * press on a result since replaced, changes nothing.
- */
 async function openThread(url: string): Promise<void> {
 	try {
 		const ask = ++asks;
@@ -450,7 +408,7 @@ async function openThread(url: string): Promise<void> {
 			return;
 		}
 		refusedLink = url;
-		// The live region of the drawing now on the page, which a redraw since the press may have replaced: filling it announces the refusal once.
+		// A redraw can replace the live region while openLink is pending.
 		const status = root.querySelector(".link-status[role='status']");
 		if (status) {
 			showRefusal(status, url);
@@ -460,12 +418,11 @@ async function openThread(url: string): Promise<void> {
 	}
 }
 
-/** The button that opens the conversation in SigNoz, and the live region that says when the host would not. */
 function openControl(url: string): HTMLElement {
 	const box = el("div", "open-link");
 	const button = el("button", "control open-button", OPEN_LABEL);
 	button.type = "button";
-	// Empty until a refusal, and in the page from the start, so assistive tech is listening when it fills.
+	// Mount the empty live region first so screen readers announce the refusal.
 	const status = el("p", "link-status");
 	status.setAttribute("role", "status");
 	status.setAttribute("aria-live", "polite");
@@ -474,7 +431,7 @@ function openControl(url: string): HTMLElement {
 	});
 	box.append(button, status);
 	if (refusedLink === url) {
-		// After a redraw the refusal is shown again outside the live region, so it is not announced twice.
+		// Keep the refusal outside the live region on redraw to avoid a second announcement.
 		const kept = el("p", "link-status link-kept");
 		showRefusal(kept, url);
 		box.append(kept);
@@ -501,7 +458,6 @@ function chatHeader(title: string, persona: Persona | null, subtitle: string, li
 	return block;
 }
 
-/** The banner above a partial conversation: a region named by its heading. */
 function drawPartial(thread: Thread, linkable: boolean): HTMLElement | null {
 	const banner = partialBanner(thread, linkable, where.locale);
 	if (!banner) {
@@ -554,7 +510,6 @@ function renderThread(thread: Thread, title: string): void {
 	}
 }
 
-/** Set when the result did not come within the wait. */
 let late = false;
 const waiting = resultWait(() => {
 	if (!result && cancelled === undefined) {
@@ -563,10 +518,8 @@ const waiting = resultWait(() => {
 	}
 });
 
-/** Set once the current render has said that an error stopped part of it. */
 let faulted = false;
 
-/** Says, once per render, that an error stopped part of the view, under the title and over whatever was drawn. */
 function fault(): void {
 	if (faulted) {
 		return;
@@ -585,7 +538,7 @@ watchFaults(fault);
 function render(): void {
 	faulted = false;
 	try {
-		// A redraw of the same result replaces the button: a reader on it by keyboard keeps their place, and the page stays where they scrolled it.
+		// Redrawing the same result replaces the button.
 		const onButton = result === drawnFor && document.activeElement?.classList.contains("open-button") === true;
 		draw();
 		drawnFor = result;
@@ -608,11 +561,10 @@ function draw(): void {
 	}
 	if (!result) {
 		if (lateNow) {
-			// The readout announces the late result; this copy is for the eye.
+			// The persistent readout already announces this message.
 			root.append(header(pendingTitle(input)), el("p", "message", LATE_RESULT));
 			return;
 		}
-		// The agent is typing: dots in its column, with the words for assistive tech.
 		const row = el("div", "row agent");
 		const gutter = el("span", "avatar small blank");
 		gutter.setAttribute("aria-hidden", "true");
@@ -643,26 +595,18 @@ function draw(): void {
 	}
 }
 
-/** The tallest the host says it makes the frame, or null when it names no limit. */
 let tallest: number | null = null;
 
-/**
- * A host that sizes the frame to the page takes a moment to do it. Where
- * scrollbars take room, a page that scrolls for that moment wraps its text
- * narrower and then wide again: a flicker each time a row opens. So the page
- * shows a scrollbar only when it is taller than the host makes the frame.
- */
+// A temporary scrollbar reflows text twice while the host resizes the iframe.
 function fitScrollbar(): void {
 	const height = Math.ceil(root.getBoundingClientRect().height);
 	document.documentElement.classList.toggle("scrolls", tallest !== null && height > tallest);
 }
-// The border box: the host's safe-area insets change the padding alone.
+// Safe-area insets can change padding alone, leaving the content box unchanged.
 new ResizeObserver(fitScrollbar).observe(root, { box: "border-box" });
 
-/** What the host last sent of the things the page is drawn with. */
 let painted = "";
 
-/** Applies what the host sent and reports whether the page needs a redraw. A size change alone does not. */
 function applyHostContext(context: McpUiHostContext | undefined): boolean {
 	if (!context) {
 		return false;
@@ -673,8 +617,7 @@ function applyHostContext(context: McpUiHostContext | undefined): boolean {
 	if (context.styles?.variables) {
 		applyHostStyleVariables(context.styles.variables);
 	}
-	// Not the host's font CSS: it can load fonts from the network, which this page never does.
-	// The host's --font-sans still names its family, with local fallbacks in theme.css.
+	// Skip host font CSS because it can trigger network requests.
 	if (context.locale) {
 		where = { ...where, locale: context.locale };
 	}
@@ -689,20 +632,19 @@ function applyHostContext(context: McpUiHostContext | undefined): boolean {
 		const size = context.containerDimensions;
 		tallest = "height" in size ? size.height : (size.maxHeight ?? null);
 	}
-	// Here too, not only from the observer: the padding or the limit may have just changed.
+	// A new height limit alone won't trigger ResizeObserver.
 	fitScrollbar();
-	// The theme and styles are CSS and need no redraw; text in the locale does.
+	// Only localized text needs a redraw. CSS handles theme and style changes.
 	const now = JSON.stringify(where);
 	const changed = now !== painted;
 	painted = now;
 	return changed;
 }
 
-// The specification requires a view to declare the modes it can be shown in. The conversation asks for none other.
+// MCP Apps requires views to declare their supported display modes.
 const app = new App({ name: "SigNoz Thread", version: "1.0.0" }, { availableDisplayModes: ["inline"] }, { autoResize: true });
 
-// Handlers go on before connect(): a host may send the arguments and the
-// result as soon as the handshake completes.
+// Register before connect() because tool messages can arrive as soon as the handshake completes.
 app.ontoolinput = guarded(fault, (params) => {
 	input = (params.arguments ?? {}) as ToolInput;
 	result = undefined;
@@ -739,11 +681,10 @@ app.onteardown = () => {
 render();
 app.connect().then(
 	guarded(fault, () => {
-		// The handshake is done: from now on the host owes the view a result.
 		if (!result && cancelled === undefined) {
 			waiting.start();
 		}
-		// The host's capabilities are known from here: a result drawn before them shows the button only now.
+		// A result can render before the handshake reveals the host's link capabilities.
 		const linkChanged = result !== undefined && drewLink !== hostOpensLinks();
 		if (applyHostContext(app.getHostContext()) || linkChanged) {
 			render();

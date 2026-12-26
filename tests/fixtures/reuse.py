@@ -47,10 +47,8 @@ def wrap(
             assert isinstance(existing_resource, dict)
             logger.info("Reusing existing %s", key)
             resource = restore(existing_resource)
-            # Rewrite legacy cache entries through the resource's current
-            # serializer. This removes credentials previously cached by the
-            # SigNoz fixture as soon as an existing environment is restored.
-            # Skip an unchanged entry: parallel workers read this file while others start.
+            # Strip credentials from legacy entries on restore. Avoid rewriting
+            # unchanged entries while parallel workers read the cache.
             entry = resource.__cache__() if hasattr(resource, "__cache__") else resource
             if entry != existing_resource:
                 pytestconfig.cache.set(key, entry)

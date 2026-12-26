@@ -101,8 +101,7 @@ func TestListNotificationChannelsV2_PreservesEmptyKind(t *testing.T) {
 	require.Equal(t, "", got.Channels[0].Kind)
 }
 
-// The provider config is SigNoz's contract: a readback passes through verbatim,
-// unknown and empty fields included, with no drift log that could leak secrets.
+// Logging unknown provider fields could expose credentials.
 func TestGetNotificationChannel_PreservesEmptyAndUnknownFieldsSilently(t *testing.T) {
 	const secret = "https://hooks.slack.test/secret"
 	var logs bytes.Buffer
@@ -117,8 +116,7 @@ func TestGetNotificationChannel_PreservesEmptyAndUnknownFieldsSilently(t *testin
 	require.Empty(t, logs.String())
 }
 
-// SigNoz reads back an unset Telegram apiUrl as "" and rejects that "" on
-// write, so the readback drops it to stay writable as-is.
+// SigNoz returns "" for an unset Telegram apiUrl but rejects it on write.
 func TestGetNotificationChannel_DropsTelegramAPIURLReadBackEmpty(t *testing.T) {
 	response := `{"status":"success","data":{"name":"channel","displayName":"Channel","config":{"kind":"telegram","spec":{"sendResolved":false,"botToken":"token","chatId":-1001234567890123456,"apiUrl":"","title":"","message":"<b>{{ .Status }}</b> & more"}},"id":"` + clientNotificationID + `"}}`
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, response) }))
@@ -175,8 +173,6 @@ func TestNotificationChannelMutations_AreSingleAttempt(t *testing.T) {
 	}
 }
 
-// A write whose response cannot be decoded must still surface as committed,
-// carrying the id the caller supplied so recovery can target the channel.
 func TestUpdateNotificationChannel_ParseFailureSurfacesCommittedID(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, `not-json`)

@@ -14,14 +14,6 @@ import (
 	logpkg "github.com/SigNoz/signoz-mcp-server/pkg/log"
 )
 
-// Two-tier structuredContent rule:
-//   - Code-controlled tools (paginate.Wrap list/summary, single-resource get_*,
-//     and synthesized-JSON mutations) carry structuredContent.
-//   - Raw QB passthrough tools (search/aggregate/query_metrics) do NOT, because
-//     their upstream JSON shape is variable and an outputSchema would be brittle.
-
-// --- structuredResult helper unit test ---
-
 func TestStructuredResult_CarriesSameJSONInBothRepresentations(t *testing.T) {
 	payload := []byte(`{"pagination":{"total":2},"data":[{"id":"a"},{"id":"b"}]}`)
 	res := structuredResult(payload)
@@ -32,24 +24,18 @@ func TestStructuredResult_CarriesSameJSONInBothRepresentations(t *testing.T) {
 	if res.StructuredContent == nil {
 		t.Fatalf("structuredResult must populate StructuredContent")
 	}
-	// Block 0 carries the exact JSON string for back-compat clients.
+	// Older clients read the original JSON from block 0.
 	if got := textContent(t, res); got != string(payload) {
 		t.Fatalf("text block = %q, want %q", got, string(payload))
 	}
-	// StructuredContent must decode to the same value as the original payload.
-	// Compare with json.Number on BOTH sides so a precision-losing float64
-	// decode (the bug Codex caught) would surface as a mismatch rather than be
-	// masked by both sides rounding identically. Re-decode (not raw bytes) so
-	// map key ordering doesn't make an equal value look different.
 	if !sameJSONValue(t, payload, res.StructuredContent) {
 		gotBytes, _ := json.Marshal(res.StructuredContent)
 		t.Fatalf("structured content does not match payload\npayload=%s\nstructured=%s", payload, gotBytes)
 	}
 }
 
-// sameJSONValue reports whether the StructuredContent value re-marshals to the
-// same JSON *value* as wantJSON, comparing with json.Number so large integers
-// (>2^53) are compared by exact literal rather than lossy float64.
+// Decoding both sides with json.Number ignores key order without masking
+// precision loss when two large integers round to the same float64.
 func sameJSONValue(t *testing.T, wantJSON []byte, structured any) bool {
 	t.Helper()
 	decodeNum := func(b []byte) any {
@@ -68,14 +54,8 @@ func sameJSONValue(t *testing.T, wantJSON []byte, structured any) bool {
 	return reflect.DeepEqual(decodeNum(wantJSON), decodeNum(gotBytes))
 }
 
-// TestStructuredResult_PreservesLargeIntegersAtEveryDepth pins the fix for the
-// precision blocker: SigNoz integers above 2^53 (epoch nanos, big ids/counts)
-// must appear byte-for-byte identically in StructuredContent and the text
-// block, at the top level and inside rows[] and meta. A naive json.Unmarshal
-// into `any` would route them through float64 and round them.
 func TestStructuredResult_PreservesLargeIntegersAtEveryDepth(t *testing.T) {
-	// 9007199254740993 = 2^53 + 1, the smallest integer float64 cannot represent
-	// exactly (it rounds to 9007199254740992).
+	// 2^53 + 1 is the first positive integer that float64 rounds.
 	const bigInt = "9007199254740993"
 	payload := []byte(`{"timestampNano":` + bigInt + `,"rows":[{"ts":` + bigInt + `}],"meta":{"count":` + bigInt + `}}`)
 	res := structuredResult(payload)
@@ -91,9 +71,6 @@ func TestStructuredResult_PreservesLargeIntegersAtEveryDepth(t *testing.T) {
 		t.Fatalf("marshal structured content: %v", err)
 	}
 	got := string(gotBytes)
-	// The top-level, array-element, and nested values must each keep the exact
-	// literal — count the occurrences so a single surviving copy can't mask a
-	// rounded sibling.
 	if n := strings.Count(got, bigInt); n != 3 {
 		t.Fatalf("large ints not preserved: found %d of literal %s in %s", n, bigInt, got)
 	}
@@ -103,7 +80,6 @@ func TestStructuredResult_PreservesLargeIntegersAtEveryDepth(t *testing.T) {
 }
 
 func TestStructuredResult_FailsOpenOnInvalidJSON(t *testing.T) {
-	// Should never happen for a code-controlled tool, but must not error out.
 	res := structuredResult([]byte(`not json`))
 	if res.IsError {
 		t.Fatalf("structuredResult should fail open, not error")
@@ -116,10 +92,7 @@ func TestStructuredResult_FailsOpenOnInvalidJSON(t *testing.T) {
 	}
 }
 
-// TestStructuredResult_FailsOpenOnTrailingData guards that a payload with a
-// valid first value but trailing junk / a second value does NOT advertise a
-// StructuredContent that only covers the first value (which would silently
-// disagree with the whole-payload text block 0). It must fail open to text-only.
+// Decoding just the first value would make StructuredContent disagree with the text block.
 func TestStructuredResult_FailsOpenOnTrailingData(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -138,26 +111,21 @@ func TestStructuredResult_FailsOpenOnTrailingData(t *testing.T) {
 			if res.StructuredContent != nil {
 				t.Fatalf("trailing data must NOT populate StructuredContent, got %#v", res.StructuredContent)
 			}
-			// Text block still carries the whole raw payload.
 			if got := textContent(t, res); got != tc.payload {
 				t.Fatalf("text block = %q, want raw payload %q", got, tc.payload)
 			}
 		})
 	}
 
-	// A single value with only trailing whitespace is still valid and MUST keep
-	// structuredContent (the EOF check must not reject benign whitespace).
 	res := structuredResult([]byte("{\"id\":\"a\"}\n  \t"))
 	if res.StructuredContent == nil {
 		t.Fatalf("single value with trailing whitespace must keep StructuredContent")
 	}
 }
 
-// A notice rewrites a structured result's block 0 to carry its notes. The
-// rewrite must keep an integer above 2^53 to the digit and leave "<" unescaped,
-// as SigNoz sent them.
+// Adding a notice re-encodes block 0, which can round numbers or HTML-escape "<".
 func TestNoticeOnAStructuredResultKeepsExactNumbersAndText(t *testing.T) {
-	const bigInt = "9007199254740993" // 2^53 + 1, which float64 rounds to ...992
+	const bigInt = "9007199254740993"
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"status":"success","data":{"id":"rule-1","alert":"cpu < 90%","version":` + bigInt + `}}`))
@@ -184,6 +152,7 @@ func TestNoticeOnAStructuredResultKeepsExactNumbersAndText(t *testing.T) {
 	}
 }
 
+// Raw Query Builder payloads vary too much for a stable output schema.
 func TestRawPassthroughResults_CarryNoStructuredContent(t *testing.T) {
 	payload := []byte(`{"status":"success","data":[]}`)
 	results := map[string]*mcp.CallToolResult{

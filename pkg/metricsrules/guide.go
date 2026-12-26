@@ -1,7 +1,5 @@
 package metricsrules
 
-// MetricsGuide is the full markdown guide served as the
-// signoz://metrics-aggregation-guide MCP resource.
 const MetricsGuide = `# Metrics Aggregation Guide
 
 ## Pre-Query Checklist

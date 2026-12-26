@@ -21,8 +21,6 @@ logger = setup_logger(__name__)
 ROOT_EMAIL = "admin@e2e.test"
 ROOT_PASSWORD = "password123Z$"
 
-# Service account minted for the MCP server under test. signoz-admin so it can
-# manage every resource the tools exercise.
 SERVICE_ACCOUNT_NAME = "signoz-mcp-e2e"
 SERVICE_ACCOUNT_ROLE = "signoz-admin"
 
@@ -329,7 +327,7 @@ def signoz(request: pytest.FixtureRequest, pytestconfig: pytest.Config) -> SigNo
 
             access_token, service_account_id, key_id = mint_service_account_key(endpoint, bearer_token)
             # Keep revocation metadata in memory so a reused stack does not
-            # retain this non-expiring key; __cache__ still persists only the endpoint.
+            # retain this non-expiring key.
             return SigNoz(
                 endpoint=endpoint,
                 access_token=access_token,

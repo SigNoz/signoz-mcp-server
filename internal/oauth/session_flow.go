@@ -22,7 +22,6 @@ import (
 // an identity provider only ever sees the SigNoz host.
 
 const (
-	// methodSignIn is the authorize form's "method" value for signing in to SigNoz.
 	methodSignIn = "signoz"
 
 	signInCookiePrefix = "signoz_mcp_oauth_signin_"
@@ -53,8 +52,7 @@ func (h *Handler) oauthClient(signozURL string) *client.OAuthClient {
 // signInCookieName keeps sign-ins in parallel tabs apart.
 func signInCookieName(nonce string) string { return signInCookiePrefix + nonce[:min(8, len(nonce))] }
 
-// startSignIn sends the browser to the instance to sign in. params.SignozURL
-// has passed the allowlist.
+// The caller must check params.SignozURL against the allowlist before discovery.
 func (h *Handler) startSignIn(w http.ResponseWriter, r *http.Request, params authorizeTemplateData) {
 	endpoint, err := h.oauthClient(params.SignozURL).AuthorizationEndpoint(r.Context())
 	if err == nil && !h.trustsAuthorizationEndpoint(params.SignozURL, endpoint) {
@@ -130,9 +128,8 @@ func (h *Handler) startSignIn(w http.ResponseWriter, r *http.Request, params aut
 	redirectPrivately(w, r, endpoint.String())
 }
 
-// trustsAuthorizationEndpoint keeps an instance from sending the browser to a
-// host the operator did not permit. SIGNOZ_URL is often an internal address, so
-// the operator's own instance may name any public host.
+// SIGNOZ_URL may be internal, so its public sign-in host can differ.
+// Other instances may redirect only to hosts on the allowlist.
 func (h *Handler) trustsAuthorizationEndpoint(signozURL string, endpoint *url.URL) bool {
 	if util.SameSigNozOrigin(signozURL, h.config.URL) {
 		return true
@@ -140,7 +137,6 @@ func (h *Handler) trustsAuthorizationEndpoint(signozURL string, endpoint *url.UR
 	return h.config.AllowsInstanceURL(endpoint.Scheme + "://" + endpoint.Host)
 }
 
-// HandleCallback receives the browser back from the SigNoz instance.
 func (h *Handler) HandleCallback(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	pending, err := decryptPendingSignIn(query.Get("state"), h.tokenSecret)
@@ -149,8 +145,7 @@ func (h *Handler) HandleCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	r = r.WithContext(util.SetSigNozURL(r.Context(), pending.SignozURL))
-	// Errors before the redirect show the form again: the user can retry the
-	// same request, and nothing reaches the client without a new submission.
+	// A retry needs a new form submission before anything goes back to the client.
 	retry := authorizeTemplateData{
 		ClientID:            pending.ClientID,
 		RedirectURI:         pending.RedirectURI,
