@@ -11,13 +11,12 @@ GOLANGCI_LINT_VERSION ?= v2.12.2
 # version, as CI does, whatever Go is installed locally.
 LINT_GOTOOLCHAIN ?= go$(shell sed -n 's/^go //p' go.mod)
 GOLANGCI_LINT ?= GOTOOLCHAIN=$(LINT_GOTOOLCHAIN) go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
-BASE ?= origin/main
 
 # Tracked and untracked Go files, skipping ignored paths such as .claude/worktrees.
 GO_FILES = $(wildcard $(shell git ls-files -co --exclude-standard '*.go'))
 
 .PHONY: fmt goimports install-goimports require-goimports build test ci check-fmt lint check-deps check-build test-race \
-	check-guardrails mcp-ci-install check-protocol check-conformance check-e2e-style check-repo-docs plan skills-update
+	check-guardrails mcp-ci-install check-protocol check-conformance check-e2e-style skills-update
 
 fmt:
 	@echo "🧹 Running gofmt -s..."
@@ -48,7 +47,7 @@ test:
 ##@ CI
 
 # Everything the PR gate runs except the live e2e suite. Needs Node, uv, goimports, and Chrome.
-ci: check-fmt lint check-deps check-build test-race check-guardrails check-protocol check-conformance check-apps check-apps-browser check-e2e-style check-e2e-update check-repo-docs
+ci: check-fmt lint check-deps check-build test-race check-guardrails check-protocol check-conformance check-apps check-apps-browser check-e2e-style check-e2e-update
 	@echo "✅ All PR-gate checks passed."
 
 # Read-only: lists files that fmt or goimports would rewrite.
@@ -126,16 +125,6 @@ check-apps-browser: apps-install
 check-e2e-style:
 	@echo "🐍 Checking e2e Python style..."
 	@cd tests && uv run ruff format --check . && uv run ruff check .
-
-# READY=1 applies the ready-for-review plan rules to plans changed since BASE.
-check-repo-docs:
-	@go run ./cmd/check-repo-docs $(if $(READY),-ready -base $(BASE))
-
-# Writes plans/YYYY-MM-DD-$(SLUG).md from the template check-repo-docs enforces.
-plan: export SLUG := $(SLUG)
-plan:
-	@test -n "$$SLUG" || { echo "Usage: make plan SLUG=<lowercase-slug>"; exit 1; }
-	@go run ./cmd/check-repo-docs -new "$$SLUG"
 
 # Refresh from main or reproduce a reviewed snapshot with AGENT_SKILLS_REF=<full commit>.
 skills-update:
