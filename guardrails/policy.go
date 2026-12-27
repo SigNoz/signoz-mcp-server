@@ -186,7 +186,6 @@ var GrandfatheredWideSchemaProperties = map[string][]string{
 		"id",
 		"labels",
 		"notificationSettings",
-		"ruleId",
 		"ruleType",
 		"schemaVersion",
 		"searchContext",

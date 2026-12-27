@@ -38,7 +38,7 @@ func TestInputMismatchServedBestEffortWithNoticeAndNoLeakedValues(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	const wantNotice = `Input validation notice: parameter "webhook_password" did not fully match its advertised schema. The call still ran best-effort: mismatched values may have been ignored or replaced with defaults. Adjust the flagged parameter(s) and re-call if the results look off.`
+	const wantNotice = `Input validation notice: parameter "webhook_password" did not fully match its advertised schema. The call still ran. Mismatched values may have been ignored or replaced with defaults. Check the result and correct these parameters in future calls.`
 	encodedNotice, err := json.Marshal(wantNotice)
 	if err != nil {
 		t.Fatal(err)

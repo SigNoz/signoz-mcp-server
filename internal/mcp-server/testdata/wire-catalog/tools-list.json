@@ -10282,10 +10282,6 @@
                 },
                 "type": "object"
               },
-              "ruleId": {
-                "description": "Deprecated alias for 'id'.",
-                "type": "string"
-              },
               "ruleType": {
                 "description": "The evaluation strategy: threshold_rule compares against thresholds, promql_rule evaluates a PromQL expression, anomaly_rule scores deviation from seasonal history. Defaults to threshold_rule for builder and clickhouse_sql queries and is forced to promql_rule for promql queries.",
                 "type": "string"

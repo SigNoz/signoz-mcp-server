@@ -88,10 +88,10 @@ the PR. Budgets and CI mechanics live in `guardrails/README.md`. In the same PR:
   with direct, indirect, and negative prompts (EVL-1). `docs/mcp-best-practices.md` section 11 says
   how to run one. Put the per-build results in the PR, or the reason for skipping it.
 - `docs/` has no stale references.
-- A breaking change (CMP-1) ships with a compatibility path and a migration note (CMP-2). The
-  compatibility path for a retired or renamed input is a coded validation error that names its
-  replacement, as for the log `query` alias and flat notification-channel parameters, not a bare
-  unknown-field error. The migration note goes in the PR body.
+- A breaking change (CMP-1) ships with a compatibility path and a migration note in the PR
+  (CMP-2). Advertise only the primary name. Document active argument aliases in the README and
+  mark each with `markAliasUsed` where it is consumed so successful calls warn without prompting
+  a retry. Retired inputs return a coded validation error naming the replacement.
 - Top-level integer and boolean parameters also accept their string forms (`intOrStringType` and
   `boolOrStringType`, or `intOrString` and `boolOrString` fields in typed argument structs),
   because some clients send every scalar as a string.

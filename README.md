@@ -547,7 +547,21 @@ Each tool in tools/list has a human-readable `title` for display. Use the stable
 
 > **Tool metadata:** every tool accepts `searchContext`. Copy the user's entire original request verbatim, including preflight or confirmation context; it is used for MCP observability and is not forwarded to SigNoz APIs.
 
-> **Input validation:** calls are never rejected for schema mismatches. Arguments are validated against each tool's advertised schema; a mismatched call still runs best-effort, and the successful result carries a deterministic appended `Input validation notice:` naming the affected top-level parameter when it can be derived safely from the advertised schema. Complex root-only mismatches use a generic fallback. Mismatches are also counted in the `mcp.tool.validation.mismatches` metric. Arguments a tool's schema does not declare are not rejected either: a successful result carries an appended `Input validation notice:` naming the ones the tool ignored. Short identifier-like names are listed and any other name is only counted. An argument the handler takes on purpose draws no notice: a legacy alias it reads (`ruleId`, `viewId`, `filterExpression` on `signoz_get_alert_history`, `query` on `signoz_search_docs`); a field `signoz_create_alert`, `signoz_update_alert`, `signoz_create_dashboard`, or `signoz_create_view` sends to SigNoz in the resource body, where SigNoz decides what it means; and a read-only field of a fetched dashboard sent back to `signoz_update_dashboard`, which strips those fields before the update. That tool reports `locked: true`, because it can't lock a dashboard. A few tools reject undeclared arguments with a coded error instead, such as the retired log `query` alias or an unknown notification-channel field. Every undeclared argument is also logged at WARN with its name and counted in the same metric under path `<undeclared>` and constraint `undeclared_argument`.
+**Input validation.** A schema mismatch alone does not reject a call. The handler validates the arguments it needs. A successful call that did not match the schema carries an `Input validation notice:` naming the affected top-level parameter when the server can identify it safely. The server counts mismatches in `mcp.tool.validation.mismatches`.
+
+**Compatibility aliases.** Use the names in `tools/list`. The server still accepts these older top-level names on the specified tools. A successful call that uses one or more aliases gets one warning naming each replacement. For example, `[WARNING] Replace "ruleId" with "id" in all future calls. Do not retry this call just to rename arguments.`
+
+| Accepted alias | Use instead | Where it works |
+| --- | --- | --- |
+| `startTime`, `endTime` | `start`, `end` | Tools with the time window options below |
+| `ruleId` | `id` | Get, update or delete an alert rule, or get its history |
+| `viewId` | `id` | Get, update or delete a saved view |
+| `filterExpression` | `filter` | `signoz_get_alert_history` |
+| `query` | `searchText` | `signoz_search_docs` |
+
+For IDs, filters and docs searches, a nonempty primary value wins. An unused alias appears in the ignored-argument notice. If an ignored argument or schema mismatch affected a read, correct it and rerun the query. Check the result of a write before making further changes. Query windows reject duplicate bounds as described below. Retired names such as `query` on `signoz_search_logs` return a coded error with the replacement.
+
+**Other undeclared arguments.** Successful calls list ignored keys in an `Input validation notice:`. Only short identifier-like names appear. Other names are counted. Fields forwarded in alert, dashboard or view bodies and read-only fields stripped from a fetched dashboard do not trigger that notice. `signoz_update_dashboard` reports `locked: true` because it cannot lock a dashboard. Some tools reject unknown fields, including notification-channel tools. Undeclared keys, including aliases, contribute to the same mismatch metric under path `<undeclared>` and constraint `undeclared_argument`. The server logs their names at WARN with rate limiting.
 
 > **Result notes:** a note on a result, such as a clamped limit or an input validation notice, follows the JSON as its own text block. A tool that returns `structuredContent` also lists every note in its `notes` array of strings, and text block 0 carries the same JSON, because some clients show the model only `structuredContent`. `notes` is omitted when there are none, and every tool output schema declares it.
 
@@ -636,7 +650,7 @@ For detailed usage and examples, see the [full documentation](https://signoz.io/
 
 > **Time windows:** the tools that take `start`, `end`, and `timeRange` (`signoz_search_logs`, `signoz_aggregate_logs`, `signoz_search_traces`, `signoz_aggregate_traces`, `signoz_query_metrics`, `signoz_list_metrics`, `signoz_get_top_metrics`, `signoz_check_metric_cardinality`, `signoz_get_alert_history`, `signoz_list_services`, `signoz_get_service_top_operations`, `signoz_get_service_map`, and `signoz_query_dashboard_panel`) report the window they queried in RFC 3339 UTC and Unix milliseconds. Text results append a note such as `window queried: 2026-11-19T09:00:00Z to 2026-11-19T10:00:00Z (Unix ms 1795078800000 to 1795082400000)`; `signoz_list_services` and `signoz_get_service_map` return a `window` object with `start`, `end`, `startMs`, and `endMs`. `signoz_execute_builder_query` takes its window in the request body and reports none.
 >
-> Query tools with these parameters reject `startTime` and `endTime` with `VALIDATION_FAILED` before running the query. Use `start` and `end` for fixed bounds or `timeRange` for a duration ending now. Downtime schedules still use `schedule.startTime` and `schedule.endTime`.
+> Use `start` and `end` for fixed bounds or `timeRange` for a duration ending now. The aliases `startTime` and `endTime` use the same formats and defaults as their primary names. You can pair `start` with `endTime` or `startTime` with `end`. Supplying both names for one bound, combining a time alias with `timeRange`, or sending an empty alias returns `VALIDATION_FAILED` before the query runs. Downtime schedules still use `schedule.startTime` and `schedule.endTime`.
 
 ### Agent Routing Guidance
 
@@ -941,7 +955,7 @@ Searches the bundled catalog of curated SigNoz dashboard templates and returns t
 Fully replaces an existing dashboard. Fetch it with `signoz_get_dashboard`, take the `data` object out of that response, merge only the requested changes into it, and send that object's fields at the top level, preserving every other field. The `{status, data}` response envelope is not accepted as input. Use `signoz_update_view` for a saved Explorer query.
 
 - **Parameters:**
-  - `id` (required) – Dashboard id (the legacy `uuid` key is also accepted)
+  - `id` (required) – Dashboard ID
   - `schemaVersion`, `name`, `tags`, `spec` – the complete post-update state (see the tool's JSON Schema)
 
 #### `signoz_patch_dashboard`
@@ -949,7 +963,7 @@ Fully replaces an existing dashboard. Fetch it with `signoz_get_dashboard`, take
 Applies an RFC 6902 JSON Patch to a dashboard: a partial update without re-sending the entire dashboard. Prefer this over `signoz_update_dashboard` for targeted edits (rename, add/edit one panel or query, tweak a variable). Adding a panel takes two ops, the panel and a grid item at `/spec/layouts/0/spec/items/-`; SigNoz saves a panel with no grid item but leaves it out of the layout. SigNoz also saves a query with no data, so dry-run changed queries through `signoz_execute_builder_query`. `signoz://dashboard/patch-instructions` has worked recipes and exact paths.
 
 - **Parameters:**
-  - `id` (required) – Dashboard id (the legacy `uuid` key is also accepted)
+  - `id` (required) – Dashboard ID
   - `patch` (required) – Array of `{op, path, value}` operations; paths are JSON Pointers into the dashboard's postable shape, e.g. `/spec/display/name`, `/spec/panels/<panelId>`, `/spec/layouts/0/spec/items/-`, `/tags/-`
 
 #### `signoz_list_services`
