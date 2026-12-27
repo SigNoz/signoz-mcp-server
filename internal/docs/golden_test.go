@@ -38,8 +38,8 @@ func TestGoldenSet(t *testing.T) {
 	defer reg.Close(context.Background())
 
 	type counts struct{ total, recall, precision int }
-	byStyle := map[string]*counts{"keyword": {}, "sentence": {}, "abbreviation": {}}
-	baselineByStyle := map[string]*counts{"keyword": {}, "sentence": {}, "abbreviation": {}}
+	byStyle := map[string]*counts{"keyword": {}, "sentence": {}, "abbreviation": {}, "question": {}, "question-keywords": {}, "search-phrase": {}}
+	baselineByStyle := map[string]*counts{"keyword": {}, "sentence": {}, "abbreviation": {}, "question": {}, "question-keywords": {}, "search-phrase": {}}
 	for _, q := range queries {
 		c, ok := byStyle[q.Style]
 		require.True(t, ok, "unknown style %q", q.Style)
@@ -82,7 +82,7 @@ func TestGoldenSet(t *testing.T) {
 		}
 	}
 	var overall, baselineOverall counts
-	for _, style := range []string{"keyword", "sentence", "abbreviation"} {
+	for _, style := range []string{"keyword", "sentence", "abbreviation", "question", "question-keywords", "search-phrase"} {
 		c, baseline := byStyle[style], baselineByStyle[style]
 		require.Positive(t, c.total, style)
 		recall, precision := float64(c.recall)/float64(c.total), float64(c.precision)/float64(c.total)

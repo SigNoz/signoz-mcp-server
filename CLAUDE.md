@@ -134,8 +134,8 @@ SigNoz/agent-skills, and custom agents and clients parse its tool outputs, error
 matches our assumption of a contract. They don't catch drift such as a renamed field, a changed QB
 envelope, or a new output shape. For code that parses an upstream response or shapes a tool output:
 
-- Test against reality where you can: an e2e test or a recorded real response, so upstream drift
-  fails a test, not a user.
+- Use an e2e test or a sanitized recording of a real response. Preserve field names, types
+  and nesting. Replace identifying values before saving a fixture.
 - When tests can't catch it, observability must. Add a metric or WARN log that fires when the
   contract appears violated.
 - Fail open, but never fail silent. Pair every fail-open cross-boundary parse with a detectable
@@ -155,7 +155,7 @@ copying an existing resource's shape over hand-crafting one.
 - Tests cover the happy path and the most important failure path, written to the Tests rules.
 - Tool, resource, prompt, or configuration changes: the checklist above, plus a review against
   the `docs/mcp-best-practices.md` section 11 checklist.
-- Upstream parsing changes: an e2e test or recorded real response, plus a WARN log or metric
+- Upstream parsing changes: an e2e test or sanitized recorded response, plus a WARN log or metric
   for contract violations.
 - Transport or protocol-runtime changes: prove both protocol eras on every production transport
   (CMP-4 to CMP-6) and run `make check-protocol check-conformance`.
@@ -182,6 +182,9 @@ copying an existing resource's shape over hand-crafting one.
 
 ## Git & PR
 
+- Follow [Before you push or post](CONTRIBUTING.md#before-you-push-or-post). Check every outgoing
+  commit and patch, including code comments and fixtures. Check PR text, review replies, media
+  and linked artifacts before posting.
 - Conventional commits and PR titles: `feat:`, `fix:`, `chore:`, `refactor:`, `test:`, `docs:`,
   e.g. `chore(rate-limits): centralize override defaults`.
 - Mark a breaking change with `!` after the type or scope, e.g. `feat!:` or `fix(alerts)!:`. The
@@ -193,12 +196,15 @@ copying an existing resource's shape over hand-crafting one.
   holds 200 MB or more once `node_modules` is installed.
 - On one machine, run `make ci`, the e2e suite, and the browser tests one at a time, across all
   worktrees. Each can use every core.
-- PR body: the problem in a sentence or two, then how you fixed it, then how you verified it. End
-  with the model and harness that did the work. Update the body whenever the diff changes.
+- Follow the [PR template](.github/pull_request_template.md). Remove unused headings and comments.
+  Explain the problem, fix and verification in plain bullets. Skip the diff recap and agent
+  conversation. Link public follow-ups. Use closing keywords only in the PR body. End with
+  the model and harness that did the work. Update the body whenever the diff changes.
 - Create GitHub issues in `SigNoz/nerve-pod` by default, and in another repo only when asked.
   Include a `Context:` line naming the docs an agent should read, e.g.
   `Context: docs/mcp-best-practices.md`.
 - When babysitting a PR, poll checks and comments newer than the last push. Verify each bot
-  finding against the source, fix the real ones, and dismiss false positives with a written reason.
+  finding against the source. Reply with the fixing commit or a reason for keeping the code
+  before resolving the thread.
   Stay quiet when nothing is new. Stop when checks pass on the latest commit and every bot finding
   has a fix or a reply.

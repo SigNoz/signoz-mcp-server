@@ -482,6 +482,663 @@
     "baseline_rank": 1
   },
   {
+    "query": "Which fields do I need for an alert rule?",
+    "expected_top_pages": [
+      "https://signoz.io/docs/alerts-management/reference/"
+    ],
+    "style": "question",
+    "baseline_rank": 0
+  },
+  {
+    "query": "alert rule reference",
+    "expected_top_pages": [
+      "https://signoz.io/docs/alerts-management/reference/"
+    ],
+    "style": "question-keywords",
+    "baseline_rank": 0
+  },
+  {
+    "query": "Where can I get a key to send spans to my workspace?",
+    "expected_top_pages": [
+      "https://signoz.io/docs/ingestion/signoz-cloud/keys/"
+    ],
+    "style": "question",
+    "baseline_rank": 0
+  },
+  {
+    "query": "cloud ingestion keys",
+    "expected_top_pages": [
+      "https://signoz.io/docs/ingestion/signoz-cloud/keys/"
+    ],
+    "style": "question-keywords",
+    "baseline_rank": 1
+  },
+  {
+    "query": "Can our team use single sign-on to access SigNoz?",
+    "expected_top_pages": [
+      "https://signoz.io/docs/manage/administrator-guide/sso/overview/"
+    ],
+    "style": "question",
+    "baseline_rank": 0
+  },
+  {
+    "query": "configure SSO",
+    "expected_top_pages": [
+      "https://signoz.io/docs/manage/administrator-guide/sso/overview/"
+    ],
+    "style": "question-keywords",
+    "baseline_rank": 1
+  },
+  {
+    "query": "How do I set a default namespace in a dashboard variable populated by a query?",
+    "expected_top_pages": [
+      "https://signoz.io/docs/userguide/manage-variables/",
+      "https://signoz.io/docs/dashboards/using-variables-in-queries/"
+    ],
+    "style": "question",
+    "baseline_rank": 0
+  },
+  {
+    "query": "dashboard variables default values",
+    "expected_top_pages": [
+      "https://signoz.io/docs/userguide/manage-variables/",
+      "https://signoz.io/docs/dashboards/using-variables-in-queries/"
+    ],
+    "style": "question-keywords",
+    "baseline_rank": 1
+  },
+  {
+    "query": "When should I aggregate a counter as a rate?",
+    "expected_top_pages": [
+      "https://signoz.io/docs/metrics-management/types-and-aggregation/",
+      "https://signoz.io/docs/alerts-management/user-guides/time-aggregation-best-practices/"
+    ],
+    "style": "question",
+    "baseline_rank": 0
+  },
+  {
+    "query": "counter rate time aggregation",
+    "expected_top_pages": [
+      "https://signoz.io/docs/metrics-management/types-and-aggregation/",
+      "https://signoz.io/docs/alerts-management/user-guides/time-aggregation-best-practices/"
+    ],
+    "style": "question-keywords",
+    "baseline_rank": 1
+  },
+  {
+    "query": "What do I need to start monitoring resources in Azure?",
+    "expected_top_pages": [
+      "https://signoz.io/docs/azure-monitoring/bootstrapping/",
+      "https://signoz.io/docs/azure-monitoring/"
+    ],
+    "style": "question",
+    "baseline_rank": 1
+  },
+  {
+    "query": "bootstrap Azure monitoring",
+    "expected_top_pages": [
+      "https://signoz.io/docs/azure-monitoring/bootstrapping/",
+      "https://signoz.io/docs/azure-monitoring/"
+    ],
+    "style": "question-keywords",
+    "baseline_rank": 1
+  },
+  {
+    "query": "How can I monitor my AWS account?",
+    "expected_top_pages": [
+      "https://signoz.io/docs/aws-monitoring/overview/"
+    ],
+    "style": "question",
+    "baseline_rank": 0
+  },
+  {
+    "query": "AWS monitoring overview",
+    "expected_top_pages": [
+      "https://signoz.io/docs/aws-monitoring/overview/"
+    ],
+    "style": "question-keywords",
+    "baseline_rank": 0
+  },
+  {
+    "query": "We have a few dozen alerts in New Relic. Can we migrate the alert rules into SigNoz?",
+    "expected_top_pages": [
+      "https://signoz.io/docs/migration/migrate-from-newrelic-to-signoz/",
+      "https://signoz.io/docs/migration/migrate-from-newrelic/alerts/"
+    ],
+    "style": "question",
+    "baseline_rank": 2
+  },
+  {
+    "query": "migrate New Relic alerts",
+    "expected_top_pages": [
+      "https://signoz.io/docs/migration/migrate-from-newrelic-to-signoz/",
+      "https://signoz.io/docs/migration/migrate-from-newrelic/alerts/"
+    ],
+    "style": "question-keywords",
+    "baseline_rank": 1
+  },
+  {
+    "query": "Can I get an alert when a Kubernetes pod takes too long to start after a rollout?",
+    "expected_top_pages": [
+      "https://signoz.io/docs/alerts-management/user-guides/kubernetes-pod-startup-alerts/"
+    ],
+    "style": "question",
+    "baseline_rank": 3
+  },
+  {
+    "query": "pod startup alert",
+    "expected_top_pages": [
+      "https://signoz.io/docs/alerts-management/user-guides/kubernetes-pod-startup-alerts/"
+    ],
+    "style": "question-keywords",
+    "baseline_rank": 0
+  },
+  {
+    "query": "If I only need a week of traces, where can I change the retention period and check the cost?",
+    "expected_top_pages": [
+      "https://signoz.io/docs/userguide/retention-period/"
+    ],
+    "style": "question",
+    "baseline_rank": 1
+  },
+  {
+    "query": "configure trace retention",
+    "expected_top_pages": [
+      "https://signoz.io/docs/userguide/retention-period/"
+    ],
+    "style": "question-keywords",
+    "baseline_rank": 1
+  },
+  {
+    "query": "How do I forward container logs to SigNoz Cloud with Fluent Bit?",
+    "expected_top_pages": [
+      "https://signoz.io/docs/userguide/fluentbit_to_signoz/"
+    ],
+    "style": "question",
+    "baseline_rank": 0
+  },
+  {
+    "query": "send Fluent Bit logs",
+    "expected_top_pages": [
+      "https://signoz.io/docs/userguide/fluentbit_to_signoz/"
+    ],
+    "style": "question-keywords",
+    "baseline_rank": 0
+  },
+  {
+    "query": "How do I monitor memory usage on a MongoDB cluster?",
+    "expected_top_pages": [
+      "https://signoz.io/docs/tutorial/mongodb-metrics/",
+      "https://signoz.io/docs/integrations/mongodb/"
+    ],
+    "style": "question",
+    "baseline_rank": 1
+  },
+  {
+    "query": "MongoDB memory metrics",
+    "expected_top_pages": [
+      "https://signoz.io/docs/tutorial/mongodb-metrics/",
+      "https://signoz.io/docs/integrations/mongodb/"
+    ],
+    "style": "question-keywords",
+    "baseline_rank": 1
+  },
+  {
+    "query": "How can I collect access logs from an AWS application load balancer for a demo environment?",
+    "expected_top_pages": [
+      "https://signoz.io/docs/aws-monitoring/alb/",
+      "https://signoz.io/docs/integrations/aws/alb/"
+    ],
+    "style": "question",
+    "baseline_rank": 2
+  },
+  {
+    "query": "AWS ALB access logs",
+    "expected_top_pages": [
+      "https://signoz.io/docs/aws-monitoring/alb/",
+      "https://signoz.io/docs/integrations/aws/alb/"
+    ],
+    "style": "question-keywords",
+    "baseline_rank": 1
+  },
+  {
+    "query": "Can I share a read-only dashboard with someone outside my team?",
+    "expected_top_pages": [
+      "https://signoz.io/docs/dashboards/public-sharing/"
+    ],
+    "style": "question",
+    "baseline_rank": 0
+  },
+  {
+    "query": "public dashboard link",
+    "expected_top_pages": [
+      "https://signoz.io/docs/dashboards/public-sharing/"
+    ],
+    "style": "question-keywords",
+    "baseline_rank": 1
+  },
+  {
+    "query": "We run SigNoz ourselves. What do we need to change to migrate from self-hosted to SigNoz Cloud?",
+    "expected_top_pages": [
+      "https://signoz.io/docs/install/self-host/",
+      "https://signoz.io/docs/migration/migrate-from-signoz-self-host-to-signoz-cloud/"
+    ],
+    "style": "question",
+    "baseline_rank": 0
+  },
+  {
+    "query": "migrate self-hosted to cloud",
+    "expected_top_pages": [
+      "https://signoz.io/docs/install/self-host/",
+      "https://signoz.io/docs/migration/migrate-from-signoz-self-host-to-signoz-cloud/"
+    ],
+    "style": "question-keywords",
+    "baseline_rank": 1
+  },
+  {
+    "query": "Where can I see Kubernetes node metrics for a single cluster and filter the dashboard by node name?",
+    "expected_top_pages": [
+      "https://signoz.io/docs/opentelemetry-collection-agents/k8s/k8s-infra/overview/",
+      "https://signoz.io/docs/dashboards/dashboard-templates/kubernetes-node-metrics-overall/"
+    ],
+    "style": "question",
+    "baseline_rank": 1
+  },
+  {
+    "query": "Kubernetes node metrics dashboard",
+    "expected_top_pages": [
+      "https://signoz.io/docs/opentelemetry-collection-agents/k8s/k8s-infra/overview/",
+      "https://signoz.io/docs/dashboards/dashboard-templates/kubernetes-node-metrics-overall/"
+    ],
+    "style": "question-keywords",
+    "baseline_rank": 2
+  },
+  {
+    "query": "I created an incoming webhook for our test Slack channel. How do I send alert notifications there?",
+    "expected_top_pages": [
+      "https://signoz.io/docs/alerts-management/notification-channel/slack/"
+    ],
+    "style": "question",
+    "baseline_rank": 1
+  },
+  {
+    "query": "Slack notification channel webhook",
+    "expected_top_pages": [
+      "https://signoz.io/docs/alerts-management/notification-channel/slack/"
+    ],
+    "style": "question-keywords",
+    "baseline_rank": 1
+  },
+  {
+    "query": "Can I add a link to the dashboard in the Slack message when an alert fires?",
+    "expected_top_pages": [
+      "https://signoz.io/docs/alerts-management/notification-channel/slack/"
+    ],
+    "style": "question",
+    "baseline_rank": 1
+  },
+  {
+    "query": "Slack alerts dashboard link",
+    "expected_top_pages": [
+      "https://signoz.io/docs/alerts-management/notification-channel/slack/"
+    ],
+    "style": "question-keywords",
+    "baseline_rank": 1
+  },
+  {
+    "query": "build a logs explorer link with query filters",
+    "expected_top_pages": [
+      "https://signoz.io/docs/logs-management/logs-api/logs-url-for-explorer-page/"
+    ],
+    "style": "search-phrase",
+    "baseline_rank": 1
+  },
+  {
+    "query": "dashboard variables in a panel query with multiple selections",
+    "expected_top_pages": [
+      "https://signoz.io/docs/userguide/manage-variables/",
+      "https://signoz.io/docs/dashboards/using-variables-in-queries/"
+    ],
+    "style": "search-phrase",
+    "baseline_rank": 1
+  },
+  {
+    "query": "restrict resources during one-click AWS integration setup",
+    "expected_top_pages": [
+      "https://signoz.io/docs/integrations/aws/one-click-aws-integrations/",
+      "https://signoz.io/docs/aws-monitoring/one-click-vs-manual/"
+    ],
+    "style": "search-phrase",
+    "baseline_rank": 0
+  },
+  {
+    "query": "connect an AWS account to SigNoz Cloud in one click",
+    "expected_top_pages": [
+      "https://signoz.io/docs/integrations/aws/one-click-aws-integrations/",
+      "https://signoz.io/docs/aws-monitoring/overview/"
+    ],
+    "style": "search-phrase",
+    "baseline_rank": 1
+  },
+  {
+    "query": "export filtered traces using the search API",
+    "expected_top_pages": [
+      "https://signoz.io/docs/traces-management/trace-api/search-traces/",
+      "https://signoz.io/docs/traces-management/trace-api/overview/"
+    ],
+    "style": "search-phrase",
+    "holdout": true,
+    "baseline_rank": 0
+  },
+  {
+    "query": "host metrics dashboard for Kubernetes services",
+    "expected_top_pages": [
+      "https://signoz.io/docs/dashboards/dashboard-templates/hostmetrics-dashboards/",
+      "https://signoz.io/docs/dashboards/dashboard-templates/hostmetrics-k8s/"
+    ],
+    "style": "search-phrase",
+    "baseline_rank": 0
+  },
+  {
+    "query": "how the evaluation window affects an alert threshold",
+    "expected_top_pages": [
+      "https://signoz.io/docs/alerts-management/user-guides/understanding-alert-evaluation-patterns/",
+      "https://signoz.io/docs/alerts-management/reference/"
+    ],
+    "style": "search-phrase",
+    "baseline_rank": 1
+  },
+  {
+    "query": "parse nested JSON fields in a logs pipeline",
+    "expected_top_pages": [
+      "https://signoz.io/docs/logs-pipelines/guides/json/",
+      "https://signoz.io/docs/logs-pipelines/guides/nested-json/",
+      "https://signoz.io/docs/logs-pipelines/parsing/"
+    ],
+    "style": "search-phrase",
+    "baseline_rank": 1
+  },
+  {
+    "query": "default settings for threshold and anomaly alert types",
+    "expected_top_pages": [
+      "https://signoz.io/docs/alerts-management/reference/",
+      "https://signoz.io/docs/alerts-management/alert-types/"
+    ],
+    "style": "search-phrase",
+    "baseline_rank": 3
+  },
+  {
+    "query": "trace search API request payload filtering by span attributes",
+    "expected_top_pages": [
+      "https://signoz.io/docs/traces-management/trace-api/payload-model/",
+      "https://signoz.io/docs/traces-management/trace-api/search-traces/"
+    ],
+    "style": "search-phrase",
+    "holdout": true,
+    "baseline_rank": 0
+  },
+  {
+    "query": "Azure monitoring setup for resource logs and metrics",
+    "expected_top_pages": [
+      "https://signoz.io/docs/azure-monitoring/",
+      "https://signoz.io/docs/azure-monitoring/bootstrapping/",
+      "https://signoz.io/docs/integrations/azure/one-click-azure-integrations/"
+    ],
+    "style": "search-phrase",
+    "baseline_rank": 1
+  },
+  {
+    "query": "open related logs from a dashboard panel click",
+    "expected_top_pages": [
+      "https://signoz.io/docs/dashboards/interactivity/"
+    ],
+    "style": "search-phrase",
+    "baseline_rank": 0
+  },
+  {
+    "query": "create and edit alert rules with the API or Terraform",
+    "expected_top_pages": [
+      "https://signoz.io/docs/alerts-management/reference/",
+      "https://signoz.io/docs/alerts-management/terraform-provider-signoz/"
+    ],
+    "style": "search-phrase",
+    "baseline_rank": 0
+  },
+  {
+    "query": "table names for querying logs with ClickHouse SQL",
+    "expected_top_pages": [
+      "https://signoz.io/docs/userguide/logs_clickhouse_queries/"
+    ],
+    "style": "search-phrase",
+    "baseline_rank": 0
+  },
+  {
+    "query": "format series labels for a ClickHouse dashboard query",
+    "expected_top_pages": [
+      "https://signoz.io/docs/userguide/clickhouse-faqs/",
+      "https://signoz.io/docs/dashboards/panel-types/timeseries/"
+    ],
+    "style": "search-phrase",
+    "holdout": true,
+    "baseline_rank": 2
+  },
+  {
+    "query": "download matching records from the logs explorer",
+    "expected_top_pages": [
+      "https://signoz.io/docs/userguide/logs_query_builder/",
+      "https://signoz.io/docs/logs-management/features/logs-explorer-guides/",
+      "https://signoz.io/docs/logs-management/overview/"
+    ],
+    "style": "search-phrase",
+    "baseline_rank": 0
+  },
+  {
+    "query": "required telemetry for monitoring LLM requests and token usage",
+    "expected_top_pages": [
+      "https://signoz.io/docs/llm-observability/",
+      "https://signoz.io/docs/llm-observability-core-concepts/",
+      "https://signoz.io/docs/ai-observability-telemetry-requirements/"
+    ],
+    "style": "search-phrase",
+    "baseline_rank": 2
+  },
+  {
+    "query": "log storage costs and ingestion retention settings",
+    "expected_top_pages": [
+      "https://signoz.io/docs/cost-meter/overview/",
+      "https://signoz.io/docs/logs-management/long-term-storage/",
+      "https://signoz.io/docs/userguide/retention-period/"
+    ],
+    "style": "search-phrase",
+    "baseline_rank": 1
+  },
+  {
+    "query": "custom message template for a Slack alert notification",
+    "expected_top_pages": [
+      "https://signoz.io/docs/alerts-management/notification-channel/slack/",
+      "https://signoz.io/docs/alerts-management/reference/"
+    ],
+    "style": "search-phrase",
+    "baseline_rank": 1
+  },
+  {
+    "query": "set the time granularity for a time series panel",
+    "expected_top_pages": [
+      "https://signoz.io/docs/dashboards/panel-types/timeseries/"
+    ],
+    "style": "search-phrase",
+    "holdout": true,
+    "baseline_rank": 0
+  },
+  {
+    "query": "ClickHouse SQL alert query template variables",
+    "expected_top_pages": [
+      "https://signoz.io/docs/userguide/clickhouse-faqs/",
+      "https://signoz.io/docs/alerts-management/reference/"
+    ],
+    "style": "search-phrase",
+    "baseline_rank": 3
+  },
+  {
+    "query": "how to lower cloud costs for retained logs and metrics",
+    "expected_top_pages": [
+      "https://signoz.io/docs/cost-meter/overview/",
+      "https://signoz.io/docs/metrics-management/reducing-costs/",
+      "https://signoz.io/docs/userguide/retention-period/"
+    ],
+    "style": "search-phrase",
+    "baseline_rank": 0
+  },
+  {
+    "query": "choose which fields appear in the logs explorer table",
+    "expected_top_pages": [
+      "https://signoz.io/docs/userguide/logs_query_builder/",
+      "https://signoz.io/docs/logs-management/features/logs-explorer-guides/",
+      "https://signoz.io/docs/logs-management/overview/"
+    ],
+    "style": "search-phrase",
+    "baseline_rank": 3
+  },
+  {
+    "query": "set data ingestion limits on a workspace key",
+    "expected_top_pages": [
+      "https://signoz.io/docs/ingestion/signoz-cloud/keys/",
+      "https://signoz.io/docs/metrics-management/reducing-costs/"
+    ],
+    "style": "search-phrase",
+    "baseline_rank": 1
+  },
+  {
+    "query": "parse JSON log records in a new processing pipeline",
+    "expected_top_pages": [
+      "https://signoz.io/docs/logs-pipelines/introduction/",
+      "https://signoz.io/docs/logs-pipelines/guides/json/"
+    ],
+    "style": "search-phrase",
+    "holdout": true,
+    "baseline_rank": 1
+  },
+  {
+    "query": "query builder v5 payload for a metrics range request",
+    "expected_top_pages": [
+      "https://signoz.io/docs/userguide/query-builder-v5/",
+      "https://signoz.io/docs/metrics-management/query-range-api/",
+      "https://signoz.io/docs/dashboards/using-variables-in-queries/"
+    ],
+    "style": "search-phrase",
+    "baseline_rank": 2
+  },
+  {
+    "query": "create a secret ingestion key for a new collector",
+    "expected_top_pages": [
+      "https://signoz.io/docs/ingestion/signoz-cloud/keys/"
+    ],
+    "style": "search-phrase",
+    "baseline_rank": 0
+  },
+  {
+    "query": "filter logs by resource attribute service name",
+    "expected_top_pages": [
+      "https://signoz.io/docs/logs-management/guides/set-resource-attributes-for-logs/",
+      "https://signoz.io/docs/userguide/query-builder/"
+    ],
+    "style": "search-phrase",
+    "baseline_rank": 2
+  },
+  {
+    "query": "send alert notifications to a custom webhook",
+    "expected_top_pages": [
+      "https://signoz.io/docs/alerts-management/notification-channel/webhook/"
+    ],
+    "style": "search-phrase",
+    "baseline_rank": 1
+  },
+  {
+    "query": "webhook notification payload example for a firing rule",
+    "expected_top_pages": [
+      "https://signoz.io/docs/alerts-management/notification-channel/webhook/"
+    ],
+    "style": "search-phrase",
+    "holdout": true,
+    "baseline_rank": 1
+  },
+  {
+    "query": "dashboard panel JSON for a custom ClickHouse query",
+    "expected_top_pages": [
+      "https://signoz.io/docs/userguide/manage-dashboards/",
+      "https://signoz.io/docs/userguide/clickhouse-faqs/",
+      "https://signoz.io/docs/dashboards/panel-types/"
+    ],
+    "style": "search-phrase",
+    "baseline_rank": 0
+  },
+  {
+    "query": "exclude a span value with a negative filter operator",
+    "expected_top_pages": [
+      "https://signoz.io/docs/userguide/operators-reference/",
+      "https://signoz.io/docs/userguide/query-builder-v5/"
+    ],
+    "style": "search-phrase",
+    "baseline_rank": 1
+  },
+  {
+    "query": "write a ClickHouse logs query for a threshold alert",
+    "expected_top_pages": [
+      "https://signoz.io/docs/userguide/clickhouse-faqs/",
+      "https://signoz.io/docs/userguide/logs_clickhouse_queries/",
+      "https://signoz.io/docs/alerts-management/reference/"
+    ],
+    "style": "search-phrase",
+    "baseline_rank": 1
+  },
+  {
+    "query": "missing data condition in alert rule schema v2alpha1",
+    "expected_top_pages": [
+      "https://signoz.io/docs/alerts-management/migrate-alert-rules-schema-v1-to-v2alpha1/",
+      "https://signoz.io/docs/alerts-management/user-guides/how-to-configure-alerts-for-missing-data/",
+      "https://signoz.io/docs/alerts-management/reference/"
+    ],
+    "style": "search-phrase",
+    "baseline_rank": 0
+  },
+  {
+    "query": "alert rule definition for programmatic provisioning",
+    "expected_top_pages": [
+      "https://signoz.io/docs/alerts-management/reference/",
+      "https://signoz.io/docs/alerts-management/terraform-provider-signoz/"
+    ],
+    "style": "search-phrase",
+    "holdout": true,
+    "baseline_rank": 0
+  },
+  {
+    "query": "dashboard bar chart of requests grouped by HTTP status over five minute intervals with a method filter",
+    "expected_top_pages": [
+      "https://signoz.io/docs/dashboards/panel-types/bar/",
+      "https://signoz.io/docs/userguide/query-builder-v5/",
+      "https://signoz.io/docs/dashboards/panel-types/timeseries/"
+    ],
+    "style": "search-phrase",
+    "baseline_rank": 2
+  },
+  {
+    "query": "does SigNoz use PostgreSQL or ClickHouse to store configuration metadata",
+    "expected_top_pages": [
+      "https://signoz.io/docs/architecture/",
+      "https://signoz.io/docs/manage/administrator-guide/configuration/relational-database/"
+    ],
+    "style": "search-phrase",
+    "baseline_rank": 0
+  },
+  {
+    "query": "view past alert transitions and their timestamps",
+    "expected_top_pages": [
+      "https://signoz.io/docs/alerts-management/alerts-history/"
+    ],
+    "style": "search-phrase",
+    "baseline_rank": 1
+  },
+  {
     "query": "prebuilt dashboards",
     "expected_top_pages": [
       "https://signoz.io/docs/dashboards/dashboard-templates/overview/"

@@ -258,6 +258,8 @@ as the legacy error envelope, and lasts only until the versions that emit it lea
 fleet. A pin fails on edits you meant to make; that cost is only worth paying under these
 rules:
 
+- For recorded responses, preserve the wire format and replace sensitive values before
+  committing. Follow the [publication checklist](../CONTRIBUTING.md#before-you-push-or-post).
 - A pin guards a named external contract, never an internal shape. Say in the test name or
   a one-line comment what drift it catches.
 - Keep the pinned surface minimal. The full tool catalog is a contract; the number of
