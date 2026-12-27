@@ -242,12 +242,6 @@ transport before dispatch. Request cancellation is propagated for modern HTTP
 calls; legacy clients should use MCP cancellation notifications because
 disconnect-only cancellation is not guaranteed by the official transport.
 
-MCP metrics use `mcp.tenant_url` only for the configured instance or a workspace
-verified during OAuth. A submitted URL, pending sign-in or allowlisted
-`X-SigNoz-URL` alone does not establish that identity. Requests without a trusted
-workspace still contribute to counts and durations. HTTP client metrics omit
-destination addresses, ports and exemplars because they run during validation.
-
 On hosted OAuth deployments, the server renders a static guide at startup when
 the configured issuer matches a regional endpoint in [server.json](../server.json).
 After the origin and size checks, only anonymous `GET /mcp` requests explicitly
