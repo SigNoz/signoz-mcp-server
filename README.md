@@ -394,21 +394,6 @@ SigNoz generates the client ID, so it is valid on that instance only. Set it whe
 connects to a single instance. On any other instance, sign-in stops at an error page from SigNoz,
 and people need to go back and use an API key.
 
-##### Dynamic client registration
-
-MCP clients can call `POST /oauth/register` without credentials. Send one JSON object of at most
-16 KiB, including whitespace and extra fields. Larger bodies return HTTP 413, including chunked
-requests. Use a nonblank `client_name` of at most 256 UTF-8 bytes and 1 to 10 `redirect_uris` of at
-most 1024 UTF-8 bytes each. The server counts bytes after JSON decoding, before trimming the name.
-
-Invalid JSON or metadata returns HTTP 400 with `invalid_client_metadata` or `invalid_redirect_uri`.
-The server embeds the name and redirect URIs in the encrypted `client_id`. If the encoded ID would
-exceed 2048 bytes, registration fails even when each field fits. Shorten the name or register fewer
-or shorter URIs. Existing IDs keep working.
-
-Each server instance accepts a burst of 30 registration attempts and replenishes five per second.
-All clients share this limit. On HTTP 429, wait the number of seconds in `Retry-After` before retrying.
-
 #### Without OAuth (Simple Setup)
 
 The API key and SigNoz URL only need to be provided in **one** place: the server or the client.

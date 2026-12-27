@@ -286,7 +286,7 @@ The server encrypts registration and grant data into the tokens using AES-GCM wi
 
 ### Dynamic client registration
 
-The public `POST /oauth/register` endpoint has its own [limits](../README.md#dynamic-client-registration),
+The public `POST /oauth/register` endpoint has its own limits,
 independent of `MCP_MAX_REQUEST_BYTES`. Each HTTP server has one token bucket for registration.
 It admits 30 attempts at once and refills at five per second. Charging before reading the body
 bounds even invalid attempts. A full burst admits up to 480 KiB of request bodies, then up to
