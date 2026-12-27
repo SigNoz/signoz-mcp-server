@@ -105,6 +105,7 @@ func TestToolHandlers_RejectInvalidArgumentsBeforeCallingSigNoz(t *testing.T) {
 		{tool: "signoz_search_traces", arguments: `{"queryType":"builder_ai_query","selectFields":["resource.service.name","attribute.service.name"]}`, wantText: "omit selectFields"},
 		{tool: "signoz_query_metrics", arguments: `{"metricName":"m","having":{"expression":"__result > 1"}}`, wantText: `"having" must be a condition string`},
 		{tool: "signoz_query_metrics", arguments: `{"metricName":"m","formulaHaving":"__result > 1"}`, wantText: `"formulaHaving" requires "formula"`},
+		{tool: "signoz_query_metrics", arguments: `{"metricName":"x","having":"__result > 10","formula":"A * 2","formulaQueries":[{"name":"A","metricName":"x"}]}`, wantText: "Set A once at the top level"},
 		{tool: "signoz_query_metrics", arguments: `{"metricName":"m","groupBy":[{"key":"service.name"}]}`, wantText: `"groupBy"`},
 		{tool: "signoz_aggregate_traces", arguments: `{"aggregations":"count()","groupBy":"[\"http.route\","}`, wantText: `"groupBy" value: not a valid JSON array`},
 		{tool: "signoz_aggregate_traces", arguments: `{"aggregations":"count()","groupBy":"[\"http.route\", null]"}`, wantText: `"groupBy" item`},

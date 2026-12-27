@@ -110,6 +110,28 @@ def test_clickhouse_sql_string_binding(mcp_client: MCPClient) -> None:
     assert result["data"] == [[len("checkout")]]
 
 
+def test_clickhouse_missing_column_keeps_the_diagnostic_and_offers_field_discovery(mcp_client: MCPClient) -> None:
+    now = int(time.time() * 1000)
+    sql = "SELECT mcp_missing_column FROM signoz_logs.distributed_logs_v2 LIMIT 1"
+    query = {
+        "schemaVersion": "v1",
+        "start": now - 60_000,
+        "end": now,
+        "requestType": "scalar",
+        "compositeQuery": {"queries": [{"type": "clickhouse_sql", "spec": {"name": "A", "query": sql}}]},
+    }
+    result = mcp_client.call_tool(
+        "signoz_execute_builder_query", {"searchContext": "read a column absent on this installation", "query": query}
+    )
+    assert result.get("isError"), first_text_block(result)
+    fields = result["structuredContent"]
+    assert fields["upstreamCode"] == "unknown_identifier", fields
+    assert "mcp_missing_column" in fields["upstreamMessage"]
+    assert fields["upstreamMessage"] in fields["message"]
+    assert "signoz_get_field_keys" in fields["message"]
+    assert fields["message"] == first_text_block(result)
+
+
 def test_older_request_shape_error_names_the_queries_list(mcp_client: MCPClient) -> None:
     """SigNoz rejects builderQueries without naming compositeQuery.queries; the tool error adds it."""
     now = int(time.time() * 1000)

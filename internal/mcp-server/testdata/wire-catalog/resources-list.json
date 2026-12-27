@@ -48,7 +48,7 @@
           "description": "Read this before writing ClickHouse SQL for a dashboard widget over SigNoz logs. It lists tables and columns from the schema bundled with this server. Also read signoz://dashboard/clickhouse-logs-example. If the live SigNoz instance rejects a table or column, follow that error because the bundled schema may lag.",
           "mimeType": "text/markdown",
           "name": "ClickHouse Logs Schema",
-          "size": 5928,
+          "size": 6116,
           "uri": "signoz://dashboard/clickhouse-schema-for-logs"
         },
         {
@@ -62,7 +62,7 @@
           "description": "Read this before writing ClickHouse SQL for a dashboard widget over SigNoz metrics. It lists tables and columns from the schema bundled with this server. Also read signoz://dashboard/clickhouse-metrics-example. If the live SigNoz instance rejects a table or column, follow that error because the bundled schema may lag.",
           "mimeType": "text/markdown",
           "name": "ClickHouse Metrics Schema",
-          "size": 8712,
+          "size": 8903,
           "uri": "signoz://dashboard/clickhouse-schema-for-metrics"
         },
         {
@@ -76,7 +76,7 @@
           "description": "Read this before writing ClickHouse SQL for a dashboard widget over SigNoz traces. It lists tables and columns from the schema bundled with this server. Also read signoz://dashboard/clickhouse-traces-example. If the live SigNoz instance rejects a table or column, follow that error because the bundled schema may lag.",
           "mimeType": "text/markdown",
           "name": "ClickHouse Traces Schema",
-          "size": 26719,
+          "size": 26909,
           "uri": "signoz://dashboard/clickhouse-schema-for-traces"
         },
         {

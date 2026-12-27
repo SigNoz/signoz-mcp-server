@@ -204,6 +204,19 @@ and SigNoz returns each row's complete record. Metrics are the one exception to 
 every metrics label is sent in attribute context, because SigNoz keeps resource and point
 attributes in one labels set and a name with no context would read an intrinsic column instead.
 
+### ClickHouse snapshots and older installations
+
+The SQL resources describe collector migrations bundled into the binary. Each database
+shows its highest bundled migration ID for comparison during support and release work.
+[Pre-release](../RELEASE.md#signoz-test-target) checks the dependency and the integration
+image against the collector used by the target SigNoz release.
+
+The connected instance decides which SQL names work. Query Builder blocks access to
+the ClickHouse system catalog, and logical field discovery cannot prove a physical
+column exists. On a recognized missing SQL name the tool preserves the backend error
+and suggests an equivalent query through dedicated tools when possible. It never infers
+the installed version from that error, drops a condition, or retries a different query.
+
 ## MCP Runtime and Transports
 
 The runtime is `github.com/modelcontextprotocol/go-sdk` (version in `go.mod`). The same

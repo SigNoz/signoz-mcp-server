@@ -89,6 +89,30 @@ func TestUpstreamQueryError_ClickHouseGuidanceRequiresBuilderValidationCode(t *t
 	}
 }
 
+func TestExecuteBuilderQuery_MissingTableGuidanceOnlyForCallerSQL(t *testing.T) {
+	h, requests := newAIToolsHandler(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`{"status":"error","error":{"code":"unknown_table","message":"unknown table: logs_v2","suggestions":["check table name"]}}`))
+	})
+	server := newMCPTestServer()
+	h.RegisterQueryBuilderV5Handlers(server)
+	call := func(envelope string) map[string]any {
+		args := `{"query":{"schemaVersion":"v1","start":1700000000000,"end":1700003600000,"requestType":"scalar",
+			"compositeQuery":{"queries":[` + envelope + `]}}}`
+		result := callRegisteredTool(t, server, "signoz_execute_builder_query", args)
+		require.Equal(t, CodeNotFound, resultCode(t, result))
+		return resultStructuredMap(t, result)
+	}
+
+	sql := call(`{"type":"clickhouse_sql","spec":{"name":"A","query":"SELECT count() FROM signoz_logs.logs_v2"}}`)
+	require.Contains(t, sql["message"], "signoz_get_field_keys")
+	require.Contains(t, sql["message"], "check table name")
+	require.Equal(t, "unknown_table", sql["upstreamCode"])
+	builder := call(`{"type":"builder_query","spec":{"name":"A","signal":"logs","aggregations":[{"expression":"count()"}]}}`)
+	require.NotContains(t, builder["message"], "signoz_get_field_keys")
+	require.Len(t, requests(), 2, "do not retry SQL or silently replace a query")
+}
+
 func TestExecuteBuilderQuery_DropsMisplacedSearchContext(t *testing.T) {
 	const query = `{
 		"schemaVersion":"v1", "start":1700000000000, "end":1700003600000, "requestType":"scalar",

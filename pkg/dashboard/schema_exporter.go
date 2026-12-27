@@ -14,10 +14,12 @@ const SchemaReadingInstructions = `
 ## Provenance and compatibility
 
 This reference is generated from the SigNoz OpenTelemetry Collector migrations
-bundled with this MCP server. A tenant may run a different SigNoz version or
-have schema changes not represented here. Use the reference to compose queries,
-but treat table/column/type errors returned by the target tenant as authoritative
-and revise the query rather than insisting that this bundled snapshot is exact.
+bundled with this MCP server. The migration ID below identifies this snapshot.
+A self-hosted installation may have older or different tables and columns.
+Trust the instance's errors. Check spelling and aliases first. If a column is
+unavailable, use signoz_get_field_keys for logical fields and a dedicated
+query tool when it can preserve the filters, time range and measurement.
+If it cannot, report the missing field. Never drop a filter to make SQL run.
 
 ## Instructions for using this ClickHouse schema
 
@@ -119,12 +121,15 @@ func GetClickHouseSchema(signal string) string {
 func exportSchema(buf *bytes.Buffer, database string, baseline, migrations []schemamigrator.SchemaMigrationRecord) {
 	tables := make(map[string]*TableSchema)
 
+	var latestID uint64
 	for _, migration := range slices.Concat(baseline, migrations) {
+		latestID = max(latestID, migration.MigrationID)
 		for _, op := range migration.UpItems {
 			applyOperation(tables, op)
 		}
 	}
 
+	fmt.Fprintf(buf, "Highest bundled migration ID for %s: %d\n", database, latestID)
 	filteredTables := filterEssentialTables(database, tables)
 
 	outputSummary(buf, database, filteredTables)

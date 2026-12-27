@@ -42,7 +42,7 @@ type metricsQueryRequest struct {
 }
 
 type formulaSubQuery struct {
-	Name             string   `json:"name" jsonschema:"Query name the formula references, for example B."`
+	Name             string   `json:"name" jsonschema:"Unique query name, for example B. A is the top-level metric."`
 	MetricName       string   `json:"metricName" jsonschema:"Metric to query, for example http_requests_total."`
 	MetricType       string   `json:"metricType,omitempty" jsonschema:"gauge, sum, histogram, exponential_histogram, or summary. Omit to auto-fetch it with temporality and monotonicity."`
 	IsMonotonic      *bool    `json:"isMonotonic,omitempty" jsonschema:"Whether a sum metric only increases. Auto-fetched when omitted."`
@@ -149,6 +149,14 @@ func parseMetricsQueryArgs(args map[string]any) (*metricsQueryRequest, error) {
 			}
 			if err := json.Unmarshal(data, &req.FormulaQueries); err != nil {
 				return nil, fmt.Errorf(`%s "formulaQueries" has the wrong shape: %v; each item is {name, metricName, metricType, isMonotonic, temporality, timeAggregation, spaceAggregation, reduceTo, groupBy, filter}`, validationErrorPrefix, err)
+			}
+			// SigNoz indexes queries by name. Reusing A would replace its filters.
+			seen := map[string]bool{"A": true}
+			for i, query := range req.FormulaQueries {
+				if seen[query.Name] {
+					return nil, fmt.Errorf("%s formulaQueries[%d] repeats query %q. Set A once at the top level with metricName. Give each additional query a unique name, starting with B", validationErrorPrefix, i, query.Name)
+				}
+				seen[query.Name] = true
 			}
 		}
 	}

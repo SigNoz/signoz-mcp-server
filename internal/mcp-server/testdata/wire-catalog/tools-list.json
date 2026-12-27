@@ -9124,7 +9124,7 @@
             "openWorldHint": true,
             "readOnlyHint": true
           },
-          "description": "Use this when the user wants metric values, trends, breakdowns, or formulas. It returns scalar or time-series results, applies metric-aware aggregation defaults, and reports the decisions used. If the exact metricName is known, call this directly: when metricType is omitted, type, temporality, and monotonicity are auto-fetched together. Use signoz_list_metrics only to discover names or inspect catalog metadata; use signoz_execute_builder_query for complex multi-query requests this tool cannot express. Standalone and formula results are capped at the top 100; formula inputs are not limited. Grouped time-series top-N is ranked over the whole window. For a service's request rate or latency, use signoz_list_services or signoz_aggregate_traces; the span metrics signoz_calls_total and signoz_latency count every span, not requests. signoz://metrics-aggregation-guide has the aggregation rules per metric type and examples.",
+          "description": "Query a known metric for scalar values, time-series trends, breakdowns, or formulas. For A / B * 100, set metricName and groupBy for A at the top level. Put only B in formulaQueries with the same groupBy. Use formulaHaving=\"__result \u003e 5\" for percentages above 5% or having=\"__result \u003e 10\" to filter A before division. For the latest gauge value use timeAggregation=\"latest\" and reduceTo=\"last\". Omit metricType to fetch type, temporality and monotonicity together. Returns aggregation decisions. Use signoz_list_metrics for discovery or metadata and signoz_execute_builder_query for more complex queries. Standalone and formula results default to the top 100. Formula inputs have no top-N limit. Grouped time-series top-N ranks the whole window. For request rate or latency use signoz_list_services or signoz_aggregate_traces. The span metrics signoz_calls_total and signoz_latency count every span. See signoz://metrics-aggregation-guide for defaults and examples.",
           "inputSchema": {
             "properties": {
               "end": {
@@ -9143,11 +9143,14 @@
                 "type": "string"
               },
               "formulaHaving": {
-                "description": "Filter the calculated result. For example, with formula \"A / B * 100\", use \"__result \u003e 5\" to keep percentages above 5%. Requires formula.",
-                "type": "string"
+                "description": "Filter the calculated result. For example, with formula \"A / B * 100\", use \"__result \u003e 5\" to keep percentages above 5%. A condition requires formula. Null or a blank string skips this filter.",
+                "type": [
+                  "null",
+                  "string"
+                ]
               },
               "formulaQueries": {
-                "description": "Additional named metric queries the formula references, as an array of objects (or a JSON-encoded string of one). name and metricName are required; the other fields mirror the top-level parameters and are auto-fetched or defaulted the same way.",
+                "description": "Additional inputs as an array of objects or a JSON-encoded array. Set A at the top level. For A / B, include only B here. Each item requires a unique name and a metricName. Other fields use the top-level defaults.",
                 "items": {
                   "properties": {
                     "filter": {
@@ -9180,7 +9183,7 @@
                       "type": "string"
                     },
                     "name": {
-                      "description": "Query name the formula references, for example B.",
+                      "description": "Unique query name, for example B. A is the top-level metric.",
                       "type": "string"
                     },
                     "reduceTo": {
@@ -9268,8 +9271,11 @@
                 ]
               },
               "having": {
-                "description": "Filter aggregated values of query A after grouping, for example \"__result \u003e 0.5\". With a formula, this applies before the calculation. Use formulaHaving to filter the result.",
-                "type": "string"
+                "description": "Filter aggregated values of query A after grouping, for example \"__result \u003e 0.5\". With a formula, this applies before the calculation. Use formulaHaving to filter the result. Null or a blank string skips this filter.",
+                "type": [
+                  "null",
+                  "string"
+                ]
               },
               "isMonotonic": {
                 "description": "Whether a type=sum metric is monotonically increasing. Omit to auto-fetch it; a value sent here overrides the metadata.",
