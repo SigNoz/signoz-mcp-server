@@ -53,7 +53,7 @@ func TestGlossaryExpansion(t *testing.T) {
 	require.Equal(t, []string{"kubernetes"}, glossaryExpansions("k8s"))
 	require.Equal(t, []string{"infrastructure"}, glossaryExpansions("infra monitoring"))
 	require.Empty(t, glossaryExpansions("kubernetes node memory"))
-	require.Equal(t, []string{"amazon web services"}, glossaryExpansions("aws monitoring"))
+	require.Equal(t, []string{"amazon web services"}, glossaryExpansions("collect aws metrics"))
 	require.Equal(t, []string{".net"}, glossaryExpansions("dotnet tracing"))
 	require.Empty(t, glossaryExpansions("net/http instrumentation"))
 	require.Equal(t, []string{"mute", "silence"}, glossaryExpansions("planned maintenance window"))

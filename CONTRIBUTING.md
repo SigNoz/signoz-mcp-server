@@ -7,7 +7,39 @@ Thanks for contributing to SigNoz MCP Server.
 1. Fork the repository and create a feature branch.
 2. Make your changes with tests where applicable.
 3. Run local checks before opening a PR.
-4. Open a pull request with a clear summary and validation steps.
+4. Check what will become public and open a pull request using the [template](.github/pull_request_template.md).
+
+## Before you push or post
+
+This repository is public. Keep customer PII, customer and workspace identifiers, credentials,
+and sensitive internal service details out of it. This includes names, email addresses, tenant
+URLs, internal service names, hosts, cluster IDs, deployment details and production usage figures.
+Never paste customer messages, real user prompts, production queries, logs or traces.
+
+- **Before pushing**, review the branch name and each outgoing commit's message and patch.
+  Check code comments, fixtures, examples, generated files and docs. A later deletion leaves
+  the original in history.
+- **Before posting**, review PR titles and descriptions, issues, discussions, review comments,
+  screenshots, recordings, attachments and linked artifacts. Open each link and inspect the
+  original, including unlisted Gists. Recheck the final squash message before merging. GitHub
+  copies the PR body into it by default.
+- Use synthetic data such as `alice@example.com` and `checkout.example.com`. If a recording is
+  essential, redact it irreversibly before uploading and verify the exported copy. Keep private
+  evidence in the restricted issue. Report exposures [privately](SECURITY.md).
+
+## Commits and pull requests
+
+- Use Conventional Commits for the PR title and commits. Mark breaking changes with `!`.
+  Omit the commit body when the subject suffices. Otherwise explain the decision briefly.
+- Keep one concern per PR. Use only the template headings that apply and remove the placeholder
+  comments. In a few bullets, explain the problem, what changed and how you verified it. Skip
+  boilerplate, a replay of the diff and details of conversations with an agent. Update the
+  description when the change evolves.
+- Link public follow-ups to their tickets. Put `Closes owner/repo#123` only in the PR description
+  for issues the change resolves. Keep private ticket links and details out of public text.
+  Include breaking changes and migration steps under Additional Information.
+- Make review fixes in new commits. Merge `main` into a published branch to update it. Reserve
+  rebases for stacked PRs. Fix generated output at its source and regenerate it in the same PR.
 
 ## Releases
 
@@ -51,12 +83,13 @@ go test ./...
 
 This server depends on external parties — it consumes the SigNoz backend / query-builder (QB) API (upstream) and produces tool outputs that MCP clients and custom agents and clients consume (downstream). Fixture-based unit tests only prove our code matches our *assumption* of those contracts; they do not catch the contract drifting out from under us (a renamed field, a changed QB response envelope, a new output shape). When you parse an upstream response or shape a tool output:
 
-- **Pin the contract, and test against reality where you can.** Beyond fixture unit tests, add a periodic/integration test against a live instance (or a recorded real response) so upstream drift fails a test, not a user.
+- **Pin the contract.** Test against a live SigNoz instance with synthetic data or use a sanitized recording that preserves the upstream response shape.
 - **When tests can't catch it, observability must.** If a break only manifests against real data, add a metric or WARN log that fires when the contract appears violated (e.g. a passthrough that found rows but could not locate the expected field), so silent degradation is detectable in production.
 - **Fail open, but never fail silent.** Pair every fail-open cross-boundary parse with a detectable signal.
 
 ## Pull request checklist
 
+- [ ] Checked every outgoing commit, public message, attachment and link for sensitive data
 - [ ] Code/tests updated as needed
 - [ ] README/docs updated for user-facing changes
 - [ ] `manifest.json` updated for MCP tool metadata changes

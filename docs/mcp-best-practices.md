@@ -186,7 +186,7 @@ evolution.
   (tool/parameter description or a linked `signoz://` resource);
   the same applies to any grammar, filter syntax, or ambiguous parameter
   format. Self-evident scalar fields do not need examples. Examples MUST use
-  real SigNoz shapes and stay valid against the current handler.
+  real SigNoz shapes with synthetic values and stay valid against the current handler.
 - **[DSC-5]** Descriptions MUST NOT contain backend routes, implementation
   history, volatile catalogs (current workspace values, version tables), or
   guarantees the handler does not enforce. **Partly checked**:
@@ -433,7 +433,7 @@ tool or parameter description, a result note, an error text, or the server
 instructions. A new optional parameter counts. Its description loads with the
 tool, so it can change how agents answer questions that never needed it.
 
-1. **Write the prompts and the pass measure before running.** Use the three
+1. **Write synthetic prompts and the pass measure before running.** Use the three
    kinds EVL-1 names:
    - A direct prompt names the feature.
    - An indirect prompt states the user's goal in their own words, without the
@@ -463,8 +463,9 @@ tool, so it can change how agents answer questions that never needed it.
    result to report, not a failure. Compare turns per session too when the
    change adds a step.
 6. **Record it in the PR.** Give the client and its version, the
-   model, both commits, the backend and its data, the prompts, and one row per
-   prompt with the passes per build. Say whether the client loaded tools up
+   model, both commits, the backend type, the synthetic dataset and prompts,
+   and one row per prompt with the passes per build. Keep private endpoints and
+   raw session output out of the PR. Say whether the client loaded tools up
    front or on demand: a client that defers tool loading reads a description
    only after it searches for the tool. State the limits (how many clients,
    models, and runs), and name any run you excluded and why.
