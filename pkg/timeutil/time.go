@@ -55,6 +55,11 @@ func (w Window) EndNs() int64 { return w.End.UnixNano() }
 // End defaults to now and requires start for any other value. Both bounds accept
 // RFC 3339, now, now-<duration> and Unix epochs in seconds through nanoseconds.
 func ResolveWindow(args map[string]any, defaultRange string, now time.Time) (Window, error) {
+	_, hasStartTime := args["startTime"]
+	_, hasEndTime := args["endTime"]
+	if hasStartTime || hasEndTime {
+		return Window{}, errors.New(`query windows do not accept "startTime" or "endTime". Use "start" and "end" for fixed bounds or "timeRange" for a duration ending now, such as "30m"`)
+	}
 	start, hasStart, err := parseBound("start", args["start"], now)
 	if err != nil {
 		return Window{}, err
