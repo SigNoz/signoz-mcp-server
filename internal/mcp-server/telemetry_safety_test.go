@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -26,6 +27,7 @@ import (
 	"github.com/SigNoz/signoz-mcp-server/internal/config"
 	"github.com/SigNoz/signoz-mcp-server/internal/handler/tools"
 	mcpcontract "github.com/SigNoz/signoz-mcp-server/internal/mcpcontract"
+	"github.com/SigNoz/signoz-mcp-server/internal/oauth"
 	"github.com/SigNoz/signoz-mcp-server/internal/testutil/oteltest"
 	"github.com/SigNoz/signoz-mcp-server/pkg/analytics/noopanalytics"
 	logpkg "github.com/SigNoz/signoz-mcp-server/pkg/log"
@@ -482,11 +484,68 @@ func TestTelemetryMetricsExcludeHighCardinalityCorrelation(t *testing.T) {
 		if got, _ := attrs.Value(otelpkg.MCPClientSourceKey); got.AsString() != "ai-assistant" {
 			t.Fatalf("%s client source = %v", name, got)
 		}
-		for _, key := range []attribute.Key{otelpkg.MCPAssistantThreadIDKey, otelpkg.MCPAssistantExecutionIDKey, otelpkg.MCPSearchContextKey} {
+		for _, key := range []attribute.Key{otelpkg.MCPTenantURLKey, otelpkg.MCPAssistantThreadIDKey, otelpkg.MCPAssistantExecutionIDKey, otelpkg.MCPSearchContextKey} {
 			if _, ok := attrs.Value(key); ok {
 				t.Fatalf("%s contains high-cardinality attribute %s", name, key)
 			}
 		}
+	}
+}
+
+func TestWorkspaceMetricLabelsRequireTrustedOrigins(t *testing.T) {
+	const configured = "https://configured.example.com"
+	const authorized = "https://authorized.example.com"
+	server, reader, _ := testServerWithTelemetry(t, logpkg.New("error"))
+	server.config.URL = configured
+	server.config.InstanceURLAllowlist = util.ParseInstanceURLAllowlist("*.example.com")
+	server.config.OAuthEnabled = true
+	server.config.OAuthTokenSecret = "0123456789abcdef0123456789abcdef"
+	token, err := oauth.EncryptToken("key", authorized, "client", time.Now().Add(time.Hour), []byte(server.config.OAuthTokenSecret))
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := server.buildHTTP(server.newSDKServer()).Handler
+	body := protocolRequestJSON(t, 1, "tools/list", map[string]any{})
+	for _, tc := range []struct {
+		url, bearer string
+		status      int
+	}{
+		{"https://a.invalid", "key", http.StatusForbidden},
+		{"https://b.invalid", "key", http.StatusForbidden},
+		{"https://a.example.com", "key", http.StatusOK},
+		{"https://b.example.com", "key", http.StatusOK},
+		{"", "key", http.StatusOK},
+		{"https://ignored.example.com", token, http.StatusOK},
+	} {
+		res := protocolPOST(t, handler, body, http.Header{
+			"Mcp-Protocol-Version": {"2025-11-25"},
+			"Authorization":        {"Bearer " + tc.bearer},
+			"X-SigNoz-URL":         {tc.url},
+		})
+		if res.status != tc.status {
+			t.Fatalf("%s status = %d, want %d", tc.url, res.status, tc.status)
+		}
+	}
+	var metrics metricdata.ResourceMetrics
+	if err := reader.Collect(t.Context(), &metrics); err != nil {
+		t.Fatal(err)
+	}
+	failures, ok := oteltest.FindInt64SumMetric(metrics, "mcp.auth.failures")
+	if !ok || len(failures.DataPoints) != 1 || failures.DataPoints[0].Value != 2 {
+		t.Fatal("rejected origins should increment the same auth failure series twice")
+	}
+	attrs := failures.DataPoints[0].Attributes
+	if reason, _ := attrs.Value("mcp.auth.failure_reason"); reason.AsString() != "disallowed_signoz_url" || attrs.HasValue(otelpkg.MCPTenantURLKey) {
+		t.Fatalf("auth failures should keep the reason and omit the submitted URL, got %v", attrs)
+	}
+	calls, _ := oteltest.FindInt64SumMetric(metrics, "mcp.method.calls")
+	byTenant := map[string]int64{}
+	for _, point := range calls.DataPoints {
+		tenant, _ := point.Attributes.Value(otelpkg.MCPTenantURLKey)
+		byTenant[tenant.AsString()] += point.Value
+	}
+	if want := map[string]int64{"": 2, configured: 1, authorized: 1}; !maps.Equal(byTenant, want) {
+		t.Fatalf("method calls by tenant = %v, want %v", byTenant, want)
 	}
 }
 

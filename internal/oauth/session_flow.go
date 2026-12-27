@@ -248,7 +248,7 @@ func redirectPrivately(w http.ResponseWriter, r *http.Request, location string) 
 }
 
 func (h *Handler) redeemSessionCode(w http.ResponseWriter, r *http.Request, grant sessionCodePayload, clientID, redirectURI, codeVerifier string) {
-	r = r.WithContext(util.SetSigNozURL(r.Context(), grant.Session.SignozURL))
+	r = r.WithContext(util.SetTrustedSigNozURL(r.Context(), grant.Session.SignozURL))
 	if grant.ClientID != clientID || grant.RedirectURI != redirectURI {
 		h.writeOAuthError(r, w, http.StatusBadRequest, "invalid_grant", "authorization code does not match the client or redirect URI")
 		return
@@ -265,7 +265,7 @@ func (h *Handler) redeemSessionCode(w http.ResponseWriter, r *http.Request, gran
 
 func (h *Handler) refreshSession(w http.ResponseWriter, r *http.Request, grant sessionTokenPayload, clientID string) {
 	signozURL := grant.Session.SignozURL
-	r = r.WithContext(util.SetSigNozURL(r.Context(), signozURL))
+	r = r.WithContext(util.SetTrustedSigNozURL(r.Context(), signozURL))
 	if clientID != "" && grant.ClientID != clientID {
 		h.writeOAuthError(r, w, http.StatusBadRequest, "invalid_grant", "refresh token does not belong to this client")
 		return

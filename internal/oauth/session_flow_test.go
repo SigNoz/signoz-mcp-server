@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"github.com/SigNoz/signoz-mcp-server/internal/config"
-	logpkg "github.com/SigNoz/signoz-mcp-server/pkg/log"
 	"github.com/SigNoz/signoz-mcp-server/pkg/util"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 )
 
 const (
@@ -90,6 +90,7 @@ type signInFlow struct {
 	cfg      *config.Config
 	mux      *http.ServeMux
 	clientID string
+	reader   *sdkmetric.ManualReader
 }
 
 func newSignInFlow(t *testing.T) *signInFlow {
@@ -103,7 +104,7 @@ func newSignInFlow(t *testing.T) *signInFlow {
 		RefreshTokenTTL:       24 * time.Hour,
 		AuthCodeTTL:           10 * time.Minute,
 	}
-	handler := NewHandler(logpkg.New("error"), cfg, nil, nil)
+	handler, reader := handlerWithFailureMetrics(t, cfg)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /oauth/authorize", handler.HandleAuthorizePage)
 	mux.HandleFunc("POST /base/oauth/authorize", handler.HandleAuthorizeSubmit)
@@ -113,7 +114,7 @@ func newSignInFlow(t *testing.T) *signInFlow {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &signInFlow{t: t, cfg: cfg, mux: mux, clientID: clientID}
+	return &signInFlow{t: t, cfg: cfg, mux: mux, clientID: clientID, reader: reader}
 }
 
 func (f *signInFlow) serve(req *http.Request) *httptest.ResponseRecorder {
@@ -301,6 +302,7 @@ func TestSignInCallbackReturnsNothingToTheClientUnlessApprovedInTheSameBrowser(t
 				cookies = nil
 			}
 			rr := flow.callback(query, cookies)
+			checkUnattributedOAuthFailure(t, flow.reader, tt.wantStatus)
 			if rr.Code != tt.wantStatus || !strings.Contains(rr.Body.String(), tt.wantBody) {
 				t.Fatalf("status = %d, body = %s", rr.Code, rr.Body)
 			}
