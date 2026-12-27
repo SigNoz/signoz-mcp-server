@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -89,28 +90,38 @@ func TestUpstreamQueryError_ClickHouseGuidanceRequiresBuilderValidationCode(t *t
 	}
 }
 
-func TestExecuteBuilderQuery_MissingTableGuidanceOnlyForCallerSQL(t *testing.T) {
-	h, requests := newAIToolsHandler(t, func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusNotFound)
-		_, _ = w.Write([]byte(`{"status":"error","error":{"code":"unknown_table","message":"unknown table: logs_v2","suggestions":["check table name"]}}`))
-	})
-	server := newMCPTestServer()
-	h.RegisterQueryBuilderV5Handlers(server)
-	call := func(envelope string) map[string]any {
-		args := `{"query":{"schemaVersion":"v1","start":1700000000000,"end":1700003600000,"requestType":"scalar",
-			"compositeQuery":{"queries":[` + envelope + `]}}}`
-		result := callRegisteredTool(t, server, "signoz_execute_builder_query", args)
-		require.Equal(t, CodeNotFound, resultCode(t, result))
-		return resultStructuredMap(t, result)
+func TestExecuteBuilderQuery_MissingNameGuidanceOnlyForCallerSQL(t *testing.T) {
+	const sql = `{"type":"clickhouse_sql","spec":{"name":"A","query":"SELECT body_v2 FROM signoz_logs.logs_v2"}}`
+	const builder = `{"type":"builder_query","spec":{"name":"A","signal":"logs","aggregations":[{"expression":"count()"}]}}`
+	const missingTable = `{"status":"error","error":{"code":"unknown_table","message":"unknown table: logs_v2","suggestions":["check table name"]}}`
+	for _, tc := range []struct {
+		name, query, body string
+		status            int
+		code, detail      string
+		guide             bool
+	}{
+		{"missing table", sql, missingTable, http.StatusNotFound, CodeNotFound, "check table name", true},
+		{"generated SQL", builder, missingTable, http.StatusNotFound, CodeNotFound, "unknown table", false},
+		{"older missing column", sql, `{"status":"error","error":{"type":"internal","code":"unknown","message":"code: 47, message: Unknown identifier body_v2"}}`, http.StatusInternalServerError, CodeUpstreamError, "Unknown identifier body_v2", true},
+		{"quoted driver text", sql, `{"status":"error","error":{"type":"internal","code":"unknown","message":"code: 62, message: syntax error near 'code: 47, message: '"}}`, http.StatusInternalServerError, CodeUpstreamError, "syntax error", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, requests := newAIToolsHandler(t, func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte(tc.body))
+			})
+			server := newMCPTestServer()
+			h.RegisterQueryBuilderV5Handlers(server)
+			args := `{"query":{"schemaVersion":"v1","start":1700000000000,"end":1700003600000,"requestType":"scalar",
+				"compositeQuery":{"queries":[` + tc.query + `]}}}`
+			result := callRegisteredTool(t, server, "signoz_execute_builder_query", args)
+			require.Equal(t, tc.code, resultCode(t, result))
+			message := resultStructuredMap(t, result)["message"].(string)
+			require.Contains(t, message, tc.detail)
+			require.Equal(t, tc.guide, strings.Contains(message, "signoz_get_field_keys"), message)
+			require.Len(t, requests(), 1, "do not retry SQL or silently replace a query")
+		})
 	}
-
-	sql := call(`{"type":"clickhouse_sql","spec":{"name":"A","query":"SELECT count() FROM signoz_logs.logs_v2"}}`)
-	require.Contains(t, sql["message"], "signoz_get_field_keys")
-	require.Contains(t, sql["message"], "check table name")
-	require.Equal(t, "unknown_table", sql["upstreamCode"])
-	builder := call(`{"type":"builder_query","spec":{"name":"A","signal":"logs","aggregations":[{"expression":"count()"}]}}`)
-	require.NotContains(t, builder["message"], "signoz_get_field_keys")
-	require.Len(t, requests(), 2, "do not retry SQL or silently replace a query")
 }
 
 func TestExecuteBuilderQuery_DropsMisplacedSearchContext(t *testing.T) {

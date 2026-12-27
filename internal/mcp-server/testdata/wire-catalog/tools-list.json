@@ -9150,7 +9150,7 @@
                 ]
               },
               "formulaQueries": {
-                "description": "Additional inputs as an array of objects or a JSON-encoded array. Set A at the top level. For A / B, include only B here. Each item requires a unique name and a metricName. Other fields use the top-level defaults.",
+                "description": "Additional inputs as an array of objects or a JSON-encoded array. Set A at the top level. For A / B, include only B here. Each item requires a unique name and a metricName. Set filter, groupBy and reduceTo on each input that needs them. B does not inherit A's settings.",
                 "items": {
                   "properties": {
                     "filter": {

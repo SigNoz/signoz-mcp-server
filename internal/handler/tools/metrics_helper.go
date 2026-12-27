@@ -150,13 +150,10 @@ func parseMetricsQueryArgs(args map[string]any) (*metricsQueryRequest, error) {
 			if err := json.Unmarshal(data, &req.FormulaQueries); err != nil {
 				return nil, fmt.Errorf(`%s "formulaQueries" has the wrong shape: %v; each item is {name, metricName, metricType, isMonotonic, temporality, timeAggregation, spaceAggregation, reduceTo, groupBy, filter}`, validationErrorPrefix, err)
 			}
-			// SigNoz indexes queries by name. Reusing A would replace its filters.
-			seen := map[string]bool{"A": true}
 			for i, query := range req.FormulaQueries {
-				if seen[query.Name] {
-					return nil, fmt.Errorf("%s formulaQueries[%d] repeats query %q. Set A once at the top level with metricName. Give each additional query a unique name, starting with B", validationErrorPrefix, i, query.Name)
+				if query.Name == "A" {
+					return nil, fmt.Errorf("%s formulaQueries[%d] repeats query A. Set A once at the top level with metricName. Put only additional queries such as B in formulaQueries", validationErrorPrefix, i)
 				}
-				seen[query.Name] = true
 			}
 		}
 	}

@@ -213,7 +213,9 @@ image against the collector used by the target SigNoz release.
 
 The connected instance decides which SQL names work. Query Builder blocks access to
 the ClickHouse system catalog, and logical field discovery cannot prove a physical
-column exists. On a recognized missing SQL name the tool preserves the backend error
+column exists. The tool recognizes named SQL errors and the older HTTP 500 `unknown`
+response with a ClickHouse driver prefix for a missing column (47), table (60)
+or database (81). For these errors it preserves the backend details
 and suggests an equivalent query through dedicated tools when possible. It never infers
 the installed version from that error, drops a condition, or retries a different query.
 

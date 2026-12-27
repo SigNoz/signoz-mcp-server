@@ -15,6 +15,7 @@ REPOSITORIES = "https://hub.docker.com/v2/namespaces/signoz/repositories"
 COLLECTOR = "github.com/SigNoz/signoz-otel-collector"
 INTEGRATION = "https://raw.githubusercontent.com/SigNoz/signoz/{tag}/.github/workflows/integrationci.yaml"
 VERSION = r"v[0-9]+\.[0-9]+\.[0-9]+"
+COLLECTOR_VERSION = VERSION + r"(?:-rc\.[0-9]+)?"
 DIGEST = r"sha256:[0-9a-f]{64}"
 # Preserve comments, formatting and the independently versioned collector,
 # and fail if the casting layout changes.
@@ -52,13 +53,15 @@ def check_collector(tag: str, casting: str, module: str) -> None:
     # SigNoz runs migrations with its integration matrix image, which can differ from its Go dependency.
     workflow = fetch(INTEGRATION.format(tag=tag))
     matrix = re.findall(r"^ +signoz-otel-collector-version: *\n((?: *(?:[-#].*)?\n)+)", workflow, re.MULTILINE)
-    pin = re.fullmatch(rf"\s*- ({VERSION})\s*", matrix[0]) if len(matrix) == 1 else None
+    pin = re.fullmatch(rf"\s*- ({COLLECTOR_VERSION})\s*", matrix[0]) if len(matrix) == 1 else None
     if not pin:
-        raise ValueError(f"expected one stable signoz-otel-collector-version in SigNoz {tag} integrationci.yaml")
+        raise ValueError(f"expected one signoz-otel-collector-version in SigNoz {tag} integrationci.yaml")
     version = pin[1]
     digest = image_digest("signoz-otel-collector", version)
     pins = re.findall(
-        rf"^      image: signoz/signoz-otel-collector@({DIGEST})\n      version: ({VERSION})$", casting, re.MULTILINE
+        rf"^      image: signoz/signoz-otel-collector@({DIGEST})\n      version: ({COLLECTOR_VERSION})$",
+        casting,
+        re.MULTILINE,
     )
     if module != f"{COLLECTOR} {version}" or pins != [(digest, version)]:
         raise ValueError(

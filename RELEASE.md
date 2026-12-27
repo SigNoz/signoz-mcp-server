@@ -39,7 +39,8 @@ incompatibility before releasing.
 
 The collector has its own release cycle. On every pre-release, `make e2e-update`
 checks the collector that runs ClickHouse migrations in the stable SigNoz tag's
-`.github/workflows/integrationci.yaml`. The collector selected by `go list -m`
+`.github/workflows/integrationci.yaml`. A stable SigNoz release can use a
+release candidate of the collector. The collector selected by `go list -m`
 for the bundled schemas and the collector version and multi-platform image
 digest in `tests/casting.yaml` must match that target. If the target is
 ambiguous or the pins differ, the command stops before writing the backend pin.
