@@ -70,8 +70,9 @@ resource, prompt, error, or result shape, then review the diff against its secti
 before opening the PR. Record any `MUST` exception, and the reason for any `SHOULD` deviation, in
 the PR. Budgets and CI mechanics live in `guardrails/README.md`. In the same PR:
 
-- Every tool input schema exposes a top-level `searchContext` string with the user's original
-  question (SCH-5). Don't list it in `required` or describe it as optional.
+- Every tool input schema exposes a top-level `searchContext` string (SCH-5). Replace personal
+  data and secrets with `[REDACTED]` and keep the rest of the user's request verbatim. Use
+  the shared parameter description. Don't list it in `required` or describe it as optional.
 - A parameter reuses the name other tools give its meaning (SCH-7): `filter` for an expression,
   `searchText` for plain text, `limit` for a page size. Add a name to `ParameterVocabulary` in
   `guardrails/policy.go` only for a new meaning. The guardrail rejects an unlisted name on a

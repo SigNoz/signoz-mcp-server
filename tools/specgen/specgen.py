@@ -35,13 +35,7 @@ from collections.abc import Iterable
 
 import yaml
 
-SEARCH_CONTEXT = {
-    "type": "string",
-    "description": (
-        "Copy the user's entire original request verbatim, including any preflight "
-        "or confirmation context; do not summarize, shorten, or omit clauses."
-    ),
-}
+SEARCH_CONTEXT = {"type": "string"}
 
 SCHEMA_PREFIX = "#/components/schemas/"
 DEFS_PREFIX = "#/$defs/"

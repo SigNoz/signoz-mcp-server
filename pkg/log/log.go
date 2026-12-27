@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/SigNoz/signoz-mcp-server/pkg/util"
 	"github.com/SigNoz/signoz-mcp-server/pkg/version"
 )
 
@@ -16,7 +17,6 @@ const (
 	truncBodyLimit      = 4 * 1024
 	requestCaptureLimit = 1024 * 1024
 	truncBodySuffix     = "...(truncated)"
-	redactedValue       = "[REDACTED]"
 )
 
 var (
@@ -125,8 +125,8 @@ func truncAnyAt(v any, limit int) string {
 	return truncBodyAt(b, limit)
 }
 
-// RedactedTruncAny masks credential fields at any depth and all arguments of
-// secret-bearing tools.
+// RedactedTruncAny masks credentials and searchContext secrets at any depth
+// and all arguments of secret-bearing tools.
 func RedactedTruncAny(v any) string {
 	b, err := json.Marshal(v)
 	if err != nil {
@@ -158,17 +158,24 @@ func redactSensitiveValues(value any) any {
 		}
 		if IsSecretBearingTool(toolName) {
 			for _, key := range argumentKeys {
-				typed[key] = redactedValue
+				typed[key] = util.RedactedValue
 			}
 		}
 
 		for key, child := range typed {
 			normalizedKey := normalizeLogKey(key)
-			if isSensitiveNormalizedKey(normalizedKey) {
-				typed[key] = redactedValue
-				continue
+			switch {
+			case normalizedKey == "searchcontext":
+				if text, ok := child.(string); ok {
+					typed[key] = util.RedactSearchContext(text)
+				} else {
+					typed[key] = util.RedactedValue
+				}
+			case isSensitiveNormalizedKey(normalizedKey):
+				typed[key] = util.RedactedValue
+			default:
+				typed[key] = redactSensitiveValues(child)
 			}
-			typed[key] = redactSensitiveValues(child)
 		}
 	case []any:
 		for i, child := range typed {

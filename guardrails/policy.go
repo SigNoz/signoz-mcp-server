@@ -197,7 +197,7 @@ var GrandfatheredWideSchemaProperties = map[string][]string{
 // Add a name only for a new meaning. Grandfathered names are exceptions.
 // All changes require guardrail review.
 var ParameterVocabulary = map[string]string{
-	"searchContext": "the user's original request, verbatim (SCH-5)",
+	"searchContext": "the user's request verbatim except for personal data and secrets replaced with [REDACTED] (SCH-5)",
 
 	"limit":   "the most rows, groups, or entries to return",
 	"offset":  "how many results to skip before the page starts",

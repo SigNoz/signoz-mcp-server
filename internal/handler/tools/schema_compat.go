@@ -600,8 +600,12 @@ func (h *Handler) shouldLogValidationRequest(toolName, direction, path, constrai
 }
 
 func normalizeToolSchemas(tool *mcp.Tool) {
-	tool.InputSchema = normalizeSchemaValue(tool.InputSchema, !canonicalChannelSchema(tool.Name))
-	tool.OutputSchema = declareResultNotes(normalizeSchemaValue(tool.OutputSchema, false))
+	if tool.InputSchema != nil {
+		tool.InputSchema = normalizeRawInputSchema(inputSchemaJSON(*tool), !canonicalChannelSchema(tool.Name))
+	}
+	if tool.OutputSchema != nil {
+		tool.OutputSchema = declareResultNotes(normalizeRawSchema(outputSchemaJSON(*tool)))
+	}
 }
 
 // appendNotes can add notes to any structured result.
@@ -655,26 +659,21 @@ func canonicalChannelSchema(name string) bool {
 	}
 }
 
-func normalizeSchemaValue(schema any, input bool) any {
-	if schema == nil {
-		return nil
-	}
-	b, err := json.Marshal(schema)
-	if err != nil {
-		return schema
-	}
-	if input {
-		return normalizeRawInputSchema(b)
-	}
-	return normalizeRawSchema(b)
-}
-
-func normalizeRawInputSchema(raw json.RawMessage) json.RawMessage {
+func normalizeRawInputSchema(raw json.RawMessage, openObjects bool) json.RawMessage {
 	var schema any
 	if err := json.Unmarshal(raw, &schema); err != nil {
 		return raw
 	}
-	normalized := openInputObjects(normalizeJSONSchema(schema))
+	// Typed and generated schemas declare the field without duplicating its privacy guidance.
+	root, _ := schema.(map[string]any)
+	properties, _ := root["properties"].(map[string]any)
+	if field, ok := properties["searchContext"].(map[string]any); ok {
+		field["description"] = searchContextParamDescription
+	}
+	normalized := normalizeJSONSchema(schema)
+	if openObjects {
+		normalized = openInputObjects(normalized)
+	}
 	b, err := json.Marshal(normalized)
 	if err != nil {
 		return raw

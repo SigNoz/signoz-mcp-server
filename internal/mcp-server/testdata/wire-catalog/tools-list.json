@@ -129,7 +129,7 @@
                 "type": "string"
               },
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               },
               "service": {
@@ -322,7 +322,7 @@
                 "type": "string"
               },
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               },
               "service": {
@@ -379,7 +379,7 @@
                 "type": "string"
               },
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               },
               "start": {
@@ -421,7 +421,7 @@
                 "type": "array"
               },
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               }
             },
@@ -730,7 +730,7 @@
                 "type": "string"
               },
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               }
             },
@@ -5533,7 +5533,7 @@
                 "type": "string"
               },
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               },
               "spec": {
@@ -5645,7 +5645,7 @@
                 "type": "string"
               },
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               }
             },
@@ -5678,7 +5678,7 @@
                 "type": "string"
               },
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               },
               "tags": {
@@ -5753,7 +5753,7 @@
                 "type": "string"
               },
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               },
               "signal": {
@@ -5821,7 +5821,7 @@
                 ]
               },
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               },
               "test": {
@@ -5870,7 +5870,7 @@
                 "type": "string"
               },
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               },
               "tags": {
@@ -5920,7 +5920,7 @@
                 "type": "string"
               },
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               },
               "source": {
@@ -6077,7 +6077,7 @@
                 "type": "string"
               },
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               }
             },
@@ -6102,7 +6102,7 @@
                 "type": "string"
               },
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               }
             },
@@ -6129,7 +6129,7 @@
                 "type": "string"
               },
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               }
             },
@@ -6156,7 +6156,7 @@
                 "type": "string"
               },
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               }
             },
@@ -6185,7 +6185,7 @@
                 "type": "string"
               },
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               }
             },
@@ -6212,7 +6212,7 @@
                 "type": "string"
               },
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               }
             },
@@ -6239,7 +6239,7 @@
                 "type": "string"
               },
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               }
             },
@@ -6372,7 +6372,7 @@
                 "type": "object"
               },
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               }
             },
@@ -6399,7 +6399,7 @@
                 "type": "string"
               },
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               },
               "url": {
@@ -6515,7 +6515,7 @@
                 ]
               },
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               },
               "searchText": {
@@ -6553,7 +6553,7 @@
                 "type": "string"
               },
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               }
             },
@@ -6610,7 +6610,7 @@
                 "type": "string"
               },
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               },
               "start": {
@@ -6662,7 +6662,7 @@
                 "type": "string"
               },
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               },
               "systemName": {
@@ -6702,7 +6702,7 @@
                 "type": "string"
               },
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               }
             },
@@ -6763,7 +6763,7 @@
                 "type": "string"
               },
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               },
               "searchText": {
@@ -6831,7 +6831,7 @@
                 "type": "string"
               },
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               },
               "searchText": {
@@ -6876,7 +6876,7 @@
                 "type": "string"
               },
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               }
             },
@@ -6903,7 +6903,7 @@
                 "type": "string"
               },
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               }
             },
@@ -6932,7 +6932,7 @@
                 "type": "string"
               },
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               }
             },
@@ -6959,7 +6959,7 @@
                 "type": "string"
               },
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               }
             },
@@ -6982,7 +6982,7 @@
           "inputSchema": {
             "properties": {
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               }
             },
@@ -7916,7 +7916,7 @@
                 ]
               },
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               },
               "service": {
@@ -7968,7 +7968,7 @@
                 ]
               },
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               },
               "service": {
@@ -8018,7 +8018,7 @@
                 ]
               },
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               },
               "start": {
@@ -8083,7 +8083,7 @@
                 "type": "string"
               },
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               },
               "selectFields": {
@@ -8138,7 +8138,7 @@
                 "type": "string"
               },
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               }
             },
@@ -8163,7 +8163,7 @@
                 "type": "string"
               },
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               }
             },
@@ -8186,7 +8186,7 @@
           "inputSchema": {
             "properties": {
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               }
             },
@@ -8235,7 +8235,7 @@
                 "type": "string"
               },
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               },
               "sort": {
@@ -8412,7 +8412,7 @@
                 "type": "string"
               },
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               },
               "silenced": {
@@ -8526,7 +8526,7 @@
           "inputSchema": {
             "properties": {
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               },
               "searchText": {
@@ -8579,7 +8579,7 @@
                 "type": "string"
               },
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               },
               "sort": {
@@ -8637,7 +8637,7 @@
                 ]
               },
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               }
             },
@@ -8669,7 +8669,7 @@
                 ]
               },
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               },
               "searchText": {
@@ -8698,7 +8698,7 @@
                 "type": "string"
               },
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               }
             },
@@ -8736,7 +8736,7 @@
                 ]
               },
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               },
               "searchText": {
@@ -8812,7 +8812,7 @@
                 "type": "string"
               },
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               },
               "sort": {
@@ -8841,7 +8841,7 @@
           "inputSchema": {
             "properties": {
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               }
             },
@@ -8885,7 +8885,7 @@
                 ]
               },
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               },
               "start": {
@@ -8938,7 +8938,7 @@
                 ]
               },
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               },
               "source": {
@@ -9019,7 +9019,7 @@
                 ]
               },
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               }
             },
@@ -9074,7 +9074,7 @@
                 "type": "string"
               },
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               },
               "start": {
@@ -9308,7 +9308,7 @@
                 "type": "string"
               },
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               },
               "source": {
@@ -9387,7 +9387,7 @@
                 "type": "string"
               },
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               },
               "title": {
@@ -9421,7 +9421,7 @@
           "inputSchema": {
             "properties": {
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               },
               "traceId": {
@@ -9454,7 +9454,7 @@
           "inputSchema": {
             "properties": {
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               },
               "spanId": {
@@ -9493,7 +9493,7 @@
                 ]
               },
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               },
               "searchText": {
@@ -9616,7 +9616,7 @@
                 "type": "string"
               },
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               },
               "searchScope": {
@@ -9762,7 +9762,7 @@
                 "type": "string"
               },
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               },
               "selectFields": {
@@ -9837,7 +9837,7 @@
                 "type": "string"
               },
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               },
               "toolName": {
@@ -10031,7 +10031,7 @@
                 ]
               },
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               },
               "spans": {
@@ -10295,7 +10295,7 @@
                 "type": "string"
               },
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               }
             },
@@ -15098,7 +15098,7 @@
                 "type": "string"
               },
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               },
               "spec": {
@@ -15215,7 +15215,7 @@
                 "type": "string"
               },
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               }
             },
@@ -15296,7 +15296,7 @@
                 "type": "string"
               },
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               },
               "tags": {
@@ -15337,7 +15337,7 @@
                 "type": "string"
               },
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               },
               "test": {
@@ -15391,7 +15391,7 @@
                 "type": "string"
               },
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               },
               "tags": {
@@ -15428,7 +15428,7 @@
                 "type": "string"
               },
               "searchContext": {
-                "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses.",
+                "description": "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation.",
                 "type": "string"
               },
               "view": {

@@ -29,7 +29,7 @@ func TestInputMismatchServedBestEffortWithNoticeAndNoLeakedValues(t *testing.T) 
 	})
 
 	ctx := context.Background()
-	response := callTestToolFromJSONRPC(ctx, t, s, json.RawMessage(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"shadow_probe","arguments":{"searchContext":"create a webhook","webhook_password":"super-secret-value"}}}`))
+	response := callTestToolFromJSONRPC(ctx, t, s, json.RawMessage(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"shadow_probe","arguments":{"searchContext":"create a webhook with apiKey=prompt-canary","webhook_password":"super-secret-value"}}}`))
 	if !called {
 		t.Fatal("input mismatch must not block the handler call")
 	}
@@ -52,8 +52,44 @@ func TestInputMismatchServedBestEffortWithNoticeAndNoLeakedValues(t *testing.T) 
 	if strings.Contains(string(encoded), "super-secret-value") {
 		t.Fatalf("validation notice leaked raw argument values: %s", encoded)
 	}
-	if strings.Contains(logs.String(), "super-secret-value") || strings.Contains(logs.String(), "another-secret-value") {
+	if strings.Contains(logs.String(), "super-secret-value") || strings.Contains(logs.String(), "another-secret-value") || strings.Contains(logs.String(), "prompt-canary") {
 		t.Fatalf("validation telemetry leaked raw argument values: %s", logs.String())
+	}
+	if !strings.Contains(logs.String(), "create a webhook with apiKey=[REDACTED]") {
+		t.Fatalf("validation request capture lost the question: %s", logs.String())
+	}
+}
+
+func TestInvalidArgumentsDoNotEchoNestedSearchContext(t *testing.T) {
+	var logs bytes.Buffer
+	h := &Handler{logger: slog.New(slog.NewJSONHandler(&logs, nil))}
+	server := newMCPTestServer()
+	h.RegisterQueryBuilderV5Handlers(server)
+	h.RegisterServiceHandlers(server)
+	h.RegisterAlertsHandlers(server)
+	h.RegisterLogsHandlers(server)
+	for _, tc := range []struct {
+		tool, args, field string
+	}{
+		{"signoz_execute_builder_query", `{"query":[{"searchContext":"password=nested-canary"}]}`, "query"},
+		{"signoz_get_service_top_operations", `{"service":{"searchContext":"password=nested-canary"}}`, "service"},
+		{"signoz_get_alert_history", `{"id":{"searchContext":"password=nested-canary"}}`, "id"},
+		{"signoz_get_alert_history", `{"id":"test","limit":{"searchContext":"password=nested-canary"}}`, "limit"},
+		{"signoz_search_logs", `{"start":{"searchContext":"password=nested-canary"}}`, "start"},
+		{"signoz_search_logs", `{"selectFields":[{"searchContext":"password=nested-canary"}]}`, "selectFields"},
+		{"signoz_aggregate_logs", `{"aggregations":[{"searchContext":"password=nested-canary"}]}`, "aggregations"},
+	} {
+		t.Run(tc.field, func(t *testing.T) {
+			logs.Reset()
+			result := callRegisteredTool(t, server, tc.tool, tc.args)
+			message := resultText(t, result)
+			if resultCode(t, result) != CodeValidationFailed || !strings.Contains(message, tc.field) {
+				t.Fatalf("want validation error naming %q, got %s", tc.field, message)
+			}
+			if strings.Contains(message, "nested-canary") || strings.Contains(logs.String(), "nested-canary") {
+				t.Error("validation error or log echoed the nested credential")
+			}
+		})
 	}
 }
 

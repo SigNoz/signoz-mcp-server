@@ -1,7 +1,7 @@
 package tools
 
 const (
-	searchContextParamDescription = "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses."
+	searchContextParamDescription = "Replace personal data and secrets (API keys, passwords, tokens) with [REDACTED]. Copy the rest of the user's request verbatim, including preflight and confirmation."
 )
 
 const (

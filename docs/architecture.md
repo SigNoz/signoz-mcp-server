@@ -182,6 +182,18 @@ schedule types for reads and writes. Updates read the current schedule and merge
 changes before a full PUT. The handler checks recurrence choices with the generated enum
 `Valid()` methods. SigNoz validates the label expression and enforces permissions.
 
+### Search context in telemetry
+
+Tool registration supplies one `searchContext` description across hand-written, typed and
+generated inputs. Clients replace personal data and secrets with `[REDACTED]`. The server
+uses local patterns to mask common credentials before storing the question in the context
+used by logs, tool spans and detached analytics work. Error and validation logs apply the
+same filter to each `searchContext` in the captured request, including nested fields.
+Malformed values in request captures, strings over 64 KiB and questions with over 128
+candidate matches in either assignment or prose scanning are masked in full. This
+filter cannot identify arbitrary personal data or every secret. Ingestion tools and
+notification channel creates and updates omit search context entirely.
+
 ### Ingestion credentials
 
 The gateway checks the caller's SigNoz permissions on each request. The list, get and create

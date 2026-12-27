@@ -10,6 +10,7 @@ import (
 	mcp "github.com/SigNoz/signoz-mcp-server/internal/mcpcontract"
 
 	"github.com/SigNoz/signoz-mcp-server/pkg/querybuilder"
+	"github.com/SigNoz/signoz-mcp-server/pkg/util"
 )
 
 func legacyAggregationParamsError() error {
@@ -146,14 +147,14 @@ func parseAggregationsArg(args map[string]any) ([]string, error) {
 		for _, item := range v {
 			text, ok := item.(string)
 			if !ok {
-				return nil, fmt.Errorf(`%s "aggregations" items must be expression strings such as "count()" or "p99(duration_nano)", not %v`, validationErrorPrefix, item)
+				return nil, fmt.Errorf(`%s "aggregations" items must be expression strings such as "count()" or "p99(duration_nano)", not %v`, validationErrorPrefix, util.DescribeScalar(item))
 			}
 			items = append(items, text)
 		}
 	case []string:
 		items = v
 	default:
-		return nil, fmt.Errorf(`%s "aggregations" must be an expression string or an array of expression strings, not %v`, validationErrorPrefix, v)
+		return nil, fmt.Errorf(`%s "aggregations" must be an expression string or an array of expression strings, not %v`, validationErrorPrefix, util.DescribeScalar(v))
 	}
 
 	expressions := make([]string, 0, len(items))

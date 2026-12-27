@@ -39,8 +39,7 @@
       ]
     },
     "searchContext": {
-      "type": "string",
-      "description": "Copy the user's entire original request verbatim, including any preflight or confirmation context; do not summarize, shorten, or omit clauses."
+      "type": "string"
     }
   },
   "required": [
