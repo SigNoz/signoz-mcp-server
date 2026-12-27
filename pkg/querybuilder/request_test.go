@@ -50,6 +50,7 @@ func TestMetricsJSON_SetsSourceOnBuilderQueriesAndAppliesBounds(t *testing.T) {
 	for i := range 2 {
 		require.Equal(t, "meter", querySpec(t, request, i)["source"], "query %d: source must be set", i)
 	}
+	require.NotContains(t, querySpec(t, request, 2), "having")
 	require.Contains(t, querySpec(t, request, 2), "limit", "MetricsJSON applies the result bounds; ApplyBounds' tests own their values")
 	require.Equal(t, 2, strings.Count(string(out), `"source":"meter"`), "source belongs on every builder_query, never on the formula: %s", out)
 
@@ -73,8 +74,7 @@ func TestMetricsJSON_ResultShapingTargetsTheFormulaWhenPresent(t *testing.T) {
 	formulaSpec := querySpec(t, request, 2)
 	require.Equal(t, float64(3), formulaSpec["limit"])
 	requireJSONEqual(t, `[{"key":{"name":"__result"},"direction":"asc"}]`, formulaSpec["order"])
-	// SigNoz accepts a formula having but ignores it, so the builder never sends one.
-	require.NotContains(t, formulaSpec, "having")
+	requireJSONEqual(t, `{"expression":"__result > 0.5"}`, formulaSpec["having"])
 
 	standalone := MetricsQuery{Name: "A", Aggregation: primary.Aggregation, Limit: 7, Having: "__result > 1"}
 	out, err = MetricsJSON(1, 2, 0, []MetricsQuery{standalone}, "scalar", "")

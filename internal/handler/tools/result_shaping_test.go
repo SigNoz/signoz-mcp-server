@@ -133,14 +133,15 @@ func TestQueryTools_SendResultShapingUpstream(t *testing.T) {
 
 	t.Run("query_metrics bounds the formula result and reads typed formulaQueries", func(t *testing.T) {
 		text, specs := upstreamSpecs(t, "signoz_query_metrics", map[string]any{
-			"metricName":  "http_requests_total",
-			"metricType":  "gauge",
-			"limit":       "50000",
-			"orderBy":     "__result asc",
-			"having":      "__result > 1",
-			"formula":     "A / B",
-			"timeRange":   "1h",
-			"requestType": "time_series",
+			"metricName":    "http_requests_total",
+			"metricType":    "gauge",
+			"limit":         "50000",
+			"orderBy":       "__result asc",
+			"having":        "__result > 1",
+			"formulaHaving": " __result < 0.5 ",
+			"formula":       "A / B",
+			"timeRange":     "1h",
+			"requestType":   "time_series",
 			"formulaQueries": []any{map[string]any{
 				"name": "B", "metricName": "http_requests_total", "metricType": "gauge", "groupBy": "service.name, host.name",
 			}},
@@ -155,6 +156,7 @@ func TestQueryTools_SendResultShapingUpstream(t *testing.T) {
 		require.Equal(t, float64(MaxRawResultLimit), formula["limit"])
 		requireSpecJSON(t, `[{"key":{"name":"__result"},"direction":"asc"}]`, formula["order"])
 		requireSpecJSON(t, `{"expression":"__result > 1"}`, specs["A"]["having"])
+		requireSpecJSON(t, `{"expression":"__result < 0.5"}`, formula["having"])
 		require.Equal(t, []string{"service.name", "host.name"}, groupByNames(specs["B"]))
 		require.Contains(t, text, "limit clamped to")
 	})

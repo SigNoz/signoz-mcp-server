@@ -135,6 +135,42 @@ func parseTriStateBool(args map[string]any, key string) (*bool, error) {
 	return &v, nil
 }
 
+// SigNoz parses each filter parameter as one matcher. Keep the original
+// escapes and regex syntax for its parser.
+func alertFilterArg(args map[string]any) ([]string, *mcp.CallToolResult) {
+	filter, errResult := listFilterArg(args, `Use label comparisons such as alertname="High CPU",severity="critical".`)
+	if errResult != nil || filter == "" {
+		return nil, errResult
+	}
+
+	var matchers []string
+	start := 0
+	add := func(end int) {
+		if matcher := strings.TrimSpace(filter[start:end]); matcher != "" {
+			matchers = append(matchers, matcher)
+		}
+		start = end + 1
+	}
+	quoted, escaped := false, false
+	for i, ch := range filter {
+		if ch == '"' && !escaped {
+			quoted = !quoted
+		}
+		escaped = ch == '\\' && !escaped
+		if ch == ',' && !quoted {
+			add(i)
+		}
+	}
+	if quoted {
+		return nil, validationError("filter", `has an unclosed double quote. Quote the full label value, as in alertname="High CPU, west".`)
+	}
+	add(len(filter))
+	if len(matchers) == 0 {
+		return nil, validationError("filter", `needs a label comparison, such as severity="critical".`)
+	}
+	return matchers, nil
+}
+
 func (h *Handler) handleListAlerts(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	h.logger.DebugContext(ctx, "Tool called: signoz_list_alerts")
 	args := req.GetArguments()
@@ -155,20 +191,18 @@ func (h *Handler) handleListAlerts(ctx context.Context, req mcp.CallToolRequest)
 	if err != nil {
 		return errorWithCode(CodeValidationFailed, fmt.Sprintf(`Parameter validation failed: %s`, err.Error())), nil
 	}
+	matchers, errResult := alertFilterArg(args)
+	if errResult != nil {
+		return errResult, nil
+	}
 	params := types.ListAlertsParams{
 		Active:    active,
+		Filter:    matchers,
 		Inhibited: inhibited,
 		Silenced:  silenced,
 	}
 	if receiver, ok := args["receiver"].(string); ok && receiver != "" {
 		params.Receiver = receiver
-	}
-	if filterStr, ok := args["filter"].(string); ok && filterStr != "" {
-		for _, f := range strings.Split(filterStr, ",") {
-			if trimmed := strings.TrimSpace(f); trimmed != "" {
-				params.Filter = append(params.Filter, trimmed)
-			}
-		}
 	}
 
 	client, base, clientErr := h.getResourceClient(ctx)
@@ -238,9 +272,13 @@ func (h *Handler) handleListAlertRules(ctx context.Context, req mcp.CallToolRequ
 	if err != nil {
 		return errorWithCode(CodeValidationFailed, validationErrorPrefix+" "+err.Error()), nil
 	}
+	filter, errResult := listFilterArg(args, `Use an expression such as name CONTAINS 'High CPU'. For a rule ID, call signoz_get_alert with id.`)
+	if errResult != nil {
+		return errResult, nil
+	}
 	// SigNoz validates the filter, states, sort, and order.
 	params := apiclient.ListRulesV3Params{}
-	if filter := strings.TrimSpace(stringValue(args["filter"])); filter != "" {
+	if filter != "" {
 		params.Query = &filter
 	}
 	if len(states) > 0 {

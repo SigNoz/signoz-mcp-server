@@ -72,8 +72,8 @@
         "kind": "text",
         "uri": "signoz://dashboard/clickhouse-schema-for-logs",
         "mimeType": "text/markdown",
-        "serializedLength": 4766,
-        "sha256": "9cf73ec9c7685233b902760514d4f4a8a7bb75f72c70411c2ba56333fae91853"
+        "serializedLength": 6216,
+        "sha256": "840dc153a97bb02acbb94d7007b765a33d3753a375c2b42889d63d4cb25ad8a2"
       }
     ]
   },
@@ -85,8 +85,8 @@
         "kind": "text",
         "uri": "signoz://dashboard/clickhouse-schema-for-metrics",
         "mimeType": "text/markdown",
-        "serializedLength": 8909,
-        "sha256": "a159564df9657355f87b8dcb28f44fb3538858ff3dcd8ea565f1eba93dddf177"
+        "serializedLength": 9107,
+        "sha256": "7d7afae4a15981efaf0484d188f54dac978f7e5ffab6c6bb32a233351d6712c9"
       }
     ]
   },
@@ -98,8 +98,8 @@
         "kind": "text",
         "uri": "signoz://dashboard/clickhouse-schema-for-traces",
         "mimeType": "text/markdown",
-        "serializedLength": 18124,
-        "sha256": "f078c74e2795a7acbdcedde0d8a1d2291b4adf3c23cd48cdef265156cd274434"
+        "serializedLength": 27375,
+        "sha256": "4d0b375b94d1789b1566ebc3ae898d46018e09048ac7b88f60c502fb7d1849b3"
       }
     ]
   },
@@ -241,8 +241,8 @@
         "kind": "text",
         "uri": "signoz://metrics-aggregation-guide",
         "mimeType": "text/markdown",
-        "serializedLength": 15988,
-        "sha256": "9b6177a1ab1f3d84ef06fc990e7826caff68009fc4fbc63f9b76286e6cdfbf5d"
+        "serializedLength": 16288,
+        "sha256": "4c9fedc6c56f0f8595aa5f5a96428c22b3882b5892e8ab8e48201dad57efff84"
       }
     ]
   },

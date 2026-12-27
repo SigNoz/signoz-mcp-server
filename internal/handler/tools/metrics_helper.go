@@ -37,6 +37,7 @@ type metricsQueryRequest struct {
 	OrderKey            string
 	OrderDir            string
 	Having              string
+	FormulaHaving       string
 	Functions           []querybuilder.Function
 }
 
@@ -160,7 +161,15 @@ func parseMetricsQueryArgs(args map[string]any) (*metricsQueryRequest, error) {
 	if raw := strings.TrimSpace(stringArg(args, "orderBy")); raw != "" {
 		req.OrderKey, req.OrderDir = parseOrderBy(raw)
 	}
-	req.Having = strings.TrimSpace(stringArg(args, "having"))
+	if req.Having, err = metricCondition(args, "having"); err != nil {
+		return nil, err
+	}
+	if req.FormulaHaving, err = metricCondition(args, "formulaHaving"); err != nil {
+		return nil, err
+	}
+	if req.FormulaHaving != "" && strings.TrimSpace(req.Formula) == "" {
+		return nil, fmt.Errorf(`%s "formulaHaving" requires "formula". Use "having" to filter query A`, validationErrorPrefix)
+	}
 	if req.Functions, err = parseFunctionsArg(args["functions"]); err != nil {
 		return nil, err
 	}
@@ -210,6 +219,18 @@ func responseStepIntervals(ctx context.Context, logger *slog.Logger, toolName st
 		steps[name] = int64(step)
 	}
 	return steps
+}
+
+func metricCondition(args map[string]any, key string) (string, error) {
+	raw, present := args[key]
+	if !present {
+		return "", nil
+	}
+	condition, ok := raw.(string)
+	if !ok || (key == "formulaHaving" && strings.TrimSpace(condition) == "") {
+		return "", fmt.Errorf(`%s %q must be a condition string such as "__result > 0.5". Omit it to keep all values`, validationErrorPrefix, key)
+	}
+	return strings.TrimSpace(condition), nil
 }
 
 func stringArg(args map[string]any, key string) string {

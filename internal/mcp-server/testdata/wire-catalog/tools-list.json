@@ -9142,6 +9142,10 @@
                 "description": "Formula expression over named queries. Example: 'A / B * 100'. The primary metric becomes query 'A'. Additional queries are defined in formulaQueries.",
                 "type": "string"
               },
+              "formulaHaving": {
+                "description": "Filter the calculated result. For example, with formula \"A / B * 100\", use \"__result \u003e 5\" to keep percentages above 5%. Requires formula.",
+                "type": "string"
+              },
               "formulaQueries": {
                 "description": "Additional named metric queries the formula references, as an array of objects (or a JSON-encoded string of one). name and metricName are required; the other fields mirror the top-level parameters and are auto-fetched or defaulted the same way.",
                 "items": {
@@ -9264,7 +9268,7 @@
                 ]
               },
               "having": {
-                "description": "Condition on the primary query's aggregated values, applied after grouping, e.g. \"__result \u003e 0.5\" or \"__result \u003c 100\". With a formula it filters query A's series before the formula runs; SigNoz ignores a having on the formula result itself. SigNoz validates it.",
+                "description": "Filter aggregated values of query A after grouping, for example \"__result \u003e 0.5\". With a formula, this applies before the calculation. Use formulaHaving to filter the result.",
                 "type": "string"
               },
               "isMonotonic": {

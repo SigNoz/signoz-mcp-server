@@ -111,7 +111,8 @@ const (
 	formulaQueriesParamDescription        = "Additional named metric queries the formula references, as an array of objects (or a JSON-encoded string of one). name and metricName are required; the other fields mirror the top-level parameters and are auto-fetched or defaulted the same way."
 	metricsLimitParamDescription          = "Maximum number of groups (series) in the result (default: 100, max: 10000; higher values are clamped). With a formula, limit applies to the formula result; formula inputs are not limited."
 	metricsOrderByParamDescription        = "Result order as '<key> <direction>'. The key is __result (the aggregated value) or a groupBy field, e.g. '__result asc' for the smallest values first or 'service.name asc'. Defaults to __result desc."
-	metricsHavingParamDescription         = "Condition on the primary query's aggregated values, applied after grouping, e.g. \"__result > 0.5\" or \"__result < 100\". With a formula it filters query A's series before the formula runs; SigNoz ignores a having on the formula result itself. SigNoz validates it."
+	metricsHavingParamDescription         = "Filter aggregated values of query A after grouping, for example \"__result > 0.5\". With a formula, this applies before the calculation. Use formulaHaving to filter the result."
+	metricsFormulaHavingParamDescription  = "Filter the calculated result. For example, with formula \"A / B * 100\", use \"__result > 5\" to keep percentages above 5%. Requires formula."
 	metricsSourceParamDescription         = "Optional data-source filter forwarded to the backend. Use \"meter\" to query Cost Meter data. Omit for the default SigNoz metrics store."
 )
 

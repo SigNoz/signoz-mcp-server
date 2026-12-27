@@ -38,7 +38,11 @@ test, reproduce it with `make e2e-update` and `make test-e2e` and fix the
 incompatibility before releasing.
 
 The collector has its own version. Review it against SigNoz integration CI
-when a release changes ingestion or migrations. Changes to the generated
+when a release changes ingestion or migrations. When bumping the collector
+in `tests/casting.yaml`, update `github.com/SigNoz/signoz-otel-collector` in
+`go.mod` to the same version and run `go mod tidy`. Check the bundled
+ClickHouse schemas against the migrations and update the changed resource
+sizes and hashes in the wire catalog. Changes to the generated
 API client need a separate review. To refresh it, set `SIGNOZ_SPEC_REF`
 in the Makefile to the SigNoz release commit and run `make gen`.
 

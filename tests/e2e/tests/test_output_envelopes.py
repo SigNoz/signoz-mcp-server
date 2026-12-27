@@ -34,6 +34,7 @@ def test_structured_content_on_list_tools(mcp_client: MCPClient) -> None:
     calls = [
         ("signoz_list_services", {"timeRange": "1h"}),
         ("signoz_list_alerts", {}),
+        ("signoz_list_alerts", {"filter": 'alertname="High CPU, west",severity="critical"'}),
         ("signoz_list_alert_rules", {}),
         ("signoz_list_dashboards", {}),
         ("signoz_list_views", {"source": "traces"}),

@@ -149,8 +149,7 @@ func (h *Handler) handleQueryMetrics(ctx context.Context, req mcp.CallToolReques
 		Filter:    mqr.Filter,
 		GroupBy:   primaryGroupBy,
 		Functions: mqr.Functions,
-		// SigNoz accepts having on a formula but ignores it there.
-		Having: mqr.Having,
+		Having:    mqr.Having,
 	}
 	// Limiting formula inputs can drop series before the formula runs.
 	if mqr.Formula == "" {
@@ -184,6 +183,7 @@ func (h *Handler) handleQueryMetrics(ctx context.Context, req mcp.CallToolReques
 			IsFormula:  true,
 			Expression: mqr.Formula,
 			Legend:     "formula_result",
+			Having:     mqr.FormulaHaving,
 			Limit:      mqr.Limit,
 			OrderKey:   mqr.OrderKey,
 			OrderDir:   mqr.OrderDir,
@@ -198,7 +198,7 @@ func (h *Handler) handleQueryMetrics(ctx context.Context, req mcp.CallToolReques
 		resultOrder = mqr.OrderKey + " " + mqr.OrderDir
 	}
 	if mqr.Formula != "" {
-		decisions = append(decisions, "formula input bounds: none; every input series reaches the formula")
+		decisions = append(decisions, "formula inputs have no limit or ordering")
 		decisions = append(decisions, fmt.Sprintf("formula result bounds: limit=%d groups, order=%s", resultLimit, resultOrder))
 	} else {
 		decisions = append(decisions, fmt.Sprintf("result bounds: limit=%d groups, order=%s", resultLimit, resultOrder))
@@ -207,9 +207,12 @@ func (h *Handler) handleQueryMetrics(ctx context.Context, req mcp.CallToolReques
 		decisions = append(decisions, fmt.Sprintf("limit clamped to %d groups to bound server memory", MaxRawResultLimit))
 	}
 	if mqr.Having != "" && mqr.Formula != "" {
-		decisions = append(decisions, fmt.Sprintf("having (on query A, before the formula; SigNoz ignores a having on the formula result): %s", mqr.Having))
+		decisions = append(decisions, fmt.Sprintf("having (on query A, before the formula) = %s", mqr.Having))
 	} else if mqr.Having != "" {
 		decisions = append(decisions, fmt.Sprintf("having: %s", mqr.Having))
+	}
+	if mqr.FormulaHaving != "" {
+		decisions = append(decisions, fmt.Sprintf("formulaHaving (on the formula result) = %s", mqr.FormulaHaving))
 	}
 	if mqr.RequestType == "time_series" {
 		decisions = append(decisions, "time-series selection: top groups are ranked across the entire time range; a short-lived spike can fall outside the selected groups")

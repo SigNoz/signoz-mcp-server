@@ -52,6 +52,7 @@ func (h *Handler) RegisterMetricsHandlers(s *mcp.Server) {
 		mcp.WithString("limit", mcp.DefaultString(strconv.Itoa(querybuilder.DefaultAggregateQueryLimit)), intOrStringType(), mcp.Description(metricsLimitParamDescription)),
 		mcp.WithString("orderBy", mcp.Description(metricsOrderByParamDescription)),
 		mcp.WithString("having", mcp.Description(metricsHavingParamDescription)),
+		mcp.WithString("formulaHaving", mcp.Description(metricsFormulaHavingParamDescription)),
 		functionsProperty(metricsFunctionsParamDescription),
 		mcp.WithString("source", mcp.Description(metricsSourceParamDescription)),
 	)

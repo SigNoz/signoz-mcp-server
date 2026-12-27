@@ -232,7 +232,10 @@ headers supply any part of the document. The public GET supports CORS, a one-hou
 lifetime and conditional requests with an ETag. These permissions apply only to the card.
 
 Successful MCP calls remain HTTP 200 `application/json`. The outer HTTP server
-provides OpenTelemetry request spans. MCP requests pass through `otelhttp`, the
+provides OpenTelemetry request spans. Span names use the HTTP method and the matched
+route pattern. Unmatched requests use the method alone, and custom methods map to
+`_OTHER`, so arbitrary URLs and verbs cannot create new operation names.
+MCP requests pass through `otelhttp`, the
 server mux, cross-origin protection, the request-size limit, authentication,
 and finally the official SDK handler; SDK receiving middleware records the method/tool lifecycle after
 protocol validation. Standard-library cross-origin protection rejects browser

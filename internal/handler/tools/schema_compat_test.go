@@ -177,16 +177,13 @@ func containsString(values []string, want string) bool {
 	return false
 }
 
-// When the handler drops an invalid filter, only the notice tells the caller the search widened.
 func TestDecoratorNoticeJoinsHandlerNotesInStructuredContent(t *testing.T) {
-	var queries []string
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if r.URL.Path != "/api/v3/rules" {
 			_, _ = w.Write([]byte(`{"status":"success","data":{}}`))
 			return
 		}
-		queries = append(queries, r.URL.RawQuery)
 		_, _ = w.Write([]byte(`{"status":"success","data":{"rules":[{"id":"rule-1","alert":"High CPU","alertType":"METRIC_BASED_ALERT","ruleType":"threshold_rule","state":"inactive"}],"total":1}}`))
 	}))
 	t.Cleanup(upstream.Close)
@@ -194,15 +191,13 @@ func TestDecoratorNoticeJoinsHandlerNotesInStructuredContent(t *testing.T) {
 	server := newMCPTestServer()
 	h.RegisterAllToolHandlers(server)
 
-	result := callRegisteredTool(t, server, "signoz_list_alert_rules", `{"filter":{"status":"firing"},"limit":5000}`)
+	result := callRegisteredTool(t, server, "signoz_list_alert_rules", `{"searchContext":42,"limit":5000}`)
 
 	require.False(t, result.IsError, allTextBlocks(result))
-	require.Len(t, queries, 1)
-	require.NotContains(t, queries[0], "query=", "the non-string filter must not reach SigNoz")
 	notes := structuredNotes(t, result)
 	require.Len(t, notes, 2, "one notes array holds the handler's clamp note and the decorator's notice: %q", notes)
 	require.Contains(t, notes[0], "limit clamped", "the handler's clamp note comes first")
-	require.True(t, strings.HasPrefix(notes[1], `Input validation notice: parameter "filter" did not fully match its advertised schema.`), notes[1])
+	require.True(t, strings.HasPrefix(notes[1], `Input validation notice: parameter "searchContext" did not fully match its advertised schema.`), notes[1])
 	require.Equal(t, notes, trailingTextBlocks(result), "clients that read content keep each note as its own block")
 	require.True(t, sameJSONValue(t, []byte(textContent(t, result)), result.StructuredContent), "block 0 must match StructuredContent: %s", textContent(t, result))
 
