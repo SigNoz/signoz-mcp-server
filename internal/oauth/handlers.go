@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -22,20 +23,32 @@ import (
 	"github.com/SigNoz/signoz-mcp-server/pkg/util"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
+	"golang.org/x/time/rate"
 )
 
 const csrfCookieName = "signoz_mcp_oauth_csrf"
+
+const (
+	maxRegistrationBytes = 16 << 10
+	maxClientNameBytes   = 256
+	maxRedirectURIs      = 10
+	maxRedirectURIBytes  = 1024
+	maxClientIDBytes     = 2048
+	registrationsPerSec  = 5
+	registrationBurst    = 30
+)
 
 // AnalyticsEmitter uses the validated tenant credential to resolve the event's orgId.
 // A nil emitter disables OAuth analytics.
 type AnalyticsEmitter func(ctx context.Context, event string, credential Credential, props map[string]any)
 
 type Handler struct {
-	logger      *slog.Logger
-	config      *config.Config
-	tokenSecret []byte
-	emitEvent   AnalyticsEmitter
-	meters      *otelpkg.Meters
+	logger              *slog.Logger
+	config              *config.Config
+	tokenSecret         []byte
+	emitEvent           AnalyticsEmitter
+	meters              *otelpkg.Meters
+	registrationLimiter *rate.Limiter
 }
 
 type registerClientRequest struct {
@@ -105,11 +118,12 @@ type tokenResponse struct {
 
 func NewHandler(logger *slog.Logger, cfg *config.Config, emitEvent AnalyticsEmitter, meters *otelpkg.Meters) *Handler {
 	return &Handler{
-		logger:      logger,
-		config:      cfg,
-		tokenSecret: []byte(cfg.OAuthTokenSecret),
-		emitEvent:   emitEvent,
-		meters:      meters,
+		logger:              logger,
+		config:              cfg,
+		tokenSecret:         []byte(cfg.OAuthTokenSecret),
+		emitEvent:           emitEvent,
+		meters:              meters,
+		registrationLimiter: rate.NewLimiter(registrationsPerSec, registrationBurst),
 	}
 }
 
@@ -141,10 +155,36 @@ func (h *Handler) HandleAuthorizationServerMetadata(w http.ResponseWriter, r *ht
 	})
 }
 
+func readRegistrationBody(w http.ResponseWriter, r *http.Request) ([]byte, error) {
+	if r.ContentLength > maxRegistrationBytes {
+		return nil, &http.MaxBytesError{Limit: maxRegistrationBytes}
+	}
+	return io.ReadAll(http.MaxBytesReader(w, r.Body, maxRegistrationBytes))
+}
+
 func (h *Handler) HandleRegisterClient(w http.ResponseWriter, r *http.Request) {
+	if !h.registrationLimiter.Allow() {
+		// The bucket refills in fractions of a second. Retry-After takes whole seconds.
+		w.Header().Set("Retry-After", "1")
+		h.writeOAuthError(r, w, http.StatusTooManyRequests, "temporarily_unavailable",
+			"Too many registration attempts. Wait for the delay in the Retry-After header.")
+		return
+	}
+
+	body, err := readRegistrationBody(w, r)
+	if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
+		h.writeOAuthError(r, w, http.StatusRequestEntityTooLarge, "invalid_client_metadata",
+			fmt.Sprintf("registration request body must be at most %d bytes", maxRegistrationBytes))
+		return
+	}
 	var req registerClientRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		h.writeOAuthError(r, w, http.StatusBadRequest, "invalid_client_metadata", "request body must be valid JSON")
+	if err != nil || json.Unmarshal(body, &req) != nil {
+		h.writeOAuthError(r, w, http.StatusBadRequest, "invalid_client_metadata", "request body must be a single JSON object")
+		return
+	}
+	if len(req.ClientName) > maxClientNameBytes {
+		h.writeOAuthError(r, w, http.StatusBadRequest, "invalid_client_metadata",
+			fmt.Sprintf("client_name must be at most %d bytes", maxClientNameBytes))
 		return
 	}
 
@@ -157,6 +197,11 @@ func (h *Handler) HandleRegisterClient(w http.ResponseWriter, r *http.Request) {
 		h.writeOAuthError(r, w, http.StatusBadRequest, "invalid_redirect_uri", "at least one redirect URI is required")
 		return
 	}
+	if len(req.RedirectURIs) > maxRedirectURIs {
+		h.writeOAuthError(r, w, http.StatusBadRequest, "invalid_redirect_uri",
+			fmt.Sprintf("redirect_uris must contain at most %d entries", maxRedirectURIs))
+		return
+	}
 
 	for _, redirectURI := range req.RedirectURIs {
 		if err := validateRedirectURI(redirectURI); err != nil {
@@ -165,10 +210,16 @@ func (h *Handler) HandleRegisterClient(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	createdAt := time.Now().UTC()
+	// Keep the encoded size stable for identical metadata near the client_id limit.
+	createdAt := time.Now().UTC().Truncate(time.Second)
 	clientID, err := EncryptClientID(req.RedirectURIs, req.ClientName, createdAt, h.tokenSecret)
 	if err != nil {
 		h.writeOAuthError(r, w, http.StatusInternalServerError, "server_error", "failed to register client")
+		return
+	}
+	if len(clientID) > maxClientIDBytes {
+		h.writeOAuthError(r, w, http.StatusBadRequest, "invalid_client_metadata",
+			fmt.Sprintf("The encoded client_id exceeds %d bytes. Shorten client_name or reduce the redirect_uris list.", maxClientIDBytes))
 		return
 	}
 
@@ -555,8 +606,8 @@ func (h *Handler) recordOAuthFailure(ctx context.Context, r *http.Request, statu
 		h.meters.OAuthFailures.Add(ctx, 1, metric.WithAttributes(metricAttrs...))
 	}
 
-	// A client retrying a disallowed URL can flood the logs.
-	if hasAttrValue(extraAttrs, "mcp.auth.failure_reason", authFailureDisallowedSignozURL) {
+	// Count rejections from retry loops without logging each attempt.
+	if status == http.StatusTooManyRequests || hasAttrValue(extraAttrs, "mcp.auth.failure_reason", authFailureDisallowedSignozURL) {
 		return
 	}
 
@@ -640,6 +691,9 @@ func registeredRedirectURI(redirectURIs []string, redirectURI string) bool {
 }
 
 func validateRedirectURI(raw string) error {
+	if len(raw) > maxRedirectURIBytes {
+		return fmt.Errorf("each entry in redirect_uris must be at most %d bytes", maxRedirectURIBytes)
+	}
 	parsed, err := url.Parse(raw)
 	if err != nil {
 		return fmt.Errorf("redirect URI is malformed: %w", err)

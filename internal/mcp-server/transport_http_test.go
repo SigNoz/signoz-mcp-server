@@ -1,17 +1,70 @@
 package mcp_server
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/SigNoz/signoz-mcp-server/internal/config"
 	"github.com/SigNoz/signoz-mcp-server/internal/handler/tools"
 	"github.com/SigNoz/signoz-mcp-server/pkg/analytics/noopanalytics"
 	logpkg "github.com/SigNoz/signoz-mcp-server/pkg/log"
+	"github.com/stretchr/testify/require"
 )
+
+func TestPublicOAuthRegistrationSharesOneBudgetPerServer(t *testing.T) {
+	cfg := &config.Config{
+		OAuthEnabled:     true,
+		OAuthIssuerURL:   "https://mcp.example.com",
+		OAuthTokenSecret: "0123456789abcdef0123456789abcdef",
+		MaxRequestBytes:  16,
+	}
+	m := NewMCPServer(logpkg.New("error"), nil, cfg, noopanalytics.New(), nil)
+	handler := m.buildHTTP(m.newSDKServer()).Handler
+	synctest.Test(t, func(t *testing.T) {
+		const valid = `{"client_name":"Desktop","redirect_uris":["http://127.0.0.1:4567/cb"]}`
+		register := func(body string) *httptest.ResponseRecorder {
+			req := httptest.NewRequest(http.MethodPost, "/oauth/register", strings.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			rr := httptest.NewRecorder()
+			handler.ServeHTTP(rr, req)
+			return rr
+		}
+		require.Equal(t, http.StatusBadRequest, register("{}").Code)
+		for range 29 {
+			require.Equal(t, http.StatusCreated, register(valid).Code)
+		}
+
+		body := strings.NewReader(valid)
+		req := httptest.NewRequest(http.MethodPost, "/oauth/register", body)
+		req.Header.Set("Content-Type", "application/json")
+		req.RemoteAddr = "192.0.2.50:4321"
+		req.Header.Set("X-Forwarded-For", "192.0.2.99")
+		req.Header.Set("X-Real-IP", "192.0.2.99")
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, req)
+		require.Equal(t, http.StatusTooManyRequests, rr.Code)
+		require.Equal(t, len(valid), body.Len(), "throttle before reading the body")
+		require.Equal(t, "1", rr.Header().Get("Retry-After"))
+		var result map[string]string
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &result))
+		require.Equal(t, "temporarily_unavailable", result["error"])
+
+		discovery := httptest.NewRecorder()
+		handler.ServeHTTP(discovery, httptest.NewRequest(http.MethodGet, "/.well-known/oauth-authorization-server", nil))
+		require.Equal(t, http.StatusOK, discovery.Code)
+		require.Contains(t, discovery.Body.String(), cfg.OAuthIssuerURL+"/oauth/register")
+		time.Sleep(time.Second)
+		for range 5 {
+			require.Equal(t, http.StatusCreated, register(valid).Code)
+		}
+		require.Equal(t, http.StatusTooManyRequests, register(valid).Code)
+	})
+}
 
 func TestProductionHTTPDeclaredBodyLimitPrecedesAuthentication(t *testing.T) {
 	logger := logpkg.New("error")
