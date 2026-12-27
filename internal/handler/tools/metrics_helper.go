@@ -222,12 +222,12 @@ func responseStepIntervals(ctx context.Context, logger *slog.Logger, toolName st
 }
 
 func metricCondition(args map[string]any, key string) (string, error) {
-	raw, present := args[key]
-	if !present {
+	raw := args[key]
+	if raw == nil {
 		return "", nil
 	}
 	condition, ok := raw.(string)
-	if !ok || (key == "formulaHaving" && strings.TrimSpace(condition) == "") {
+	if !ok {
 		return "", fmt.Errorf(`%s %q must be a condition string such as "__result > 0.5". Omit it to keep all values`, validationErrorPrefix, key)
 	}
 	return strings.TrimSpace(condition), nil
