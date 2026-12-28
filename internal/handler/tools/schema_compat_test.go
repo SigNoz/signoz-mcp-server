@@ -100,7 +100,7 @@ func TestValidationDiagnosisUsesOnlyAdvertisedTopLevelParameters(t *testing.T) {
 			if !reflect.DeepEqual(got.parameters, tt.wantParameters) || got.path != tt.wantPath || got.constraint != tt.wantConstraint {
 				t.Fatalf("diagnosis = %#v, want parameters=%v path=%q constraint=%q", got, tt.wantParameters, tt.wantPath, tt.wantConstraint)
 			}
-			if strings.Contains(inputValidationNotice(got), "attacker-controlled-secret") {
+			if strings.Contains(inputValidationNotice(got, true), "attacker-controlled-secret") {
 				t.Fatal("validation notice reflected an undeclared client key")
 			}
 		})
@@ -256,6 +256,7 @@ func TestSuccessfulResultNamesTheArgumentsTheToolIgnored(t *testing.T) {
 		wantResult string
 		wantCode   string
 		wantNamed  []string
+		wantAlias  string
 		structured bool
 	}{
 		{
@@ -287,6 +288,16 @@ func TestSuccessfulResultNamesTheArgumentsTheToolIgnored(t *testing.T) {
 			arguments:  `{"ruleId":"rule-1"}`,
 			wantSent:   "GET /api/v2/rules/rule-1",
 			wantResult: "High CPU",
+			wantAlias:  `"ruleId" with "id"`,
+			structured: true,
+		},
+		{
+			name:       "primary id wins over a legacy copy",
+			tool:       "signoz_get_alert",
+			arguments:  `{"id":"rule-1","ruleId":"other"}`,
+			wantSent:   "GET /api/v2/rules/rule-1",
+			wantResult: "High CPU",
+			wantNamed:  []string{"ruleId"},
 			structured: true,
 		},
 		{
@@ -362,13 +373,19 @@ func TestSuccessfulResultNamesTheArgumentsTheToolIgnored(t *testing.T) {
 			require.False(t, result.IsError, text)
 			require.Equal(t, tt.structured, result.StructuredContent != nil, "whether %s returns StructuredContent", tt.tool)
 			require.Contains(t, textContent(t, result), tt.wantResult, "the handler's own result must stay the first block")
-			if tt.wantNamed == nil {
+			if tt.wantNamed == nil && tt.wantAlias == "" {
 				require.NotContains(t, text, inputValidationNoticePrefix)
+				require.NotContains(t, text, "[WARNING]")
 				return
 			}
 			last, ok := mcp.AsTextContent(result.Content[len(result.Content)-1])
 			require.True(t, ok)
-			require.True(t, strings.HasPrefix(last.Text, inputValidationNoticePrefix), "the notice must be the last block: %s", text)
+			if tt.wantAlias != "" {
+				require.Contains(t, last.Text, tt.wantAlias)
+				require.NotContains(t, text, "ignored")
+			} else {
+				require.True(t, strings.HasPrefix(last.Text, inputValidationNoticePrefix), "the notice must be the last block: %s", text)
+			}
 			for _, name := range tt.wantNamed {
 				require.Contains(t, last.Text, `"`+name+`"`, "the notice must name %q", name)
 			}

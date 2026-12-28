@@ -161,7 +161,8 @@ func WithMeta(meta map[string]any) ToolOption {
 	return func(t *Tool) { t.Meta = official.Meta(meta) }
 }
 
-func WithInputSchema[T any]() ToolOption {
+// Hidden aliases remain on the Go input type for callers that still marshal them.
+func WithInputSchema[T any](hiddenAliases ...string) ToolOption {
 	return func(t *Tool) {
 		schema, err := jsonschema.For[T](&jsonschema.ForOptions{
 			IgnoreInvalidTypes: true,
@@ -169,6 +170,9 @@ func WithInputSchema[T any]() ToolOption {
 		})
 		if err != nil {
 			panic(fmt.Errorf("infer input schema for tool %q from Go type %s: %w", t.Name, reflect.TypeFor[T](), err))
+		}
+		for _, alias := range hiddenAliases {
+			delete(schema.Properties, alias)
 		}
 		t.InputSchema = schema
 	}

@@ -64,6 +64,51 @@ def test_seeded_logs_are_searchable(mcp_client: MCPClient, test_id: str, telemet
     assert "hasMore" in note_blocks(result), f"expected a completeness note with hasMore: {note_blocks(result)!r}"
 
 
+def test_log_filter_selects_the_requested_context_and_type(
+    mcp_client: MCPClient, test_id: str, telemetry: None
+) -> None:
+    service = f"mcp-e2e-{test_id}"
+    key = f"e2e_status_{test_id.replace('-', '_')}"
+    now = time.time_ns()
+    records = [
+        {
+            "timeUnixNano": str(now - i * 1_000_000),
+            "body": {"stringValue": marker},
+            "attributes": [{"key": key, "value": {kind: "503"}}],
+        }
+        for i, (kind, marker) in enumerate([("intValue", "numeric"), ("stringValue", "text")])
+    ]
+    resource = [
+        {"key": "service.name", "value": {"stringValue": service}},
+        {"key": key, "value": {"stringValue": "ready"}},
+    ]
+    logs = {"resource": {"attributes": resource}, "scopeLogs": [{"logRecords": records}]}
+    requests.post(f"{OTLP_ENDPOINT}/v1/logs", json={"resourceLogs": [logs]}, timeout=30).raise_for_status()
+
+    def search(expression: str) -> dict:
+        return mcp_client.call_tool(
+            "signoz_search_logs", {"searchContext": "find logs by status", "service": service, "filter": expression}
+        )
+
+    def indexed() -> bool:
+        result = search(f"{key} = 'ready'")
+        return (
+            not result.get("isError")
+            and "ambiguous" in backend_warnings(result).lower()
+            and len(query_range_rows(first_text_block(result))) == 2
+        )
+
+    wait_for(indexed, "both rows match the resource by default with an ambiguity warning")
+    untyped = assert_tool_ok(search(f"attribute.{key} = 503"))
+    assert len(query_range_rows(first_text_block(untyped))) == 2
+    assert "ambiguous" in backend_warnings(untyped).lower()
+
+    for condition, marker in [("number = 503", "numeric"), ("string = '503'", "text")]:
+        result = assert_tool_ok(search(f"attribute.{key}:{condition}"))
+        assert len(query_range_rows(first_text_block(result))) == 1
+        assert _decoded_rows_contain(result, marker), f"{condition} selected the wrong log"
+
+
 def test_body_regexp_with_doubled_backslashes_matches_the_message(
     mcp_client: MCPClient, test_id: str, telemetry: None
 ) -> None:

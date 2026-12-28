@@ -107,7 +107,7 @@ func (h *Handler) RegisterAlertsHandlers(s *mcp.Server) {
 		mcp.WithDescription(
 			"Use this when the user wants to change an existing SigNoz alert rule; use signoz_create_alert for a new rule. This is a full replacement: call signoz_get_alert unless its complete result is available from the same still-current prepared operation, then preserve every unchanged field. Likewise reuse signoz://alert/instructions, signoz://alert/examples, and a fully paginated signoz_list_notification_channels result only from that operation; otherwise read/call them, refreshing only if state may have changed. Use the exact returned displayName, not name. If no channel fits, ask or offer signoz_create_notification_channel; never create one unasked. SigNoz rejects a threshold tier with no channels or an unknown channel name; confirmed v2 policy routing may omit tier channels. When a threshold sets targetUnit, set condition.compositeQuery.unit to the series unit; without it SigNoz compares the target unconverted. SigNoz saves a rule whose query has no data; dry-run changed queries with signoz_execute_builder_query.",
 		),
-		mcp.WithInputSchema[types.UpdateAlertInput](),
+		mcp.WithInputSchema[types.UpdateAlertInput]("ruleId"),
 	)
 	h.addTool(s, updateAlertTool, h.handleUpdateAlert)
 
@@ -391,7 +391,7 @@ func (h *Handler) handleGetAlertHistory(ctx context.Context, req mcp.CallToolReq
 	if filterExpression == "" {
 		if legacy := strings.TrimSpace(stringArg(args, "filterExpression")); legacy != "" {
 			filterExpression = legacy
-			markArgumentsHandled(ctx, "filterExpression")
+			markAliasUsed(ctx, "filterExpression", "filter")
 		}
 	}
 

@@ -371,11 +371,20 @@ The surface advertised at initialization is a stable executable promise.
   enum value; changing an annotation safety claim; changing a result envelope
   clients parse; removing or renaming an error code.
 - **[CMP-2]** An intentional break MUST ship with an explicit compatibility
-  path and a migration note in the PR. Compatibility aliases (e.g. a silently
-  accepted legacy parameter name) MUST be retained until an explicit,
-  evidence-backed deprecation/removal decision documents the migration risk
-  and path — they are not promised forever, and each alias is contract
-  complexity to be tracked, not accumulated freely.
+  path and a migration note in the PR. Keep a compatibility alias until an
+  explicit, evidence-backed retirement decision documents the migration risk
+  and path. Track active top-level argument aliases in the README.
+  - Advertise only the primary name in discovery, descriptions and examples.
+    Accept an alias only on tools with evidence of that usage. Route its value
+    through the primary argument's validation and document how conflicts work.
+    Never silently replace an invalid time bound with a default.
+  - When a successful call used an alias, return one warning naming every
+    replacement. Tell the caller to switch on future calls and avoid retrying
+    just to rename arguments. Preserve any guidance to correct a query. Use
+    result notes so structured and text clients receive the same correction.
+    Never include argument values.
+  - Keep ignored keys separate from consumed aliases. A retired argument
+    returns a coded validation error that names the replacement.
 - **[CMP-3]** When contracts overlap, production registration, validators,
   `README.md`, `manifest.json`, `docs/`, and tests MUST change in the same
   server PR (see the `CLAUDE.md` sync checklist). **Partly checked**:
