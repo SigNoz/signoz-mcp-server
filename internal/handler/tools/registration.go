@@ -97,9 +97,14 @@ func WithHTTPReadCancellation(next http.Handler) http.Handler {
 	})
 }
 
+func HTTPRequestContext(ctx context.Context) context.Context {
+	request, _ := ctx.Value(httpRequestContextKey{}).(context.Context)
+	return request
+}
+
 func cancelReadOnDisconnect(next mcp.ToolHandlerFunc) mcp.ToolHandlerFunc {
 	return func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		if request, ok := ctx.Value(httpRequestContextKey{}).(context.Context); ok {
+		if request := HTTPRequestContext(ctx); request != nil {
 			var cancel context.CancelFunc
 			ctx, cancel = context.WithCancel(ctx)
 			defer cancel()

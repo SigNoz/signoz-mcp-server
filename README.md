@@ -1678,6 +1678,14 @@ manager for keys and other sensitive values. Keep them out of version control.
 
 The MCP server does not run an OTLP log exporter; logs are emitted as JSON to stderr. `OTEL_LOGS_EXPORTER` is therefore not used.
 
+### Investigating timeouts
+
+With OTLP metrics enabled, `mcp.query.calls` counts each tool call that runs a range query once, even if it retries. Group it by `mcp.client_source`, `mcp.query.language`, `mcp.query.signal` and `mcp.query.range`. Divide calls with `mcp.tool.outcome=timeout` by all calls in the same group for the tool timeout rate.
+
+`mcp.upstream.attempts` counts the shared SigNoz client's HTTP attempts for each tool. Exclude `mcp.retry.reason=initial` to count retries. Filter on `mcp.http.disconnected=true` to find attempts started after the caller disconnected.
+
+A gateway 504 can leave a read marked `canceled` or a write marked `success`. The tool timeout rate misses both cases. Run the [timeout query](docs/mcp-timeouts.sql) over [correlated traces](docs/architecture.md#timeout-telemetry) to include gateway timeouts.
+
 ### Agent feedback
 
 Release binaries and Docker images send one thing to SigNoz by default: the reports an agent submits with `signoz_submit_feedback`, about a problem it hit with this server or on behalf of a user who has feedback about SigNoz. A report leaves the server only when the agent calls that tool. Nothing is sent in the background, and no usage events are sent.

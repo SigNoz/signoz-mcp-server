@@ -38,6 +38,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/metric"
+	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
 )
 
@@ -721,6 +722,14 @@ func (m *MCPServer) receivingMiddleware(isRegisteredTool, isRegisteredResource f
 			if method == "tools/call" {
 				toolName = observedToolName(request, isRegisteredTool)
 				ctx = util.SetToolName(ctx, toolName)
+				ctx = signozclient.ObserveTool(ctx, tools.HTTPRequestContext(ctx), m.meters)
+				if extra := request.GetExtra(); extra != nil && span.IsRecording() {
+					// A trace can contain several MCP calls through the same proxy.
+					parent := propagation.TraceContext{}.Extract(context.Background(), propagation.HeaderCarrier(extra.Header))
+					if remote := trace.SpanContextFromContext(parent); remote.IsValid() && remote.TraceID() == span.SpanContext().TraceID() {
+						span.SetAttributes(attribute.String("mcp.http.remote_parent_span_id", remote.SpanID().String()))
+					}
+				}
 				ctx = context.WithValue(ctx, requestContextKey{}, request)
 				ctx = mcpapps.WithSupport(ctx, clientAppsSupport(request))
 			}
@@ -929,6 +938,16 @@ func (m *MCPServer) completeToolObservation(ctx context.Context, request mcp.Req
 	isErr := err != nil || (result != nil && result.IsError)
 	errorType := toolOTelErrorType(err, result)
 	errorCode := toolerrors.Code(result)
+	outcome := "success"
+	switch {
+	case errorCode == toolerrors.CodeTimeout || errorType == "timeout":
+		outcome = "timeout"
+	case errorCode == toolerrors.CodeCanceled || errorType == "cancelled":
+		outcome = "canceled"
+	case isErr:
+		outcome = "error"
+	}
+	signozclient.RecordToolOutcome(ctx, outcome)
 	span := trace.SpanFromContext(ctx)
 	span.SetAttributes(otelpkg.MCPToolIsErrorKey.Bool(isErr))
 	if errorType != "" {

@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"strconv"
 	"time"
 
 	logpkg "github.com/SigNoz/signoz-mcp-server/pkg/log"
@@ -87,6 +88,8 @@ func (d doer) Do(req *http.Request) (*http.Response, error) {
 	var lastErr error
 	errorEnvelopeDriftWarned := false
 	wait := retryBaseWait
+	call := observedTool(ctx)
+	reason := "initial"
 
 	for attempt := range maxAttempts {
 		attemptReq := req
@@ -101,6 +104,9 @@ func (d doer) Do(req *http.Request) (*http.Response, error) {
 			}
 		}
 
+		if call != nil && ctx.Err() == nil {
+			call.attempt(ctx, reason)
+		}
 		resp, err := s.httpClient.Do(attemptReq)
 		if err != nil {
 			if failure, ok := err.(*url.Error); ok && hasPrivateQuery(req) {
@@ -111,6 +117,7 @@ func (d doer) Do(req *http.Request) (*http.Response, error) {
 			}
 			lastErr = fmt.Errorf("failed to do request: %w", err)
 			if attempt < maxAttempts-1 {
+				reason = "transport"
 				s.logger.DebugContext(ctx, "Request failed, will retry",
 					slog.String("url", reqURL),
 					slog.Int("attempt", attempt+1),
@@ -180,6 +187,7 @@ func (d doer) Do(req *http.Request) (*http.Response, error) {
 		}
 
 		if isRetryableStatus(resp.StatusCode) && attempt < maxAttempts-1 {
+			reason = strconv.Itoa(resp.StatusCode)
 			lastErr = newHTTPStatusError(resp.StatusCode, respBody)
 			s.logger.DebugContext(ctx, "Retryable status, will retry",
 				slog.String("url", reqURL),

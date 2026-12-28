@@ -547,6 +547,9 @@ func (s *SigNoz) GetServiceMap(ctx context.Context, start, end string, tags json
 
 func (s *SigNoz) QueryBuilderV5(ctx context.Context, body []byte) (json.RawMessage, error) {
 	ctx = s.ensureTenantContext(ctx)
+	if call := observedTool(ctx); call != nil {
+		call.query(body)
+	}
 	s.logger.DebugContext(ctx, "sending request",
 		slog.String("path", "/api/v5/query_range"),
 		slog.String("body", logpkg.TruncBody(body)),

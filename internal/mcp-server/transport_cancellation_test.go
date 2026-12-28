@@ -15,6 +15,7 @@ import (
 	logpkg "github.com/SigNoz/signoz-mcp-server/pkg/log"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/attribute"
 )
 
 func TestLegacyHTTPDisconnectStopsUpstreamQuery(t *testing.T) {
@@ -38,12 +39,10 @@ func TestLegacyHTTPDisconnectStopsUpstreamQuery(t *testing.T) {
 	}))
 	t.Cleanup(upstream.Close)
 
-	logger := logpkg.New("error")
-	cfg := &config.Config{URL: upstream.URL, APIKey: "test-key", ClientCacheSize: 1, ClientCacheTTL: time.Minute, MaxRequestBytes: 1 << 20}
-	h := tools.NewHandler(logger, cfg)
-	m := NewMCPServer(logger, h, cfg, nil, nil)
+	m, _, exporter := testServerWithTelemetry(t, logpkg.New("error"))
+	m.config.URL, m.config.APIKey = upstream.URL, "test-key"
 	server := m.newSDKServer()
-	h.RegisterLogsHandlers(server)
+	m.handler.RegisterLogsHandlers(server)
 	endpoint := httptest.NewServer(m.buildHTTP(server).Handler)
 	t.Cleanup(endpoint.Close)
 	defer close(release)
@@ -66,6 +65,14 @@ func TestLegacyHTTPDisconnectStopsUpstreamQuery(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("upstream query kept running after the MCP client disconnected")
 	}
+	endpoint.Close()
+	span := aggregateLogsSpan(t, exporter)
+	require.Subset(t, span.Attributes, []attribute.KeyValue{
+		attribute.Bool("mcp.http.disconnected", true),
+		attribute.String("mcp.tool.outcome", "canceled"),
+		attribute.Int("mcp.upstream.retry_count", 0),
+		attribute.Int("mcp.upstream.attempts_after_disconnect", 0),
+	})
 }
 
 func TestProductionHTTPModernRequestCancellationReachesHandler(t *testing.T) {
