@@ -1680,11 +1680,19 @@ The MCP server does not run an OTLP log exporter; logs are emitted as JSON to st
 
 ### Investigating timeouts
 
-With OTLP metrics enabled, `mcp.query.calls` counts each tool call that runs a range query once, even if it retries. Group it by `mcp.client_source`, `mcp.query.language`, `mcp.query.signal` and `mcp.query.range`. Divide calls with `mcp.tool.outcome=timeout` by all calls in the same group for the tool timeout rate.
+When the server detects an HTTP disconnect, it cancels queries and pending
+retries for read-only tools, even for legacy clients. Check whether a write
+succeeded before retrying it.
 
-`mcp.upstream.attempts` counts the shared SigNoz client's HTTP attempts for each tool. Exclude `mcp.retry.reason=initial` to count retries. Filter on `mcp.http.disconnected=true` to find attempts started after the caller disconnected.
+With OTLP metrics enabled, `mcp.query.calls` counts each tool call that runs
+a range query once, even if it retries. Compare the share with
+`mcp.tool.outcome=timeout` by client source, query language, signal or time range.
+To find retries after disconnect, filter `mcp.upstream.attempts` by
+`mcp.http.disconnected=true` and exclude `mcp.retry.reason=initial`.
 
-A gateway 504 can leave a read marked `canceled` or a write marked `success`. The tool timeout rate misses both cases. Run the [timeout query](docs/mcp-timeouts.sql) over [correlated traces](docs/architecture.md#timeout-telemetry) to include gateway timeouts.
+A gateway can return 504 even when the tool reports success or cancellation.
+If your gateway exports spans and propagates W3C trace context, use the
+[timeout query](docs/mcp-timeouts.sql) to count each affected call once.
 
 ### Agent feedback
 
