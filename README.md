@@ -1680,9 +1680,7 @@ The MCP server does not run an OTLP log exporter; logs are emitted as JSON to st
 
 ### Investigating timeouts
 
-When the server detects an HTTP disconnect, it cancels queries and pending
-retries for read-only tools, even for legacy clients. Check whether a write
-succeeded before retrying it.
+If a write times out, check whether it succeeded before retrying it.
 
 With OTLP metrics enabled, `mcp.query.calls` counts each tool call that runs
 a range query once, even if it retries. Compare the share with

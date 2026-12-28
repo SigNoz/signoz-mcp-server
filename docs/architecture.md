@@ -16,6 +16,11 @@ from `initialize`. Over stateless HTTP, each request stands alone. A later reque
 cannot rely on an earlier `initialize`. [Modern clients](../README.md#mcp-protocol-compatibility)
 can use `server/discover` and send capabilities with each request.
 
+A stateless HTTP response cannot be resumed after a disconnect. The SDK cancels
+modern calls when the connection closes. For legacy calls, the server cancels
+read-only tools and their pending retries. It leaves writes to the SDK because
+canceling a write cannot undo a change that already took effect.
+
 ## Workspace boundaries
 
 Each request belongs to one workspace. A caller must never inherit another caller's
