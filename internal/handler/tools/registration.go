@@ -1,7 +1,9 @@
 package tools
 
 import (
+	"context"
 	"fmt"
+	"net/http"
 
 	mcp "github.com/SigNoz/signoz-mcp-server/internal/mcpcontract"
 )
@@ -78,7 +80,37 @@ func (h *Handler) validatedTool(s *mcp.Server, name string) mcp.ToolHandlerFunc 
 
 func (h *Handler) registerTool(s *mcp.Server, tool mcp.Tool, handler mcp.ToolHandlerFunc) {
 	h.claimRegistration(s, registrationTool, tool.Name)
+	if tool.Annotations != nil && tool.Annotations.ReadOnlyHint {
+		handler = cancelReadOnDisconnect(handler)
+	}
 	s.AddTool(&tool, mcp.AdaptToolHandler(handler))
+}
+
+type httpRequestContextKey struct{}
+
+// The SDK detaches legacy calls from the HTTP context. A stateless JSON
+// response cannot be resumed, so keep the disconnect signal for reads.
+func WithHTTPReadCancellation(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), httpRequestContextKey{}, r.Context())
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
+func cancelReadOnDisconnect(next mcp.ToolHandlerFunc) mcp.ToolHandlerFunc {
+	return func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		if request, ok := ctx.Value(httpRequestContextKey{}).(context.Context); ok {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithCancel(ctx)
+			defer cancel()
+			stop := context.AfterFunc(request, cancel)
+			defer stop()
+			if request.Err() != nil {
+				cancel()
+			}
+		}
+		return next(ctx, req)
+	}
 }
 
 func (h *Handler) addResource(s *mcp.Server, resource mcp.Resource, handler mcp.ResourceHandlerFunc) {
