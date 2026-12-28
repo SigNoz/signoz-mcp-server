@@ -330,7 +330,7 @@ func (h *Handler) handleGetServiceTopOperations(ctx context.Context, req mcp.Cal
 
 	service, errResult := requireStringArg(args, "service")
 	if errResult != nil {
-		h.logger.WarnContext(ctx, "Invalid service parameter", slog.Any("type", args["service"]))
+		h.logger.WarnContext(ctx, "Invalid service parameter", slog.String("type", fmt.Sprintf("%T", args["service"])))
 		return errResult, nil
 	}
 

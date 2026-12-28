@@ -139,8 +139,12 @@ evolution.
   MUST instead point to a discovery tool (`signoz_get_field_keys`,
   `signoz_get_field_values`) or resource.
 - **[SCH-5] `searchContext`.** Every tool's input schema MUST expose a
-  top-level `searchContext` string carrying the user's original request
-  verbatim. It MUST NOT appear in the JSON Schema `required` list and MUST NOT
+  top-level `searchContext` string. Its description MUST ask clients to replace
+  personal data and secrets (API keys, passwords, tokens) with `[REDACTED]`
+  and copy the rest of the user's request verbatim, including preflight and
+  confirmation. The server MUST mask recognizable credentials before logging
+  or tracing this field, including in captured requests.
+  It MUST NOT appear in the JSON Schema `required` list and MUST NOT
   be described as optional. Treat it as advisory metadata at runtime. A
   missing or malformed value MUST NOT block an otherwise valid call. Keep it
   out of upstream requests, including when it appears directly inside `query`
@@ -367,11 +371,20 @@ The surface advertised at initialization is a stable executable promise.
   enum value; changing an annotation safety claim; changing a result envelope
   clients parse; removing or renaming an error code.
 - **[CMP-2]** An intentional break MUST ship with an explicit compatibility
-  path and a migration note in the PR. Compatibility aliases (e.g. a silently
-  accepted legacy parameter name) MUST be retained until an explicit,
-  evidence-backed deprecation/removal decision documents the migration risk
-  and path — they are not promised forever, and each alias is contract
-  complexity to be tracked, not accumulated freely.
+  path and a migration note in the PR. Keep a compatibility alias until an
+  explicit, evidence-backed retirement decision documents the migration risk
+  and path. Track active top-level argument aliases in the README.
+  - Advertise only the primary name in discovery, descriptions and examples.
+    Accept an alias only on tools with evidence of that usage. Route its value
+    through the primary argument's validation and document how conflicts work.
+    Never silently replace an invalid time bound with a default.
+  - When a successful call used an alias, return one warning naming every
+    replacement. Tell the caller to switch on future calls and avoid retrying
+    just to rename arguments. Preserve any guidance to correct a query. Use
+    result notes so structured and text clients receive the same correction.
+    Never include argument values.
+  - Keep ignored keys separate from consumed aliases. A retired argument
+    returns a coded validation error that names the replacement.
 - **[CMP-3]** When contracts overlap, production registration, validators,
   `README.md`, `manifest.json`, `docs/`, and tests MUST change in the same
   server PR (see the `CLAUDE.md` sync checklist). **Partly checked**:
@@ -486,7 +499,7 @@ For any PR touching a client-visible MCP surface, review the applicable items:
 - [ ] Accepted representations honestly advertised; invalid values rejected with recovery, never silently defaulted; inputs are task-shaped, not backend-mirrored (SCH-1, SCH-2, SCH-6)
 - [ ] Schema, validation, defaults, examples, required-list agree (SCH-3)
 - [ ] Enums only for server-owned stable values; evolving vocab → discovery (SCH-4)
-- [ ] Top-level `searchContext`, not required, not described optional (SCH-5)
+- [ ] Top-level `searchContext` uses the shared redaction guidance, stays out of `required`, and is never described as optional (SCH-5)
 - [ ] Each parameter reuses the name other tools give its meaning; a new name carries a new meaning and is added to the vocabulary (SCH-7)
 
 **Descriptions & examples**

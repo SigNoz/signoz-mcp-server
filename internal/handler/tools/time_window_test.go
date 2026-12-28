@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -53,6 +54,19 @@ func TestTimeWindowedTools_SendTheResolvedWindowUpstream(t *testing.T) {
 	server := newMCPTestServer()
 	h.RegisterAllToolHandlers(server)
 	registered := listTestTools(t, server)
+
+	t.Run("time aliases set the actual query bounds and teach both replacements", func(t *testing.T) {
+		result := callRegisteredTool(t, server, "signoz_search_logs", `{"startTime":"2026-11-19T09:00:00Z","endTime":"2026-11-19T10:00:00Z"}`)
+		got := takeSent()
+		if len(got) != 1 || got[0] != (sentBounds{start: "1795078800000", end: "1795082400000"}) {
+			t.Fatalf("wrong time window sent to SigNoz: %v, result: %s", got, allTextBlocks(result))
+		}
+		text := allTextBlocks(result)
+		if !hasNoteBlock(result, note) || strings.Contains(text, "ignored") ||
+			!strings.Contains(text, `"startTime" with "start"`) || !strings.Contains(text, `"endTime" with "end"`) {
+			t.Fatalf("expected the queried window and both alias corrections: %s", text)
+		}
+	})
 
 	tests := []struct {
 		tool     string

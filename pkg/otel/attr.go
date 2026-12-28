@@ -74,6 +74,13 @@ func AppendTenantURL(ctx context.Context, attrs []attribute.KeyValue) []attribut
 	return attrs
 }
 
+func AppendMetricTenantURL(ctx context.Context, attrs []attribute.KeyValue) []attribute.KeyValue {
+	if url, ok := util.TrustedSigNozURL(ctx); ok {
+		return append(attrs, MCPTenantURLKey.String(url))
+	}
+	return attrs
+}
+
 func ClientSourceAttr(ctx context.Context) (attribute.KeyValue, bool) {
 	source, ok := util.GetClientSource(ctx)
 	if !ok || source == "" {

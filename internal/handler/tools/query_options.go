@@ -7,6 +7,7 @@ import (
 
 	mcp "github.com/SigNoz/signoz-mcp-server/internal/mcpcontract"
 	"github.com/SigNoz/signoz-mcp-server/pkg/querybuilder"
+	"github.com/SigNoz/signoz-mcp-server/pkg/util"
 )
 
 const (
@@ -111,14 +112,14 @@ func parseStringList(param string, raw any, item, example1, example2 string) ([]
 		for _, entry := range v {
 			name, ok := entry.(string)
 			if !ok {
-				return nil, fmt.Errorf(`invalid %q item %v: each item must be a %s string, e.g. ["%s", "%s"]`, param, entry, item, example1, example2)
+				return nil, fmt.Errorf(`invalid %q item %v: each item must be a %s string, e.g. ["%s", "%s"]`, param, util.DescribeScalar(entry), item, example1, example2)
 			}
 			names = append(names, name)
 		}
 	case []string:
 		names = v
 	default:
-		return nil, fmt.Errorf(`invalid %q value %v: %s`, param, raw, commaForm)
+		return nil, fmt.Errorf(`invalid %q value %v: %s`, param, util.DescribeScalar(raw), commaForm)
 	}
 	cleaned := make([]string, 0, len(names))
 	for _, name := range names {

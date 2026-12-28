@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/SigNoz/signoz-mcp-server/pkg/util"
 )
 
 const (
@@ -132,7 +134,7 @@ func parseBound(key string, v any, now time.Time) (t time.Time, present bool, er
 		return time.Time{}, false, nil
 	}
 	if !ok {
-		return time.Time{}, true, fmt.Errorf("invalid %q %v: %s", key, v, boundForms(now))
+		return time.Time{}, true, fmt.Errorf("invalid %q %v: %s", key, util.DescribeScalar(v), boundForms(now))
 	}
 	t, err = epochTime(key, n, strconv.FormatInt(n, 10), now)
 	return t, true, err
@@ -190,7 +192,7 @@ func epochTime(key string, n int64, raw string, now time.Time) (time.Time, error
 func windowLength(v any, defaultRange string) (time.Duration, string, error) {
 	s, isString := v.(string)
 	if v != nil && !isString {
-		return 0, "", fmt.Errorf(`invalid "timeRange" %v: give a duration string such as "24h". For explicit bounds use start and end, for example start "now-24h" and end "now"`, v)
+		return 0, "", fmt.Errorf(`invalid "timeRange" %v: give a duration string such as "24h". For explicit bounds use start and end, for example start "now-24h" and end "now"`, util.DescribeScalar(v))
 	}
 	s = strings.TrimSpace(s)
 	if s == "" {

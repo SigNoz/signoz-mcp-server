@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"math"
 	"strconv"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"github.com/SigNoz/signoz-mcp-server/pkg/paginate"
 	"github.com/SigNoz/signoz-mcp-server/pkg/querybuilder"
 	"github.com/SigNoz/signoz-mcp-server/pkg/timeutil"
+	"github.com/SigNoz/signoz-mcp-server/pkg/util"
 )
 
 func listResult(ctx context.Context, logger *slog.Logger, payload []byte, limitClamped bool, notes ...string) *mcp.CallToolResult {
@@ -157,14 +159,45 @@ func validateRequestType(requestType string) error {
 	return nil
 }
 
+// Normalize before handlers choose a default or a dashboard's saved range.
+// Leave the caller's map intact, including when a chart runs a nested query.
+func normalizeWindowAliases(ctx context.Context, req *mcp.CallToolRequest) *mcp.CallToolResult {
+	args, _ := req.Params.Arguments.(map[string]any)
+	var normalized map[string]any
+	for _, primary := range []string{"start", "end"} {
+		alias := primary + "Time"
+		value, exists := args[alias]
+		if !exists {
+			continue
+		}
+		if _, duplicate := args[primary]; duplicate {
+			return validationErrorf(alias, "conflicts with %q. Supply only %q.", primary, primary)
+		}
+		if _, relative := args["timeRange"]; relative {
+			return validationError(alias, `conflicts with "timeRange". Use "timeRange" alone or specify "start" and "end".`)
+		}
+		if !hasArgument(args, alias) {
+			return validationErrorf(alias, "cannot be empty. Specify a time in %q.", primary)
+		}
+		if normalized == nil {
+			normalized = maps.Clone(args)
+			req.Params.Arguments = normalized
+		}
+		normalized[primary] = value
+		delete(normalized, alias)
+		markAliasUsed(ctx, alias, primary)
+	}
+	return nil
+}
+
 // Mark the legacy alias handled only when used, so a conflicting alias
 // still appears in the ignored-arguments note.
 func readResourceID(ctx context.Context, args map[string]any, legacyKey string) string {
 	if v, ok := args["id"].(string); ok && v != "" {
 		return v
 	}
-	markArgumentsHandled(ctx, legacyKey)
 	if v, ok := args[legacyKey].(string); ok {
+		markAliasUsed(ctx, legacyKey, "id")
 		return v
 	}
 	return ""
@@ -241,7 +274,7 @@ func parseStepInterval(raw any) (*int64, string) {
 	warn := func() (*int64, string) {
 		return nil, fmt.Sprintf(
 			"stepInterval %v could not be parsed as a positive integer number of seconds; letting the backend auto-select the bucket size",
-			raw)
+			util.DescribeScalar(raw))
 	}
 	switch v := raw.(type) {
 	case string:

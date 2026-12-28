@@ -74,17 +74,42 @@ func GetAuthHeader(ctx context.Context) (string, bool) {
 	return header, ok
 }
 
+type instanceURL struct {
+	url     string
+	trusted bool
+}
+
 func SetSigNozURL(ctx context.Context, url string) context.Context {
-	return context.WithValue(ctx, signozURLContextKey, url)
+	return context.WithValue(ctx, signozURLContextKey, instanceURL{url: url})
+}
+
+// Only operator configuration or a verified credential can supply a metric label.
+func SetTrustedSigNozURL(ctx context.Context, url string) context.Context {
+	return context.WithValue(ctx, signozURLContextKey, instanceURL{url: url, trusted: true})
 }
 
 func GetSigNozURL(ctx context.Context) (string, bool) {
-	url, ok := ctx.Value(signozURLContextKey).(string)
-	return url, ok
+	instance, ok := ctx.Value(signozURLContextKey).(instanceURL)
+	return instance.url, ok
+}
+
+func TrustedSigNozURL(ctx context.Context) (string, bool) {
+	instance, _ := ctx.Value(signozURLContextKey).(instanceURL)
+	if !instance.trusted || instance.url == "" {
+		return "", false
+	}
+	return instance.url, true
+}
+
+func CopySigNozURL(ctx, parent context.Context) context.Context {
+	if instance, ok := parent.Value(signozURLContextKey).(instanceURL); ok {
+		return context.WithValue(ctx, signozURLContextKey, instance)
+	}
+	return ctx
 }
 
 func SetSearchContext(ctx context.Context, text string) context.Context {
-	return context.WithValue(ctx, searchContextContextKey, text)
+	return context.WithValue(ctx, searchContextContextKey, RedactSearchContext(text))
 }
 
 func GetSearchContext(ctx context.Context) (string, bool) {
