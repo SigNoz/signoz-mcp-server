@@ -278,7 +278,6 @@ func (h *Handler) HandleAuthorizeSubmit(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	params.SignozURL = normalizedURL
-	// Attribute mcp.oauth.failures to the tenant even if validation fails.
 	r = r.WithContext(util.SetSigNozURL(r.Context(), normalizedURL))
 	// Probing our own address returns a misleading 404 unless SigNoz shares this origin.
 	if util.SameSigNozOrigin(normalizedURL, h.issuerURL()) && !util.SameSigNozOrigin(normalizedURL, h.config.URL) {
@@ -455,7 +454,7 @@ func (h *Handler) handleAuthorizationCodeGrant(w http.ResponseWriter, r *http.Re
 		h.writeOAuthError(r, w, http.StatusBadRequest, "invalid_grant", "authorization code is invalid or expired")
 		return
 	}
-	r = r.WithContext(util.SetSigNozURL(r.Context(), signozURL))
+	r = r.WithContext(util.SetTrustedSigNozURL(r.Context(), signozURL))
 	if authClientID != clientID || authRedirectURI != redirectURI {
 		h.writeOAuthError(r, w, http.StatusBadRequest, "invalid_grant", "authorization code does not match the client or redirect URI")
 		return
@@ -485,7 +484,7 @@ func (h *Handler) handleRefreshTokenGrant(w http.ResponseWriter, r *http.Request
 		h.writeOAuthError(r, w, http.StatusBadRequest, "invalid_grant", "refresh token is invalid or expired")
 		return
 	}
-	r = r.WithContext(util.SetSigNozURL(r.Context(), signozURL))
+	r = r.WithContext(util.SetTrustedSigNozURL(r.Context(), signozURL))
 	if clientID != "" && refreshClientID != clientID {
 		h.writeOAuthError(r, w, http.StatusBadRequest, "invalid_grant", "refresh token does not belong to this client")
 		return
@@ -507,8 +506,6 @@ func (h *Handler) allowGrantFor(w http.ResponseWriter, r *http.Request, signozUR
 }
 
 func (h *Handler) issueTokenPair(w http.ResponseWriter, r *http.Request, clientID, apiKey, signozURL, grantType string) {
-	r = r.WithContext(util.SetSigNozURL(r.Context(), signozURL))
-
 	if !h.allowGrantFor(w, r, signozURL) {
 		return
 	}
@@ -602,7 +599,7 @@ func (h *Handler) recordOAuthFailure(ctx context.Context, r *http.Request, statu
 			attribute.Int("http.response.status_code", status),
 		}
 		metricAttrs = append(metricAttrs, extraAttrs...)
-		metricAttrs = otelpkg.AppendTenantURL(ctx, metricAttrs)
+		metricAttrs = otelpkg.AppendMetricTenantURL(ctx, metricAttrs)
 		h.meters.OAuthFailures.Add(ctx, 1, metric.WithAttributes(metricAttrs...))
 	}
 
