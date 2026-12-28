@@ -387,8 +387,8 @@ people sign in to SigNoz instead, with a password or SSO, register this server a
 The page then offers **Continue with SigNoz** first and keeps the API key as the second option.
 SigNoz handles the login and asks the user to approve access. Tools then run as that user, with
 everything their SigNoz role allows. The identity provider only needs the callback URL it already
-has for SigNoz. When a session is revoked in SigNoz, tools return an unauthorized error, and the
-MCP client asks the user to sign in again when it next refreshes its token.
+has for SigNoz. When SigNoz stops accepting a session, the next tool call returns HTTP 401. The
+MCP client then refreshes its token, or asks the user to sign in again if the session was revoked.
 
 SigNoz generates the client ID, so it is valid on that instance only. Set it when this server
 connects to a single instance. On any other instance, sign-in stops at an error page from SigNoz,
