@@ -465,7 +465,7 @@ shows the public setup page. MCP clients still receive the OAuth challenge
 when they connect without credentials, including requests with `Accept: */*`.
 
 Stdio input has a 16 MiB frame limit. Split larger requests into smaller calls.
-`MCP_MAX_REQUEST_BYTES` controls HTTP request bodies only.
+`MCP_MAX_REQUEST_BYTES` controls request bodies on `/mcp` only.
 
 The server intentionally does not advertise the deprecated logging capability.
 Discovery ordering is not a compatibility guarantee. Unknown tools, resources,

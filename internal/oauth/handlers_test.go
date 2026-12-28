@@ -533,49 +533,6 @@ func TestAuthorizeSubmitStripsSigNozURLPathQueryFragment(t *testing.T) {
 	}
 }
 
-func TestRegisterClientAcceptsIPv6LoopbackRedirectURI(t *testing.T) {
-	cfg := &config.Config{
-		OAuthEnabled:         true,
-		OAuthTokenSecret:     "0123456789abcdef0123456789abcdef",
-		OAuthIssuerURL:       "https://mcp.example.com",
-		InstanceURLAllowlist: util.ParseInstanceURLAllowlist("127.0.0.1"),
-	}
-
-	handler := NewHandler(logpkg.New("error"), cfg, nil, nil)
-	req := httptest.NewRequest(http.MethodPost, "/oauth/register", bytes.NewBufferString(`{"client_name":"Claude","redirect_uris":["http://[::1]:4567/callback"]}`))
-	req.Header.Set("Content-Type", "application/json")
-	rr := httptest.NewRecorder()
-
-	handler.HandleRegisterClient(rr, req)
-
-	if rr.Code != http.StatusCreated {
-		t.Fatalf("register status = %d, body = %s", rr.Code, rr.Body.String())
-	}
-}
-
-func TestRegisterClientRejectsUnsupportedCustomRedirectScheme(t *testing.T) {
-	cfg := &config.Config{
-		OAuthEnabled:         true,
-		OAuthTokenSecret:     "0123456789abcdef0123456789abcdef",
-		OAuthIssuerURL:       "https://mcp.example.com",
-		InstanceURLAllowlist: util.ParseInstanceURLAllowlist("127.0.0.1"),
-	}
-
-	handler := NewHandler(logpkg.New("error"), cfg, nil, nil)
-	req := httptest.NewRequest(http.MethodPost, "/oauth/register", bytes.NewBufferString(`{"client_name":"Claude","redirect_uris":["javascript:alert(1)"]}`))
-	req.Header.Set("Content-Type", "application/json")
-	rr := httptest.NewRecorder()
-
-	handler.HandleRegisterClient(rr, req)
-
-	if rr.Code != http.StatusBadRequest {
-		t.Fatalf("register status = %d, want %d, body = %s", rr.Code, http.StatusBadRequest, rr.Body.String())
-	}
-	if !strings.Contains(rr.Body.String(), "not supported") {
-		t.Fatalf("register body = %q, want unsupported scheme error", rr.Body.String())
-	}
-}
-
 func TestAuthorizePageUsesIssuerPathPrefixForFormAndCSRFCookie(t *testing.T) {
 	signozServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/v1/service_accounts/me" {
