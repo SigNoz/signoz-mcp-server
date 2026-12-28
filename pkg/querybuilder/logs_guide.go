@@ -17,8 +17,9 @@ Operators: =  !=  >  >=  <  <=  IN  NOT IN  LIKE  NOT LIKE  ILIKE  NOT ILIKE  CO
 Combine:   AND  OR  (use parentheses for precedence)
 
 No other operators exist: write STARTS WITH as LIKE 'prefix%', IS NULL as NOT EXISTS, IS NOT NULL
-as EXISTS, and PromQL's =~ and !~ as REGEXP and NOT REGEXP. A condition is key, operator, value; key:value is not filter syntax. A bare word or quoted
-phrase with no key is a full-text search, as with search() below.
+as EXISTS, and PromQL's =~ and !~ as REGEXP and NOT REGEXP. Use an operator between the key
+and the value. A colon specifies the field type, so key:value is not an equality test.
+A bare word or quoted phrase with no key is a full-text search, as with search() below.
 
 Examples:
   severity_text = 'ERROR'
@@ -51,8 +52,16 @@ and it lists body paths only where the workspace stores JSON log bodies. For any
 path SigNoz answers "can be filtered but not selected or grouped" or "field not found"; filter
 on the body field and group by an attribute instead.
 
-If a key matches BOTH the resource and attribute contexts, SigNoz defaults to the resource context (and warns). For other multi-context matches, every matching context is ORed together.
-Disambiguate explicitly in filter expressions with resource.<key> or attribute.<key> (scope.<key> also exists).
+Check data.warning for ambiguous keys before interpreting an empty result or a count.
+If a key matches a resource and another context, SigNoz warns and filters on the resource.
+Without a resource match, a bare key can match several contexts.
+Use resource.status for the resource or attribute.status for the value on each log record.
+Use scope.<key> for a scope attribute.
+
+When logs store status as both a number and a string, attribute.status = 503 can match both.
+Put the type after the key to select one.
+  attribute.status:number = 503      matches the number 503
+  attribute.status:string = '503'    matches the text '503'
 
 --- 1. Built-in log columns ---
 

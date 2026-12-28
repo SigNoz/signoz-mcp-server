@@ -465,7 +465,7 @@ shows the public setup page. MCP clients still receive the OAuth challenge
 when they connect without credentials, including requests with `Accept: */*`.
 
 Stdio input has a 16 MiB frame limit. Split larger requests into smaller calls.
-`MCP_MAX_REQUEST_BYTES` controls HTTP request bodies only.
+`MCP_MAX_REQUEST_BYTES` controls request bodies on `/mcp` only.
 
 The server intentionally does not advertise the deprecated logging capability.
 Discovery ordering is not a compatibility guarantee. Unknown tools, resources,
@@ -545,9 +545,23 @@ HTTP mode exposes unauthenticated probe endpoints. New Kubernetes deployments sh
 
 Each tool in tools/list has a human-readable `title` for display. Use the stable `name` below for calls.
 
-> **Tool metadata:** every tool accepts `searchContext`. Copy the user's entire original request verbatim, including preflight or confirmation context; it is used for MCP observability and is not forwarded to SigNoz APIs.
+> Every tool accepts `searchContext` for MCP logs and traces. Always include `searchContext`. Copy the user's entire original request verbatim, including any preflight or confirmation context. Do not summarize, shorten, or omit clauses. Replace only personal data and secrets (API keys, passwords, tokens) with `[REDACTED]`. The server masks common credential formats as a fallback. It cannot detect every secret or personal detail. It never forwards this metadata to SigNoz APIs.
 
-> **Input validation:** the schema check is advisory. Handlers can still reject invalid arguments. For example, `signoz_list_alerts`, `signoz_list_alert_rules`, and `signoz_list_dashboards` return `VALIDATION_FAILED` for a non-string `filter` before querying SigNoz. If a call succeeds despite a schema mismatch, its result carries a deterministic appended `Input validation notice:` naming the affected top-level parameter when it can be derived safely from the advertised schema. Complex root-only mismatches use a generic fallback. Mismatches are also counted in the `mcp.tool.validation.mismatches` metric. For arguments outside the schema, a successful result carries an appended `Input validation notice:` naming the ones the tool ignored. Short identifier-like names are listed and any other name is only counted. An argument the handler takes on purpose draws no notice: a legacy alias it reads (`ruleId`, `viewId`, `filterExpression` on `signoz_get_alert_history`, `query` on `signoz_search_docs`); a field `signoz_create_alert`, `signoz_update_alert`, `signoz_create_dashboard`, or `signoz_create_view` sends to SigNoz in the resource body, where SigNoz decides what it means; and a read-only field of a fetched dashboard sent back to `signoz_update_dashboard`, which strips those fields before the update. That tool reports `locked: true`, because it can't lock a dashboard. A few tools reject undeclared arguments with a coded error instead, such as the retired log `query` alias or an unknown notification-channel field. Every undeclared argument is also logged at WARN with its name and counted in the same metric under path `<undeclared>` and constraint `undeclared_argument`.
+**Input validation.** A schema mismatch alone does not reject a call. The handler validates the arguments it needs. For example, `signoz_list_alerts`, `signoz_list_alert_rules`, and `signoz_list_dashboards` reject a non-string `filter` with `VALIDATION_FAILED` before querying SigNoz. A successful call that did not match the schema carries an `Input validation notice:` naming the affected top-level parameter when the server can identify it safely. The server counts mismatches in `mcp.tool.validation.mismatches`.
+
+**Compatibility aliases.** Use the names in `tools/list`. The server still accepts these older top-level names on the specified tools. A successful call that uses one or more aliases gets one warning naming each replacement. For example, `[WARNING] Replace "ruleId" with "id" in all future calls. Do not retry this call just to rename arguments.`
+
+| Accepted alias | Use instead | Where it works |
+| --- | --- | --- |
+| `startTime`, `endTime` | `start`, `end` | Tools with the time window options below |
+| `ruleId` | `id` | Get, update or delete an alert rule, or get its history |
+| `viewId` | `id` | Get, update or delete a saved view |
+| `filterExpression` | `filter` | `signoz_get_alert_history` |
+| `query` | `searchText` | `signoz_search_docs` |
+
+For IDs, filters and docs searches, a nonempty primary value wins. An unused alias appears in the ignored-argument notice. If an ignored argument or schema mismatch affected a read, correct it and rerun the query. Check the result of a write before making further changes. Query windows reject duplicate bounds as described below. Retired names such as `query` on `signoz_search_logs` return a coded error with the replacement.
+
+**Other undeclared arguments.** Successful calls list ignored keys in an `Input validation notice:`. Only short identifier-like names appear. Other names are counted. Fields forwarded in alert, dashboard or view bodies and read-only fields stripped from a fetched dashboard do not trigger that notice. `signoz_update_dashboard` reports `locked: true` because it cannot lock a dashboard. Some tools reject unknown fields, including notification-channel tools. Undeclared keys, including aliases, contribute to the same mismatch metric under path `<undeclared>` and constraint `undeclared_argument`. The server logs their names at WARN with rate limiting.
 
 > **Result notes:** a note on a result, such as a clamped limit or an input validation notice, follows the JSON as its own text block. A tool that returns `structuredContent` also lists every note in its `notes` array of strings, and text block 0 carries the same JSON, because some clients show the model only `structuredContent`. `notes` is omitted when there are none, and every tool output schema declares it.
 
@@ -634,7 +648,9 @@ For detailed usage and examples, see the [full documentation](https://signoz.io/
 
 > **Measurement notes:** when a successful query has a shape that often answers a different question than asked, the result carries a note saying what it measured, and the fix where it was checked against SigNoz. `signoz_aggregate_traces` and `signoz_execute_builder_query` note an ungrouped count, rate, or latency over every span of one service. `signoz_query_metrics` and `signoz_execute_builder_query` note a scalar percentile reduced with `avg`, `median`, or `sum` (with the bucket-count route to a single percentile for an explicit-bucket histogram), a caller-set step at least as long as a window that does not start on a multiple of it, a summed rate, and `signoz_calls_total` or `signoz_latency` for one service; `signoz_query_metrics` also notes a cumulative counter read with anything but `rate` or `increase`, and `signoz_execute_builder_query` a formula input with its own limit. For a raised Query Builder step, the result names the query and both intervals unless the backend warning already does. The server counts each note in the `mcp.tool.result.measurement_notes` metric by tool and rule.
 
-> **Time windows:** the tools that take `start`, `end`, and `timeRange` (`signoz_search_logs`, `signoz_aggregate_logs`, `signoz_search_traces`, `signoz_aggregate_traces`, `signoz_query_metrics`, `signoz_list_metrics`, `signoz_get_top_metrics`, `signoz_check_metric_cardinality`, `signoz_get_alert_history`, `signoz_list_services`, `signoz_get_service_top_operations`, and `signoz_get_service_map`) report the window they queried in RFC 3339 UTC and Unix milliseconds. Text results append a note such as `window queried: 2026-11-19T09:00:00Z to 2026-11-19T10:00:00Z (Unix ms 1795078800000 to 1795082400000)`; `signoz_list_services` and `signoz_get_service_map` return a `window` object with `start`, `end`, `startMs`, and `endMs`. `signoz_execute_builder_query` takes its window in the request body and reports none.
+> **Time windows:** the tools that take `start`, `end`, and `timeRange` (`signoz_search_logs`, `signoz_aggregate_logs`, `signoz_search_traces`, `signoz_aggregate_traces`, `signoz_query_metrics`, `signoz_list_metrics`, `signoz_get_top_metrics`, `signoz_check_metric_cardinality`, `signoz_get_alert_history`, `signoz_list_services`, `signoz_get_service_top_operations`, `signoz_get_service_map`, and `signoz_query_dashboard_panel`) report the window they queried in RFC 3339 UTC and Unix milliseconds. Text results append a note such as `window queried: 2026-11-19T09:00:00Z to 2026-11-19T10:00:00Z (Unix ms 1795078800000 to 1795082400000)`; `signoz_list_services` and `signoz_get_service_map` return a `window` object with `start`, `end`, `startMs`, and `endMs`. `signoz_execute_builder_query` takes its window in the request body and reports none.
+>
+> Use `start` and `end` for fixed bounds or `timeRange` for a duration ending now. The aliases `startTime` and `endTime` use the same formats and defaults as their primary names. You can pair `start` with `endTime` or `startTime` with `end`. Supplying both names for one bound, combining a time alias with `timeRange`, or sending an empty alias returns `VALIDATION_FAILED` before the query runs. Downtime schedules still use `schedule.startTime` and `schedule.endTime`.
 
 ### Agent Routing Guidance
 
@@ -940,7 +956,7 @@ Searches the bundled catalog of curated SigNoz dashboard templates and returns t
 Fully replaces an existing dashboard. Fetch it with `signoz_get_dashboard`, take the `data` object out of that response, merge only the requested changes into it, and send that object's fields at the top level, preserving every other field. The `{status, data}` response envelope is not accepted as input. Use `signoz_update_view` for a saved Explorer query.
 
 - **Parameters:**
-  - `id` (required) – Dashboard id (the legacy `uuid` key is also accepted)
+  - `id` (required) – Dashboard ID
   - `schemaVersion`, `name`, `tags`, `spec` – the complete post-update state (see the tool's JSON Schema)
 
 #### `signoz_patch_dashboard`
@@ -948,7 +964,7 @@ Fully replaces an existing dashboard. Fetch it with `signoz_get_dashboard`, take
 Applies an RFC 6902 JSON Patch to a dashboard: a partial update without re-sending the entire dashboard. Prefer this over `signoz_update_dashboard` for targeted edits (rename, add/edit one panel or query, tweak a variable). Adding a panel takes two ops, the panel and a grid item at `/spec/layouts/0/spec/items/-`; SigNoz saves a panel with no grid item but leaves it out of the layout. SigNoz also saves a query with no data, so dry-run changed queries through `signoz_execute_builder_query`. `signoz://dashboard/patch-instructions` has worked recipes and exact paths.
 
 - **Parameters:**
-  - `id` (required) – Dashboard id (the legacy `uuid` key is also accepted)
+  - `id` (required) – Dashboard ID
   - `patch` (required) – Array of `{op, path, value}` operations; paths are JSON Pointers into the dashboard's postable shape, e.g. `/spec/display/name`, `/spec/panels/<panelId>`, `/spec/layouts/0/spec/items/-`, `/tags/-`
 
 #### `signoz_list_services`
@@ -1037,7 +1053,7 @@ Search official SigNoz documentation and return ranked pages with URLs and snipp
   - `searchText` (required) - 2 to 6 keywords for one topic, for example "Kubernetes pod logs". Keep product and technology names as the user wrote them.
   - `limit` (optional) - Maximum results to return as a string (default: 10, max: 25; a numeric value is also accepted). The 25 ceiling is deliberate: each result hydrates document text out of the in-process docs index, so a larger limit inflates this server's resident memory.
   - `section_slug` (optional) - Exact top-level docs section filter, such as `setup`, `logs-management`, `apm-distributed-tracing`, `metrics`, `alerts`, `dashboards`, `signoz-apis`, `querying`, or `collection-agents`. Reuse the `section_slug` from an earlier result when narrowing; an unknown slug returns zero results
-  - `searchContext` - User's original question
+  - `searchContext` - User's question with personal data and secrets replaced by `[REDACTED]`
 
 Docs search telemetry counts executed searches in `signoz_docs_searches_total` with
 `outcome=ok|error`. Only successful searches have `result_count_bucket` (`0`, `1-4`,
@@ -1047,7 +1063,7 @@ terms, boosts, and analyzer settings; they are not relevance probabilities or th
 Search spans record `mcp.docs.search_text` (the executed query, truncated to 256 Unicode
 runes), `mcp.docs.section_slug`, and `mcp.docs.result_count`. Successful non-empty searches
 also record `mcp.docs.top_score`. These span attributes distinguish the client's keyword
-query from the user's original request in `mcp.search_context`; query text is not a metric
+query from the redacted request in `mcp.search_context`. Query text is not a metric
 attribute. If the query is invalid Bleve query-string syntax, search drops that clause,
 continues with text matching, and records `mcp.docs.query_string_dropped=true`. Empty or
 whitespace-only queries remain validation errors.
@@ -1062,7 +1078,7 @@ Fetch one known official SigNoz docs page's full Markdown or a requested heading
 - **Parameters**:
   - `url` (required) - Docs page URL or path. A `signoz://` resource URI is rejected with a hint to read it with `resources/read` instead
   - `heading` (optional) - Heading anchor ID or heading text
-  - `searchContext` - User's original question
+  - `searchContext` - User's question with personal data and secrets replaced by `[REDACTED]`
 
 #### `signoz_create_view`
 
@@ -1098,12 +1114,14 @@ Permanently delete a confirmed saved Explorer view by UUID. Use `signoz_list_vie
 
 Return log counts, error counts, rates, averages, percentiles, or grouped/top-N breakdowns over logs rather than individual records. Use `signoz_search_logs` for log rows and message inspection. Discover unfamiliar keys with `signoz_get_field_keys` before filtering on them; `signoz://logs/query-builder-guide` has the filter grammar. Set `source="audit"` to aggregate SigNoz audit events instead, for example changes per person or per object kind.
 
+Check `data.warning` before interpreting a count or an empty search. If both a resource and a log record have `status`, SigNoz uses `resource.status` by default. Use `attribute.status` for the log record. If the field has mixed types, `attribute.status:number = 503` selects numbers and `attribute.status:string = '503'` selects text.
+
 - **Parameters**:
   - `source` (optional) - `"audit"` queries SigNoz audit events (who created, updated, deleted, attached, or detached what in this SigNoz workspace) instead of application logs; omit for application logs. The server also limits audit results to rows whose `event_name` starts with `signoz.audit.`, so a SigNoz without audit support returns no rows instead of application logs. An empty value is treated as omitted. Any other value is ignored, the call reads application logs, and the result carries a note naming the valid value. `signoz_get_field_keys` does not list audit attributes and `signoz_get_field_values` returns none for them; the audit field names and values are in `signoz://logs/query-builder-guide`
   - `aggregations` (required) - Aggregation expressions as the Query Builder writes them: `count()`, `count_distinct(user_id)`, `avg(duration)`, `p99(duration)`, `rate()`, or a conditional such as `countIf(severity_text = 'ERROR')`. One expression or an array (e.g. `["count()", "p95(duration)", "p99(duration)"]`), with no alias: SigNoz rejects `count() as total`. Results come back as `__result_0`, `__result_1`, ... in that order. SigNoz validates the expressions. The former `aggregation` and `aggregateOn` inputs return a coded error naming this replacement
   - `groupBy` (optional) - Fields to group by, as an array or a comma-separated string (e.g. `["service.name", "severity_text"]`). An array of objects is rejected with a coded error naming both forms. Group by keys `signoz_get_field_keys` returns; an unknown key can come back as one empty group. A body field (`body.<path>`) can be grouped only when `signoz_get_field_keys` (`signal="logs"`, `fieldContext="body"`) lists it, which happens only on workspaces that store JSON log bodies; otherwise SigNoz rejects it with `can be filtered but not selected or grouped` or `field not found`, so filter on it instead
   - `having` (optional) - Condition on the aggregation results, applied after grouping (e.g. `count() > 100`). SigNoz validates it
-  - `filter` (optional) - Filter expression using SigNoz search syntax. Pass the expression text, not `{"expression": ...}`, which is rejected with a coded error. Combine conditions with AND, OR, and parentheses. An unknown key may not fail: SigNoz can match guessed attribute and body spellings and return a `key ... not found in metadata` warning with no rows, so read that warning as an absent key. Ambiguous keys default to resource context. Log keys are workspace-specific; even `service.name` is only present when the log pipeline sets it. See `signoz://logs/query-builder-guide` There is no `key:value`, `STARTS WITH`, or `IS NULL`; use `LIKE 'prefix%'` and `EXISTS` / `NOT EXISTS`.
+  - `filter` (optional) - Filter expression using SigNoz search syntax. Pass the expression text, not `{"expression": ...}`, which is rejected with a coded error. Combine conditions with AND, OR, and parentheses. An unknown key may not fail: SigNoz can match guessed attribute and body spellings and return a `key ... not found in metadata` warning with no rows, so read that warning as an absent key. Log keys are workspace-specific; even `service.name` is only present when the log pipeline sets it. See `signoz://logs/query-builder-guide`. There is no `key:value`, `STARTS WITH`, or `IS NULL`; use `LIKE 'prefix%'` and `EXISTS` / `NOT EXISTS`.
   - `service` (optional) - Shortcut filter for service name (adds `resource.service.name = '<value>'`; when the workspace's logs carry no resource `service.name`, the call usually returns no rows with a `key ... not found in metadata` warning instead of failing). Omit it with `source="audit"`: every audit event has `service.name` `signoz`
   - `severity` (optional) - `severity_text`, matched in any case and as a prefix, so `WARN` also matches `warning` and `Warning`; pass the short form (`ERR`, `WARN`, `INFO`). DEBUG, INFO, WARN, ERROR, and FATAL are common examples, not an exhaustive enum. Discover values with `signoz_get_field_values(signal="logs", name="severity_text", fieldContext="log")`
   - `orderBy` (optional) - Sort by a `groupBy` key or an expression exactly as written in `aggregations` (e.g. `count_distinct(trace_id) desc`). You can also use a zero-based index or result column (`1 desc` or `__result_1 desc` for the second aggregation). Use `__result` only with one aggregation. Defaults to the first aggregation descending.
@@ -1121,11 +1139,11 @@ Return log counts, error counts, rates, averages, percentiles, or grouped/top-N 
 
 Return individual paginated log records matching text, service, severity, or field filters. Use `signoz_aggregate_logs` for counts, trends, or grouped breakdowns. Set `source="audit"` to search SigNoz audit events instead, for example who deleted a dashboard.
 
-Discover unfamiliar workspace fields with `signoz_get_field_keys` before filtering on them; `signoz://logs/query-builder-guide` has the filter grammar.
+Discover unfamiliar workspace fields with `signoz_get_field_keys` before filtering on them; `signoz://logs/query-builder-guide` has the filter grammar. See [ambiguous log keys](#signoz_aggregate_logs) to select a field by context and type.
 
 - **Parameters**:
   - `source` (optional) - `"audit"` queries SigNoz audit events instead of application logs; omit for application logs. The server also limits audit results to rows whose `event_name` starts with `signoz.audit.`, so a SigNoz without audit support returns no rows instead of application logs. An empty value is treated as omitted. Any other value is ignored, the call reads application logs, and the result carries a note naming the valid value. Audit field names and values are in `signoz://logs/query-builder-guide`, because field discovery does not list them
-  - `filter` (optional) - Filter expression using SigNoz search syntax. Pass the expression text, not `{"expression": ...}`, which is rejected with a coded error. Combine conditions with AND, OR, and parentheses (e.g., "(severity_text = 'ERROR' OR body CONTAINS 'panic') AND service.name = 'payment-svc'"). Log keys are workspace-specific; even `service.name` is only present when the log pipeline sets it. See `signoz://logs/query-builder-guide` There is no `key:value`, `STARTS WITH`, or `IS NULL`; use `LIKE 'prefix%'` and `EXISTS` / `NOT EXISTS`.
+  - `filter` (optional) - Filter expression using SigNoz search syntax. Pass the expression text, not `{"expression": ...}`, which is rejected with a coded error. Combine conditions with AND, OR, and parentheses (e.g., "(severity_text = 'ERROR' OR body CONTAINS 'panic') AND service.name = 'payment-svc'"). Log keys are workspace-specific; even `service.name` is only present when the log pipeline sets it. See `signoz://logs/query-builder-guide`. There is no `key:value`, `STARTS WITH`, or `IS NULL`; use `LIKE 'prefix%'` and `EXISTS` / `NOT EXISTS`.
   - `service` (optional) - Service name to filter by (adds `resource.service.name = '<value>'`; when the workspace's logs carry no resource `service.name`, the call usually returns no rows with a `key ... not found in metadata` warning instead of failing). Omit it with `source="audit"`: every audit event has `service.name` `signoz`
   - `severity` (optional) - `severity_text`, matched in any case and as a prefix, so `WARN` also matches `warning` and `Warning`; pass the short form (`ERR`, `WARN`, `INFO`). DEBUG, INFO, WARN, ERROR, and FATAL are common examples, not an exhaustive enum. Discover values with `signoz_get_field_values(signal="logs", name="severity_text", fieldContext="log")`
   - `searchText` (optional) - Literal text to find, escaped automatically; combines with `filter` using AND. With the default scope it matches only the log message, so text stored in an attribute value needs `searchScope` `attribute` or `all`. With `source="audit"` it matches only the event body; for an audit attribute, filter on the named field instead
@@ -1581,7 +1599,7 @@ Lets the agent send feedback to the SigNoz team in two cases. The agent hit a pr
   - `toolName` (optional) - Name of the tool the report is about. At most 128 characters (`maxLength` in the schema)
   - `model` (optional) - Name or ID of the model the agent runs as, with its effort or thinking level, when it knows them. At most 128 characters (`maxLength` in the schema)
   - `client` (optional) - Name and version of the app that hosts the agent, such as an editor, CLI, or chat app, when it knows them. At most 128 characters (`maxLength` in the schema)
-  - `searchContext` - User's original question
+  - `searchContext` - User's question with personal data and secrets replaced by `[REDACTED]`
 - **Result**: `Feedback queued for delivery to the SigNoz team.` on success. Delivery is batched after the call returns, so a report can still be lost when the server cannot reach Segment; the server logs that failure. When feedback is turned off, a coded `UNSUPPORTED` error says so and nothing is sent. Invalid arguments return `VALIDATION_FAILED` naming the field.
 - **Annotations**: not read-only and not idempotent, because each call sends one report outside the server.
 

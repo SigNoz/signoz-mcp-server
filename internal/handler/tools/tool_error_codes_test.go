@@ -112,6 +112,11 @@ func TestToolHandlers_RejectInvalidArgumentsBeforeCallingSigNoz(t *testing.T) {
 		{tool: "signoz_query_metrics", arguments: `{"metricName":"x","formulaQueries":[{"name":"B","metricName":"y","groupBy":"[\"host.name\""}]}`, wantText: `formulaQueries[0]`},
 		{tool: "signoz_search_logs", arguments: `{"filter":"{\"expression\":\"service.name = 'api'\"}"}`, wantText: `not {"expression": ...}`},
 		{tool: "signoz_list_alert_rules", arguments: `{"states":["firing",3]}`, wantText: `"states" item 3: each item must be a state string`},
+		{tool: "signoz_search_logs", arguments: `{"startTime":"now-30m","start":"now-1h"}`, wantText: `"start"`},
+		{tool: "signoz_search_traces", arguments: `{"startTime":"now-30m","timeRange":"1h"}`, wantText: `"startTime"`},
+		{tool: "signoz_list_services", arguments: `{"start":"now-2h","endTime":"now-1h","end":"now"}`, wantText: `"endTime"`},
+		{tool: "signoz_search_logs", arguments: `{"startTime":" "}`, wantText: `"start"`},
+		{tool: "signoz_search_logs", arguments: `{"startTime":"yesterday"}`, wantText: `invalid "start" "yesterday"`},
 		// Omitting metricType exposes any metadata lookup before window validation.
 		{tool: "signoz_search_logs", arguments: `{"start":"yesterday"}`, wantText: `invalid "start" "yesterday"`},
 		{tool: "signoz_aggregate_logs", arguments: `{"aggregations":"count()","start":"yesterday"}`, wantText: `invalid "start" "yesterday"`},

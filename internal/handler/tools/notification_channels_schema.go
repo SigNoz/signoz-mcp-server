@@ -11,6 +11,7 @@ import (
 
 	mcp "github.com/SigNoz/signoz-mcp-server/internal/mcpcontract"
 	"github.com/SigNoz/signoz-mcp-server/pkg/types"
+	"github.com/SigNoz/signoz-mcp-server/pkg/util"
 )
 
 // Keep searchContext untyped in the runtime decoders so telemetry metadata
@@ -52,7 +53,7 @@ func describeArg(value any) string {
 	if text, ok := value.(string); ok {
 		return strconv.Quote(text)
 	}
-	return fmt.Sprint(value)
+	return util.DescribeScalar(value)
 }
 
 func normalizeNotificationScalars(arguments any) (any, error) {

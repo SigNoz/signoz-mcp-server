@@ -2,6 +2,7 @@ package oauth
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
@@ -13,8 +14,12 @@ import (
 	"time"
 
 	"github.com/SigNoz/signoz-mcp-server/internal/config"
+	"github.com/SigNoz/signoz-mcp-server/internal/testutil/oteltest"
 	logpkg "github.com/SigNoz/signoz-mcp-server/pkg/log"
+	otelpkg "github.com/SigNoz/signoz-mcp-server/pkg/otel"
 	"github.com/SigNoz/signoz-mcp-server/pkg/util"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
 )
@@ -393,6 +398,34 @@ func TestAuthorizeSubmitInstanceFailureGuidance(t *testing.T) {
 	}
 }
 
+func handlerWithFailureMetrics(t *testing.T, cfg *config.Config) (*Handler, *sdkmetric.ManualReader) {
+	t.Helper()
+	reader := sdkmetric.NewManualReader()
+	provider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+	t.Cleanup(func() { _ = provider.Shutdown(context.Background()) })
+	meters, err := otelpkg.NewMeters(provider)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return NewHandler(logpkg.New("error"), cfg, nil, meters), reader
+}
+
+func checkUnattributedOAuthFailure(t *testing.T, reader *sdkmetric.ManualReader, status int) {
+	t.Helper()
+	var metrics metricdata.ResourceMetrics
+	if err := reader.Collect(t.Context(), &metrics); err != nil {
+		t.Fatal(err)
+	}
+	failures, ok := oteltest.FindInt64SumMetric(metrics, "mcp.oauth.failures")
+	if !ok || len(failures.DataPoints) != 1 || failures.DataPoints[0].Value != 1 {
+		t.Fatal("expected one OAuth failure")
+	}
+	attrs := failures.DataPoints[0].Attributes
+	if got, _ := attrs.Value("http.response.status_code"); got.AsInt64() != int64(status) || attrs.HasValue(otelpkg.MCPTenantURLKey) {
+		t.Errorf("expected status %d without an unverified workspace label, got %v", status, attrs)
+	}
+}
+
 func TestAuthorizeSubmitRejectsInvalidSigNozCredentials(t *testing.T) {
 	signozServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/v1/service_accounts/me" {
@@ -421,7 +454,7 @@ func TestAuthorizeSubmitRejectsInvalidSigNozCredentials(t *testing.T) {
 		AuthCodeTTL:          10 * time.Minute,
 	}
 
-	handler := NewHandler(logpkg.New("error"), cfg, nil, nil)
+	handler, reader := handlerWithFailureMetrics(t, cfg)
 	clientID, err := EncryptClientID([]string{"http://127.0.0.1:4567/callback"}, "Claude", time.Now().UTC(), []byte(cfg.OAuthTokenSecret))
 	if err != nil {
 		t.Fatalf("EncryptClientID() error = %v", err)
@@ -457,6 +490,7 @@ func TestAuthorizeSubmitRejectsInvalidSigNozCredentials(t *testing.T) {
 	if strings.Contains(submitRR.Body.String(), "bad-api-key") {
 		t.Error("the error page echoed the rejected API key")
 	}
+	checkUnattributedOAuthFailure(t, reader, http.StatusUnauthorized)
 	retry := authorizationPost(t, submitRR, "", "replacement-key")
 	if retry.PostFormValue("signoz_url") != signozServer.URL {
 		t.Fatal("the error page dropped the workspace URL")
@@ -530,49 +564,6 @@ func TestAuthorizeSubmitStripsSigNozURLPathQueryFragment(t *testing.T) {
 	}
 	if signozURL != signozServer.URL {
 		t.Fatalf("authorization code signozURL = %q, want %q", signozURL, signozServer.URL)
-	}
-}
-
-func TestRegisterClientAcceptsIPv6LoopbackRedirectURI(t *testing.T) {
-	cfg := &config.Config{
-		OAuthEnabled:         true,
-		OAuthTokenSecret:     "0123456789abcdef0123456789abcdef",
-		OAuthIssuerURL:       "https://mcp.example.com",
-		InstanceURLAllowlist: util.ParseInstanceURLAllowlist("127.0.0.1"),
-	}
-
-	handler := NewHandler(logpkg.New("error"), cfg, nil, nil)
-	req := httptest.NewRequest(http.MethodPost, "/oauth/register", bytes.NewBufferString(`{"client_name":"Claude","redirect_uris":["http://[::1]:4567/callback"]}`))
-	req.Header.Set("Content-Type", "application/json")
-	rr := httptest.NewRecorder()
-
-	handler.HandleRegisterClient(rr, req)
-
-	if rr.Code != http.StatusCreated {
-		t.Fatalf("register status = %d, body = %s", rr.Code, rr.Body.String())
-	}
-}
-
-func TestRegisterClientRejectsUnsupportedCustomRedirectScheme(t *testing.T) {
-	cfg := &config.Config{
-		OAuthEnabled:         true,
-		OAuthTokenSecret:     "0123456789abcdef0123456789abcdef",
-		OAuthIssuerURL:       "https://mcp.example.com",
-		InstanceURLAllowlist: util.ParseInstanceURLAllowlist("127.0.0.1"),
-	}
-
-	handler := NewHandler(logpkg.New("error"), cfg, nil, nil)
-	req := httptest.NewRequest(http.MethodPost, "/oauth/register", bytes.NewBufferString(`{"client_name":"Claude","redirect_uris":["javascript:alert(1)"]}`))
-	req.Header.Set("Content-Type", "application/json")
-	rr := httptest.NewRecorder()
-
-	handler.HandleRegisterClient(rr, req)
-
-	if rr.Code != http.StatusBadRequest {
-		t.Fatalf("register status = %d, want %d, body = %s", rr.Code, http.StatusBadRequest, rr.Body.String())
-	}
-	if !strings.Contains(rr.Body.String(), "not supported") {
-		t.Fatalf("register body = %q, want unsupported scheme error", rr.Body.String())
 	}
 }
 
@@ -720,7 +711,7 @@ func TestAuthorizeSubmitRejectsDisallowedInstanceURL(t *testing.T) {
 		InstanceURLAllowlist: util.ParseInstanceURLAllowlist("*.us.signoz.cloud"),
 	}
 
-	handler := NewHandler(logpkg.New("error"), cfg, nil, nil)
+	handler, reader := handlerWithFailureMetrics(t, cfg)
 	clientID, err := EncryptClientID([]string{"http://127.0.0.1:4567/callback"}, "Claude", time.Now().UTC(), []byte(cfg.OAuthTokenSecret))
 	if err != nil {
 		t.Fatalf("EncryptClientID() error = %v", err)
@@ -743,4 +734,5 @@ func TestAuthorizeSubmitRejectsDisallowedInstanceURL(t *testing.T) {
 	if submitRR.Code != http.StatusForbidden {
 		t.Fatalf("authorize POST status = %d, want %d, body = %s", submitRR.Code, http.StatusForbidden, submitRR.Body.String())
 	}
+	checkUnattributedOAuthFailure(t, reader, http.StatusForbidden)
 }

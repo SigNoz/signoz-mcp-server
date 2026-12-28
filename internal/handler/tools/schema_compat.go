@@ -96,7 +96,7 @@ func (h *Handler) addTool(s *mcp.Server, tool mcp.Tool, handler mcp.ToolHandlerF
 	}
 
 	if input != nil || output != nil {
-		handler = h.validationDecorator(tool.Name, input, output, handler)
+		handler = h.validationDecorator(tool, input, output, handler)
 	}
 	h.rememberValidatedTool(s, tool.Name, handler)
 	handler = h.errorCodeDecorator(tool.Name, handler)
@@ -250,14 +250,18 @@ func compileToolSchemaUncached(toolName, direction string, raw json.RawMessage) 
 
 // Validation is advisory. Callers can correct input mismatches on a later call.
 // Output mismatches are server defects, so they go only to telemetry.
-func (h *Handler) validationDecorator(toolName string, input, output *compiledToolSchema, next mcp.ToolHandlerFunc) mcp.ToolHandlerFunc {
+func (h *Handler) validationDecorator(tool mcp.Tool, input, output *compiledToolSchema, next mcp.ToolHandlerFunc) mcp.ToolHandlerFunc {
+	toolName := tool.Name
+	readOnly := tool.Annotations != nil && tool.Annotations.ReadOnlyHint
+	windowed := input != nil && slices.Contains(input.properties, "timeRange") &&
+		slices.Contains(input.properties, "start") && slices.Contains(input.properties, "end")
 	return func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		var notices, undeclared []string
 		if input != nil {
 			if err := validateArguments(input.validator, req); err != nil {
 				mismatch := diagnoseValidationMismatch(input, req.Params.Arguments, true)
 				h.recordValidationMismatch(ctx, req, toolName, "input", mismatch.path, mismatch.constraint)
-				notices = append(notices, inputValidationNotice(mismatch))
+				notices = append(notices, inputValidationNotice(mismatch, readOnly))
 			}
 			if undeclared = undeclaredArguments(input, req.Params.Arguments); len(undeclared) > 0 {
 				h.recordUndeclaredArguments(ctx, req, toolName, undeclared)
@@ -266,6 +270,11 @@ func (h *Handler) validationDecorator(toolName string, input, output *compiledTo
 		var use *argumentUse
 		if len(undeclared) > 0 {
 			ctx, use = withArgumentUse(ctx)
+			if windowed {
+				if failure := normalizeWindowAliases(ctx, &req); failure != nil {
+					return failure, nil
+				}
+			}
 		}
 
 		result, err := next(ctx, req)
@@ -273,9 +282,7 @@ func (h *Handler) validationDecorator(toolName string, input, output *compiledTo
 			return result, err
 		}
 		if !result.IsError {
-			if ignored := use.unhandled(undeclared); len(ignored) > 0 {
-				notices = append(notices, ignoredArgumentsNotice(ignored))
-			}
+			notices = use.appendNotices(notices, undeclared, readOnly)
 			appendNotes(ctx, h.logger, result, notices...)
 		}
 		if result.IsError || output == nil {
@@ -393,7 +400,7 @@ func diagnoseValidationMismatch(schema *compiledToolSchema, value any, nilAsObje
 	return validationMismatch{parameters: parameters, path: "<multiple>", constraint: constraint}
 }
 
-func inputValidationNotice(mismatch validationMismatch) string {
+func inputValidationNotice(mismatch validationMismatch, readOnly bool) string {
 	var detail string
 	switch len(mismatch.parameters) {
 	case 0:
@@ -411,11 +418,14 @@ func inputValidationNotice(mismatch validationMismatch) string {
 			detail = fmt.Sprintf(" parameters %s did not fully match their advertised schemas.", quotedParameterList(mismatch.parameters))
 		}
 	}
-	return inputValidationNoticePrefix + detail + inputValidationNoticeAdvice
+	if readOnly {
+		return inputValidationNoticePrefix + detail + inputValidationNoticeAdvice
+	}
+	return inputValidationNoticePrefix + detail + " The call still ran. Mismatched values may have been ignored or replaced with defaults. Check the result and correct these parameters in future calls."
 }
 
 // The caller controls these names. Reflect only short identifiers and count the rest.
-func ignoredArgumentsNotice(names []string) string {
+func ignoredArgumentsNotice(names []string, readOnly bool) string {
 	var listed []string
 	for _, name := range names {
 		if len(listed) < maxReflectedArgumentNames && reflectableArgumentName(name) {
@@ -439,8 +449,11 @@ func ignoredArgumentsNotice(names []string) string {
 	if len(names) == 1 {
 		it, they, was = "it", "it", "was"
 	}
-	return fmt.Sprintf("%s this tool ignored %s because its input schema does not declare %s, so the call ran without %s. If %s %s meant to change the result, re-call using the parameters this tool declares.",
-		inputValidationNoticePrefix, subject, it, it, they, was)
+	notice := fmt.Sprintf("%s this tool ignored %s because its input schema does not declare %s, so the call ran without %s.", inputValidationNoticePrefix, subject, it, it)
+	if readOnly {
+		return notice + fmt.Sprintf(" If %s %s meant to change the result, re-call using the parameters this tool declares.", they, was)
+	}
+	return notice + " Use the declared parameters in future calls."
 }
 
 func countedNoun(count int, singular, plural string) string {
@@ -600,8 +613,12 @@ func (h *Handler) shouldLogValidationRequest(toolName, direction, path, constrai
 }
 
 func normalizeToolSchemas(tool *mcp.Tool) {
-	tool.InputSchema = normalizeSchemaValue(tool.InputSchema, !canonicalChannelSchema(tool.Name))
-	tool.OutputSchema = declareResultNotes(normalizeSchemaValue(tool.OutputSchema, false))
+	if tool.InputSchema != nil {
+		tool.InputSchema = normalizeRawInputSchema(inputSchemaJSON(*tool), !canonicalChannelSchema(tool.Name))
+	}
+	if tool.OutputSchema != nil {
+		tool.OutputSchema = declareResultNotes(normalizeRawSchema(outputSchemaJSON(*tool)))
+	}
 }
 
 // appendNotes can add notes to any structured result.
@@ -655,26 +672,21 @@ func canonicalChannelSchema(name string) bool {
 	}
 }
 
-func normalizeSchemaValue(schema any, input bool) any {
-	if schema == nil {
-		return nil
-	}
-	b, err := json.Marshal(schema)
-	if err != nil {
-		return schema
-	}
-	if input {
-		return normalizeRawInputSchema(b)
-	}
-	return normalizeRawSchema(b)
-}
-
-func normalizeRawInputSchema(raw json.RawMessage) json.RawMessage {
+func normalizeRawInputSchema(raw json.RawMessage, openObjects bool) json.RawMessage {
 	var schema any
 	if err := json.Unmarshal(raw, &schema); err != nil {
 		return raw
 	}
-	normalized := openInputObjects(normalizeJSONSchema(schema))
+	// Typed and generated schemas declare the field without duplicating its privacy guidance.
+	root, _ := schema.(map[string]any)
+	properties, _ := root["properties"].(map[string]any)
+	if field, ok := properties["searchContext"].(map[string]any); ok {
+		field["description"] = searchContextParamDescription
+	}
+	normalized := normalizeJSONSchema(schema)
+	if openObjects {
+		normalized = openInputObjects(normalized)
+	}
 	b, err := json.Marshal(normalized)
 	if err != nil {
 		return raw

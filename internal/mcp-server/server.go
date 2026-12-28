@@ -304,11 +304,11 @@ func (m *MCPServer) trackOAuthEvent(ctx context.Context, event string, credentia
 		ctx = util.SetAuthHeader(ctx, credential.AuthHeader)
 	}
 	if credential.SignozURL != "" {
-		ctx = util.SetSigNozURL(ctx, credential.SignozURL)
+		ctx = util.SetTrustedSigNozURL(ctx, credential.SignozURL)
 	}
 	if m.meters != nil {
 		attrs := []attribute.KeyValue{attribute.String("event", event)}
-		attrs = otelpkg.AppendTenantURL(ctx, attrs)
+		attrs = otelpkg.AppendMetricTenantURL(ctx, attrs)
 		m.meters.OAuthEvents.Add(ctx, 1, metric.WithAttributes(attrs...))
 	}
 	m.trackEventAsync(ctx, event, props)
@@ -324,9 +324,7 @@ func (m *MCPServer) detachedAnalyticsContext(parent context.Context) (context.Co
 	if authHeader, ok := util.GetAuthHeader(parent); ok && authHeader != "" {
 		ctx = util.SetAuthHeader(ctx, authHeader)
 	}
-	if signozURL, ok := util.GetSigNozURL(parent); ok && signozURL != "" {
-		ctx = util.SetSigNozURL(ctx, signozURL)
-	}
+	ctx = util.CopySigNozURL(ctx, parent)
 	if searchContext, ok := util.GetSearchContext(parent); ok && searchContext != "" {
 		ctx = util.SetSearchContext(ctx, searchContext)
 	}
@@ -677,7 +675,7 @@ func (m *MCPServer) completeMethodObservation(ctx context.Context, method string
 		metricAttrs = append([]attribute.KeyValue{
 			attribute.String("mcp.method.name", otelpkg.NormalizeMCPMethod(method)),
 		}, metricAttrs...)
-		metricAttrs = otelpkg.AppendTenantURL(ctx, metricAttrs)
+		metricAttrs = otelpkg.AppendMetricTenantURL(ctx, metricAttrs)
 		metricAttrs = otelpkg.AppendClientSource(ctx, metricAttrs)
 		if errorType != "" {
 			metricAttrs = append(metricAttrs, attribute.String("error.type", errorType))
@@ -901,7 +899,7 @@ func observedResourceURI(request mcp.Request, isRegisteredResource func(string) 
 
 func toolRequestContext(ctx context.Context, toolName string, arguments any) context.Context {
 	if logpkg.IsSecretBearingTool(toolName) {
-		return ctx
+		return util.SetSearchContext(ctx, "")
 	}
 	if args, ok := arguments.(map[string]any); ok {
 		if searchContext, _ := args["searchContext"].(string); searchContext != "" {
@@ -1056,7 +1054,7 @@ func (m *MCPServer) recordToolMetrics(ctx context.Context, toolName string, isEr
 	if errorCode != "" {
 		attrKVs = append(attrKVs, otelpkg.MCPToolErrorCodeKey.String(errorCode))
 	}
-	attrKVs = otelpkg.AppendTenantURL(ctx, attrKVs)
+	attrKVs = otelpkg.AppendMetricTenantURL(ctx, attrKVs)
 	attrKVs = otelpkg.AppendClientSource(ctx, attrKVs)
 	opts := metric.WithAttributes(attrKVs...)
 	m.meters.ToolCalls.Add(ctx, 1, opts)
@@ -1132,7 +1130,7 @@ func (m *MCPServer) runStdio(ctx context.Context, s *mcp.Server) error {
 	m.logger.InfoContext(ctx, "MCP Server running in stdio mode")
 	ctx = util.SetAPIKey(ctx, m.config.APIKey)
 	ctx = util.SetAuthHeader(ctx, "SIGNOZ-API-KEY")
-	ctx = util.SetSigNozURL(ctx, m.config.URL)
+	ctx = util.SetTrustedSigNozURL(ctx, m.config.URL)
 	ctx = util.SetClientSource(ctx, util.ClientSourceUserClient)
 	return runPersistentTransport(ctx, s, &mcp.StdioTransport{})
 }
@@ -1172,7 +1170,6 @@ const (
 	authFailureDisallowedSignozURL = "disallowed_signoz_url"
 )
 
-// Set signozURL on ctx first so rejection metrics carry mcp.tenant_url.
 func (m *MCPServer) enforceInstanceURLAllowlist(ctx context.Context, w http.ResponseWriter, r *http.Request, signozURL, authMode string) bool {
 	if m.config.AllowsInstanceURL(signozURL) {
 		return true
@@ -1247,7 +1244,7 @@ func (m *MCPServer) logAuthFailure(ctx context.Context, r *http.Request, status 
 			attribute.String("mcp.auth.failure_reason", reason),
 			attribute.String("mcp.auth.mode", authMode),
 		}
-		metricAttrs = otelpkg.AppendTenantURL(ctx, metricAttrs)
+		metricAttrs = otelpkg.AppendMetricTenantURL(ctx, metricAttrs)
 		metricAttrs = otelpkg.AppendClientSource(ctx, metricAttrs)
 		m.meters.AuthFailures.Add(ctx, 1, metric.WithAttributes(metricAttrs...))
 	}
@@ -1326,7 +1323,7 @@ func (m *MCPServer) authMiddleware(next http.Handler) http.Handler {
 				case errors.Is(err, oauth.ErrExpiredToken):
 					// The tenant URL in an expired server-issued token is still trusted for telemetry.
 					if credential.SignozURL != "" {
-						ctx = util.SetSigNozURL(ctx, credential.SignozURL)
+						ctx = util.SetTrustedSigNozURL(ctx, credential.SignozURL)
 						if attr, ok := otelpkg.TenantURLAttr(ctx); ok {
 							trace.SpanFromContext(ctx).SetAttributes(attr)
 						}
@@ -1373,7 +1370,7 @@ func (m *MCPServer) authMiddleware(next http.Handler) http.Handler {
 
 		if usedOAuthToken {
 			signozURL = m.config.ResolveInstanceURL(signozURL)
-			ctx = util.SetSigNozURL(ctx, signozURL)
+			ctx = util.SetTrustedSigNozURL(ctx, signozURL)
 			if attr, ok := otelpkg.TenantURLAttr(ctx); ok {
 				trace.SpanFromContext(ctx).SetAttributes(attr)
 			}
@@ -1420,7 +1417,9 @@ func (m *MCPServer) authMiddleware(next http.Handler) http.Handler {
 			return
 		}
 
-		ctx = util.SetSigNozURL(ctx, signozURL)
+		if signozURL == m.config.URL {
+			ctx = util.SetTrustedSigNozURL(ctx, signozURL)
+		}
 
 		if attr, ok := otelpkg.TenantURLAttr(ctx); ok {
 			trace.SpanFromContext(ctx).SetAttributes(attr)

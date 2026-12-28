@@ -73,8 +73,9 @@ resource, prompt, error, or result shape, then review the diff against its secti
 before opening the PR. Record any `MUST` exception, and the reason for any `SHOULD` deviation, in
 the PR. Budgets and CI mechanics live in `guardrails/README.md`. In the same PR:
 
-- Every tool input schema exposes a top-level `searchContext` string with the user's original
-  question (SCH-5). Don't list it in `required` or describe it as optional.
+- Every tool input schema exposes a top-level `searchContext` string (SCH-5). Replace personal
+  data and secrets with `[REDACTED]` and keep the rest of the user's request verbatim. Use
+  the shared parameter description. Don't list it in `required` or describe it as optional.
 - A parameter reuses the name other tools give its meaning (SCH-7): `filter` for an expression,
   `searchText` for plain text, `limit` for a page size. Add a name to `ParameterVocabulary` in
   `guardrails/policy.go` only for a new meaning. The guardrail rejects an unlisted name on a
@@ -91,10 +92,10 @@ the PR. Budgets and CI mechanics live in `guardrails/README.md`. In the same PR:
   with direct, indirect, and negative prompts (EVL-1). `docs/mcp-best-practices.md` section 11 says
   how to run one. Put the per-build results in the PR, or the reason for skipping it.
 - `docs/` has no stale references.
-- A breaking change (CMP-1) ships with a compatibility path and a migration note (CMP-2). The
-  compatibility path for a retired or renamed input is a coded validation error that names its
-  replacement, as for the log `query` alias and flat notification-channel parameters, not a bare
-  unknown-field error. The migration note goes in the PR body.
+- A breaking change (CMP-1) ships with a compatibility path and a migration note in the PR
+  (CMP-2). Advertise only the primary name. Document active argument aliases in the README and
+  mark each with `markAliasUsed` where it is consumed so successful calls warn without prompting
+  a retry. Retired inputs return a coded validation error naming the replacement.
 - Top-level integer and boolean parameters also accept their string forms (`intOrStringType` and
   `boolOrStringType`, or `intOrString` and `boolOrString` fields in typed argument structs),
   because some clients send every scalar as a string.

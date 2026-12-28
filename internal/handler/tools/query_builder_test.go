@@ -134,7 +134,7 @@ func TestExecuteBuilderQuery_DropsMisplacedSearchContext(t *testing.T) {
 	}`
 	var withContext map[string]json.RawMessage
 	require.NoError(t, json.Unmarshal([]byte(query), &withContext))
-	withContext["searchContext"] = json.RawMessage(`"Count logs in that window"`)
+	withContext["searchContext"] = json.RawMessage(`"Count logs in that window with password=misplaced-canary"`)
 	queryJSON, err := json.Marshal(withContext)
 	require.NoError(t, err)
 
@@ -147,7 +147,7 @@ func TestExecuteBuilderQuery_DropsMisplacedSearchContext(t *testing.T) {
 	server := newMCPTestServer()
 	h.RegisterQueryBuilderV5Handlers(server)
 	result := callTestToolFromJSONRPC(testCtx(), t, server, json.RawMessage(
-		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"signoz_execute_builder_query","arguments":{"query":`+string(queryJSON)+`}}}`))
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"signoz_execute_builder_query","arguments":{"searchContext":"Check token=top-canary","query":`+string(queryJSON)+`}}}`))
 
 	require.False(t, result.IsError, "the misplaced metadata must not block the query")
 	require.JSONEq(t, reply, textContent(t, result))
@@ -158,6 +158,7 @@ func TestExecuteBuilderQuery_DropsMisplacedSearchContext(t *testing.T) {
 	require.Contains(t, logs.String(), "level=WARN")
 	require.Contains(t, logs.String(), "validation.path=query.searchContext")
 	require.NotContains(t, logs.String(), "Count logs in that window")
+	require.NotContains(t, logs.String(), "top-canary")
 }
 
 func TestExecuteBuilderQuery_RejectsMissingStartBeforeCallingSigNoz(t *testing.T) {

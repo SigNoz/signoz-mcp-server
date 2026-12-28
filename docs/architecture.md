@@ -182,6 +182,18 @@ schedule types for reads and writes. Updates read the current schedule and merge
 changes before a full PUT. The handler checks recurrence choices with the generated enum
 `Valid()` methods. SigNoz validates the label expression and enforces permissions.
 
+### Search context in telemetry
+
+Tool registration supplies one `searchContext` description across hand-written, typed and
+generated inputs. Clients replace personal data and secrets with `[REDACTED]`. The server
+uses local patterns to mask common credentials before storing the question in the context
+used by logs, tool spans and detached analytics work. Error and validation logs apply the
+same filter to each `searchContext` in the captured request, including nested fields.
+Malformed values in request captures, strings over 64 KiB and questions with over 128
+candidate matches in either assignment or prose scanning are masked in full. This
+filter cannot identify arbitrary personal data or every secret. Ingestion tools and
+notification channel creates and updates omit search context entirely.
+
 ### Ingestion credentials
 
 The gateway checks the caller's SigNoz permissions on each request. The list, get and create
@@ -299,7 +311,28 @@ JSON-nesting limits terminate the connection before handler dispatch.
 
 ## OAuth 2.1 — Stateless Token Design
 
-The OAuth implementation is fully stateless — no database or in-memory store is needed. All state is encrypted into the tokens themselves using AES-GCM with a shared `OAUTH_TOKEN_SECRET`.
+The server encrypts registration and grant data into the tokens using AES-GCM with a shared
+`OAUTH_TOKEN_SECRET`. It stores no client records or sessions.
+
+### Dynamic client registration
+
+The public `POST /oauth/register` endpoint has its own limits,
+independent of `MCP_MAX_REQUEST_BYTES`. Each HTTP server has one token bucket for registration.
+It admits 30 attempts at once and refills at five per second. Charging before reading the body
+bounds even invalid attempts. A full burst admits up to 480 KiB of request bodies, then up to
+80 KiB per second. Throttled requests return 429 with `Retry-After: 1` and count toward
+`mcp.oauth.failures` without a log per rejection.
+
+The bucket uses constant memory and resets on restart. A proxy or NAT can put many clients
+behind one address, and forwarded headers can be forged. The server keeps no per-address buckets,
+so one busy client can exhaust a replica's budget. Enforce per-client or cluster-wide limits at
+a trusted ingress when needed.
+
+The handler checks the declared size and reads through a 16 KiB cap before parsing one JSON
+object. This catches an oversized tail even when the first object is valid. It checks the
+encoded `client_id` after encryption because JSON escaping and base64 can expand short fields.
+The 2048-byte cap leaves room for the selected redirect URI and other parameters in authorization
+URLs and limits how much the ID adds to subsequent codes and bearer tokens.
 
 ### Encrypted Blob Types
 
