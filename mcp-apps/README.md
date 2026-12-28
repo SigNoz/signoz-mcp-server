@@ -93,7 +93,8 @@ The tests drive Chrome with `playwright-core`, which downloads no browser. They 
 ## Preview in a host
 
 Use the [browser tests](#browser-tests) to check the views locally with fixtures.
-To preview your changes, run `make apps build` from the repository root. Configure a
+From the repository root, run `make install-goimports` if `goimports` is missing.
+Then run `make apps build` to embed your changes in the server. Configure a
 [client that supports MCP Apps](../README.md#mcp-apps) to launch the rebuilt
 `bin/signoz-mcp-server` over stdio with a test workspace. Use the absolute path
 to the binary. Ask the client to plot a metric or show a trace from synthetic data.

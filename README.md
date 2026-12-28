@@ -279,6 +279,7 @@ Use a release tag (e.g. `v1.2.0`) instead of `latest` for pinned deployments. Im
 ```bash
 git clone https://github.com/SigNoz/signoz-mcp-server.git
 cd signoz-mcp-server
+make install-goimports  # Skip if goimports is already installed.
 make build
 ```
 
@@ -1658,7 +1659,7 @@ manager for keys and other sensitive values. Keep them out of version control.
 | `SIGNOZ_DOCS_REFRESH_INTERVAL` | Interval for the single docs refresh schedule (Go duration, default `6h`, jittered). Set both docs refresh intervals to `0` or `off` to disable scheduled refreshes. See [Memory footprint](#memory-footprint). | No |
 | `SIGNOZ_DOCS_FULL_REFRESH_INTERVAL` | Deprecated. Used only when `SIGNOZ_DOCS_REFRESH_INTERVAL` is off, preserving the legacy-only cadence (default `24h`). Set a positive `SIGNOZ_DOCS_REFRESH_INTERVAL` to choose the cadence for both manifest checks and sitemap fallback. | No |
 | `OAUTH_ENABLED`   | Enable OAuth 2.1 authentication flow (`true`/`false`)                          | No (default: `false`)               |
-| `OAUTH_TOKEN_SECRET` | Use a stable secret of at least 32 bytes (e.g. `openssl rand -base64 32`). Changing it requires users to sign in again. | Yes when `OAUTH_ENABLED=true` |
+| `OAUTH_TOKEN_SECRET` | Generate at least 32 random bytes (e.g. `openssl rand -base64 32`). Use the same value across restarts and on every replica serving the same `OAUTH_ISSUER_URL`. Changing it requires users to sign in again. | Yes when `OAUTH_ENABLED=true` |
 | `OAUTH_ISSUER_URL` | Public URL of this MCP server for OAuth discovery. An HTTPS origin enables the [server card](#public-server-card). | Yes when `OAUTH_ENABLED=true`       |
 | `OAUTH_ACCESS_TOKEN_TTL_MINUTES` | Access token lifetime in minutes (default: 60)                  | No                                  |
 | `OAUTH_REFRESH_TOKEN_TTL_MINUTES` | Refresh token lifetime in minutes (default: 43200 / 30d)      | No                                  |
