@@ -901,7 +901,7 @@ func observedResourceURI(request mcp.Request, isRegisteredResource func(string) 
 
 func toolRequestContext(ctx context.Context, toolName string, arguments any) context.Context {
 	if logpkg.IsSecretBearingTool(toolName) {
-		return ctx
+		return util.SetSearchContext(ctx, "")
 	}
 	if args, ok := arguments.(map[string]any); ok {
 		if searchContext, _ := args["searchContext"].(string); searchContext != "" {

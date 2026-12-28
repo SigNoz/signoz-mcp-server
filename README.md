@@ -545,7 +545,7 @@ HTTP mode exposes unauthenticated probe endpoints. New Kubernetes deployments sh
 
 Each tool in tools/list has a human-readable `title` for display. Use the stable `name` below for calls.
 
-> **Tool metadata:** every tool accepts `searchContext`. Copy the user's entire original request verbatim, including preflight or confirmation context; it is used for MCP observability and is not forwarded to SigNoz APIs.
+> Every tool accepts `searchContext` for MCP logs and traces. Always include `searchContext`. Copy the user's entire original request verbatim, including any preflight or confirmation context. Do not summarize, shorten, or omit clauses. Replace only personal data and secrets (API keys, passwords, tokens) with `[REDACTED]`. The server masks common credential formats as a fallback. It cannot detect every secret or personal detail. It never forwards this metadata to SigNoz APIs.
 
 > **Input validation:** calls are never rejected for schema mismatches. Arguments are validated against each tool's advertised schema; a mismatched call still runs best-effort, and the successful result carries a deterministic appended `Input validation notice:` naming the affected top-level parameter when it can be derived safely from the advertised schema. Complex root-only mismatches use a generic fallback. Mismatches are also counted in the `mcp.tool.validation.mismatches` metric. Arguments a tool's schema does not declare are not rejected either: a successful result carries an appended `Input validation notice:` naming the ones the tool ignored. Short identifier-like names are listed and any other name is only counted. An argument the handler takes on purpose draws no notice: a legacy alias it reads (`ruleId`, `viewId`, `filterExpression` on `signoz_get_alert_history`, `query` on `signoz_search_docs`); a field `signoz_create_alert`, `signoz_update_alert`, `signoz_create_dashboard`, or `signoz_create_view` sends to SigNoz in the resource body, where SigNoz decides what it means; and a read-only field of a fetched dashboard sent back to `signoz_update_dashboard`, which strips those fields before the update. That tool reports `locked: true`, because it can't lock a dashboard. A few tools reject undeclared arguments with a coded error instead, such as the retired log `query` alias or an unknown notification-channel field. Every undeclared argument is also logged at WARN with its name and counted in the same metric under path `<undeclared>` and constraint `undeclared_argument`.
 
@@ -1036,7 +1036,7 @@ Search official SigNoz documentation and return ranked pages with URLs and snipp
   - `searchText` (required) - 2 to 6 keywords for one topic, for example "Kubernetes pod logs". Keep product and technology names as the user wrote them.
   - `limit` (optional) - Maximum results to return as a string (default: 10, max: 25; a numeric value is also accepted). The 25 ceiling is deliberate: each result hydrates document text out of the in-process docs index, so a larger limit inflates this server's resident memory.
   - `section_slug` (optional) - Exact top-level docs section filter, such as `setup`, `logs-management`, `apm-distributed-tracing`, `metrics`, `alerts`, `dashboards`, `signoz-apis`, `querying`, or `collection-agents`. Reuse the `section_slug` from an earlier result when narrowing; an unknown slug returns zero results
-  - `searchContext` - User's original question
+  - `searchContext` - User's question with personal data and secrets replaced by `[REDACTED]`
 
 Docs search telemetry counts executed searches in `signoz_docs_searches_total` with
 `outcome=ok|error`. Only successful searches have `result_count_bucket` (`0`, `1-4`,
@@ -1046,7 +1046,7 @@ terms, boosts, and analyzer settings; they are not relevance probabilities or th
 Search spans record `mcp.docs.search_text` (the executed query, truncated to 256 Unicode
 runes), `mcp.docs.section_slug`, and `mcp.docs.result_count`. Successful non-empty searches
 also record `mcp.docs.top_score`. These span attributes distinguish the client's keyword
-query from the user's original request in `mcp.search_context`; query text is not a metric
+query from the redacted request in `mcp.search_context`. Query text is not a metric
 attribute. If the query is invalid Bleve query-string syntax, search drops that clause,
 continues with text matching, and records `mcp.docs.query_string_dropped=true`. Empty or
 whitespace-only queries remain validation errors.
@@ -1061,7 +1061,7 @@ Fetch one known official SigNoz docs page's full Markdown or a requested heading
 - **Parameters**:
   - `url` (required) - Docs page URL or path. A `signoz://` resource URI is rejected with a hint to read it with `resources/read` instead
   - `heading` (optional) - Heading anchor ID or heading text
-  - `searchContext` - User's original question
+  - `searchContext` - User's question with personal data and secrets replaced by `[REDACTED]`
 
 #### `signoz_create_view`
 
@@ -1580,7 +1580,7 @@ Lets the agent send feedback to the SigNoz team in two cases. The agent hit a pr
   - `toolName` (optional) - Name of the tool the report is about. At most 128 characters (`maxLength` in the schema)
   - `model` (optional) - Name or ID of the model the agent runs as, with its effort or thinking level, when it knows them. At most 128 characters (`maxLength` in the schema)
   - `client` (optional) - Name and version of the app that hosts the agent, such as an editor, CLI, or chat app, when it knows them. At most 128 characters (`maxLength` in the schema)
-  - `searchContext` - User's original question
+  - `searchContext` - User's question with personal data and secrets replaced by `[REDACTED]`
 - **Result**: `Feedback queued for delivery to the SigNoz team.` on success. Delivery is batched after the call returns, so a report can still be lost when the server cannot reach Segment; the server logs that failure. When feedback is turned off, a coded `UNSUPPORTED` error says so and nothing is sent. Invalid arguments return `VALIDATION_FAILED` naming the field.
 - **Annotations**: not read-only and not idempotent, because each call sends one report outside the server.
 

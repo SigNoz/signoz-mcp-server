@@ -197,6 +197,39 @@ func TestRequestSpansIdentifyClientsThatSendClientInfoOnlyInInitialize(t *testin
 	}
 }
 
+func TestToolAndAsyncTelemetryKeepOnlyRedactedSearchContext(t *testing.T) {
+	var logs lockedBuffer
+	server, _, exporter := testServerWithTelemetry(t, newBufferedLogger(&logs, slog.LevelDebug))
+	server.analytics = &spyAnalytics{enabled: true}
+	// Missing credentials make the detached identity lookup log locally.
+	ctx := util.SetSigNozURL(t.Context(), "https://tenant.example.com")
+	request := toolRequest("probe", `{"searchContext":"Check token=prompt-canary before deploying"}`)
+	if _, err := callReceiving(t, server, ctx, "tools/call", request, &mcp.CallToolResult{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := server.WaitForAnalytics(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	const want = "Check token=[REDACTED] before deploying"
+	for _, message := range []string{"tool call finished", "analytics identity resolution failed; skipping track"} {
+		record, _ := logRecordByMessage(t, &logs, message)
+		if got := record["mcp.search_context"]; got != want {
+			t.Errorf("%s logged context %q, want %q", message, got, want)
+		}
+	}
+	spans := exporter.GetSpans()
+	if len(spans) != 1 {
+		t.Fatalf("got %d spans, want the tool span", len(spans))
+	}
+	if got, ok := spanAttrValue(spans[0].Attributes, otelpkg.MCPSearchContextKey); !ok || got.AsString() != want {
+		t.Errorf("tool span context = %q, want %q", got.AsString(), want)
+	}
+	if strings.Contains(logs.String(), "prompt-canary") || strings.Contains(fmt.Sprintf("%#v", spans), "prompt-canary") {
+		t.Error("telemetry leaked an original searchContext value")
+	}
+}
+
 func TestReceivingMiddlewareErrorLogsAreRedactedAndBounded(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -288,8 +321,10 @@ func TestProductionHTTPFailureLogsOmitArgumentAndHeaderSecrets(t *testing.T) {
 			body := protocolRequestJSON(t, 302, "tools/call", map[string]any{
 				"name": "http_failure_probe",
 				"arguments": map[string]any{
-					"apiKey": "argument-secret-canary",
-					"filter": "service.name = checkout",
+					"apiKey":        "argument-secret-canary",
+					"filter":        "service.name = checkout",
+					"searchContext": "check password=prompt-canary now",
+					"query":         map[string]any{"searchContext": "check token=nested-canary"},
 				},
 			})
 			response := protocolPOST(t, server.buildHTTP(sdkServer).Handler, body, http.Header{
@@ -300,10 +335,13 @@ func TestProductionHTTPFailureLogsOmitArgumentAndHeaderSecrets(t *testing.T) {
 				t.Fatalf("status = %d, want %d; body=%s", response.status, tt.wantStatus, response.body)
 			}
 
-			for _, secret := range []string{"argument-secret-canary", "header-secret-canary"} {
+			for _, secret := range []string{"argument-secret-canary", "header-secret-canary", "prompt-canary", "nested-canary"} {
 				if strings.Contains(logs.String(), secret) {
 					t.Fatalf("failure logs leaked %q", secret)
 				}
+			}
+			if !strings.Contains(logs.String(), "check token=[REDACTED]") {
+				t.Error("failure request capture lost the nested question")
 			}
 		})
 	}
@@ -511,6 +549,7 @@ func TestSecretBearingToolTelemetryExcludesCredentials(t *testing.T) {
 			ctx := util.SetAPIKey(context.Background(), "test-key")
 			ctx = util.SetAuthHeader(ctx, "SIGNOZ-API-KEY")
 			ctx = util.SetSigNozURL(ctx, identity.URL)
+			ctx = util.SetSearchContext(ctx, secret)
 			result := &mcp.CallToolResult{
 				IsError:           true,
 				Content:           []mcp.Content{&mcp.TextContent{Text: "upstream rejected " + secret}},

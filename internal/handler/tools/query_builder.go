@@ -108,13 +108,13 @@ func (h *Handler) handleExecuteBuilderQuery(ctx context.Context, req mcp.CallToo
 
 	args, ok := req.Params.Arguments.(map[string]any)
 	if !ok {
-		h.logger.WarnContext(ctx, "Invalid arguments payload type", slog.Any("type", req.Params.Arguments))
+		h.logger.WarnContext(ctx, "Invalid arguments payload type", slog.String("type", fmt.Sprintf("%T", req.Params.Arguments)))
 		return notAJSONObjectError(), nil
 	}
 
 	queryObj, ok := args["query"].(map[string]any)
 	if !ok {
-		h.logger.WarnContext(ctx, "Invalid query parameter type", slog.Any("type", args["query"]))
+		h.logger.WarnContext(ctx, "Invalid query parameter type", slog.String("type", fmt.Sprintf("%T", args["query"])))
 		return validationError("query", "must be a JSON object"), nil
 	}
 

@@ -15,6 +15,7 @@ import (
 	"github.com/SigNoz/signoz-mcp-server/pkg/paginate"
 	"github.com/SigNoz/signoz-mcp-server/pkg/querybuilder"
 	"github.com/SigNoz/signoz-mcp-server/pkg/timeutil"
+	"github.com/SigNoz/signoz-mcp-server/pkg/util"
 )
 
 func listResult(ctx context.Context, logger *slog.Logger, payload []byte, limitClamped bool, notes ...string) *mcp.CallToolResult {
@@ -241,7 +242,7 @@ func parseStepInterval(raw any) (*int64, string) {
 	warn := func() (*int64, string) {
 		return nil, fmt.Sprintf(
 			"stepInterval %v could not be parsed as a positive integer number of seconds; letting the backend auto-select the bucket size",
-			raw)
+			util.DescribeScalar(raw))
 	}
 	switch v := raw.(type) {
 	case string:

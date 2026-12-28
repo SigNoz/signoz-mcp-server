@@ -84,7 +84,7 @@ func GetSigNozURL(ctx context.Context) (string, bool) {
 }
 
 func SetSearchContext(ctx context.Context, text string) context.Context {
-	return context.WithValue(ctx, searchContextContextKey, text)
+	return context.WithValue(ctx, searchContextContextKey, RedactSearchContext(text))
 }
 
 func GetSearchContext(ctx context.Context) (string, bool) {

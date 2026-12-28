@@ -139,8 +139,12 @@ evolution.
   MUST instead point to a discovery tool (`signoz_get_field_keys`,
   `signoz_get_field_values`) or resource.
 - **[SCH-5] `searchContext`.** Every tool's input schema MUST expose a
-  top-level `searchContext` string carrying the user's original request
-  verbatim. It MUST NOT appear in the JSON Schema `required` list and MUST NOT
+  top-level `searchContext` string. Its description MUST ask clients to replace
+  personal data and secrets (API keys, passwords, tokens) with `[REDACTED]`
+  and copy the rest of the user's request verbatim, including preflight and
+  confirmation. The server MUST mask recognizable credentials before logging
+  or tracing this field, including in captured requests.
+  It MUST NOT appear in the JSON Schema `required` list and MUST NOT
   be described as optional. Treat it as advisory metadata at runtime. A
   missing or malformed value MUST NOT block an otherwise valid call. Keep it
   out of upstream requests, including when it appears directly inside `query`
@@ -486,7 +490,7 @@ For any PR touching a client-visible MCP surface, review the applicable items:
 - [ ] Accepted representations honestly advertised; invalid values rejected with recovery, never silently defaulted; inputs are task-shaped, not backend-mirrored (SCH-1, SCH-2, SCH-6)
 - [ ] Schema, validation, defaults, examples, required-list agree (SCH-3)
 - [ ] Enums only for server-owned stable values; evolving vocab → discovery (SCH-4)
-- [ ] Top-level `searchContext`, not required, not described optional (SCH-5)
+- [ ] Top-level `searchContext` uses the shared redaction guidance, stays out of `required`, and is never described as optional (SCH-5)
 - [ ] Each parameter reuses the name other tools give its meaning; a new name carries a new meaning and is added to the vocabulary (SCH-7)
 
 **Descriptions & examples**

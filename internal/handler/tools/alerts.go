@@ -350,7 +350,7 @@ func (h *Handler) handleGetAlertHistory(ctx context.Context, req mcp.CallToolReq
 
 	ruleID := readResourceID(ctx, args, "ruleId")
 	if ruleID == "" {
-		h.logger.WarnContext(ctx, "Invalid or empty id parameter", slog.Any("id", args["id"]), slog.Any("ruleId", args["ruleId"]))
+		h.logger.WarnContext(ctx, "Invalid or empty id parameter", slog.String("id.type", fmt.Sprintf("%T", args["id"])), slog.String("ruleId.type", fmt.Sprintf("%T", args["ruleId"])))
 		return errorWithCode(CodeValidationFailed, `Parameter validation failed: "id" is required. Example: {"id": "0196634d-5d66-75c4-b778-e317f49dab7a", "timeRange": "24h"}`), nil
 	}
 
@@ -371,7 +371,7 @@ func (h *Handler) handleGetAlertHistory(ctx context.Context, req mcp.CallToolReq
 	}
 	limit, err := intArg(args, "limit", defaultLimit)
 	if err != nil {
-		h.logger.WarnContext(ctx, "Invalid limit format", slog.Any("limit", args["limit"]), logpkg.ErrAttr(err))
+		h.logger.WarnContext(ctx, "Invalid limit format", logpkg.ErrAttr(err))
 		return errorWithCode(CodeValidationFailed, err.Error()), nil
 	}
 	limit, limitClamped := clampLimit(limit)

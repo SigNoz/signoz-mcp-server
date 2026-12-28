@@ -57,13 +57,13 @@ func TestRedactedTruncAnyRedactsCredentialKeysAtAnyDepth(t *testing.T) {
 			"pagerduty_routing_key": routingKey,
 			"searchContext":         "configure notification channels",
 			"nested": []any{
-				map[string]any{"clientSecret": "nested-canary", "filter": "service.name = 'api'"},
+				map[string]any{"clientSecret": "nested-canary", "filter": "service.name = 'api'", "search_context": []string{"malformed-canary"}},
 			},
 		},
 	}
 
 	got := RedactedTruncAny(payload)
-	for _, secret := range []string{"secret-canary", "nested-canary", slackURL, webhookURL, teamsURL, routingKey} {
+	for _, secret := range []string{"secret-canary", "nested-canary", "malformed-canary", slackURL, webhookURL, teamsURL, routingKey} {
 		if strings.Contains(got, secret) {
 			t.Fatalf("RedactedTruncAny leaked credential %q: %s", secret, got)
 		}
@@ -76,6 +76,7 @@ func TestRedactedTruncAnyRedactsCredentialKeysAtAnyDepth(t *testing.T) {
 		`"msteams_webhook_url":"[REDACTED]"`,
 		`"pagerduty_routing_key":"[REDACTED]"`,
 		`"searchContext":"configure notification channels"`,
+		`"search_context":"[REDACTED]"`,
 		`"clientSecret":"[REDACTED]"`,
 		`"filter":"service.name = 'api'"`,
 	} {
