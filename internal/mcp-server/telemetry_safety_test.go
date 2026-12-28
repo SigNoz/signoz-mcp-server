@@ -282,6 +282,41 @@ func TestReceivingMiddlewareErrorLogsAreRedactedAndBounded(t *testing.T) {
 	}
 }
 
+func TestHTTPSpanNamesUseRegisteredRoutes(t *testing.T) {
+	server, _, exporter := testServerWithTelemetry(t, logpkg.New("error"))
+	server.config.OpenAIAppsChallengeToken = "challenge"
+	handler := server.buildHTTP(server.newSDKServer()).Handler
+
+	for _, tc := range []struct {
+		method, target string
+		status         int
+		wantName       string
+	}{
+		{"POST", "/mcp", http.StatusUnauthorized, "HTTP POST /mcp"},
+		{"HEAD", "/.well-known/openai-apps-challenge", http.StatusOK, "HTTP HEAD /.well-known/openai-apps-challenge"},
+		{"GET", "/missing/42", http.StatusNotFound, "HTTP GET"},
+		{"GET", "//missing/43", http.StatusTemporaryRedirect, "HTTP GET"},
+		{"GET", "//livez", http.StatusTemporaryRedirect, "HTTP GET /livez"},
+		{"CUSTOM", "/livez", http.StatusOK, "HTTP _OTHER /livez"},
+	} {
+		exporter.Reset()
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, httptest.NewRequest(tc.method, tc.target, nil))
+		if w.Code != tc.status {
+			t.Fatalf("%s %s returned %d, want %d", tc.method, tc.target, w.Code, tc.status)
+		}
+		var got string
+		for _, span := range exporter.GetSpans() {
+			if !span.Parent.IsValid() {
+				got = span.Name
+			}
+		}
+		if got != tc.wantName {
+			t.Errorf("%s %s span name = %q, want %q", tc.method, tc.target, got, tc.wantName)
+		}
+	}
+}
+
 func TestProductionHTTPFailureLogsOmitArgumentAndHeaderSecrets(t *testing.T) {
 	for _, tt := range []struct {
 		name       string

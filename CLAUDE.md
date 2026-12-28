@@ -19,6 +19,9 @@ contracts.
 - `make fmt goimports`: rewrite formatting and imports. `make build` runs both first.
 - `make test-e2e`: e2e suite against an ephemeral SigNoz cast by foundry. `make setup-e2e-env`
   keeps the environment and `make test-e2e-reuse` reruns against it. See `tests/README.md`.
+- `make e2e-update`: pre-release checks the bundled ClickHouse schema dependency and test
+  image against the collector that runs migrations in the target SigNoz release. On drift,
+  follow [RELEASE.md](RELEASE.md#signoz-test-target) to review the pins and schema resources.
 - `make docs-index`: rebuild the embedded docs corpus in `internal/docs/assets/`. Pages whose
   ETag in `https://signoz.io/docs/manifest.json` matches the committed copy are reused, not
   downloaded. Diff the manifest and commit both files.

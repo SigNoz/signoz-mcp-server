@@ -216,6 +216,21 @@ and SigNoz returns each row's complete record. Metrics are the one exception to 
 every metrics label is sent in attribute context, because SigNoz keeps resource and point
 attributes in one labels set and a name with no context would read an intrinsic column instead.
 
+### ClickHouse snapshots and older installations
+
+The SQL resources describe collector migrations bundled into the binary. Each database
+shows its highest bundled migration ID for comparison during support and release work.
+[Pre-release](../RELEASE.md#signoz-test-target) checks the dependency and the integration
+image against the collector used by the target SigNoz release.
+
+The connected instance decides which SQL names work. Query Builder blocks access to
+the ClickHouse system catalog, and logical field discovery cannot prove a physical
+column exists. The tool recognizes named SQL errors and the older HTTP 500 `unknown`
+response with a ClickHouse driver prefix for a missing column (47), table (60)
+or database (81). For these errors it preserves the backend details
+and suggests an equivalent query through dedicated tools when possible. It never infers
+the installed version from that error, drops a condition, or retries a different query.
+
 ## MCP Runtime and Transports
 
 The runtime is `github.com/modelcontextprotocol/go-sdk` (version in `go.mod`). The same
@@ -244,7 +259,10 @@ headers supply any part of the document. The public GET supports CORS, a one-hou
 lifetime and conditional requests with an ETag. These permissions apply only to the card.
 
 Successful MCP calls remain HTTP 200 `application/json`. The outer HTTP server
-provides OpenTelemetry request spans. MCP requests pass through `otelhttp`, the
+provides OpenTelemetry request spans. Span names use the HTTP method and the matched
+route pattern. Unmatched requests use the method alone, and custom methods map to
+`_OTHER`, so arbitrary URLs and verbs cannot create new operation names.
+MCP requests pass through `otelhttp`, the
 server mux, cross-origin protection, the request-size limit, authentication,
 and finally the official SDK handler; SDK receiving middleware records the method/tool lifecycle after
 protocol validation. Standard-library cross-origin protection rejects browser

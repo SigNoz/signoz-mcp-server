@@ -386,6 +386,10 @@ func MetricsJSON(start, end, stepInterval int64, queries []MetricsQuery, request
 	envelopes := make([]apitypes.Querybuildertypesv5QueryEnvelope, 0, len(queries))
 	for _, q := range queries {
 		if q.IsFormula {
+			var having *apitypes.Querybuildertypesv5Having
+			if q.Having != "" {
+				having = havingOf(q.Having)
+			}
 			var envelope apitypes.Querybuildertypesv5QueryEnvelope
 			if err := envelope.FromQuerybuildertypesv5QueryEnvelopeFormula(apitypes.Querybuildertypesv5QueryEnvelopeFormula{
 				Spec: &apitypes.Querybuildertypesv5QueryBuilderFormula{
@@ -395,6 +399,7 @@ func MetricsJSON(start, end, stepInterval int64, queries []MetricsQuery, request
 					Disabled:   new(false),
 					Limit:      q.limit(),
 					Order:      q.order(),
+					Having:     having,
 					Functions:  functionsOf(q.Functions),
 				},
 			}); err != nil {

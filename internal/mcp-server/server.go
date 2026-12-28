@@ -1182,6 +1182,23 @@ func (m *MCPServer) enforceInstanceURLAllowlist(ctx context.Context, w http.Resp
 	return false
 }
 
+func httpSpanName(_ string, r *http.Request) string {
+	method := r.Method
+	switch method {
+	case http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodPatch,
+		http.MethodDelete, http.MethodConnect, http.MethodOptions, http.MethodTrace:
+	default:
+		method = "_OTHER"
+	}
+
+	// otelhttp calls this again after ServeMux selects a pattern. Use only its
+	// path, since patterns can include a method (GET also matches HEAD).
+	if i := strings.IndexByte(r.Pattern, '/'); i >= 0 {
+		return "HTTP " + method + " " + r.Pattern[i:]
+	}
+	return "HTTP " + method
+}
+
 func httpRequestSpanAttrs(r *http.Request) []attribute.KeyValue {
 	if r == nil {
 		return nil
@@ -1473,12 +1490,7 @@ func (m *MCPServer) buildHTTP(s *mcp.Server) *http.Server {
 		slog.String("addr", addr),
 		slog.String("mcp_endpoint", "/mcp"))
 
-	// The default span name groups all endpoints under one operation.
-	handler := otelhttp.NewHandler(mux, "signoz-mcp-server",
-		otelhttp.WithSpanNameFormatter(func(_ string, r *http.Request) string {
-			return "HTTP " + r.Method + " " + r.URL.Path
-		}),
-	)
+	handler := otelhttp.NewHandler(mux, "signoz-mcp-server", otelhttp.WithSpanNameFormatter(httpSpanName))
 
 	srv := &http.Server{
 		Addr:              addr,

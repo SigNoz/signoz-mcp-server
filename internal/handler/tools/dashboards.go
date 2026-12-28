@@ -318,12 +318,13 @@ func (h *Handler) handleListDashboards(ctx context.Context, req mcp.CallToolRequ
 		limit = dashboardListMaxLimit
 		limitClamped = true
 	}
-	filter, sort, order := "", "", ""
-	if args, ok := req.Params.Arguments.(map[string]any); ok {
-		filter = strings.TrimSpace(stringArg(args, "filter"))
-		sort = strings.TrimSpace(stringArg(args, "sort"))
-		order = strings.TrimSpace(stringArg(args, "order"))
+	args := req.GetArguments()
+	filter, errResult := listFilterArg(args, `Use an expression such as name CONTAINS 'overview'.`)
+	if errResult != nil {
+		return errResult, nil
 	}
+	sort := strings.TrimSpace(stringArg(args, "sort"))
+	order := strings.TrimSpace(stringArg(args, "order"))
 
 	client, base, clientErr := h.getResourceClient(ctx)
 	if clientErr != nil {

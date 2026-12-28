@@ -52,7 +52,13 @@ jobs:
             | head -1 || true)
           echo "prev_tag=${PREV_TAG:-}" >> "$GITHUB_OUTPUT"
 
-      - name: pin the latest stable SigNoz release for e2e
+      - name: set up Go for schema checks and embedded assets
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: verify collector migrations and pin the latest stable SigNoz release for e2e
         id: signoz
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -196,12 +202,6 @@ jobs:
           if ! grep -q "^\[${VERSION}\]:" CHANGELOG.md; then
             echo "$LINK" >> CHANGELOG.md
           fi
-
-      - name: set up Go for embedded assets
-        uses: actions/setup-go@v6
-        with:
-          go-version-file: go.mod
-          cache-dependency-path: go.sum
 
       - name: refresh and verify the embedded skills
         id: skills

@@ -37,10 +37,24 @@ opening a PR. Retry once both are published. If the new backend breaks a
 test, reproduce it with `make e2e-update` and `make test-e2e` and fix the
 incompatibility before releasing.
 
-The collector has its own version. Review it against SigNoz integration CI
-when a release changes ingestion or migrations. Changes to the generated
-API client need a separate review. To refresh it, set `SIGNOZ_SPEC_REF`
-in the Makefile to the SigNoz release commit and run `make gen`.
+The collector has its own release cycle. On every pre-release, `make e2e-update`
+checks the collector that runs ClickHouse migrations in the stable SigNoz tag's
+`.github/workflows/integrationci.yaml`. A stable SigNoz release can use a
+release candidate of the collector. The collector selected by `go list -m`
+for the bundled schemas and the collector version and multi-platform image
+digest in `tests/casting.yaml` must match that target. If the target is
+ambiguous or the pins differ, the command stops before writing the backend pin.
+
+On drift, review the migration changes. Set `github.com/SigNoz/signoz-otel-collector`
+in `go.mod` to the reported version, run `go mod tidy` and update the ingester
+version and digest in `tests/casting.yaml`. Check the exported schemas against
+the migrations and update the changed resource sizes and hashes in the wire
+catalog. Run `make e2e-update` and `make test-e2e` before retrying pre-release.
+An unchanged collector needs no refresh.
+
+Changes to the generated API client need a separate review. To refresh it,
+set `SIGNOZ_SPEC_REF` in the Makefile to the SigNoz release commit and run
+`make gen`.
 
 ## Skills
 
