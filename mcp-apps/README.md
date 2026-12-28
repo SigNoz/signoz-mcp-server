@@ -10,14 +10,14 @@ Sources of the HTML views the SigNoz MCP server ships for [MCP Apps](https://mod
 
 ## Hosted connection pages
 
-The browser guide at `/mcp` and the form at `/oauth/authorize` live in
+The browser setup guide and sign-in form live in
 [`src/connect/`](src/connect/). They are ordinary HTTP responses, outside the MCP
 wire catalog. [`build-connect.mjs`](build-connect.mjs) uses React at build time to
 render [SigNoz Periscope](https://periscope.signoz.io/) components into Go
 templates. It collects the styles the components inject, resolves the light
 and dark tokens and embeds the fonts and notices. Commit the generated files
 in `internal/connectui/assets/` with their sources. The copy enhancement lives
-in `internal/connectui/copy.js`. The Go server hashes it for the guide's CSP.
+in `internal/connectui/copy.js`.
 
 ### Review in Storybook
 
@@ -42,7 +42,10 @@ make check-apps          # type-check, test, and fail if the committed build is 
 make check-apps-browser  # draw the committed pages in headless Chrome and check what they show
 ```
 
-`build.mjs` bundles each view with esbuild into one HTML file with script and styles inlined. A view runs in a sandboxed iframe with no origin of its own and declares no origins in `_meta.ui.csp`, so it must not load anything from the network. That includes the font CSS a host can send (`styles.css.fonts`): a view does not apply it, and names the host's `--font-sans` family before local fallbacks instead. A host's style variables are painted with `background-color`, never the `background` shorthand, so a `url()` in one loads nothing. The output is deterministic: the same sources and lockfile give the same bytes on every platform.
+`build.mjs` bundles each view into a self-contained HTML file with inline scripts
+and styles. Keep it usable offline. Use the host's font family with local fallbacks
+and apply colors with `background-color` to avoid external requests. The same sources
+and lockfile produce identical files on every platform.
 
 The built file is committed because `go build` embeds it. After `make apps` changes an MCP Apps view, three derived values in `internal/mcp-server/testdata/wire-catalog/` change with it: `size` in `resources-list.json`, and `serializedLength` and `sha256` in `resources-content-inventory.json`. Run `go test ./internal/mcp-server -run TestGuardrail_WireCatalogGoldens`; it names the stale line and the server's value. Edit only those values.
 
@@ -89,10 +92,8 @@ The tests drive Chrome with `playwright-core`, which downloads no browser. They 
 
 ## Preview in a host
 
-The [basic-host](https://github.com/modelcontextprotocol/ext-apps/tree/main/examples/basic-host) example of the `ext-apps` repository is a reference host.
-
-1. Run the server over HTTP against a SigNoz instance: `TRANSPORT_MODE=http MCP_SERVER_PORT=8000 SIGNOZ_URL=... SIGNOZ_API_KEY=... go run ./cmd/server`.
-2. basic-host connects from the browser, and the server refuses browser cross-origin requests. Put a local proxy in front of the server that adds CORS headers and drops the `Sec-Fetch-*` request headers, and give basic-host the proxy's URL in `SERVERS`.
-3. Pick `signoz_render_chart`, `signoz_query_dashboard_panel`, `signoz_render_trace`, or `signoz_render_thread`, enter its arguments as JSON, and call it.
-
-Claude, ChatGPT, and VS Code connect from their own backends and need no proxy; [Testing MCP Apps](https://github.com/modelcontextprotocol/ext-apps/blob/main/docs/testing-mcp-apps.md) describes connecting them to a local server through a tunnel.
+Use the [browser tests](#browser-tests) to check the views locally with fixtures.
+To preview your changes, run `make apps build` from the repository root. Configure a
+[client that supports MCP Apps](../README.md#mcp-apps) to launch the rebuilt
+`bin/signoz-mcp-server` over stdio with a test workspace. Use the absolute path
+to the binary. Ask the client to plot a metric or show a trace from synthetic data.
