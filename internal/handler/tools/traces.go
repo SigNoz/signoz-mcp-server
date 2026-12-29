@@ -83,6 +83,7 @@ func (h *Handler) RegisterTracesHandlers(s *mcp.Server) {
 	h.addTool(s, searchTracesTool, h.handleSearchTraces)
 
 	getTraceDetailsTool := mcp.NewTool("signoz_get_trace_details", "Get trace details",
+		mcp.WithOutputSchema[traceDetailsOutput](traceDetailVariants),
 		withReadOnlyToolAnnotations(),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
 		mcp.WithDescription(traceDetailsToolDescription),

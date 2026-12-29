@@ -50,8 +50,9 @@ func (h *Handler) RegisterThreadViewHandlers(s *mcp.Server) {
 	h.logger.Debug("Registering thread view handlers")
 
 	renderThreadTool := mcp.NewTool(renderThreadToolName, "Show an AI agent conversation",
+		mcp.WithOutputSchema[traceThreadOutput](),
 		withReadOnlyToolAnnotations(),
-		mcp.WithMeta(mcpapps.ToolMeta(mcpapps.ThreadResourceURI)),
+		mcp.WithMeta(mcpapps.ToolMeta(mcpapps.ThreadResourceURI, "Loading conversation…", "Conversation loaded")),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
 		mcp.WithDescription(
 			"Use this only when the user asks to see or show the conversation or thread of an AI agent trace: its LLM calls, tool calls, and messages. It returns the trace's summary, with its token and cost totals, and its AI spans in time order, each with its input and output messages, as many as fit one result. A client that supports MCP Apps draws them for the user as a conversation: messages by role, each tool call with its result, and per call the model, tokens, cost, duration, and errors. "+threadShownRule+` To read a conversation while investigating, call signoz_get_trace_details with view "thread" instead, because a client draws a conversation on every call of this tool. If the trace ID is unknown, find it with signoz_search_traces first.`),

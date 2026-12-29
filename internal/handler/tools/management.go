@@ -12,6 +12,11 @@ import (
 	mcp "github.com/SigNoz/signoz-mcp-server/internal/mcpcontract"
 )
 
+type deletionResult struct {
+	Deleted bool   `json:"deleted"`
+	ID      string `json:"id"`
+}
+
 func managementID(args map[string]any, name string) (string, *mcp.CallToolResult) {
 	id, _ := args[name].(string)
 	if !client.ValidManagementID(id) {

@@ -50,8 +50,9 @@ func (h *Handler) RegisterTraceViewHandlers(s *mcp.Server) {
 	h.logger.Debug("Registering trace view handlers")
 
 	renderTraceTool := mcp.NewTool(renderTraceToolName, "Show a trace waterfall",
+		mcp.WithOutputSchema[traceWaterfallOutput](),
 		withReadOnlyToolAnnotations(),
-		mcp.WithMeta(mcpapps.ToolMeta(mcpapps.TraceResourceURI)),
+		mcp.WithMeta(mcpapps.ToolMeta(mcpapps.TraceResourceURI, "Loading trace…", "Trace loaded")),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
 		mcp.WithDescription(
 			"Use this only when the user asks to see, show, or visualize one trace, such as its waterfall or span timeline, or the part of it around one span. It returns the trace's summary and its spans in tree order from the root, as many as fit one result; with spanId, that span's parents, the span with its attributes and events, and the spans below it. A client that supports MCP Apps draws them for the user as a waterfall: one bar per span in the parent-child tree, placed by start time and duration, with errors marked. "+traceShownRule+" To read a trace's spans while investigating, call signoz_get_trace_details instead, because a client draws a waterfall on every call of this tool. If the trace ID is unknown, find it with signoz_search_traces first."),

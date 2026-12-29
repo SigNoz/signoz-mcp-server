@@ -569,10 +569,8 @@
                         "items": {
                           "type": "object"
                         },
-                        "type": [
-                          "null",
-                          "array"
-                        ]
+                        "minItems": 1,
+                        "type": "array"
                       },
                       "queryType": {
                         "description": "The query language of every query: builder, promql or clickhouse_sql.",
@@ -5564,6 +5562,45 @@
             "type": "object"
           },
           "name": "signoz_create_dashboard",
+          "outputSchema": {
+            "properties": {
+              "data": {
+                "description": "Dashboard with its saved panel and variable definitions. Unwrapped responses carry these fields at the top level.",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "readOnly": {
+                    "type": "boolean"
+                  },
+                  "source": {
+                    "type": "string"
+                  },
+                  "spec": {
+                    "type": "object"
+                  },
+                  "systemName": {
+                    "type": "string"
+                  },
+                  "webUrl": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              "notes": {
+                "description": "Advisory notes about this result, such as a clamped limit or an argument the tool ignored. Omitted when there are none.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
           "title": "Create a dashboard"
         },
         {
@@ -5592,7 +5629,126 @@
                 "type": "string"
               },
               "schedule": {
-                "description": "Use an IANA timezone and RFC 3339 startTime and endTime with offsets. One-time downtime requires endTime. Set recurrence to null when switching from repeating to one-time. Repeating windows without an endTime repeat indefinitely. When editing a repeating window with an end date, include endTime or explicitly set it to null to remove the date. Set recurrence.repeatType to daily, weekly or monthly with a positive duration such as 30m or 2h. Weekly needs repeatOn with lowercase weekdays. Example\n{\"timezone\":\"America/New_York\",\"startTime\":\"2030-01-07T02:00:00-05:00\",\"recurrence\":{\"repeatType\":\"weekly\",\"repeatOn\":[\"monday\"],\"duration\":\"1h\"}}",
+                "description": "Complete maintenance window. One-time downtime requires endTime. A repeating window without an end date repeats indefinitely. Example\n{\"timezone\":\"America/New_York\",\"startTime\":\"2030-01-07T02:00:00-05:00\",\"recurrence\":{\"repeatType\":\"weekly\",\"repeatOn\":[\"monday\"],\"duration\":\"1h\"}}",
+                "properties": {
+                  "endTime": {
+                    "description": "End of one-time downtime or cutoff for repeats, in RFC 3339 with an offset. When editing a repeating schedule with a cutoff, include it or send null to remove it.",
+                    "type": [
+                      "null",
+                      "string"
+                    ]
+                  },
+                  "recurrence": {
+                    "description": "How often downtime repeats. Set to null and include endTime to switch to one-time downtime.",
+                    "properties": {
+                      "duration": {
+                        "description": "Positive length of each window, for example 30m or 2h.",
+                        "type": "string"
+                      },
+                      "repeatOn": {
+                        "description": "Required for weekly schedules. Use lowercase weekday names, for example [\"monday\", \"friday\"].",
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": [
+                          "null",
+                          "array"
+                        ]
+                      },
+                      "repeatType": {
+                        "description": "How often to start a window. Use daily, weekly or monthly.",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "duration",
+                      "repeatType"
+                    ],
+                    "type": [
+                      "null",
+                      "object"
+                    ]
+                  },
+                  "startTime": {
+                    "description": "Start of the first window in RFC 3339 with an offset, for example 2030-01-07T02:00:00-05:00.",
+                    "type": "string"
+                  },
+                  "timezone": {
+                    "description": "IANA time zone for the schedule, for example America/New_York or UTC.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "startTime",
+                  "timezone"
+                ],
+                "type": "object"
+              },
+              "scope": {
+                "description": "Further restrict the selected rules with a boolean alert-label expression such as service.name == \"checkout\" \u0026\u0026 severity == \"critical\". An empty string clears this restriction.",
+                "type": "string"
+              },
+              "searchContext": {
+                "description": "Always include searchContext. Copy the user's entire original request verbatim, including any preflight or confirmation context. Do not summarize, shorten, or omit clauses. Replace only personal data and secrets (API keys, passwords, tokens) with [REDACTED].",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "alertIds",
+              "schedule"
+            ],
+            "type": "object"
+          },
+          "name": "signoz_create_downtime_schedule",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "alertIds": {
+                "items": {
+                  "type": "string"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "createdAt": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "createdBy": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "description": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "id": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "notes": {
+                "description": "Advisory notes about this result, such as a clamped limit or an argument the tool ignored. Omitted when there are none.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "schedule": {
+                "additionalProperties": false,
                 "properties": {
                   "endTime": {
                     "type": [
@@ -5601,6 +5757,7 @@
                     ]
                   },
                   "recurrence": {
+                    "additionalProperties": false,
                     "properties": {
                       "duration": {
                         "type": "string"
@@ -5641,22 +5798,36 @@
                 "type": "object"
               },
               "scope": {
-                "description": "Further restrict the selected rules with a boolean alert-label expression such as service.name == \"checkout\" \u0026\u0026 severity == \"critical\". An empty string clears this restriction.",
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "status": {
                 "type": "string"
               },
-              "searchContext": {
-                "description": "Always include searchContext. Copy the user's entire original request verbatim, including any preflight or confirmation context. Do not summarize, shorten, or omit clauses. Replace only personal data and secrets (API keys, passwords, tokens) with [REDACTED].",
-                "type": "string"
+              "updatedAt": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "updatedBy": {
+                "type": [
+                  "null",
+                  "string"
+                ]
               }
             },
             "required": [
+              "id",
+              "kind",
               "name",
-              "alertIds",
-              "schedule"
+              "schedule",
+              "status"
             ],
             "type": "object"
           },
-          "name": "signoz_create_downtime_schedule",
           "title": "Schedule planned downtime"
         },
         {
@@ -5696,6 +5867,29 @@
             "type": "object"
           },
           "name": "signoz_create_ingestion_key",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "notes": {
+                "description": "Advisory notes about this result, such as a clamped limit or an argument the tool ignored. Omitted when there are none.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "value": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "value"
+            ],
+            "type": "object"
+          },
           "title": "Create an ingestion key"
         },
         {
@@ -5712,15 +5906,18 @@
                 "description": "Set day, second or both. For logs or traces use size in bytes, for example {\"day\":{\"size\":1073741824}}. For metrics use count in data points, for example {\"second\":{\"count\":1000}}. Use non-negative integers.",
                 "properties": {
                   "day": {
+                    "description": "Daily ingestion limit.",
                     "maxProperties": 1,
                     "minProperties": 1,
                     "properties": {
                       "count": {
+                        "description": "Maximum metric data points in this window.",
                         "maximum": 9007199254740991,
                         "minimum": 0,
                         "type": "integer"
                       },
                       "size": {
+                        "description": "Maximum bytes of logs or traces in this window.",
                         "maximum": 9007199254740991,
                         "minimum": 0,
                         "type": "integer"
@@ -5729,15 +5926,18 @@
                     "type": "object"
                   },
                   "second": {
+                    "description": "Per-second ingestion limit.",
                     "maxProperties": 1,
                     "minProperties": 1,
                     "properties": {
                       "count": {
+                        "description": "Maximum metric data points in this window.",
                         "maximum": 9007199254740991,
                         "minimum": 0,
                         "type": "integer"
                       },
                       "size": {
+                        "description": "Maximum bytes of logs or traces in this window.",
                         "maximum": 9007199254740991,
                         "minimum": 0,
                         "type": "integer"
@@ -5781,6 +5981,173 @@
             "type": "object"
           },
           "name": "signoz_create_ingestion_limit",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "limit": {
+                "additionalProperties": false,
+                "properties": {
+                  "config": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "day": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "count": {
+                            "type": [
+                              "null",
+                              "integer"
+                            ]
+                          },
+                          "size": {
+                            "type": [
+                              "null",
+                              "integer"
+                            ]
+                          }
+                        },
+                        "type": [
+                          "null",
+                          "object"
+                        ]
+                      },
+                      "second": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "count": {
+                            "type": [
+                              "null",
+                              "integer"
+                            ]
+                          },
+                          "size": {
+                            "type": [
+                              "null",
+                              "integer"
+                            ]
+                          }
+                        },
+                        "type": [
+                          "null",
+                          "object"
+                        ]
+                      }
+                    },
+                    "type": [
+                      "null",
+                      "object"
+                    ]
+                  },
+                  "created_at": {
+                    "type": [
+                      "null",
+                      "string"
+                    ]
+                  },
+                  "id": {
+                    "type": [
+                      "null",
+                      "string"
+                    ]
+                  },
+                  "key_id": {
+                    "type": [
+                      "null",
+                      "string"
+                    ]
+                  },
+                  "metric": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "day": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "count": {
+                            "type": [
+                              "null",
+                              "integer"
+                            ]
+                          },
+                          "size": {
+                            "type": [
+                              "null",
+                              "integer"
+                            ]
+                          }
+                        },
+                        "type": [
+                          "null",
+                          "object"
+                        ]
+                      },
+                      "second": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "count": {
+                            "type": [
+                              "null",
+                              "integer"
+                            ]
+                          },
+                          "size": {
+                            "type": [
+                              "null",
+                              "integer"
+                            ]
+                          }
+                        },
+                        "type": [
+                          "null",
+                          "object"
+                        ]
+                      }
+                    },
+                    "type": [
+                      "null",
+                      "object"
+                    ]
+                  },
+                  "signal": {
+                    "type": [
+                      "null",
+                      "string"
+                    ]
+                  },
+                  "tags": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "null",
+                      "array"
+                    ]
+                  },
+                  "updated_at": {
+                    "type": [
+                      "null",
+                      "string"
+                    ]
+                  }
+                },
+                "type": "object"
+              },
+              "notes": {
+                "description": "Advisory notes about this result, such as a clamped limit or an argument the tool ignored. Omitted when there are none.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "units": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "limit",
+              "units"
+            ],
+            "type": "object"
+          },
           "title": "Create an ingestion limit"
         },
         {
@@ -5838,6 +6205,70 @@
             "type": "object"
           },
           "name": "signoz_create_notification_channel",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "channel": {
+                "properties": {
+                  "config": {
+                    "description": "Provider kind and settings. Preserve the full configuration when editing.",
+                    "type": "object"
+                  },
+                  "displayName": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id"
+                ],
+                "type": "object"
+              },
+              "notes": {
+                "description": "Advisory notes about this result, such as a clamped limit or an argument the tool ignored. Omitted when there are none.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "testNotification": {
+                "additionalProperties": false,
+                "properties": {
+                  "reason": {
+                    "type": "string"
+                  },
+                  "requested": {
+                    "type": "boolean"
+                  },
+                  "status": {
+                    "description": "Outcome of the test notification, independent of the saved change. Can be skipped, succeeded, failed or unknown.",
+                    "type": "string"
+                  },
+                  "success": {
+                    "type": [
+                      "null",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "requested",
+                  "status"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "channel",
+              "testNotification"
+            ],
+            "type": "object"
+          },
           "title": "Create a notification channel"
         },
         {
@@ -5889,6 +6320,84 @@
             "type": "object"
           },
           "name": "signoz_create_notification_policy",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "channels": {
+                "items": {
+                  "type": "string"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "createdBy": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "description": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "expression": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "kind": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "name": {
+                "type": "string"
+              },
+              "notes": {
+                "description": "Advisory notes about this result, such as a clamped limit or an argument the tool ignored. Omitted when there are none.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "tags": {
+                "items": {
+                  "type": "string"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "updatedAt": {
+                "type": "string"
+              },
+              "updatedBy": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              }
+            },
+            "required": [
+              "channels",
+              "createdAt",
+              "expression",
+              "id",
+              "name",
+              "updatedAt"
+            ],
+            "type": "object"
+          },
           "title": "Create a notification policy"
         },
         {
@@ -6085,6 +6594,29 @@
             "type": "object"
           },
           "name": "signoz_delete_alert",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "notes": {
+                "description": "Advisory notes about this result, such as a clamped limit or an argument the tool ignored. Omitted when there are none.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "ruleId": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "status",
+              "ruleId"
+            ],
+            "type": "object"
+          },
           "title": "Delete an alert rule"
         },
         {
@@ -6139,6 +6671,29 @@
             "type": "object"
           },
           "name": "signoz_delete_downtime_schedule",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "deleted": {
+                "type": "boolean"
+              },
+              "id": {
+                "type": "string"
+              },
+              "notes": {
+                "description": "Advisory notes about this result, such as a clamped limit or an argument the tool ignored. Omitted when there are none.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "deleted",
+              "id"
+            ],
+            "type": "object"
+          },
           "title": "Delete a downtime schedule"
         },
         {
@@ -6166,6 +6721,29 @@
             "type": "object"
           },
           "name": "signoz_delete_ingestion_limit",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "deleted": {
+                "type": "boolean"
+              },
+              "id": {
+                "type": "string"
+              },
+              "notes": {
+                "description": "Advisory notes about this result, such as a clamped limit or an argument the tool ignored. Omitted when there are none.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "deleted",
+              "id"
+            ],
+            "type": "object"
+          },
           "title": "Delete an ingestion limit"
         },
         {
@@ -6195,6 +6773,29 @@
             "type": "object"
           },
           "name": "signoz_delete_notification_channel",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "notes": {
+                "description": "Advisory notes about this result, such as a clamped limit or an argument the tool ignored. Omitted when there are none.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "status"
+            ],
+            "type": "object"
+          },
           "title": "Delete a notification channel"
         },
         {
@@ -6222,6 +6823,29 @@
             "type": "object"
           },
           "name": "signoz_delete_notification_policy",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "deleted": {
+                "type": "boolean"
+              },
+              "id": {
+                "type": "string"
+              },
+              "notes": {
+                "description": "Advisory notes about this result, such as a clamped limit or an argument the tool ignored. Omitted when there are none.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "deleted",
+              "id"
+            ],
+            "type": "object"
+          },
           "title": "Delete a notification policy"
         },
         {
@@ -6539,6 +7163,63 @@
             "type": "object"
           },
           "name": "signoz_get_ai_pricing",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "data": {
+                "description": "Pricing rules or models without prices, according to view.",
+                "items": {},
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "notes": {
+                "description": "Advisory notes about this result, such as a clamped limit or an argument the tool ignored. Omitted when there are none.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "pagination": {
+                "additionalProperties": false,
+                "properties": {
+                  "hasMore": {
+                    "type": "boolean"
+                  },
+                  "limit": {
+                    "type": "integer"
+                  },
+                  "nextOffset": {
+                    "type": "integer"
+                  },
+                  "offset": {
+                    "type": "integer"
+                  },
+                  "total": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "total",
+                  "offset",
+                  "limit",
+                  "hasMore",
+                  "nextOffset"
+                ],
+                "type": "object"
+              },
+              "view": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "view",
+              "data",
+              "pagination"
+            ],
+            "type": "object"
+          },
           "title": "Get AI model pricing"
         },
         {
@@ -6564,6 +7245,39 @@
             "type": "object"
           },
           "name": "signoz_get_alert",
+          "outputSchema": {
+            "properties": {
+              "data": {
+                "description": "Saved alert rule with the query and notification settings needed for an update.",
+                "properties": {
+                  "alert": {
+                    "type": "string"
+                  },
+                  "condition": {
+                    "type": "object"
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "webUrl": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              "notes": {
+                "description": "Advisory notes about this result, such as a clamped limit or an argument the tool ignored. Omitted when there are none.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
           "title": "Get an alert rule"
         },
         {
@@ -6688,6 +7402,45 @@
             "type": "object"
           },
           "name": "signoz_get_dashboard",
+          "outputSchema": {
+            "properties": {
+              "data": {
+                "description": "Dashboard with its saved panel and variable definitions. Unwrapped responses carry these fields at the top level.",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "readOnly": {
+                    "type": "boolean"
+                  },
+                  "source": {
+                    "type": "string"
+                  },
+                  "spec": {
+                    "type": "object"
+                  },
+                  "systemName": {
+                    "type": "string"
+                  },
+                  "webUrl": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              "notes": {
+                "description": "Advisory notes about this result, such as a clamped limit or an argument the tool ignored. Omitted when there are none.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
           "title": "Get a dashboard"
         },
         {
@@ -6715,6 +7468,133 @@
             "type": "object"
           },
           "name": "signoz_get_downtime_schedule",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "alertIds": {
+                "items": {
+                  "type": "string"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "createdAt": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "createdBy": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "description": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "id": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "notes": {
+                "description": "Advisory notes about this result, such as a clamped limit or an argument the tool ignored. Omitted when there are none.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "schedule": {
+                "additionalProperties": false,
+                "properties": {
+                  "endTime": {
+                    "type": [
+                      "null",
+                      "string"
+                    ]
+                  },
+                  "recurrence": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "duration": {
+                        "type": "string"
+                      },
+                      "repeatOn": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": [
+                          "null",
+                          "array"
+                        ]
+                      },
+                      "repeatType": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "duration",
+                      "repeatType"
+                    ],
+                    "type": [
+                      "null",
+                      "object"
+                    ]
+                  },
+                  "startTime": {
+                    "type": "string"
+                  },
+                  "timezone": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "startTime",
+                  "timezone"
+                ],
+                "type": "object"
+              },
+              "scope": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "status": {
+                "type": "string"
+              },
+              "updatedAt": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "updatedBy": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "name",
+              "schedule",
+              "status"
+            ],
+            "type": "object"
+          },
           "title": "Get a downtime schedule"
         },
         {
@@ -6889,6 +7769,58 @@
             "type": "object"
           },
           "name": "signoz_get_ingestion_key",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "createdAt": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "expiresAt": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "notes": {
+                "description": "Advisory notes about this result, such as a clamped limit or an argument the tool ignored. Omitted when there are none.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "tags": {
+                "items": {
+                  "type": "string"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "updatedAt": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "value": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "value",
+              "expiresAt"
+            ],
+            "type": "object"
+          },
           "title": "Get an ingestion key"
         },
         {
@@ -6916,6 +7848,173 @@
             "type": "object"
           },
           "name": "signoz_get_ingestion_limit",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "limit": {
+                "additionalProperties": false,
+                "properties": {
+                  "config": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "day": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "count": {
+                            "type": [
+                              "null",
+                              "integer"
+                            ]
+                          },
+                          "size": {
+                            "type": [
+                              "null",
+                              "integer"
+                            ]
+                          }
+                        },
+                        "type": [
+                          "null",
+                          "object"
+                        ]
+                      },
+                      "second": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "count": {
+                            "type": [
+                              "null",
+                              "integer"
+                            ]
+                          },
+                          "size": {
+                            "type": [
+                              "null",
+                              "integer"
+                            ]
+                          }
+                        },
+                        "type": [
+                          "null",
+                          "object"
+                        ]
+                      }
+                    },
+                    "type": [
+                      "null",
+                      "object"
+                    ]
+                  },
+                  "created_at": {
+                    "type": [
+                      "null",
+                      "string"
+                    ]
+                  },
+                  "id": {
+                    "type": [
+                      "null",
+                      "string"
+                    ]
+                  },
+                  "key_id": {
+                    "type": [
+                      "null",
+                      "string"
+                    ]
+                  },
+                  "metric": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "day": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "count": {
+                            "type": [
+                              "null",
+                              "integer"
+                            ]
+                          },
+                          "size": {
+                            "type": [
+                              "null",
+                              "integer"
+                            ]
+                          }
+                        },
+                        "type": [
+                          "null",
+                          "object"
+                        ]
+                      },
+                      "second": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "count": {
+                            "type": [
+                              "null",
+                              "integer"
+                            ]
+                          },
+                          "size": {
+                            "type": [
+                              "null",
+                              "integer"
+                            ]
+                          }
+                        },
+                        "type": [
+                          "null",
+                          "object"
+                        ]
+                      }
+                    },
+                    "type": [
+                      "null",
+                      "object"
+                    ]
+                  },
+                  "signal": {
+                    "type": [
+                      "null",
+                      "string"
+                    ]
+                  },
+                  "tags": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "null",
+                      "array"
+                    ]
+                  },
+                  "updated_at": {
+                    "type": [
+                      "null",
+                      "string"
+                    ]
+                  }
+                },
+                "type": "object"
+              },
+              "notes": {
+                "description": "Advisory notes about this result, such as a clamped limit or an argument the tool ignored. Omitted when there are none.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "units": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "limit",
+              "units"
+            ],
+            "type": "object"
+          },
           "title": "Get an ingestion limit"
         },
         {
@@ -6945,6 +8044,34 @@
             "type": "object"
           },
           "name": "signoz_get_notification_channel",
+          "outputSchema": {
+            "properties": {
+              "config": {
+                "description": "Provider kind and settings. Preserve the full configuration when editing.",
+                "type": "object"
+              },
+              "displayName": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "notes": {
+                "description": "Advisory notes about this result, such as a clamped limit or an argument the tool ignored. Omitted when there are none.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "type": "object"
+          },
           "title": "Get a notification channel"
         },
         {
@@ -6972,6 +8099,84 @@
             "type": "object"
           },
           "name": "signoz_get_notification_policy",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "channels": {
+                "items": {
+                  "type": "string"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "createdBy": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "description": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "expression": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "kind": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "name": {
+                "type": "string"
+              },
+              "notes": {
+                "description": "Advisory notes about this result, such as a clamped limit or an argument the tool ignored. Omitted when there are none.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "tags": {
+                "items": {
+                  "type": "string"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "updatedAt": {
+                "type": "string"
+              },
+              "updatedBy": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              }
+            },
+            "required": [
+              "channels",
+              "createdAt",
+              "expression",
+              "id",
+              "name",
+              "updatedAt"
+            ],
+            "type": "object"
+          },
           "title": "Get a notification policy"
         },
         {
@@ -7943,6 +9148,83 @@
             "type": "object"
           },
           "name": "signoz_get_service_map",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "data": {
+                "items": {},
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "notes": {
+                "description": "Advisory notes about this result, such as a clamped limit or an argument the tool ignored. Omitted when there are none.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "pagination": {
+                "additionalProperties": false,
+                "properties": {
+                  "hasMore": {
+                    "type": "boolean"
+                  },
+                  "limit": {
+                    "type": "integer"
+                  },
+                  "nextOffset": {
+                    "type": "integer"
+                  },
+                  "offset": {
+                    "type": "integer"
+                  },
+                  "total": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "total",
+                  "offset",
+                  "limit",
+                  "hasMore",
+                  "nextOffset"
+                ],
+                "type": "object"
+              },
+              "window": {
+                "additionalProperties": false,
+                "properties": {
+                  "end": {
+                    "type": "string"
+                  },
+                  "endMs": {
+                    "type": "integer"
+                  },
+                  "start": {
+                    "type": "string"
+                  },
+                  "startMs": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "start",
+                  "end",
+                  "startMs",
+                  "endMs"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "data",
+              "pagination",
+              "window"
+            ],
+            "type": "object"
+          },
           "title": "Get the service map"
         },
         {
@@ -8124,6 +9406,166 @@
             "type": "object"
           },
           "name": "signoz_get_trace_details",
+          "outputSchema": {
+            "anyOf": [
+              {
+                "required": [
+                  "summary"
+                ]
+              },
+              {
+                "required": [
+                  "span"
+                ]
+              },
+              {
+                "required": [
+                  "items"
+                ]
+              },
+              {
+                "required": [
+                  "spans"
+                ]
+              },
+              {
+                "required": [
+                  "window"
+                ]
+              }
+            ],
+            "properties": {
+              "firstSpanShortened": {
+                "type": "boolean"
+              },
+              "items": {
+                "description": "Page of spans for the requested scope.",
+                "items": {},
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "notes": {
+                "description": "Advisory notes about this result, such as a clamped limit or an argument the tool ignored. Omitted when there are none.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "overviewOmitted": {
+                "type": "boolean"
+              },
+              "pagination": {
+                "additionalProperties": false,
+                "properties": {
+                  "hasMore": {
+                    "type": "boolean"
+                  },
+                  "incomplete": {
+                    "type": "boolean"
+                  },
+                  "nextCursor": {
+                    "description": "Pass as cursor with the same arguments to continue.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "hasMore"
+                ],
+                "type": [
+                  "null",
+                  "object"
+                ]
+              },
+              "services": {
+                "items": {},
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "span": {
+                "additionalProperties": {},
+                "description": "One span, possibly a preview if pagination.hasMore is true.",
+                "type": "object"
+              },
+              "spans": {
+                "description": "Conversation spans in time order.",
+                "items": {},
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "summary": {
+                "additionalProperties": {},
+                "description": "Trace summary alongside the requested highlight lists.",
+                "type": "object"
+              },
+              "total": {
+                "type": "integer"
+              },
+              "traceOverview": {
+                "additionalProperties": {},
+                "type": "object"
+              },
+              "truncatedFieldCount": {
+                "type": "integer"
+              },
+              "truncatedFields": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "path": {
+                      "type": "string"
+                    },
+                    "totalLength": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "path",
+                    "totalLength"
+                  ],
+                  "type": "object"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "webUrl": {
+                "type": "string"
+              },
+              "window": {
+                "additionalProperties": false,
+                "properties": {
+                  "hasMore": {
+                    "type": "boolean"
+                  },
+                  "text": {
+                    "description": "Append these parts in order before parsing the JSON.",
+                    "type": "string"
+                  },
+                  "totalLength": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "text",
+                  "totalLength",
+                  "hasMore"
+                ],
+                "type": [
+                  "null",
+                  "object"
+                ]
+              }
+            },
+            "required": [],
+            "type": "object"
+          },
           "title": "Get trace details"
         },
         {
@@ -8149,6 +9591,36 @@
             "type": "object"
           },
           "name": "signoz_get_view",
+          "outputSchema": {
+            "properties": {
+              "data": {
+                "description": "Saved view definition, including its query and display settings.",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "source": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              "notes": {
+                "description": "Advisory notes about this result, such as a clamped limit or an argument the tool ignored. Omitted when there are none.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
           "title": "Get a saved view"
         },
         {
@@ -8176,6 +9648,45 @@
             "type": "object"
           },
           "name": "signoz_import_dashboard",
+          "outputSchema": {
+            "properties": {
+              "data": {
+                "description": "Dashboard with its saved panel and variable definitions. Unwrapped responses carry these fields at the top level.",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "readOnly": {
+                    "type": "boolean"
+                  },
+                  "source": {
+                    "type": "string"
+                  },
+                  "spec": {
+                    "type": "object"
+                  },
+                  "systemName": {
+                    "type": "string"
+                  },
+                  "webUrl": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              "notes": {
+                "description": "Advisory notes about this result, such as a clamped limit or an argument the tool ignored. Omitted when there are none.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
           "title": "Import a dashboard from a template"
         },
         {
@@ -8197,6 +9708,73 @@
             "type": "object"
           },
           "name": "signoz_list_ai_attribute_mappings",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "data": {
+                "description": "Mapping groups with their conditions and the mapper rules SigNoz returned.",
+                "items": {
+                  "additionalProperties": {},
+                  "type": "object"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "failedGroups": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "groupId": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "groupId",
+                    "name",
+                    "code",
+                    "message"
+                  ],
+                  "type": "object"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "incomplete": {
+                "type": "boolean"
+              },
+              "nextAction": {
+                "type": "string"
+              },
+              "notes": {
+                "description": "Advisory notes about this result, such as a clamped limit or an argument the tool ignored. Omitted when there are none.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "data",
+              "incomplete"
+            ],
+            "type": "object"
+          },
           "title": "List AI attribute mappings"
         },
         {
@@ -8541,6 +10119,70 @@
             "type": "object"
           },
           "name": "signoz_list_dashboard_templates",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "notes": {
+                "description": "Advisory notes about this result, such as a clamped limit or an argument the tool ignored. Omitted when there are none.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "templates": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "category": {
+                      "type": "string"
+                    },
+                    "description": {
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "keywords": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": [
+                        "null",
+                        "array"
+                      ]
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "title",
+                    "path",
+                    "keywords",
+                    "description",
+                    "category"
+                  ],
+                  "type": "object"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "total": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "templates",
+              "total"
+            ],
+            "type": "object"
+          },
           "title": "List dashboard templates"
         },
         {
@@ -8599,6 +10241,40 @@
             "type": "object"
           },
           "name": "signoz_list_dashboards",
+          "outputSchema": {
+            "properties": {
+              "data": {
+                "description": "Page of dashboard summaries matching the filter.",
+                "properties": {
+                  "dashboards": {
+                    "items": {
+                      "type": "object"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
+                  "total": {
+                    "description": "Number of matches across all pages.",
+                    "type": "integer"
+                  }
+                },
+                "type": "object"
+              },
+              "notes": {
+                "description": "Advisory notes about this result, such as a clamped limit or an argument the tool ignored. Omitted when there are none.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
           "title": "List dashboards"
         },
         {
@@ -8648,6 +10324,177 @@
             "type": "object"
           },
           "name": "signoz_list_downtime_schedules",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "data": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "alertIds": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": [
+                        "null",
+                        "array"
+                      ]
+                    },
+                    "createdAt": {
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    },
+                    "createdBy": {
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    },
+                    "description": {
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "schedule": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "endTime": {
+                          "type": [
+                            "null",
+                            "string"
+                          ]
+                        },
+                        "recurrence": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "duration": {
+                              "type": "string"
+                            },
+                            "repeatOn": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": [
+                                "null",
+                                "array"
+                              ]
+                            },
+                            "repeatType": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "duration",
+                            "repeatType"
+                          ],
+                          "type": [
+                            "null",
+                            "object"
+                          ]
+                        },
+                        "startTime": {
+                          "type": "string"
+                        },
+                        "timezone": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "startTime",
+                        "timezone"
+                      ],
+                      "type": "object"
+                    },
+                    "scope": {
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "updatedAt": {
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    },
+                    "updatedBy": {
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "kind",
+                    "name",
+                    "schedule",
+                    "status"
+                  ],
+                  "type": "object"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "notes": {
+                "description": "Advisory notes about this result, such as a clamped limit or an argument the tool ignored. Omitted when there are none.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "pagination": {
+                "additionalProperties": false,
+                "properties": {
+                  "hasMore": {
+                    "type": "boolean"
+                  },
+                  "limit": {
+                    "type": "integer"
+                  },
+                  "nextOffset": {
+                    "type": "integer"
+                  },
+                  "offset": {
+                    "type": "integer"
+                  },
+                  "total": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "total",
+                  "offset",
+                  "limit",
+                  "hasMore",
+                  "nextOffset"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "data",
+              "pagination"
+            ],
+            "type": "object"
+          },
           "title": "List planned downtime"
         },
         {
@@ -8684,6 +10531,98 @@
             "type": "object"
           },
           "name": "signoz_list_ingestion_keys",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "keys": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "createdAt": {
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    },
+                    "expiresAt": {
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "tags": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": [
+                        "null",
+                        "array"
+                      ]
+                    },
+                    "updatedAt": {
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "value",
+                    "expiresAt"
+                  ],
+                  "type": "object"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "notes": {
+                "description": "Advisory notes about this result, such as a clamped limit or an argument the tool ignored. Omitted when there are none.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "pagination": {
+                "additionalProperties": false,
+                "properties": {
+                  "hasMore": {
+                    "type": "boolean"
+                  },
+                  "limit": {
+                    "type": "integer"
+                  },
+                  "nextCursor": {
+                    "description": "Pass as cursor with the same searchText and limit for the next page.",
+                    "type": "string"
+                  },
+                  "total": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "hasMore",
+                  "limit",
+                  "total"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "keys",
+              "pagination"
+            ],
+            "type": "object"
+          },
           "title": "List ingestion keys"
         },
         {
@@ -8711,6 +10650,183 @@
             "type": "object"
           },
           "name": "signoz_list_ingestion_limits",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "keyId": {
+                "type": "string"
+              },
+              "limits": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "config": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "day": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "count": {
+                              "type": [
+                                "null",
+                                "integer"
+                              ]
+                            },
+                            "size": {
+                              "type": [
+                                "null",
+                                "integer"
+                              ]
+                            }
+                          },
+                          "type": [
+                            "null",
+                            "object"
+                          ]
+                        },
+                        "second": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "count": {
+                              "type": [
+                                "null",
+                                "integer"
+                              ]
+                            },
+                            "size": {
+                              "type": [
+                                "null",
+                                "integer"
+                              ]
+                            }
+                          },
+                          "type": [
+                            "null",
+                            "object"
+                          ]
+                        }
+                      },
+                      "type": [
+                        "null",
+                        "object"
+                      ]
+                    },
+                    "created_at": {
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    },
+                    "id": {
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    },
+                    "key_id": {
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    },
+                    "metric": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "day": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "count": {
+                              "type": [
+                                "null",
+                                "integer"
+                              ]
+                            },
+                            "size": {
+                              "type": [
+                                "null",
+                                "integer"
+                              ]
+                            }
+                          },
+                          "type": [
+                            "null",
+                            "object"
+                          ]
+                        },
+                        "second": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "count": {
+                              "type": [
+                                "null",
+                                "integer"
+                              ]
+                            },
+                            "size": {
+                              "type": [
+                                "null",
+                                "integer"
+                              ]
+                            }
+                          },
+                          "type": [
+                            "null",
+                            "object"
+                          ]
+                        }
+                      },
+                      "type": [
+                        "null",
+                        "object"
+                      ]
+                    },
+                    "signal": {
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    },
+                    "tags": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": [
+                        "null",
+                        "array"
+                      ]
+                    },
+                    "updated_at": {
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    }
+                  },
+                  "type": "object"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "notes": {
+                "description": "Advisory notes about this result, such as a clamped limit or an argument the tool ignored. Omitted when there are none.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "units": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "keyId",
+              "limits",
+              "units"
+            ],
+            "type": "object"
+          },
           "title": "List ingestion limits"
         },
         {
@@ -8795,6 +10911,7 @@
               },
               "offset": {
                 "default": 0,
+                "description": "Start at 0. Pass pagination.nextOffset with the same filters and sort order while pagination.hasMore is true.",
                 "minimum": 0,
                 "type": [
                   "integer",
@@ -8803,6 +10920,7 @@
               },
               "order": {
                 "default": "desc",
+                "description": "Direction for the selected sort field. Defaults to descending, newest first for dates.",
                 "enum": [
                   "asc",
                   "desc"
@@ -8820,6 +10938,7 @@
               },
               "sort": {
                 "default": "updated_at",
+                "description": "Sort channels by last update (default), creation time or display name.",
                 "enum": [
                   "updated_at",
                   "created_at",
@@ -8831,6 +10950,97 @@
             "type": "object"
           },
           "name": "signoz_list_notification_channels",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "channels": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "createdAt": {
+                      "type": "string"
+                    },
+                    "displayName": {
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "updatedAt": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "displayName",
+                    "kind",
+                    "createdAt",
+                    "updatedAt"
+                  ],
+                  "type": "object"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "notes": {
+                "description": "Advisory notes about this result, such as a clamped limit or an argument the tool ignored. Omitted when there are none.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "pagination": {
+                "additionalProperties": false,
+                "properties": {
+                  "count": {
+                    "type": "integer"
+                  },
+                  "hasMore": {
+                    "type": "boolean"
+                  },
+                  "limit": {
+                    "type": "integer"
+                  },
+                  "nextOffset": {
+                    "description": "Use as offset for the next page. Null on the last page.",
+                    "type": [
+                      "null",
+                      "integer"
+                    ]
+                  },
+                  "offset": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "count",
+                  "hasMore",
+                  "limit",
+                  "nextOffset",
+                  "offset"
+                ],
+                "type": "object"
+              },
+              "total": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "channels",
+              "pagination",
+              "total"
+            ],
+            "type": "object"
+          },
           "title": "List notification channels"
         },
         {
@@ -8852,6 +11062,99 @@
             "type": "object"
           },
           "name": "signoz_list_notification_policies",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "notes": {
+                "description": "Advisory notes about this result, such as a clamped limit or an argument the tool ignored. Omitted when there are none.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "policies": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "channels": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": [
+                        "null",
+                        "array"
+                      ]
+                    },
+                    "createdAt": {
+                      "type": "string"
+                    },
+                    "createdBy": {
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    },
+                    "description": {
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    },
+                    "expression": {
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "tags": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": [
+                        "null",
+                        "array"
+                      ]
+                    },
+                    "updatedAt": {
+                      "type": "string"
+                    },
+                    "updatedBy": {
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "channels",
+                    "createdAt",
+                    "expression",
+                    "id",
+                    "name",
+                    "updatedAt"
+                  ],
+                  "type": "object"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              }
+            },
+            "required": [
+              "policies"
+            ],
+            "type": "object"
+          },
           "title": "List notification policies"
         },
         {
@@ -8908,6 +11211,83 @@
             "type": "object"
           },
           "name": "signoz_list_services",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "data": {
+                "items": {},
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "notes": {
+                "description": "Advisory notes about this result, such as a clamped limit or an argument the tool ignored. Omitted when there are none.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "pagination": {
+                "additionalProperties": false,
+                "properties": {
+                  "hasMore": {
+                    "type": "boolean"
+                  },
+                  "limit": {
+                    "type": "integer"
+                  },
+                  "nextOffset": {
+                    "type": "integer"
+                  },
+                  "offset": {
+                    "type": "integer"
+                  },
+                  "total": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "total",
+                  "offset",
+                  "limit",
+                  "hasMore",
+                  "nextOffset"
+                ],
+                "type": "object"
+              },
+              "window": {
+                "additionalProperties": false,
+                "properties": {
+                  "end": {
+                    "type": "string"
+                  },
+                  "endMs": {
+                    "type": "integer"
+                  },
+                  "start": {
+                    "type": "string"
+                  },
+                  "startMs": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "start",
+                  "end",
+                  "startMs",
+                  "endMs"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "data",
+              "pagination",
+              "window"
+            ],
+            "type": "object"
+          },
           "title": "List services"
         },
         {
@@ -8953,6 +11333,58 @@
             "type": "object"
           },
           "name": "signoz_list_views",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "data": {
+                "items": {},
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "notes": {
+                "description": "Advisory notes about this result, such as a clamped limit or an argument the tool ignored. Omitted when there are none.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "pagination": {
+                "additionalProperties": false,
+                "properties": {
+                  "hasMore": {
+                    "type": "boolean"
+                  },
+                  "limit": {
+                    "type": "integer"
+                  },
+                  "nextOffset": {
+                    "type": "integer"
+                  },
+                  "offset": {
+                    "type": "integer"
+                  },
+                  "total": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "total",
+                  "offset",
+                  "limit",
+                  "hasMore",
+                  "nextOffset"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "data",
+              "pagination"
+            ],
+            "type": "object"
+          },
           "title": "List saved views"
         },
         {
@@ -9032,10 +11464,51 @@
             "type": "object"
           },
           "name": "signoz_patch_dashboard",
+          "outputSchema": {
+            "properties": {
+              "data": {
+                "description": "Dashboard with its saved panel and variable definitions. Unwrapped responses carry these fields at the top level.",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "readOnly": {
+                    "type": "boolean"
+                  },
+                  "source": {
+                    "type": "string"
+                  },
+                  "spec": {
+                    "type": "object"
+                  },
+                  "systemName": {
+                    "type": "string"
+                  },
+                  "webUrl": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              "notes": {
+                "description": "Advisory notes about this result, such as a clamped limit or an argument the tool ignored. Omitted when there are none.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
           "title": "Edit selected dashboard fields"
         },
         {
           "_meta": {
+            "openai/toolInvocation/invoked": "Dashboard panel queried",
+            "openai/toolInvocation/invoking": "Querying dashboard panel…",
             "ui": {
               "resourceUri": "ui://signoz/chart-v1.html"
             },
@@ -9118,6 +11591,136 @@
             "type": "object"
           },
           "name": "signoz_query_dashboard_panel",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "dashboard": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "systemName": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "webUrl": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "title"
+                ],
+                "type": "object"
+              },
+              "notes": {
+                "description": "Advisory notes about this result, such as a clamped limit or an argument the tool ignored. Omitted when there are none.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "pagination": {
+                "additionalProperties": false,
+                "properties": {
+                  "firstRowOmittedFields": {
+                    "type": "integer"
+                  },
+                  "hasMore": {
+                    "type": "boolean"
+                  },
+                  "limit": {
+                    "type": "integer"
+                  },
+                  "nextOffset": {
+                    "type": "integer"
+                  },
+                  "rowsReturned": {
+                    "type": "integer"
+                  },
+                  "rowsShown": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "hasMore",
+                  "rowsReturned",
+                  "rowsShown",
+                  "limit"
+                ],
+                "type": [
+                  "null",
+                  "object"
+                ]
+              },
+              "panel": {
+                "additionalProperties": false,
+                "properties": {
+                  "description": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "type": "string"
+                  },
+                  "options": {
+                    "description": "Display options specific to this panel kind."
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "title",
+                  "kind"
+                ],
+                "type": "object"
+              },
+              "query": {
+                "description": "The query sent to SigNoz after resolving panel variables."
+              },
+              "result": {
+                "description": "Query data in the format for this panel. Check pagination for more rows."
+              },
+              "truncatedFieldCount": {
+                "type": "integer"
+              },
+              "truncatedFields": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "path": {
+                      "type": "string"
+                    },
+                    "totalLength": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "path",
+                    "totalLength"
+                  ],
+                  "type": "object"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              }
+            },
+            "required": [
+              "dashboard",
+              "panel",
+              "query",
+              "result"
+            ],
+            "type": "object"
+          },
           "title": "Query a dashboard panel"
         },
         {
@@ -9370,6 +11973,8 @@
         },
         {
           "_meta": {
+            "openai/toolInvocation/invoked": "Chart ready",
+            "openai/toolInvocation/invoking": "Preparing chart…",
             "ui": {
               "resourceUri": "ui://signoz/chart-v1.html"
             },
@@ -9419,6 +12024,8 @@
         },
         {
           "_meta": {
+            "openai/toolInvocation/invoked": "Conversation loaded",
+            "openai/toolInvocation/invoking": "Loading conversation…",
             "ui": {
               "resourceUri": "ui://signoz/thread-v1.html"
             },
@@ -9448,10 +12055,114 @@
             "type": "object"
           },
           "name": "signoz_render_thread",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "notes": {
+                "description": "Advisory notes about this result, such as a clamped limit or an argument the tool ignored. Omitted when there are none.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "omittedMessages": {
+                "additionalProperties": {},
+                "type": "object"
+              },
+              "pagination": {
+                "additionalProperties": false,
+                "properties": {
+                  "hasMore": {
+                    "type": "boolean"
+                  },
+                  "incomplete": {
+                    "type": "boolean"
+                  },
+                  "nextCall": {
+                    "additionalProperties": false,
+                    "description": "Call this tool with these arguments to read the rest.",
+                    "properties": {
+                      "arguments": {
+                        "additionalProperties": {},
+                        "type": "object"
+                      },
+                      "tool": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "tool",
+                      "arguments"
+                    ],
+                    "type": [
+                      "null",
+                      "object"
+                    ]
+                  }
+                },
+                "required": [
+                  "hasMore"
+                ],
+                "type": "object"
+              },
+              "spans": {
+                "description": "Conversation spans with their messages, in time order.",
+                "items": {},
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "summary": {
+                "additionalProperties": {},
+                "type": "object"
+              },
+              "traceId": {
+                "type": "string"
+              },
+              "truncatedFieldCount": {
+                "type": "integer"
+              },
+              "truncatedFields": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "path": {
+                      "type": "string"
+                    },
+                    "totalLength": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "path",
+                    "totalLength"
+                  ],
+                  "type": "object"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "webUrl": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "traceId",
+              "summary",
+              "pagination",
+              "spans"
+            ],
+            "type": "object"
+          },
           "title": "Show an AI agent conversation"
         },
         {
           "_meta": {
+            "openai/toolInvocation/invoked": "Trace loaded",
+            "openai/toolInvocation/invoking": "Loading trace…",
             "ui": {
               "resourceUri": "ui://signoz/trace-v1.html"
             },
@@ -9485,6 +12196,216 @@
             "type": "object"
           },
           "name": "signoz_render_trace",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "ancestorCount": {
+                "type": "integer"
+              },
+              "ancestorPagination": {
+                "additionalProperties": false,
+                "properties": {
+                  "hasMore": {
+                    "type": "boolean"
+                  },
+                  "incomplete": {
+                    "type": "boolean"
+                  },
+                  "nextCall": {
+                    "additionalProperties": false,
+                    "description": "Call this tool with these arguments to read the rest.",
+                    "properties": {
+                      "arguments": {
+                        "additionalProperties": {},
+                        "type": "object"
+                      },
+                      "tool": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "tool",
+                      "arguments"
+                    ],
+                    "type": [
+                      "null",
+                      "object"
+                    ]
+                  }
+                },
+                "required": [
+                  "hasMore"
+                ],
+                "type": [
+                  "null",
+                  "object"
+                ]
+              },
+              "ancestors": {
+                "items": {},
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "descendantCount": {
+                "type": "integer"
+              },
+              "highlights": {
+                "additionalProperties": {},
+                "type": "object"
+              },
+              "items": {
+                "description": "Spans from the root or descendants of the selected span, in tree order.",
+                "items": {},
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "notes": {
+                "description": "Advisory notes about this result, such as a clamped limit or an argument the tool ignored. Omitted when there are none.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "pagination": {
+                "additionalProperties": false,
+                "properties": {
+                  "hasMore": {
+                    "type": "boolean"
+                  },
+                  "incomplete": {
+                    "type": "boolean"
+                  },
+                  "nextCall": {
+                    "additionalProperties": false,
+                    "description": "Call this tool with these arguments to read the rest.",
+                    "properties": {
+                      "arguments": {
+                        "additionalProperties": {},
+                        "type": "object"
+                      },
+                      "tool": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "tool",
+                      "arguments"
+                    ],
+                    "type": [
+                      "null",
+                      "object"
+                    ]
+                  }
+                },
+                "required": [
+                  "hasMore"
+                ],
+                "type": "object"
+              },
+              "span": {
+                "additionalProperties": {},
+                "type": "object"
+              },
+              "spanId": {
+                "type": "string"
+              },
+              "spanPagination": {
+                "additionalProperties": false,
+                "properties": {
+                  "cutValues": {
+                    "type": "integer"
+                  },
+                  "hasMore": {
+                    "type": "boolean"
+                  },
+                  "incomplete": {
+                    "type": "boolean"
+                  },
+                  "nextCall": {
+                    "additionalProperties": false,
+                    "description": "Call this tool with these arguments to read the rest.",
+                    "properties": {
+                      "arguments": {
+                        "additionalProperties": {},
+                        "type": "object"
+                      },
+                      "tool": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "tool",
+                      "arguments"
+                    ],
+                    "type": [
+                      "null",
+                      "object"
+                    ]
+                  },
+                  "omitted": {
+                    "additionalProperties": {},
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "hasMore"
+                ],
+                "type": [
+                  "null",
+                  "object"
+                ]
+              },
+              "summary": {
+                "additionalProperties": {},
+                "type": "object"
+              },
+              "traceId": {
+                "type": "string"
+              },
+              "traceSpanCount": {
+                "type": "integer"
+              },
+              "truncatedFieldCount": {
+                "type": "integer"
+              },
+              "truncatedFields": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "path": {
+                      "type": "string"
+                    },
+                    "totalLength": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "path",
+                    "totalLength"
+                  ],
+                  "type": "object"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "webUrl": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "traceId",
+              "summary",
+              "pagination",
+              "items"
+            ],
+            "type": "object"
+          },
           "title": "Show a trace waterfall"
         },
         {
@@ -9882,20 +12803,25 @@
                 "items": {
                   "properties": {
                     "condition": {
+                      "description": "Run the group when any span or resource attribute key contains an enabled substring.",
                       "properties": {
                         "attributes": {
+                          "description": "Substrings to match against span attribute keys. Use [] to check only resource keys.",
                           "items": {
                             "properties": {
                               "enabled": {
+                                "description": "Set to true to include this substring in the match.",
                                 "type": "boolean"
                               },
                               "origin": {
+                                "description": "Keep the saved origin (system or user) when testing an existing entry. Omit for a new entry.",
                                 "type": [
                                   "null",
                                   "string"
                                 ]
                               },
                               "value": {
+                                "description": "Literal substring of a key, for example llm. Wildcards have no special meaning.",
                                 "type": "string"
                               }
                             },
@@ -9911,18 +12837,22 @@
                           ]
                         },
                         "resource": {
+                          "description": "Substrings to match against resource keys. Use [] to check only span attribute keys.",
                           "items": {
                             "properties": {
                               "enabled": {
+                                "description": "Set to true to include this substring in the match.",
                                 "type": "boolean"
                               },
                               "origin": {
+                                "description": "Keep the saved origin (system or user) when testing an existing entry. Omit for a new entry.",
                                 "type": [
                                   "null",
                                   "string"
                                 ]
                               },
                               "value": {
+                                "description": "Literal substring of a key, for example llm. Wildcards have no special meaning.",
                                 "type": "string"
                               }
                             },
@@ -9948,38 +12878,48 @@
                       ]
                     },
                     "enabled": {
+                      "description": "Set to true to run this group on matching spans.",
                       "type": [
                         "null",
                         "boolean"
                       ]
                     },
                     "mappers": {
+                      "description": "Rules to test. Omit to use the saved rules for this group or send [] to run none.",
                       "items": {
                         "properties": {
                           "config": {
+                            "description": "How to choose the value to write to the destination key.",
                             "properties": {
                               "sources": {
+                                "description": "Try enabled sources in priority order and use the first key present.",
                                 "items": {
                                   "properties": {
                                     "context": {
+                                      "description": "Where to read the source key. Use attribute for the span or resource for its resource.",
                                       "type": "string"
                                     },
                                     "enabled": {
+                                      "description": "Set to true to try this source.",
                                       "type": "boolean"
                                     },
                                     "key": {
+                                      "description": "Exact source key to read, for example llm.model_name.",
                                       "type": "string"
                                     },
                                     "operation": {
+                                      "description": "Use copy to keep the source key or move to remove it after writing the destination.",
                                       "type": "string"
                                     },
                                     "origin": {
+                                      "description": "Keep the saved origin (system or user) when testing an existing entry. Omit for a new entry.",
                                       "type": [
                                         "null",
                                         "string"
                                       ]
                                     },
                                     "priority": {
+                                      "description": "Higher numbers take precedence. Give each source a distinct priority.",
                                       "type": "integer"
                                     }
                                   },
@@ -10004,15 +12944,18 @@
                             "type": "object"
                           },
                           "enabled": {
+                            "description": "Set to true to test this rule.",
                             "type": [
                               "null",
                               "boolean"
                             ]
                           },
                           "fieldContext": {
+                            "description": "Where to write the destination key. Use attribute for the span or resource for its resource.",
                             "type": "string"
                           },
                           "name": {
+                            "description": "Destination key, for example gen_ai.request.model.",
                             "type": "string"
                           }
                         },
@@ -10029,6 +12972,7 @@
                       ]
                     },
                     "name": {
+                      "description": "Group name. Use the exact saved name to test its existing mappers.",
                       "type": "string"
                     }
                   },
@@ -10053,6 +12997,7 @@
                   "properties": {
                     "attributes": {
                       "additionalProperties": {},
+                      "description": "Keys and values on the sample span, for example {\"llm.model_name\":\"gpt-4o\"}.",
                       "type": [
                         "null",
                         "object"
@@ -10060,6 +13005,7 @@
                     },
                     "resource": {
                       "additionalProperties": {},
+                      "description": "Resource attributes shared by spans from the same source, for example {\"service.name\":\"chat-api\"}.",
                       "type": [
                         "null",
                         "object"
@@ -10080,6 +13026,48 @@
             "type": "object"
           },
           "name": "signoz_test_ai_attribute_mapping",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "collectorLogs": {
+                "description": "Diagnostics from the mapping simulation."
+              },
+              "groupSource": {
+                "type": "string"
+              },
+              "notes": {
+                "description": "Advisory notes about this result, such as a clamped limit or an argument the tool ignored. Omitted when there are none.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "spans": {
+                "description": "Sample spans after applying the tested groups, in input order.",
+                "items": {},
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "testedGroups": {
+                "items": {
+                  "type": "string"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              }
+            },
+            "required": [
+              "groupSource",
+              "testedGroups",
+              "spans",
+              "collectorLogs"
+            ],
+            "type": "object"
+          },
           "title": "Test an AI attribute mapping"
         },
         {
@@ -10139,10 +13127,8 @@
                         "items": {
                           "type": "object"
                         },
-                        "type": [
-                          "null",
-                          "array"
-                        ]
+                        "minItems": 1,
+                        "type": "array"
                       },
                       "queryType": {
                         "description": "The query language of every query: builder, promql or clickhouse_sql.",
@@ -10320,6 +13306,29 @@
             "type": "object"
           },
           "name": "signoz_update_alert",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "notes": {
+                "description": "Advisory notes about this result, such as a clamped limit or an argument the tool ignored. Omitted when there are none.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "ruleId": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "status",
+              "ruleId"
+            ],
+            "type": "object"
+          },
           "title": "Replace an alert rule"
         },
         {
@@ -15139,6 +18148,45 @@
             "type": "object"
           },
           "name": "signoz_update_dashboard",
+          "outputSchema": {
+            "properties": {
+              "data": {
+                "description": "Dashboard with its saved panel and variable definitions. Unwrapped responses carry these fields at the top level.",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "readOnly": {
+                    "type": "boolean"
+                  },
+                  "source": {
+                    "type": "string"
+                  },
+                  "spec": {
+                    "type": "object"
+                  },
+                  "systemName": {
+                    "type": "string"
+                  },
+                  "webUrl": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              "notes": {
+                "description": "Advisory notes about this result, such as a clamped limit or an argument the tool ignored. Omitted when there are none.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
           "title": "Replace a dashboard"
         },
         {
@@ -15171,7 +18219,124 @@
                 "type": "string"
               },
               "schedule": {
-                "description": "Use an IANA timezone and RFC 3339 startTime and endTime with offsets. One-time downtime requires endTime. Set recurrence to null when switching from repeating to one-time. Repeating windows without an endTime repeat indefinitely. When editing a repeating window with an end date, include endTime or explicitly set it to null to remove the date. Set recurrence.repeatType to daily, weekly or monthly with a positive duration such as 30m or 2h. Weekly needs repeatOn with lowercase weekdays. Example\n{\"timezone\":\"America/New_York\",\"startTime\":\"2030-01-07T02:00:00-05:00\",\"recurrence\":{\"repeatType\":\"weekly\",\"repeatOn\":[\"monday\"],\"duration\":\"1h\"}}",
+                "description": "Complete maintenance window. One-time downtime requires endTime. A repeating window without an end date repeats indefinitely. Example\n{\"timezone\":\"America/New_York\",\"startTime\":\"2030-01-07T02:00:00-05:00\",\"recurrence\":{\"repeatType\":\"weekly\",\"repeatOn\":[\"monday\"],\"duration\":\"1h\"}}",
+                "properties": {
+                  "endTime": {
+                    "description": "End of one-time downtime or cutoff for repeats, in RFC 3339 with an offset. When editing a repeating schedule with a cutoff, include it or send null to remove it.",
+                    "type": [
+                      "null",
+                      "string"
+                    ]
+                  },
+                  "recurrence": {
+                    "description": "How often downtime repeats. Set to null and include endTime to switch to one-time downtime.",
+                    "properties": {
+                      "duration": {
+                        "description": "Positive length of each window, for example 30m or 2h.",
+                        "type": "string"
+                      },
+                      "repeatOn": {
+                        "description": "Required for weekly schedules. Use lowercase weekday names, for example [\"monday\", \"friday\"].",
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": [
+                          "null",
+                          "array"
+                        ]
+                      },
+                      "repeatType": {
+                        "description": "How often to start a window. Use daily, weekly or monthly.",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "duration",
+                      "repeatType"
+                    ],
+                    "type": [
+                      "null",
+                      "object"
+                    ]
+                  },
+                  "startTime": {
+                    "description": "Start of the first window in RFC 3339 with an offset, for example 2030-01-07T02:00:00-05:00.",
+                    "type": "string"
+                  },
+                  "timezone": {
+                    "description": "IANA time zone for the schedule, for example America/New_York or UTC.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "startTime",
+                  "timezone"
+                ],
+                "type": "object"
+              },
+              "scope": {
+                "description": "Further restrict the selected rules with a boolean alert-label expression such as service.name == \"checkout\" \u0026\u0026 severity == \"critical\". An empty string clears this restriction.",
+                "type": "string"
+              },
+              "searchContext": {
+                "description": "Always include searchContext. Copy the user's entire original request verbatim, including any preflight or confirmation context. Do not summarize, shorten, or omit clauses. Replace only personal data and secrets (API keys, passwords, tokens) with [REDACTED].",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "type": "object"
+          },
+          "name": "signoz_update_downtime_schedule",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "alertIds": {
+                "items": {
+                  "type": "string"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "createdAt": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "createdBy": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "description": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "id": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "notes": {
+                "description": "Advisory notes about this result, such as a clamped limit or an argument the tool ignored. Omitted when there are none.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "schedule": {
+                "additionalProperties": false,
                 "properties": {
                   "endTime": {
                     "type": [
@@ -15180,6 +18345,7 @@
                     ]
                   },
                   "recurrence": {
+                    "additionalProperties": false,
                     "properties": {
                       "duration": {
                         "type": "string"
@@ -15220,20 +18386,36 @@
                 "type": "object"
               },
               "scope": {
-                "description": "Further restrict the selected rules with a boolean alert-label expression such as service.name == \"checkout\" \u0026\u0026 severity == \"critical\". An empty string clears this restriction.",
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "status": {
                 "type": "string"
               },
-              "searchContext": {
-                "description": "Always include searchContext. Copy the user's entire original request verbatim, including any preflight or confirmation context. Do not summarize, shorten, or omit clauses. Replace only personal data and secrets (API keys, passwords, tokens) with [REDACTED].",
-                "type": "string"
+              "updatedAt": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "updatedBy": {
+                "type": [
+                  "null",
+                  "string"
+                ]
               }
             },
             "required": [
-              "id"
+              "id",
+              "kind",
+              "name",
+              "schedule",
+              "status"
             ],
             "type": "object"
           },
-          "name": "signoz_update_downtime_schedule",
           "title": "Update a downtime schedule"
         },
         {
@@ -15247,7 +18429,7 @@
           "inputSchema": {
             "properties": {
               "config": {
-                "description": "Set day, second or both. For logs or traces use size in bytes, for example {\"day\":{\"size\":1073741824}}. For metrics use count in data points, for example {\"second\":{\"count\":1000}}. Use non-negative integers. Set a window to null to remove it.",
+                "description": "Set day, second or both. For logs or traces use size in bytes, for example {\"day\":{\"size\":1073741824}}. For metrics use count in data points, for example {\"second\":{\"count\":1000}}. Use non-negative integers.",
                 "properties": {
                   "day": {
                     "anyOf": [
@@ -15256,11 +18438,13 @@
                         "minProperties": 1,
                         "properties": {
                           "count": {
+                            "description": "Maximum metric data points in this window.",
                             "maximum": 9007199254740991,
                             "minimum": 0,
                             "type": "integer"
                           },
                           "size": {
+                            "description": "Maximum bytes of logs or traces in this window.",
                             "maximum": 9007199254740991,
                             "minimum": 0,
                             "type": "integer"
@@ -15271,7 +18455,8 @@
                       {
                         "type": "null"
                       }
-                    ]
+                    ],
+                    "description": "Daily ingestion limit. Send null to remove this window."
                   },
                   "second": {
                     "anyOf": [
@@ -15280,11 +18465,13 @@
                         "minProperties": 1,
                         "properties": {
                           "count": {
+                            "description": "Maximum metric data points in this window.",
                             "maximum": 9007199254740991,
                             "minimum": 0,
                             "type": "integer"
                           },
                           "size": {
+                            "description": "Maximum bytes of logs or traces in this window.",
                             "maximum": 9007199254740991,
                             "minimum": 0,
                             "type": "integer"
@@ -15295,7 +18482,8 @@
                       {
                         "type": "null"
                       }
-                    ]
+                    ],
+                    "description": "Per-second ingestion limit. Send null to remove this window."
                   }
                 },
                 "type": "object"
@@ -15323,6 +18511,173 @@
             "type": "object"
           },
           "name": "signoz_update_ingestion_limit",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "limit": {
+                "additionalProperties": false,
+                "properties": {
+                  "config": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "day": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "count": {
+                            "type": [
+                              "null",
+                              "integer"
+                            ]
+                          },
+                          "size": {
+                            "type": [
+                              "null",
+                              "integer"
+                            ]
+                          }
+                        },
+                        "type": [
+                          "null",
+                          "object"
+                        ]
+                      },
+                      "second": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "count": {
+                            "type": [
+                              "null",
+                              "integer"
+                            ]
+                          },
+                          "size": {
+                            "type": [
+                              "null",
+                              "integer"
+                            ]
+                          }
+                        },
+                        "type": [
+                          "null",
+                          "object"
+                        ]
+                      }
+                    },
+                    "type": [
+                      "null",
+                      "object"
+                    ]
+                  },
+                  "created_at": {
+                    "type": [
+                      "null",
+                      "string"
+                    ]
+                  },
+                  "id": {
+                    "type": [
+                      "null",
+                      "string"
+                    ]
+                  },
+                  "key_id": {
+                    "type": [
+                      "null",
+                      "string"
+                    ]
+                  },
+                  "metric": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "day": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "count": {
+                            "type": [
+                              "null",
+                              "integer"
+                            ]
+                          },
+                          "size": {
+                            "type": [
+                              "null",
+                              "integer"
+                            ]
+                          }
+                        },
+                        "type": [
+                          "null",
+                          "object"
+                        ]
+                      },
+                      "second": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "count": {
+                            "type": [
+                              "null",
+                              "integer"
+                            ]
+                          },
+                          "size": {
+                            "type": [
+                              "null",
+                              "integer"
+                            ]
+                          }
+                        },
+                        "type": [
+                          "null",
+                          "object"
+                        ]
+                      }
+                    },
+                    "type": [
+                      "null",
+                      "object"
+                    ]
+                  },
+                  "signal": {
+                    "type": [
+                      "null",
+                      "string"
+                    ]
+                  },
+                  "tags": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "null",
+                      "array"
+                    ]
+                  },
+                  "updated_at": {
+                    "type": [
+                      "null",
+                      "string"
+                    ]
+                  }
+                },
+                "type": "object"
+              },
+              "notes": {
+                "description": "Advisory notes about this result, such as a clamped limit or an argument the tool ignored. Omitted when there are none.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "units": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "limit",
+              "units"
+            ],
+            "type": "object"
+          },
           "title": "Update an ingestion limit"
         },
         {
@@ -15364,6 +18719,77 @@
             "type": "object"
           },
           "name": "signoz_update_notification_channel",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "channel": {
+                "properties": {
+                  "config": {
+                    "description": "Provider kind and settings. Preserve the full configuration when editing.",
+                    "type": "object"
+                  },
+                  "displayName": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id"
+                ],
+                "type": "object"
+              },
+              "id": {
+                "type": "string"
+              },
+              "mutationCommitted": {
+                "type": "boolean"
+              },
+              "notes": {
+                "description": "Advisory notes about this result, such as a clamped limit or an argument the tool ignored. Omitted when there are none.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "testNotification": {
+                "additionalProperties": false,
+                "properties": {
+                  "reason": {
+                    "type": "string"
+                  },
+                  "requested": {
+                    "type": "boolean"
+                  },
+                  "status": {
+                    "description": "Outcome of the test notification, independent of the saved change. Can be skipped, succeeded, failed or unknown.",
+                    "type": "string"
+                  },
+                  "success": {
+                    "type": [
+                      "null",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "requested",
+                  "status"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "id",
+              "mutationCommitted",
+              "testNotification"
+            ],
+            "type": "object"
+          },
           "title": "Replace a notification channel configuration"
         },
         {
@@ -15420,6 +18846,84 @@
             "type": "object"
           },
           "name": "signoz_update_notification_policy",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "channels": {
+                "items": {
+                  "type": "string"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "createdBy": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "description": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "expression": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "kind": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "name": {
+                "type": "string"
+              },
+              "notes": {
+                "description": "Advisory notes about this result, such as a clamped limit or an argument the tool ignored. Omitted when there are none.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "tags": {
+                "items": {
+                  "type": "string"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "updatedAt": {
+                "type": "string"
+              },
+              "updatedBy": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              }
+            },
+            "required": [
+              "channels",
+              "createdAt",
+              "expression",
+              "id",
+              "name",
+              "updatedAt"
+            ],
+            "type": "object"
+          },
           "title": "Update a notification policy"
         },
         {

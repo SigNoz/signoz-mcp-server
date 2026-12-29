@@ -34,10 +34,12 @@ var TraceHTML string
 var ThreadHTML string
 
 // Hosts mount the view on every call. Keep this metadata off ordinary query tools.
-func ToolMeta(resourceURI string) map[string]any {
+func ToolMeta(resourceURI, invoking, invoked string) map[string]any {
 	return map[string]any{
-		"ui":                 map[string]any{"resourceUri": resourceURI},
-		legacyResourceURIKey: resourceURI,
+		"ui":                             map[string]any{"resourceUri": resourceURI},
+		legacyResourceURIKey:             resourceURI,
+		"openai/toolInvocation/invoking": invoking,
+		"openai/toolInvocation/invoked":  invoked,
 	}
 }
 

@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/google/jsonschema-go/jsonschema"
+
 	"github.com/SigNoz/signoz-mcp-server/internal/apiclient"
 	"github.com/SigNoz/signoz-mcp-server/internal/apiclient/apitypes"
 	mcp "github.com/SigNoz/signoz-mcp-server/internal/mcpcontract"
@@ -29,6 +31,19 @@ type alertListOutput struct {
 type alertRuleListOutput struct {
 	Data       []types.AlertRuleSummary `json:"data"`
 	Pagination paginate.Metadata        `json:"pagination"`
+}
+
+type alertMutationOutput struct {
+	Status string `json:"status"`
+	RuleID string `json:"ruleId"`
+}
+
+// SigNoz requires a nonempty query list even though the generated field is a nullable slice.
+func requireAlertQuery(schema *jsonschema.Schema) {
+	queries := schema.Properties["condition"].Properties["compositeQuery"].Properties["queries"]
+	queries.Types = nil
+	queries.Type = "array"
+	queries.MinItems = jsonschema.Ptr(1)
 }
 
 func (h *Handler) RegisterAlertsHandlers(s *mcp.Server) {
@@ -64,6 +79,7 @@ func (h *Handler) RegisterAlertsHandlers(s *mcp.Server) {
 	h.addTool(s, alertRulesTool, h.handleListAlertRules)
 
 	getAlertTool := mcp.NewTool("signoz_get_alert", "Get an alert rule",
+		alertOutput(),
 		withReadOnlyToolAnnotations(),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
 		mcp.WithDescription("Use this when the user wants one configured alert rule's full definition, or before signoz_update_alert when a complete current definition is not already available for the prepared operation. Reuse a still-current definition fetched for that operation instead of repeating this preflight. It requires a known rule ID; use signoz_list_alert_rules to discover IDs. Decode each tier's stored op and matchType strings with the table in signoz://alert/instructions. Use signoz_list_alerts for current instances and signoz_get_alert_history for firing history."),
@@ -97,22 +113,24 @@ func (h *Handler) RegisterAlertsHandlers(s *mcp.Server) {
 				"For direct routing, reuse a fully paginated signoz_list_notification_channels result only from the same still-current prepared operation; otherwise call it, refreshing only if state may have changed. Use the exact returned displayName, not name. If none fits, ask or offer signoz_create_notification_channel with user settings; never create one unasked. SigNoz rejects a threshold tier with no channels or an unknown channel name; confirmed v2 policy routing may omit tier channels. "+
 				"When a threshold sets targetUnit, set condition.compositeQuery.unit to the series unit; without it SigNoz compares the target unconverted. SigNoz saves a rule whose query has no data; dry-run its queries with signoz_execute_builder_query.",
 		),
-		mcp.WithInputSchema[types.CreateAlertInput](),
+		mcp.WithInputSchema[types.CreateAlertInput](requireAlertQuery),
 	)
 	h.addTool(s, createAlertTool, h.handleCreateAlert)
 
 	updateAlertTool := mcp.NewTool(
 		"signoz_update_alert", "Replace an alert rule",
+		mcp.WithOutputSchema[alertMutationOutput](),
 		withUpdateToolAnnotations(),
 		mcp.WithDescription(
 			"Use this when the user wants to change an existing SigNoz alert rule; use signoz_create_alert for a new rule. This is a full replacement: call signoz_get_alert unless its complete result is available from the same still-current prepared operation, then preserve every unchanged field. Likewise reuse signoz://alert/instructions, signoz://alert/examples, and a fully paginated signoz_list_notification_channels result only from that operation; otherwise read/call them, refreshing only if state may have changed. Use the exact returned displayName, not name. If no channel fits, ask or offer signoz_create_notification_channel; never create one unasked. SigNoz rejects a threshold tier with no channels or an unknown channel name; confirmed v2 policy routing may omit tier channels. When a threshold sets targetUnit, set condition.compositeQuery.unit to the series unit; without it SigNoz compares the target unconverted. SigNoz saves a rule whose query has no data; dry-run changed queries with signoz_execute_builder_query.",
 		),
-		mcp.WithInputSchema[types.UpdateAlertInput]("ruleId"),
+		mcp.WithInputSchema[types.UpdateAlertInput](mcp.HideAlias("ruleId"), requireAlertQuery),
 	)
 	h.addTool(s, updateAlertTool, h.handleUpdateAlert)
 
 	deleteAlertTool := mcp.NewTool(
 		"signoz_delete_alert", "Delete an alert rule",
+		mcp.WithOutputSchema[alertMutationOutput](),
 		withDeleteToolAnnotations(),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
 		mcp.WithString("id", mcp.Description("Alert rule UUIDv7. Required; obtain it from signoz_list_alert_rules.")),
@@ -547,7 +565,7 @@ func (h *Handler) handleUpdateAlert(ctx context.Context, req mcp.CallToolRequest
 		return upstreamError(err), nil
 	}
 
-	return structuredResult([]byte(fmt.Sprintf(`{"status":"success","ruleId":%q}`, ruleID))), nil
+	return structuredResult(encodeJSON(alertMutationOutput{Status: "success", RuleID: ruleID})), nil
 }
 
 func (h *Handler) handleDeleteAlert(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -571,7 +589,7 @@ func (h *Handler) handleDeleteAlert(ctx context.Context, req mcp.CallToolRequest
 		return upstreamError(err), nil
 	}
 
-	return structuredResult([]byte(fmt.Sprintf(`{"status":"success","ruleId":%q}`, ruleID))), nil
+	return structuredResult(encodeJSON(alertMutationOutput{Status: "success", RuleID: ruleID})), nil
 }
 
 func alertPayloadJSON(ctx context.Context, rawConfig map[string]any) ([]byte, *mcp.CallToolResult) {

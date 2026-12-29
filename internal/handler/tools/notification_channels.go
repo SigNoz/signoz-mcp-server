@@ -8,37 +8,98 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/google/jsonschema-go/jsonschema"
+
 	"github.com/SigNoz/signoz-mcp-server/internal/client"
 	mcp "github.com/SigNoz/signoz-mcp-server/internal/mcpcontract"
 	"github.com/SigNoz/signoz-mcp-server/pkg/notificationchannel"
 	"github.com/SigNoz/signoz-mcp-server/pkg/types"
 )
 
+type notificationChannelsOutput struct {
+	Channels   []types.ListedNotificationChannel `json:"channels"`
+	Pagination channelPagination                 `json:"pagination"`
+	Total      int                               `json:"total"`
+}
+
+type channelPagination struct {
+	Count      int  `json:"count"`
+	HasMore    bool `json:"hasMore"`
+	Limit      int  `json:"limit"`
+	NextOffset *int `json:"nextOffset" jsonschema:"Use as offset for the next page. Null on the last page."`
+	Offset     int  `json:"offset"`
+}
+
+type channelCreated struct {
+	Channel          json.RawMessage        `json:"channel"`
+	TestNotification notificationTestResult `json:"testNotification"`
+}
+
+type channelUpdated struct {
+	Channel           json.RawMessage        `json:"channel,omitempty"`
+	ID                string                 `json:"id"`
+	MutationCommitted bool                   `json:"mutationCommitted"`
+	TestNotification  notificationTestResult `json:"testNotification"`
+}
+
+type channelDeleted struct {
+	ID     string `json:"id"`
+	Status string `json:"status"`
+}
+
+type notificationTestResult struct {
+	Reason    string `json:"reason,omitempty"`
+	Requested bool   `json:"requested"`
+	Status    string `json:"status" jsonschema:"Outcome of the test notification, independent of the saved change. Can be skipped, succeeded, failed or unknown."`
+	Success   *bool  `json:"success,omitempty"`
+}
+
+func channelOutputSchema() *jsonschema.Schema {
+	return &jsonschema.Schema{
+		Type: "object", Required: []string{"id"},
+		Properties: map[string]*jsonschema.Schema{
+			"id":          {Type: "string"},
+			"name":        {Type: "string"},
+			"displayName": {Type: "string"},
+			"config":      {Type: "object", Description: "Provider kind and settings. Preserve the full configuration when editing."},
+		},
+	}
+}
+
+func describeReturnedChannel(s *jsonschema.Schema) {
+	s.Properties["channel"] = channelOutputSchema()
+}
+
 func (h *Handler) RegisterNotificationChannelHandlers(server *mcp.Server) {
 	h.logger.Debug("Registering notification channel handlers")
 	h.addTool(server, mcp.NewTool("signoz_list_notification_channels", "List notification channels",
+		mcp.WithOutputSchema[notificationChannelsOutput](),
 		withReadOnlyToolAnnotations(),
 		mcp.WithDescription("List notification channels as configuration-free summaries. Use query and kind to filter before paging; total counts every matching channel. Use signoz_get_notification_channel with an ID to read the complete provider configuration."),
 		notificationSchemaOption(notificationListSchema()),
 	), h.handleListNotificationChannels)
 	h.addTool(server, mcp.NewTool("signoz_create_notification_channel", "Create a notification channel",
+		mcp.WithOutputSchema[channelCreated](describeReturnedChannel),
 		withCreateToolAnnotations(),
 		mcp.WithDescription("Use this when the user wants a new notification channel; use signoz_update_notification_channel to replace an existing one. The payload is config: {kind, spec} plus name, or generateName=true with displayName. Read signoz://notification-channel/examples for every kind SigNoz accepts, each kind's spec fields, and a worked payload per kind, unless already read in the same prepared operation. SigNoz rejects an unknown kind, an unknown or missing spec field, and a duplicate name, each with the exact requirement. Minimal example: {\"name\":\"ops-hook\",\"config\":{\"kind\":\"webhook\",\"spec\":{\"url\":\"https://example.com/hook\"}}}. name is an immutable DNS-1123 label; alert routing references displayName (SigNoz defaults it from name). test defaults to false: ask whether the user wants one live test notification and set test=true only if they agree; the channel remains created if the test fails."),
 		mcp.WithInputSchema[types.CreateNotificationChannelInput](),
 		boolOrStringProperties("test"),
 	), h.handleCreateNotificationChannel)
 	h.addTool(server, mcp.NewTool("signoz_update_notification_channel", "Replace a notification channel configuration",
+		mcp.WithOutputSchema[channelUpdated](describeReturnedChannel),
 		withDestructiveNonIdempotentToolAnnotations(),
 		mcp.WithDescription("Use this when the user wants to replace one notification channel's complete config: {kind, spec}; it is a full replacement and may change the provider kind. First call signoz_get_notification_channel and preserve every setting the user did not ask to change; send only id and config, because name and displayName are immutable. A fetched config is writable as-is; to unset an optional field, omit it, because SigNoz rejects an empty string for template-backed fields such as titles and messages. SigNoz also rejects an unknown kind and an unknown or missing spec field with the exact requirement; signoz://notification-channel/examples lists every kind's spec fields. Set test=true only when the user wants one live test notification after the update; the default is false and the update remains committed if the test fails."),
 		mcp.WithInputSchema[types.UpdateNotificationChannelInput](),
 		boolOrStringProperties("test"),
 	), h.handleUpdateNotificationChannel)
 	h.addTool(server, mcp.NewTool("signoz_get_notification_channel", "Get a notification channel",
+		rawOutputSchema(channelOutputSchema()),
 		withReadOnlyToolAnnotations(),
 		mcp.WithDescription("Get one notification channel by ID, including its complete provider config. Use signoz_list_notification_channels to discover IDs. The response preserves backend-owned fields so an update can retain the full current configuration."),
 		notificationSchemaOption(notificationIDSchema()),
 	), h.handleGetNotificationChannel)
 	h.addTool(server, mcp.NewTool("signoz_delete_notification_channel", "Delete a notification channel",
+		mcp.WithOutputSchema[channelDeleted](),
 		withDeleteToolAnnotations(),
 		mcp.WithDescription("Permanently delete one notification channel by ID after the user has confirmed the exact channel. SigNoz rejects deleting a channel that an alert rule or routing policy routes to and names those routing policies. For a name that is a UUID, use signoz_get_alert to check whether that rule routes to this channel; if it does not, or for any other name, it is a routing policy in SigNoz settings. Re-route them first."),
 		notificationSchemaOption(notificationIDSchema()),
@@ -85,16 +146,16 @@ func (h *Handler) handleListNotificationChannels(ctx context.Context, req mcp.Ca
 		return upstreamError(err), nil
 	}
 	hasMore := params.Offset+len(channels.Channels) < channels.Total
-	var nextOffset any
+	var nextOffset *int
 	if hasMore {
-		nextOffset = params.Offset + len(channels.Channels)
+		nextOffset = new(params.Offset + len(channels.Channels))
 	}
-	payload, err := json.Marshal(map[string]any{
-		"channels": channels.Channels,
-		"total":    channels.Total,
-		"pagination": map[string]any{
-			"limit": params.Limit, "offset": params.Offset, "count": len(channels.Channels),
-			"hasMore": hasMore, "nextOffset": nextOffset,
+	payload, err := json.Marshal(notificationChannelsOutput{
+		Channels: channels.Channels,
+		Total:    channels.Total,
+		Pagination: channelPagination{
+			Limit: params.Limit, Offset: params.Offset, Count: len(channels.Channels),
+			HasMore: hasMore, NextOffset: nextOffset,
 		},
 	})
 	if err != nil {
@@ -145,7 +206,7 @@ func (h *Handler) handleDeleteNotificationChannel(ctx context.Context, req mcp.C
 		}
 		return result, nil
 	}
-	payload, _ := json.Marshal(map[string]any{"status": "success", "id": args.ID})
+	payload, _ := json.Marshal(channelDeleted{Status: "success", ID: args.ID})
 	return structuredResult(payload), nil
 }
 
@@ -189,17 +250,14 @@ func (h *Handler) handleCreateNotificationChannel(ctx context.Context, req mcp.C
 		return upstreamError(err), nil
 	}
 	id := notificationChannelID(channel)
-	result := map[string]any{
-		"channel":          json.RawMessage(channel),
-		"testNotification": skippedNotificationTestResult(),
-	}
+	result := channelCreated{Channel: channel, TestNotification: skippedNotificationTestResult()}
 	notes := []string{}
 	if args.Test {
 		testResult, note, authResult := h.testCommittedNotificationChannel(ctx, upstream, args.Config, id)
 		if authResult != nil {
 			return authResult, nil
 		}
-		result["testNotification"] = testResult
+		result.TestNotification = testResult
 		if note != "" {
 			notes = append(notes, note)
 		}
@@ -245,11 +303,7 @@ func (h *Handler) handleUpdateNotificationChannel(ctx context.Context, req mcp.C
 		}
 		return upstreamError(err), nil
 	}
-	result := map[string]any{
-		"id":                args.ID,
-		"mutationCommitted": true,
-		"testNotification":  skippedNotificationTestResult(),
-	}
+	result := channelUpdated{ID: args.ID, MutationCommitted: true, TestNotification: skippedNotificationTestResult()}
 	notes := []string{}
 	channel, readErr := upstream.GetNotificationChannel(ctx, args.ID)
 	if readErr != nil {
@@ -260,14 +314,14 @@ func (h *Handler) handleUpdateNotificationChannel(ctx context.Context, req mcp.C
 		h.logger.WarnContext(ctx, "Notification channel update read-back failed", slog.String("id", args.ID))
 		notes = append(notes, "note: the update was committed, but SigNoz did not return the read-back state. Fetch the channel again before another update.")
 	} else {
-		result["channel"] = json.RawMessage(channel)
+		result.Channel = channel
 	}
 	if args.Test {
 		testResult, note, authResult := h.testCommittedNotificationChannel(ctx, upstream, args.Config, args.ID)
 		if authResult != nil {
 			return authResult, nil
 		}
-		result["testNotification"] = testResult
+		result.TestNotification = testResult
 		if note != "" {
 			notes = append(notes, note)
 		}
@@ -311,7 +365,7 @@ func notificationConfigKind(config json.RawMessage) string {
 	return envelope.Kind
 }
 
-func (h *Handler) testCommittedNotificationChannel(ctx context.Context, upstream client.Client, config json.RawMessage, id string) (map[string]any, string, *mcp.CallToolResult) {
+func (h *Handler) testCommittedNotificationChannel(ctx context.Context, upstream client.Client, config json.RawMessage, id string) (notificationTestResult, string, *mcp.CallToolResult) {
 	body, err := json.Marshal(map[string]any{"config": config})
 	if err != nil {
 		return unattemptedNotificationTestResult(true, "test was not attempted because its request could not be prepared"), "note: the channel was committed, but the server could not prepare the requested test notification.", nil
@@ -319,33 +373,33 @@ func (h *Handler) testCommittedNotificationChannel(ctx context.Context, upstream
 	if err := upstream.TestNotificationChannel(ctx, body); err != nil {
 		h.logNotificationChannelTestFailure(ctx, err, id)
 		if isNotificationAuthError(err) {
-			return nil, "", committedNotificationAuthResult(err, id, failedNotificationTestResult())
+			return notificationTestResult{}, "", committedNotificationAuthResult(err, id, failedNotificationTestResult())
 		}
 		if isNotificationHTTPError(err) {
 			return failedNotificationTestResult(), "note: the channel was committed, but the requested test notification failed. Review the provider configuration before relying on delivery.", nil
 		}
 		return unknownNotificationTestResult(), "note: the channel was committed, but the test request returned no definitive response and may have been processed. Check provider delivery before retrying.", nil
 	}
-	return map[string]any{"requested": true, "success": true, "status": "succeeded"}, "", nil
+	return notificationTestResult{Requested: true, Success: new(true), Status: "succeeded"}, "", nil
 }
 
-func skippedNotificationTestResult() map[string]any {
-	return map[string]any{"requested": false, "status": "skipped"}
+func skippedNotificationTestResult() notificationTestResult {
+	return notificationTestResult{Status: "skipped"}
 }
 
-func unattemptedNotificationTestResult(requested bool, reason string) map[string]any {
+func unattemptedNotificationTestResult(requested bool, reason string) notificationTestResult {
 	if !requested {
 		return skippedNotificationTestResult()
 	}
-	return map[string]any{"requested": true, "status": "skipped", "reason": reason}
+	return notificationTestResult{Requested: true, Status: "skipped", Reason: reason}
 }
 
-func failedNotificationTestResult() map[string]any {
-	return map[string]any{"requested": true, "success": false, "status": "failed"}
+func failedNotificationTestResult() notificationTestResult {
+	return notificationTestResult{Requested: true, Success: new(false), Status: "failed"}
 }
 
-func unknownNotificationTestResult() map[string]any {
-	return map[string]any{"requested": true, "status": "unknown"}
+func unknownNotificationTestResult() notificationTestResult {
+	return notificationTestResult{Requested: true, Status: "unknown"}
 }
 
 func (h *Handler) logNotificationChannelFailure(ctx context.Context, msg string, err error, attrs ...slog.Attr) {
@@ -408,7 +462,7 @@ func isNotificationAuthError(err error) bool {
 	return errors.As(err, &statusErr) && (statusErr.StatusCode == http.StatusUnauthorized || statusErr.StatusCode == http.StatusForbidden)
 }
 
-func committedNotificationAuthResult(err error, id string, testResult map[string]any) *mcp.CallToolResult {
+func committedNotificationAuthResult(err error, id string, testResult notificationTestResult) *mcp.CallToolResult {
 	result := upstreamError(err)
 	if structured, ok := result.StructuredContent.(map[string]any); ok {
 		structured["mutationCommitted"] = true

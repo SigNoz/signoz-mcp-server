@@ -10,6 +10,7 @@ const (
 	MaxServerPreambleBytes       = 512
 	MaxToolDescriptionBytes      = 1024
 	MaxParameterDescriptionBytes = 1024
+	MaxInvocationLabelRunes      = 64
 	RequestTypeTargetBytes       = 512
 	MaxTopLevelProperties        = 15
 	MaxToolNameBytes             = 48

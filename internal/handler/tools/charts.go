@@ -53,7 +53,7 @@ func (h *Handler) RegisterChartHandlers(s *mcp.Server) {
 
 	renderChartTool := mcp.NewTool(renderChartToolName, "Show a chart",
 		withReadOnlyToolAnnotations(),
-		mcp.WithMeta(mcpapps.ToolMeta(mcpapps.ChartResourceURI)),
+		mcp.WithMeta(mcpapps.ToolMeta(mcpapps.ChartResourceURI, "Preparing chart…", "Chart ready")),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
 		mcp.WithDescription(
 			"Use this only when the user asks to see, plot, chart, or graph a metric, a log count, or a span statistic: over time, as one total, or as one value per group. It runs one time-series or scalar query through the tool named in queryTool and returns that tool's result unchanged. A client that supports MCP Apps draws that result for the user: lines for a time series, and a number, a bar per group, or a table for a scalar result. "+chartShownRule+" To answer a question or analyze data, call the query tool directly. When the user asks for a chart up front, call this in place of the query tool, because its result carries the same data."),

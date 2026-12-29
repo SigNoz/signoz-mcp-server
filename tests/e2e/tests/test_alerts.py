@@ -109,6 +109,16 @@ def test_alert_crud_round_trip(mcp_client: MCPClient, test_id: str) -> None:
         )
         assert_tool_ok(result)
 
+        # Required fields can still carry null or an empty list. Neither can replace a working query.
+        for queries in (None, []):
+            invalid = threshold_rule(name)
+            invalid["condition"]["compositeQuery"]["queries"] = queries
+            rejected = mcp_client.call_tool(
+                "signoz_update_alert", {"searchContext": "replace the query list", "id": rule_id, **invalid}
+            )
+            assert rejected.get("isError"), "SigNoz saved an alert without a query"
+            assert "condition.compositeQuery.queries" in first_text_block(rejected), first_text_block(rejected)[:300]
+
         refetched = assert_tool_ok(
             mcp_client.call_tool("signoz_get_alert", {"searchContext": f"re-get rule {name}", "id": rule_id})
         )

@@ -14,29 +14,45 @@ import (
 
 const limitUnits = "size is bytes for logs and traces. count is data points for metrics. day and second are separate windows. Missing usage is unknown."
 
+type ingestionLimitsOutput struct {
+	KeyID  string                  `json:"keyId"`
+	Limits []client.IngestionLimit `json:"limits"`
+	Units  string                  `json:"units"`
+}
+
+type ingestionLimitOutput struct {
+	Limit client.IngestionLimit `json:"limit"`
+	Units string                `json:"units"`
+}
+
 func (h *Handler) RegisterIngestionLimitHandlers(s *mcp.Server) {
 	search := mcp.WithString("searchContext", mcp.Description(searchContextParamDescription))
 	key := mcp.WithString("keyId", mcp.Required(), mcp.Description("Public UUID from signoz_list_ingestion_keys or Settings > Ingestion. Never supply a key value."))
 	id := mcp.WithString("id", mcp.Required(), mcp.Description("Limit UUID from signoz_list_ingestion_limits."))
 	tags := mcp.WithArray("tags", mcp.WithStringItems(), mcp.Description("Tags for this limit. Use [] to clear them."))
 	h.addTool(s, mcp.NewTool("signoz_list_ingestion_limits", "List ingestion limits",
+		mcp.WithOutputSchema[ingestionLimitsOutput](),
 		withReadOnlyToolAnnotations(), search, key,
 		mcp.WithDescription("Check ingestion throttling for one key. List its per-signal limits, configured thresholds in config and reported usage in metric. "+limitUnits+" Requires a deployment with an ingestion gateway."),
 	), h.handleListIngestionLimits)
 	h.addTool(s, mcp.NewTool("signoz_get_ingestion_limit", "Get an ingestion limit",
+		mcp.WithOutputSchema[ingestionLimitOutput](),
 		withReadOnlyToolAnnotations(), search, id,
 		mcp.WithDescription("Inspect one ingestion limit by ID from signoz_list_ingestion_limits. Compare config with the usage reported in metric for the same window. "+limitUnits),
 	), h.handleGetIngestionLimit)
 	h.addTool(s, mcp.NewTool("signoz_create_ingestion_limit", "Create an ingestion limit",
+		mcp.WithOutputSchema[ingestionLimitOutput](),
 		withDestructiveNonIdempotentToolAnnotations(), search, key, tags, ingestionLimitConfigField(false),
 		mcp.WithString("signal", mcp.Required(), mcp.Enum("logs", "traces", "metrics"), mcp.Description("Signal to limit for this key.")),
 		mcp.WithDescription("Set a new limit for one signal on an ingestion key and read it back. This can cause the gateway to drop telemetry. For a limit already in signoz_list_ingestion_limits, use signoz_update_ingestion_limit."),
 	), h.handleCreateIngestionLimit)
 	h.addTool(s, mcp.NewTool("signoz_update_ingestion_limit", "Update an ingestion limit",
+		mcp.WithOutputSchema[ingestionLimitOutput](),
 		withUpdateToolAnnotations(), search, id, tags, ingestionLimitConfigField(true),
 		mcp.WithDescription("Change ingestion thresholds and read them back. Start from signoz_get_ingestion_limit. Preserve omitted windows and tags. A lower limit can drop telemetry. To remove both windows, use signoz_delete_ingestion_limit."),
 	), h.handleUpdateIngestionLimit)
 	h.addTool(s, mcp.NewTool("signoz_delete_ingestion_limit", "Delete an ingestion limit",
+		mcp.WithOutputSchema[deletionResult](),
 		withDeleteToolAnnotations(), search, id,
 		mcp.WithDescription("Permanently remove a confirmed ingestion limit by ID from signoz_list_ingestion_limits and verify removal. The key stays active and ingestion costs may increase."),
 	), h.handleDeleteIngestionLimit)
@@ -48,17 +64,26 @@ const maxExactLimit = 1<<53 - 1
 
 func ingestionLimitConfigField(update bool) mcp.ToolOption {
 	description := `Set day, second or both. For logs or traces use size in bytes, for example {"day":{"size":1073741824}}. For metrics use count in data points, for example {"second":{"count":1000}}. Use non-negative integers.`
-	amount := map[string]any{"type": "integer", "minimum": 0, "maximum": maxExactLimit}
-	window := map[string]any{
-		"type": "object", "minProperties": 1, "maxProperties": 1,
-		"properties": map[string]any{"size": amount, "count": amount},
+	amount := func(unit string) map[string]any {
+		return map[string]any{"type": "integer", "minimum": 0, "maximum": maxExactLimit, "description": unit}
 	}
-	if update {
-		description += " Set a window to null to remove it."
-		window = map[string]any{"anyOf": []any{window, map[string]any{"type": "null"}}}
+	window := func(label string) map[string]any {
+		schema := map[string]any{
+			"type": "object", "minProperties": 1, "maxProperties": 1,
+			"properties": map[string]any{
+				"size":  amount("Maximum bytes of logs or traces in this window."),
+				"count": amount("Maximum metric data points in this window."),
+			},
+		}
+		if update {
+			schema = map[string]any{"anyOf": []any{schema, map[string]any{"type": "null"}}}
+			label += " Send null to remove this window."
+		}
+		schema["description"] = label
+		return schema
 	}
 	return mcp.WithObject("config", mcp.Required(), mcp.Description(description),
-		mcp.Properties(map[string]any{"day": window, "second": window}))
+		mcp.Properties(map[string]any{"day": window("Daily ingestion limit."), "second": window("Per-second ingestion limit.")}))
 }
 
 func (h *Handler) handleListIngestionLimits(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -74,7 +99,7 @@ func (h *Handler) handleListIngestionLimits(ctx context.Context, req mcp.CallToo
 	if err != nil {
 		return gatewayError(err), nil
 	}
-	return managementResult(map[string]any{"keyId": key, "limits": limits, "units": limitUnits}), nil
+	return managementResult(ingestionLimitsOutput{KeyID: key, Limits: limits, Units: limitUnits}), nil
 }
 
 func (h *Handler) handleGetIngestionLimit(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -94,7 +119,7 @@ func (h *Handler) handleGetIngestionLimit(ctx context.Context, req mcp.CallToolR
 }
 
 func ingestionLimitResult(limit client.IngestionLimit) *mcp.CallToolResult {
-	return managementResult(map[string]any{"limit": limit, "units": limitUnits})
+	return managementResult(ingestionLimitOutput{Limit: limit, Units: limitUnits})
 }
 
 func parseIngestionLimit(args map[string]any, signal string, current *apitypes.GatewaytypesLimitConfig) (apitypes.GatewaytypesLimitConfig, *mcp.CallToolResult) {
@@ -253,7 +278,7 @@ func (h *Handler) handleDeleteIngestionLimit(ctx context.Context, req mcp.CallTo
 	_, err = upstream.GetIngestionLimit(ctx, id)
 	var status *client.HTTPStatusError
 	if errors.As(err, &status) && status.StatusCode == http.StatusNotFound {
-		return managementResult(map[string]any{"id": id, "deleted": true}), nil
+		return managementResult(deletionResult{ID: id, Deleted: true}), nil
 	}
 	if err == nil {
 		err = errors.New("the ingestion limit still exists")

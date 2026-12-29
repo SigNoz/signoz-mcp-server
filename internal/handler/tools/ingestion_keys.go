@@ -13,9 +13,22 @@ import (
 	mcp "github.com/SigNoz/signoz-mcp-server/internal/mcpcontract"
 )
 
+type ingestionKeysOutput struct {
+	Keys       []client.IngestionKey `json:"keys"`
+	Pagination ingestionKeyPage      `json:"pagination"`
+}
+
+type ingestionKeyPage struct {
+	HasMore    bool   `json:"hasMore"`
+	Limit      int    `json:"limit"`
+	NextCursor string `json:"nextCursor,omitempty" jsonschema:"Pass as cursor with the same searchText and limit for the next page."`
+	Total      int    `json:"total"`
+}
+
 func (h *Handler) RegisterIngestionKeyHandlers(s *mcp.Server) {
 	search := mcp.WithString("searchContext", mcp.Description(searchContextParamDescription))
 	h.addTool(s, mcp.NewTool("signoz_list_ingestion_keys", "List ingestion keys",
+		mcp.WithOutputSchema[ingestionKeysOutput](),
 		withReadOnlyToolAnnotations(), search,
 		mcp.WithDescription("Find telemetry ingestion keys by name or list a page. Each result includes the credential value, public ID, tags and expiry. Use signoz_get_ingestion_key for one known ID. For throttling on a known key, use signoz_list_ingestion_limits directly."),
 		mcp.WithString("searchText", mcp.Description("Search ingestion key names. Omit to list all keys.")),
@@ -23,11 +36,13 @@ func (h *Handler) RegisterIngestionKeyHandlers(s *mcp.Server) {
 		mcp.WithString("cursor", mcp.Description("Pass pagination.nextCursor unchanged with the same searchText and limit.")),
 	), h.handleListIngestionKeys)
 	h.addTool(s, mcp.NewTool("signoz_get_ingestion_key", "Get an ingestion key",
+		mcp.WithOutputSchema[client.IngestionKey](),
 		withReadOnlyToolAnnotations(), search,
 		mcp.WithDescription("Get one telemetry ingestion key by public ID, including its credential value, name, tags and expiry. To find a key by name use signoz_list_ingestion_keys. For usage and caps use signoz_list_ingestion_limits."),
 		mcp.WithString("id", mcp.Required(), mcp.Description("Public UUID from signoz_list_ingestion_keys. Never supply the key value.")),
 	), h.handleGetIngestionKey)
 	h.addTool(s, mcp.NewTool("signoz_create_ingestion_key", "Create an ingestion key",
+		mcp.WithOutputSchema[client.CreatedIngestionKey](),
 		withCreateToolAnnotations(), search,
 		mcp.WithDescription(`Create a new key for sending telemetry only when the user requests it. Returns the public ID and credential value. For an existing key use signoz_list_ingestion_keys. If creation is uncertain, check that list before another write. Example
 {"name":"checkout-otlp","expiresAt":"2032-01-01T00:00:00Z"}`),
@@ -89,11 +104,11 @@ func (h *Handler) handleListIngestionKeys(ctx context.Context, req mcp.CallToolR
 		return gatewayError(err), nil
 	}
 	more := int64(page)*int64(limit) < int64(total)
-	pagination := map[string]any{"limit": limit, "total": total, "hasMore": more}
+	pagination := ingestionKeyPage{Limit: limit, Total: total, HasMore: more}
 	if more {
-		pagination["nextCursor"] = ingestionCursor(page+1, limit, search)
+		pagination.NextCursor = ingestionCursor(page+1, limit, search)
 	}
-	return managementResult(map[string]any{"keys": keys, "pagination": pagination}), nil
+	return managementResult(ingestionKeysOutput{Keys: keys, Pagination: pagination}), nil
 }
 
 func (h *Handler) handleGetIngestionKey(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {

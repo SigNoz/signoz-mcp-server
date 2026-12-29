@@ -12,26 +12,35 @@ import (
 	mcp "github.com/SigNoz/signoz-mcp-server/internal/mcpcontract"
 )
 
+type notificationPoliciesOutput struct {
+	Policies []client.NotificationPolicy `json:"policies"`
+}
+
 func (h *Handler) RegisterNotificationPolicyHandlers(server *mcp.Server) {
 	search := mcp.WithString("searchContext", mcp.Description(searchContextParamDescription))
 	id := mcp.WithString("id", mcp.Required(), mcp.Description("Policy UUID from signoz_list_notification_policies."))
 	h.addTool(server, mcp.NewTool("signoz_list_notification_policies", "List notification policies",
+		mcp.WithOutputSchema[notificationPoliciesOutput](),
 		withReadOnlyToolAnnotations(), search,
 		mcp.WithDescription("List all alert notification policies in SigNoz order, including IDs, label expressions and channel display names. Alerts using policy routing go to every matching policy. Use signoz_get_alert for a rule's direct channels and signoz_list_notification_channels for the available destinations. These settings cannot prove delivery."),
 	), h.handleListNotificationPolicies)
 	h.addTool(server, mcp.NewTool("signoz_get_notification_policy", "Get a notification policy",
+		mcp.WithOutputSchema[client.NotificationPolicy](),
 		withReadOnlyToolAnnotations(), search, id,
 		mcp.WithDescription("Read one notification policy by ID from signoz_list_notification_policies. Use its name, expression, channels, description and tags to prepare a change. Use signoz_get_alert for routing set on a rule."),
 	), h.handleGetNotificationPolicy)
 	h.addTool(server, mcp.NewTool("signoz_create_notification_policy", "Create a notification policy",
+		mcp.WithOutputSchema[client.NotificationPolicy](),
 		withCreateToolAnnotations(), search, notificationPolicyFields(),
 		mcp.WithDescription("Create an alert notification policy and read it back. Choose exact display names from signoz_list_notification_channels. Every matching policy routes alerts that use policies, so a true expression sends all such alerts to its channels. Use signoz_update_notification_policy to change an existing policy."),
 	), h.handleCreateNotificationPolicy)
 	h.addTool(server, mcp.NewTool("signoz_update_notification_policy", "Update a notification policy",
+		mcp.WithOutputSchema[client.NotificationPolicy](),
 		withUpdateToolAnnotations(), search, id, notificationPolicyFields(),
 		mcp.WithDescription("Change one existing notification policy and read it back. Start from signoz_get_notification_policy, keep the expression and channel order unless asked to change them, and send the full name, expression and channels. Omitted description and tags stay unchanged. Use exact display names from signoz_list_notification_channels."),
 	), h.handleUpdateNotificationPolicy)
 	h.addTool(server, mcp.NewTool("signoz_delete_notification_policy", "Delete a notification policy",
+		mcp.WithOutputSchema[deletionResult](),
 		withDeleteToolAnnotations(), search, id,
 		mcp.WithDescription("Permanently delete a notification policy after the user confirms the exact policy from signoz_list_notification_policies. Verify removal. Alerts may lose their only matching route. The channels remain in place."),
 	), h.handleDeleteNotificationPolicy)
@@ -56,7 +65,7 @@ func (h *Handler) handleListNotificationPolicies(ctx context.Context, _ mcp.Call
 	if err != nil {
 		return upstreamError(err), nil
 	}
-	return structuredResult(encodeJSON(map[string]any{"policies": policies})), nil
+	return structuredResult(encodeJSON(notificationPoliciesOutput{Policies: policies})), nil
 }
 
 func (h *Handler) handleGetNotificationPolicy(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -193,7 +202,7 @@ func (h *Handler) handleDeleteNotificationPolicy(ctx context.Context, req mcp.Ca
 			return policyReadbackError(current.Id, errors.New("the policy is still listed")), nil
 		}
 	}
-	return structuredResult(encodeJSON(map[string]any{"id": current.Id, "deleted": true})), nil
+	return structuredResult(encodeJSON(deletionResult{ID: current.Id, Deleted: true})), nil
 }
 
 func policyReadbackError(id string, err error) *mcp.CallToolResult {

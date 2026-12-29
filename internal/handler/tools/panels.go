@@ -154,14 +154,14 @@ type panelResultPanel struct {
 	Title       string          `json:"title"`
 	Description string          `json:"description,omitempty"`
 	Kind        string          `json:"kind"`
-	Options     json.RawMessage `json:"options,omitempty"`
+	Options     json.RawMessage `json:"options,omitempty" jsonschema:"Display options specific to this panel kind."`
 }
 
 type panelResult struct {
 	Dashboard       panelResultDashboard `json:"dashboard"`
 	Panel           panelResultPanel     `json:"panel"`
-	Query           json.RawMessage      `json:"query"`
-	Result          json.RawMessage      `json:"result"`
+	Query           json.RawMessage      `json:"query" jsonschema:"The query sent to SigNoz after resolving panel variables."`
+	Result          json.RawMessage      `json:"result" jsonschema:"Query data in the format for this panel. Check pagination for more rows."`
 	Pagination      *panelRowPagination  `json:"pagination,omitempty"`
 	TruncatedFields traceCuts            `json:"truncatedFields,omitempty"`
 	TruncatedCount  int                  `json:"truncatedFieldCount,omitempty"`
@@ -180,8 +180,9 @@ func (h *Handler) RegisterPanelHandlers(s *mcp.Server) {
 	h.logger.Debug("Registering panel handlers")
 
 	queryPanelTool := mcp.NewTool(queryPanelToolName, "Query a dashboard panel",
+		mcp.WithOutputSchema[panelResult](),
 		withReadOnlyToolAnnotations(),
-		mcp.WithMeta(mcpapps.ToolMeta(mcpapps.ChartResourceURI)),
+		mcp.WithMeta(mcpapps.ToolMeta(mcpapps.ChartResourceURI, "Querying dashboard panel…", "Dashboard panel queried")),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
 		mcp.WithDescription(
 			"Show a saved dashboard panel or read its values. Pass dashboardId for a tenant dashboard or systemName for a built-in dashboard such as AI Observability Overview. This tool runs the panel's saved query over the panel's time range, with the dashboard's variables filled in, and returns the panel, the request that ran, and SigNoz's result. A client that supports MCP Apps also draws the panel for the user as its type asks: lines, areas, or bars over time, a number, a bar per row, a donut, a table, or a list panel's log or span rows. "+chartShownRule+" To list a dashboard's panels or read their definitions, call signoz_get_dashboard. For data that no panel saves, call signoz_query_metrics, signoz_aggregate_logs, or signoz_aggregate_traces."),

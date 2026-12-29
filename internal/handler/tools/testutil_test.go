@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	mcp "github.com/SigNoz/signoz-mcp-server/internal/mcpcontract"
@@ -70,7 +71,38 @@ func callTestToolFromJSONRPC(ctx context.Context, t *testing.T, server *mcp.Serv
 	if err != nil {
 		t.Fatal(err)
 	}
+	if !result.IsError && strings.HasPrefix(request.Params.Name, "signoz_") {
+		checkSuccessSchema(t, clientSession, request.Params.Name, result.StructuredContent)
+	}
 	return result
+}
+
+func checkSuccessSchema(t *testing.T, session *official.ClientSession, name string, content any) {
+	t.Helper()
+	for tool, err := range session.Tools(t.Context(), nil) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tool.Name != name {
+			continue
+		}
+		output, err := compileToolSchema(name, "output", outputSchemaJSON(*tool))
+		if err != nil {
+			t.Fatal(err)
+		}
+		switch {
+		case output == nil && content != nil:
+			t.Errorf("%s returned structuredContent without advertising an output schema", name)
+		case output != nil && content == nil:
+			t.Errorf("%s advertised an output schema but returned no structuredContent", name)
+		case output != nil:
+			if err := output.validator.Validate(content); err != nil {
+				t.Errorf("%s returned structuredContent a validating client would reject: %v", name, err)
+			}
+		}
+		return
+	}
+	t.Errorf("%s missing from tools/list", name)
 }
 
 func newTestHandler(mock signozclient.Client) *Handler {
