@@ -1,54 +1,25 @@
-# Sending Logs to SigNoz
+# Choosing how to send logs to SigNoz
 
-When a user asks about sending/collecting/forwarding logs to SigNoz, **do not jump to a specific guide**. First determine the right collection method by working through these questions.
+Choose the collection method before you fetch a setup guide. Three things decide
+it: where the logs come from, where the app runs, and whether each log must link
+to a trace.
 
-## 1. What kind of logs?
-
-- **Application logs** (from code you control) → compare SDK OTLP, HTTP API, or File + Collector based on needs below
-- **Infrastructure logs** (K8s pods, Docker, syslogs) → usually File + OTel Collector
-- **Cloud service logs** (CloudWatch, Azure, GCP) → OTel Collector Receivers or cloud-specific guides
-- **Existing log pipeline** (FluentBit, Fluentd, Logstash, Vector) → Log Processors path
-
-## 2. Is trace-log correlation needed?
-
-- **Yes** → SDK OTLP export (Path 1), the only path with automatic `trace_id`/`span_id` injection
-- **No** → choose based on simplicity, reliability, and where logs already live
-
-## 3. Is reliability or external collection more important than in-app export?
-
-- **Yes** → File + OTel Collector (Path 3) is usually the right default
-- **No** → SDK OTLP or HTTP API may be simpler for application logs
-
-## 4. What's the deployment environment?
-
-- **Kubernetes** → check if k8s-infra agent is already installed; it collects pod logs automatically
-- **Docker** → filelog receiver via OTel Collector
-- **AWS** (ECS, Lambda, EC2) → cloud-specific guides; SigNoz Cloud users should check [One-Click AWS Integrations](https://signoz.io/docs/integrations/aws/one-click-aws-integrations/)
-- **Azure / GCP** → platform-specific monitoring guides
-- **PaaS** (Heroku, Vercel, Cloudflare) → platform-specific log forwarding
-
-## Decision Table
-
-| Scenario | Recommended Path | Docs |
+| Logs | Method | Docs |
 |---|---|---|
-| App logs + need trace correlation | SDK OTLP Export | [Path 1](https://signoz.io/docs/logs-management/send-logs/collection-methods/#path-1-sdk-otlp-export) |
-| App logs + simple custom integration | HTTP API | [HTTP Logs API](https://signoz.io/docs/userguide/send-logs-http/) |
-| App logs + need reliability, preprocessing, or external collection | File + OTel Collector | [Path 3](https://signoz.io/docs/logs-management/send-logs/collection-methods/#path-3-write-to-file--otel-collector) |
-| K8s pod/container logs | k8s-infra agent or File + OTel Collector | [K8s Pod Logs](https://signoz.io/docs/userguide/collect_kubernetes_pod_logs/) |
-| Docker or VM file/stdout logs | File + OTel Collector | [Path 3](https://signoz.io/docs/logs-management/send-logs/collection-methods/#path-3-write-to-file--otel-collector) |
-| CloudWatch / syslog / journald | OTel Collector Receivers | [Path 4](https://signoz.io/docs/logs-management/send-logs/collection-methods/#path-4-otel-collector-receivers) |
-| Already using FluentBit/Fluentd/Logstash/Vector | Log Processors | [Path 5](https://signoz.io/docs/logs-management/send-logs/collection-methods/#path-5-log-processors) |
+| App logs that must link to traces | SDK OTLP export, the only method that adds `trace_id` and `span_id` automatically | [Path 1](https://signoz.io/docs/logs-management/send-logs/collection-methods/#path-1-sdk-otlp-export-for-application-logs) |
+| App logs from a simple custom integration | HTTP API | [HTTP Logs API](https://signoz.io/docs/userguide/send-logs-http/) |
+| App logs that need reliability, preprocessing, or collection outside the app | File + OTel Collector | [Path 3](https://signoz.io/docs/logs-management/send-logs/collection-methods/#path-3-collect-file-logs-with-the-otel-collector) |
+| Kubernetes pod or container logs | k8s-infra agent, which collects pod logs automatically; check whether it is already installed. File + OTel Collector also works | [K8s Pod Logs](https://signoz.io/docs/userguide/collect_kubernetes_pod_logs/) |
+| Docker or VM logs, from a file or stdout | File + OTel Collector with the filelog receiver | [Path 3](https://signoz.io/docs/logs-management/send-logs/collection-methods/#path-3-collect-file-logs-with-the-otel-collector) |
+| CloudWatch, syslog, or journald | OTel Collector receivers | [Path 4](https://signoz.io/docs/logs-management/send-logs/collection-methods/#path-4-collect-logs-with-otel-collector-receivers) |
+| AWS (ECS, Lambda, EC2), Azure, GCP, Heroku, Vercel, or Cloudflare | The guide for that platform; on AWS with SigNoz Cloud, check the one-click integrations first | [Platform guides](https://signoz.io/docs/logs-management/send-logs/collection-methods/#cloud-and-platform-log-collection-scenarios), [One-Click AWS](https://signoz.io/docs/integrations/aws/one-click-aws-integrations/) |
+| Logs already in FluentBit, Fluentd, Logstash, or Vector | Forward them from that log processor | [Path 5](https://signoz.io/docs/logs-management/send-logs/collection-methods/#path-5-forward-logs-with-log-processors) |
 
-## After Selecting a Path
+If more than one row fits, recommend the simplest one for the user's environment
+and state the tradeoff briefly. Then fetch the guide for the user's language or
+platform.
 
-If more than one path fits, recommend the simplest default for the user's environment and briefly explain the tradeoff.
-
-Fetch the specific language or platform guide for detailed setup steps.
-
-## Gotchas
-
-- **Kubernetes duplicate logs**: If using both SDK OTLP (for app logs) and k8s-infra (for pod logs), [disable automatic log collection](https://signoz.io/docs/opentelemetry-collection-agents/k8s/k8s-infra/configure-k8s-infra/#disable-logs-collection) for SDK-instrumented pods to avoid duplicates.
-
-## Reference
-
-[Choosing a Collection Method](https://signoz.io/docs/logs-management/send-logs/collection-methods/)
+On Kubernetes, an app that exports logs through the SDK while k8s-infra collects
+its pod logs sends every log twice. Tell the user to
+[disable log collection](https://signoz.io/docs/opentelemetry-collection-agents/k8s/k8s-infra/configure-k8s-infra/#disable-logs-collection)
+for those pods.

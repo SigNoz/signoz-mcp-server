@@ -12,8 +12,8 @@ Every row is a **candidate**. Confirm it with `signoz_get_field_keys`,
 querying before using it. What a workspace stores depends on its collectors:
 
 - **OTel-native collection** → OTel names (right-hand column).
-- **Datadog receiver / DogStatsD bridge** → Datadog names are kept (left-hand
-  column). Always check for the Datadog name first.
+- **Datadog receiver / DogStatsD bridge** → check for retained Datadog names
+  (left-hand column) and receiver-specific translations.
 - **Prometheus scrape** → exporter names with underscores.
 
 ## Where Datadog tags come from
@@ -30,8 +30,9 @@ querying before using it. What a workspace stores depends on its collectors:
 
 Tag values are lowercased by Datadog and may be normalised (`-` and `_`
 handling, 200-character limit). OTel attribute values keep their original
-case. Compare values case-insensitively when matching, then use the exact
-SigNoz spelling.
+case. Compare case-insensitively to find candidates. Confirm the deployment
+and selected groups before using the exact SigNoz spelling. Keep distinct
+values separate when normalization would merge groups.
 
 ## Resource tags
 
@@ -88,7 +89,8 @@ reverse.
 | `@http.response.headers.<h>` | `http.response.header.<h>` | |
 | `@http.request.content_length` | `http.request.body.size` | |
 | `@http.response.content_length` | `http.response.body.size` | |
-| `@db.system`, `@db.statement`, `@messaging.*`, `@rpc.*` | same key, or the current OTel rename | discover |
+| `@db.system` | `db.system.name` or `db.system` | Compare both on the selected service. A value from a different service cannot confirm the key. |
+| `@db.statement`, `@messaging.*`, `@rpc.*` | same key, or the current OTel rename | discover |
 | `@error.message`, `@error.type`, `@error.stack` | `exception.message`, `exception.type`, `exception.stacktrace` | on spans these live on the exception event; `has_error` and `status_message` are the queryable span fields |
 
 Span core fields (SigNoz built-in columns, `fieldContext: span`):
@@ -101,7 +103,7 @@ Span core fields (SigNoz built-in columns, `fieldContext: span`):
 | `@duration` | `duration_nano` | nanoseconds |
 | `span.kind` | `kind_string` | `Server`, `Client`, `Internal`, `Producer`, `Consumer` |
 | `trace_id` | `trace_id` | Datadog IDs are 64-bit decimal unless 128-bit IDs are enabled; OTel IDs are 32 hex characters. A literal ID does not carry over. |
-| `span.type` (`web`, `http`, `sql`, `redis`, …) | derived | `web` → server kind; `http` → client kind without `db.system`; database types → `db.system` value |
+| `span.type` (`web`, `http`, `sql`, `redis`, …) | derived | `web` → server kind; `http` → client kind without a database system; database types → verified `db.system.name` or `db.system` value |
 
 Log reserved attributes (SigNoz built-in columns, `fieldContext: log`):
 
@@ -191,7 +193,7 @@ for the same Redis and PostgreSQL (Datadog's prebuilt dashboards, same window):
 | `redis.info.latency_ms`, `redis.slowlog.*`, `redis.key.length`, `redis.replication.delay` | none | missing |
 | `postgresql.connections` by `db` | `postgresql.backends` by `postgresql.database.name` | non-monotonic sum: `avg`/`latest` |
 | `postgresql.max_connections` | `postgresql.connection.max` | |
-| `postgresql.rows_inserted/updated/deleted/fetched/returned` | `postgresql.tup_*` (optional receiver metrics), `rate` | per database. With relation metrics on, Datadog also emits per-table series under the same name, so a Datadog `avg … by {db}` averages tables with the database series and reads lower; the OTel value equals Datadog's database-level series |
+| `postgresql.rows_inserted/updated/deleted/fetched/returned` | `postgresql.tup_*` (optional) or the matching table operation counter, `rate` | Prefer a verified per-database series. For a database total from table-only counters, sum per-table rates per instance and database. Check whether Datadog relation metrics mixed database and table series under one name. If so, report the population difference. |
 | `postgresql.index_scans` | `postgresql.index.scans` (by index), `rate` | |
 | `postgresql.live_rows`, `.dead_rows` | `postgresql.rows` by `state` | |
 | `postgresql.total_size` | `postgresql.table.size` | approximate: OTel is `pg_total_relation_size`. Datadog adds up the table's main data file, its indexes and the TOAST table's main file, and leaves out the free-space and visibility maps and the TOAST index (to limit size calls). OTel reads higher by those parts, which is a large share on small tables |

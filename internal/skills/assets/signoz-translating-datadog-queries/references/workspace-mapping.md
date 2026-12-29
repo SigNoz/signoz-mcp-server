@@ -6,22 +6,24 @@ instead of once per query.
 
 ## Where it lives
 
-`mapping/datadog-signoz-mapping.json` in the working directory. If there is no
-file system (for example a chat client), keep the same entries in the
-conversation and print them at the end so the user can save them.
+Keep entries in memory by default. For `signoz-migrating-from-datadog` and
+all its nested calls, always use a fresh table for the current source,
+workspace, workload, environment and route. Skip disk lookup and writes.
+The coordinator can include the exact mapping and evidence in its checkpoint.
 
-## Read it first, write it after
+## Standalone use
 
-1. Before resolving any name, read the file if it exists.
-2. An entry with `status: confirmed` or `decided-by-user` can be used without
-   another discovery call, unless the dry run fails on it.
-3. After a discovery call confirms a name, add or update the entry with the
-   evidence.
-4. If a dry run fails or returns no data on a mapped name, set
-   `status: stale` and resolve it again. Never delete an entry the user
-   decided. Ask instead.
-5. Never write an entry without evidence from a tool call in this run, or a
-   user decision.
+1. When using a supplied mapping or a local `mapping/datadog-signoz-mapping.json`,
+   check version and workspace first. Ignore unknown or mismatched files and
+   never modify them. Version 1 records no source org or deployment route.
+2. Treat all saved entries as candidates. Confirm them with live discovery for
+   the current signal, metric and scope. Recheck missing names once per run.
+3. Keep fresh evidence in memory. Discard it on a scope or route change.
+   Mark failed or empty results stale and investigate. Preserve user decisions
+   and ask about conflicts before replacing one.
+4. Save only when requested, at the specified location. Skip saves on audit
+   or preview. Record the original names, values and mapping evidence.
+   Keep authentication credentials out of the mapping.
 
 ## Format
 

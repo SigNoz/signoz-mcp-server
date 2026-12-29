@@ -1,293 +1,188 @@
-
-# ClickHouse Traces Query Reference for SigNoz
+# ClickHouse traces reference
 
 ## Contents
 
-- Table Schemas (`distributed_signoz_index_v3`,
-  `distributed_traces_v3_resource`, `distributed_signoz_error_index_v2`)
-- Mandatory Optimization Patterns
-  - Resource Filter CTE
-  - Timestamp Bucketing
-  - Use Indexed Columns Over Map Access
-  - Use Pre-extracted Columns
-- Attribute Access Syntax (resource attributes, existence checks)
-- Dashboard Panel Query Templates (timeseries, table)
-- Query Examples (error spans per service, average duration by method)
-- Query Optimization Checklist
+- Tables: spans, resource fingerprints, error events
+- Query patterns: resource filter, time filters, columns to prefer, attribute
+  access, variables
+- Panel templates: timeseries, table
+- Checklist
 
-All tables live in the `signoz_traces` database.
+All tables are in the `signoz_traces` database. Query the `distributed_` tables:
+a table without that prefix holds only one node's rows.
 
----
+## Tables
 
-## Table Schemas
-
-### distributed_signoz_index_v3 (Primary Spans Table)
-
-The main table for querying span data. 30+ columns following OpenTelemetry conventions.
+### `distributed_signoz_index_v3` (spans)
 
 ```sql
-(
-    `ts_bucket_start` UInt64 CODEC(DoubleDelta, LZ4),
-    `resource_fingerprint` String CODEC(ZSTD(1)),
-    `timestamp` DateTime64(9) CODEC(DoubleDelta, LZ4),
-    `trace_id` FixedString(32) CODEC(ZSTD(1)),
-    `span_id` String CODEC(ZSTD(1)),
-    `trace_state` String CODEC(ZSTD(1)),
-    `parent_span_id` String CODEC(ZSTD(1)),
-    `flags` UInt32 CODEC(T64, ZSTD(1)),
-    `name` LowCardinality(String) CODEC(ZSTD(1)),
-    `kind` Int8 CODEC(T64, ZSTD(1)),
-    `kind_string` String CODEC(ZSTD(1)),
-    `duration_nano` UInt64 CODEC(T64, ZSTD(1)),
-    `status_code` Int16 CODEC(T64, ZSTD(1)),
-    `status_message` String CODEC(ZSTD(1)),
-    `status_code_string` String CODEC(ZSTD(1)),
-    `attributes_string` Map(LowCardinality(String), String) CODEC(ZSTD(1)),
-    `attributes_number` Map(LowCardinality(String), Float64) CODEC(ZSTD(1)),
-    `attributes_bool` Map(LowCardinality(String), Bool) CODEC(ZSTD(1)),
-    `resources_string` Map(LowCardinality(String), String) CODEC(ZSTD(1)),  -- deprecated
-    `resource` JSON(max_dynamic_paths = 100) CODEC(ZSTD(1)),
-    `events` Array(String) CODEC(ZSTD(2)),
-    `links` String CODEC(ZSTD(1)),
-    `response_status_code` LowCardinality(String) CODEC(ZSTD(1)),
-    `external_http_url` LowCardinality(String) CODEC(ZSTD(1)),
-    `http_url` LowCardinality(String) CODEC(ZSTD(1)),
-    `external_http_method` LowCardinality(String) CODEC(ZSTD(1)),
-    `http_method` LowCardinality(String) CODEC(ZSTD(1)),
-    `http_host` LowCardinality(String) CODEC(ZSTD(1)),
-    `db_name` LowCardinality(String) CODEC(ZSTD(1)),
-    `db_operation` LowCardinality(String) CODEC(ZSTD(1)),
-    `has_error` Bool CODEC(T64, ZSTD(1)),
-    `is_remote` LowCardinality(String) CODEC(ZSTD(1)),
-    -- Pre-indexed "selected" columns (use these instead of map access when available):
-    `resource_string_service$$name` LowCardinality(String) DEFAULT resources_string['service.name'] CODEC(ZSTD(1)),
-    `attribute_string_http$$route` LowCardinality(String) DEFAULT attributes_string['http.route'] CODEC(ZSTD(1)),
-    `attribute_string_messaging$$system` LowCardinality(String) DEFAULT attributes_string['messaging.system'] CODEC(ZSTD(1)),
-    `attribute_string_messaging$$operation` LowCardinality(String) DEFAULT attributes_string['messaging.operation'] CODEC(ZSTD(1)),
-    `attribute_string_db$$system` LowCardinality(String) DEFAULT attributes_string['db.system'] CODEC(ZSTD(1)),
-    `attribute_string_rpc$$system` LowCardinality(String) DEFAULT attributes_string['rpc.system'] CODEC(ZSTD(1)),
-    `attribute_string_rpc$$service` LowCardinality(String) DEFAULT attributes_string['rpc.service'] CODEC(ZSTD(1)),
-    `attribute_string_rpc$$method` LowCardinality(String) DEFAULT attributes_string['rpc.method'] CODEC(ZSTD(1)),
-    `attribute_string_peer$$service` LowCardinality(String) DEFAULT attributes_string['peer.service'] CODEC(ZSTD(1))
-)
--- Sort key of the local table `signoz_index_v3` that this distributed table reads:
--- ORDER BY (ts_bucket_start, resource_fingerprint, has_error, name, timestamp)
+ts_bucket_start       UInt64           -- start of the 30-minute bucket, in seconds
+resource_fingerprint  String
+timestamp             DateTime64(9)
+trace_id              FixedString(32)
+span_id, parent_span_id, trace_state, links          String
+name                  LowCardinality(String)
+kind                  Int8
+kind_string           String
+duration_nano         UInt64
+flags                 UInt32
+status_code           Int16
+status_code_string, status_message                   String
+has_error             Bool
+attributes_string     Map(LowCardinality(String), String)
+attributes_number     Map(LowCardinality(String), Float64)
+attributes_bool       Map(LowCardinality(String), Bool)
+resource              JSON(max_dynamic_paths = 100)
+resources_string      Map(LowCardinality(String), String)   -- deprecated
+events                Array(String)
+
+-- Pre-extracted columns, all LowCardinality(String)
+response_status_code, http_method, http_url, http_host,
+external_http_method, external_http_url, db_name, db_operation, is_remote
+
+-- Indexed attribute columns, all LowCardinality(String)
+resource_string_service$$name,
+attribute_string_http$$route,
+attribute_string_db$$system,
+attribute_string_messaging$$system, attribute_string_messaging$$operation,
+attribute_string_rpc$$system, attribute_string_rpc$$service, attribute_string_rpc$$method,
+attribute_string_peer$$service
 ```
 
-### distributed_traces_v3_resource (Resource Lookup Table)
+The local table is sorted by
+`(ts_bucket_start, resource_fingerprint, has_error, name, timestamp)`, so filters
+on those columns read the least data.
 
-Used in the resource filter CTE pattern for efficient filtering by resource attributes.
+### `distributed_traces_v3_resource` (resource fingerprints)
 
 ```sql
-(
-    `labels` String CODEC(ZSTD(5)),
-    `fingerprint` String CODEC(ZSTD(1)),
-    `seen_at_ts_bucket_start` Int64 CODEC(Delta(8), ZSTD(1))
-)
+labels                   String   -- JSON object of resource attributes
+fingerprint              String
+seen_at_ts_bucket_start  Int64
 ```
 
-### distributed_signoz_error_index_v2 (Error Events)
+### `distributed_signoz_error_index_v2` (error events)
 
 ```sql
-(
-    `timestamp` DateTime64(9) CODEC(DoubleDelta, LZ4),
-    `errorID` FixedString(32) CODEC(ZSTD(1)),
-    `groupID` FixedString(32) CODEC(ZSTD(1)),
-    `traceID` FixedString(32) CODEC(ZSTD(1)),
-    `spanID` String CODEC(ZSTD(1)),
-    `serviceName` LowCardinality(String) CODEC(ZSTD(1)),
-    `exceptionType` LowCardinality(String) CODEC(ZSTD(1)),
-    `exceptionMessage` String CODEC(ZSTD(1)),
-    `exceptionStacktrace` String CODEC(ZSTD(1)),
-    `exceptionEscaped` Bool CODEC(T64, ZSTD(1)),
-    `resourceTagsMap` Map(LowCardinality(String), String) CODEC(ZSTD(1)),
-    -- Skip indexes of the local table `signoz_error_index_v2` that this distributed table reads:
-    INDEX idx_error_id errorID TYPE bloom_filter GRANULARITY 4,
-    INDEX idx_resourceTagsMapKeys mapKeys(resourceTagsMap) TYPE bloom_filter(0.01) GRANULARITY 64,
-    INDEX idx_resourceTagsMapValues mapValues(resourceTagsMap) TYPE bloom_filter(0.01) GRANULARITY 64
-)
+timestamp            DateTime64(9)
+errorID, groupID, traceID                                FixedString(32)
+spanID, exceptionMessage, exceptionStacktrace            String
+serviceName, exceptionType                               LowCardinality(String)
+exceptionEscaped     Bool
+resourceTagsMap      Map(LowCardinality(String), String)
 ```
 
----
+## Query patterns
 
-## Mandatory Optimization Patterns
+### Resource filter
 
-### 1. Resource Filter CTE
-
-**Always** use a CTE to pre-filter resource fingerprints when filtering by resource attributes (service.name, environment, etc.). This is the single most impactful optimization but do not add this if there is no resource attribute filter required.
+To filter on resource attributes (`service.name`, `host.name`, `k8s.*`,
+`cloud.*`), select the matching fingerprints first. This saves more than any
+other pattern here. Leave the CTE out when nothing filters on a resource
+attribute.
 
 ```sql
 WITH __resource_filter AS (
     SELECT fingerprint
     FROM signoz_traces.distributed_traces_v3_resource
-    WHERE (simpleJSONExtractString(labels, 'service.name') = 'myservice')
-    AND seen_at_ts_bucket_start BETWEEN $start_timestamp - 1800 AND $end_timestamp
+    WHERE simpleJSONExtractString(labels, 'service.name') = 'myservice'
+      AND seen_at_ts_bucket_start BETWEEN $start_timestamp - 1800 AND $end_timestamp
 )
 SELECT ...
 FROM signoz_traces.distributed_signoz_index_v3
 WHERE resource_fingerprint GLOBAL IN __resource_filter
-    AND ...
+  AND ...
 ```
 
-- Multiple resource filters: chain with AND in the CTE WHERE clause.
-- Use `simpleJSONExtractString(labels, '<key>')` to extract resource attribute values.
-- Examples of resources attributes are service.name, host.name, cloud.provider, k8s.deployment.name, k8s.*, os.* etc
+Join several resource conditions with `AND` inside the CTE.
 
-### 2. Timestamp Bucketing
+### Time filters
 
-**Always** include `ts_bucket_start` filter alongside `timestamp` filter. Data is bucketed in 30-minute (1800-second) intervals.
+Filter on both columns. `ts_bucket_start` is rounded down to 30 minutes, so
+without `- 1800` the query loses the first bucket.
 
 ```sql
 WHERE timestamp BETWEEN $start_datetime AND $end_datetime
   AND ts_bucket_start BETWEEN $start_timestamp - 1800 AND $end_timestamp
 ```
 
-Since the ts_bucket_start is rounded down to 30m, the `- 1800` is required to avoid filtering out the bucket with start timestamp.
+### Columns to prefer over map access
 
-### 3. Use Indexed Columns Over Map Access
+1. A pre-extracted column, which combines several similar attributes: `http_method`,
+   `http_url`, `http_host`, `db_name`, `db_operation`, `response_status_code`.
+2. An indexed attribute column: `attribute_string_http$$route` instead of
+   `attributes_string['http.route']`, and `resource_string_service$$name` instead
+   of `resources_string['service.name']`. The name is `attribute_string_`,
+   `attribute_number_`, or `attribute_bool_`, then the key with `$$` for each `.`.
+3. The map: `attributes_string['key']`. Test that the key exists with
+   `mapContains(attributes_string, 'key')`.
 
-When a pre-indexed ("selected") column exists, use it instead of map access:
+In `SELECT` and `GROUP BY`, read a resource attribute as
+`resource.service.name::String`. In the CTE, use
+`simpleJSONExtractString(labels, 'service.name')`.
 
-| Instead of | Use |
-|---|---|
-| `attributes_string['http.route']` | `attribute_string_http$$route` |
-| `attributes_string['db.system']` | `attribute_string_db$$system` |
-| `attributes_string['rpc.method']` | `attribute_string_rpc$$method` |
-| `attributes_string['peer.service']` | `attribute_string_peer$$service` |
-| `resources_string['service.name']` | `resource_string_service$$name` |
+### Variables
 
-The naming convention: replace `.` with `$$` in the attribute name and prefix with `attribute_string_`, `attribute_number_`, or `attribute_bool_`.
+SigNoz fills `$start_datetime` and `$end_datetime` (DateTime) and
+`$start_timestamp` and `$end_timestamp` (seconds) for a dashboard, for
+`signoz_execute_builder_query`, and, in a session without the MCP server, for
+`POST /api/v5/query_range` with the `SIGNOZ-API-KEY` header.
 
-### 4. Use Pre-extracted Columns
+## Panel templates
 
-These top-level columns are faster than map access and are derived from multiple similar attributes, 
-**always** prefer these if any of similar attributes are required:
-- `http_method`, `http_url`, `http_host`
-- `db_name`, `db_operation`
-- `has_error`, `duration_nano`, `name`, `kind`
-- `response_status_code`
+### Timeseries
 
----
-
-## Attribute Access Syntax
-
-### Resource attributes in SELECT / GROUP BY
-```sql
-resource.service.name::String
-resource.namespace::String
-```
-
-### Resource attributes in WHERE (via CTE)
-```sql
-simpleJSONExtractString(labels, 'service.name') = 'myservice'
-```
-
-### Checking attribute existence
-```sql
-mapContains(attributes_string, 'http.route')
-```
-
----
-
-## Dashboard Panel Query Templates
-
-### Timeseries Panel
-
-This panel counts spans per minute for a single selected `service`. For a
-dry run, bind the selection as described in Dashboard variables in SKILL.md.
+Spans per minute for the service selected in the dashboard variable `service`.
+For one line per group, add the group column to `SELECT` and `GROUP BY`.
 
 ```sql
 WITH __resource_filter AS (
     SELECT fingerprint
     FROM signoz_traces.distributed_traces_v3_resource
     WHERE simpleJSONExtractString(labels, 'service.name') = $service
-    AND seen_at_ts_bucket_start BETWEEN $start_timestamp - 1800 AND $end_timestamp
+      AND seen_at_ts_bucket_start BETWEEN $start_timestamp - 1800 AND $end_timestamp
 )
 SELECT
     toStartOfInterval(timestamp, INTERVAL 1 MINUTE) AS ts,
     toFloat64(count()) AS value
 FROM signoz_traces.distributed_signoz_index_v3
-WHERE
-    resource_fingerprint GLOBAL IN __resource_filter AND
-    timestamp BETWEEN $start_datetime AND $end_datetime AND
-    ts_bucket_start BETWEEN $start_timestamp - 1800 AND $end_timestamp
+WHERE resource_fingerprint GLOBAL IN __resource_filter
+  AND timestamp BETWEEN $start_datetime AND $end_datetime
+  AND ts_bucket_start BETWEEN $start_timestamp - 1800 AND $end_timestamp
 GROUP BY ts
-ORDER BY ts ASC;
+ORDER BY ts ASC
+SETTINGS log_comment = 'signoz-writing-clickhouse-queries skill | YYYY-MM-DD'
 ```
 
-### Table Panel
+### Table
+
+Error spans by service. It filters on no resource attribute, so it has no CTE.
 
 ```sql
 SELECT
-    resource.service.name::String as `service.name`,
+    resource.service.name::String AS `service.name`,
     toFloat64(count()) AS value
 FROM signoz_traces.distributed_signoz_index_v3
-WHERE
-    timestamp BETWEEN $start_datetime AND $end_datetime AND
-    ts_bucket_start BETWEEN $start_timestamp - 1800 AND $end_timestamp AND
-    `service.name` IS NOT NULL
+WHERE timestamp BETWEEN $start_datetime AND $end_datetime
+  AND ts_bucket_start BETWEEN $start_timestamp - 1800 AND $end_timestamp
+  AND has_error = true
+  AND `service.name` IS NOT NULL
 GROUP BY `service.name`
-ORDER BY value DESC;
+ORDER BY value DESC
+SETTINGS log_comment = 'signoz-writing-clickhouse-queries skill | YYYY-MM-DD'
 ```
 
----
+## Checklist
 
-## Query Examples
-
-### Timeseries: Error spans per service per minute
-
-Shows `has_error` filtering, resource attribute in SELECT, and multi-series grouping.
-
-```sql
-SELECT
-    toStartOfInterval(timestamp, INTERVAL 1 MINUTE) AS ts,
-    resource.service.name::String as `service.name`,
-    toFloat64(count()) AS value
-FROM signoz_traces.distributed_signoz_index_v3
-WHERE
-    timestamp BETWEEN $start_datetime AND $end_datetime AND
-    has_error = true AND
-    `service.name` IS NOT NULL AND
-    ts_bucket_start BETWEEN $start_timestamp - 1800 AND $end_timestamp
-GROUP BY `service.name`, ts
-ORDER BY ts ASC;
-```
-
-### Table: Average duration by HTTP method
-
-```sql
-WITH __resource_filter AS (
-    SELECT fingerprint
-    FROM signoz_traces.distributed_traces_v3_resource
-    WHERE (simpleJSONExtractString(labels, 'service.name') = 'api-gateway')
-    AND seen_at_ts_bucket_start BETWEEN $start_timestamp - 1800 AND $end_timestamp
-)
-SELECT
-    http_method,
-    toFloat64(avg(duration_nano)) AS avg_duration_nano
-FROM signoz_traces.distributed_signoz_index_v3
-WHERE
-    resource_fingerprint GLOBAL IN __resource_filter AND
-    timestamp BETWEEN $start_datetime AND $end_datetime AND
-    ts_bucket_start BETWEEN $start_timestamp - 1800 AND $end_timestamp AND
-    http_method IS NOT NULL AND http_method != ''
-GROUP BY http_method
-ORDER BY avg_duration_nano DESC;
-```
-
----
-
-## Query Optimization Checklist
-
-Before finalizing any query, verify:
-
-- [ ] **Resource filter CTE** is present when filtering by resource attributes (service.name, deployment.environment, etc.)
-- [ ] Do not add the resource filter CTE if filtering is not required on resource attributes
-- [ ] **`ts_bucket_start`** filter is included alongside `timestamp` filter, with `- 1800` on start
-- [ ] **`GLOBAL IN`** is used (not just `IN`) for the resource fingerprint subquery
-- [ ] **Indexed columns** are used over map access where available (e.g., `attribute_string_http$$route']` over `attributes_string['http.route']`)
-- [ ] **Pre-extracted columns** are used where available (`has_error`, `duration_nano`, `http_method`, `db_name`, `http_host`, etc.)
-- [ ] **`seen_at_ts_bucket_start`** filter is included in the resource CTE
-- [ ] For timeseries: results are ordered by time column ASC
-- [ ] **Table Name**: For distributed tables, always use table name with `distributed_` prefix to avoid running query in a local table of clickhouse node.
-- [ ] If multiple tables are joined, ensure all tables have timestamp and bucket filter applied if applicable.
+- [ ] The resource CTE is present when the query filters on a resource attribute,
+      and absent otherwise.
+- [ ] The CTE filters on `seen_at_ts_bucket_start`, and the main query uses
+      `GLOBAL IN`.
+- [ ] Every table that has them filters on its time and bucket columns, with `- 1800`
+      on the start, including each side of a join.
+- [ ] Pre-extracted and indexed columns replace map access where they exist.
+- [ ] Every non-aggregated `SELECT` expression, including a computed one, is in
+      `GROUP BY`.
+- [ ] Every table name has the `distributed_` prefix.
+- [ ] A timeseries query ends with `ORDER BY ts ASC`.
+- [ ] The query ends with the `SETTINGS log_comment` clause.

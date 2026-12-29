@@ -10,77 +10,49 @@ description: >
   inside SigNoz, the agent will pick the matching `signoz-*` action skill.
 ---
 
-# SigNoz Docs
+# Searching SigNoz docs
 
-Use official `signoz.io` documentation and API references only. Ground every answer in fetched docs content and cite the canonical docs URL.
+Answer only from official `signoz.io` docs and API reference pages that you
+fetched, not from memory: page paths, header names, and setup steps change.
 
-## Access Docs
+If the `signoz_*` tools are unavailable, use **Without the MCP tools** below.
 
-Prefer the SigNoz MCP server tools when available; fall back to direct HTTP fetch.
+1. **Logs first.** If the question is about collecting or sending logs, read
+   [`heuristics/sending-logs.md`](./heuristics/sending-logs.md) before you
+   search. It picks the collection method that fits the user's environment.
+2. **Search** with `signoz_search_docs`, once per topic. Pass `section_slug`
+   when the question maps to one docs section, such as `alerts` or `querying`.
+   When the question has only one usable term, such as `Retention?`, send that
+   term alone. If the top result is off-topic, or the slug returns nothing,
+   search once more with other terms and without the slug. If that misses too, say
+   that you did not find the topic in the docs.
+3. **Fetch** the best match with `signoz_fetch_doc`. Pass `heading` when the
+   question is about one sub-section. Fetch only a URL that a search returned,
+   the logs file lists, or the user pasted. Never build a `/docs/...` path from
+   memory: search even when you think you know it. One page is enough for a
+   narrow question. Fetch several when it spans setup and troubleshooting, or a
+   method and a language guide.
+4. **Check `truncation_reason`.** `"size"` means that `content` stops early:
+   fetch the same URL again with the closest entry from `available_headings`. If
+   a `heading` returns only its title, its text sits under the entries that
+   follow it in `available_headings`: fetch those, or the page without
+   `heading`. If the part you need is still missing, say that the page you read
+   is incomplete. Do not conclude that a setting does not exist.
+5. **Answer** from the fetched pages, and cite the canonical URL of each page
+   you used as a link. Explain the documented steps; do not carry them out in
+   SigNoz.
 
-### Preferred: MCP tools
+## Without the MCP tools
 
-- `signoz_search_docs`: keyword search over the indexed docs corpus. Pass 2 to 6 keywords for one topic as `searchText`, for example `Kubernetes pod logs`; keep product and technology names as the user wrote them and drop filler such as "how do I" or "please". Do not pass the whole question sentence. When the question contains only one usable term, such as `Retention?`, send that term alone rather than padding or inventing keywords. Split a question with two intents into two calls. Narrow with `section_slug` when the question maps cleanly to a single docs section; reuse a `section_slug` from an earlier result rather than guessing one, and defer to the tool's parameter descriptions for slug and ranking behavior. If the top result is off-topic, retry once with fewer or different terms before answering; for a single-term question, retry with a synonym or one added contextual term, such as `data retention` for `Retention?`.
-- `signoz_fetch_doc`: markdown for one indexed page. Pass the canonical URL or `/docs/...` path; optionally narrow to a section with `heading`. Inspect `truncation_reason` and `available_headings` in every response rather than assuming the returned `content` is complete.
+GET `https://signoz.io/docs/sitemap.md`, choose the pages that answer the
+question, and GET only URLs listed there, with the header
+`Accept: text/markdown`. Prefer setup, troubleshooting, and API reference pages
+to overviews.
 
-Never call `signoz_search_docs` with empty `searchText`; pass keywords taken from the user's question, adding a synonym or contextual term only for the retry described above.
-Never call `signoz_fetch_doc` without a URL; neither tool guesses missing input.
-`signoz://...` URIs are MCP resources: read them through the MCP resource API,
-never `signoz_fetch_doc`, which accepts only `https://signoz.io/docs/...` URLs
-or `/docs/...` paths and rejects other scopes.
+## Message actions
 
-Never construct `/docs/...` URLs from memory. Only pass URLs returned by
-`signoz_search_docs` to `signoz_fetch_doc`; if you think you already know the
-page path, search first and fetch the canonical URL from the result.
-
-### Fallback: direct HTTP fetch
-
-If the MCP tools are unavailable, SigNoz docs support `Accept: text/markdown` natively.
-
-Discover via the sitemap:
-
-```
-GET https://signoz.io/docs/sitemap.md
-```
-
-Fetch a specific page:
-
-```
-GET https://signoz.io/docs/<path>/
-Accept: text/markdown
-```
-
-## Workflow
-
-1. **Identify the domain** from the user's question: instrumentation, OpenTelemetry setup, querying, dashboards, alerts, troubleshooting, deployment, or API docs.
-2. **Check the heuristics table below**. If a heuristic matches, read it before answering: heuristics encode product decisions (which path/method fits the user's environment), useful in both paths.
-3. **Search and fetch**: pick the path based on tool availability:
-   - **With MCP tools**: call `signoz_search_docs` with 2 to 6 keywords from the user's question (or the single term when that is all it contains); pass `section_slug` if the domain maps cleanly to one. Read the top 1-3 results and call `signoz_fetch_doc` on the chosen URL (use `heading` to narrow if the page is large and the question is sub-section-specific). If the top result is off-topic, retry once with fewer or different terms (or a synonym for a single-term question).
-   - **Without MCP tools**: grep `sitemap.md` for candidate pages, rank the best 2-5 by how directly they answer the task, and `GET` only URLs discovered in the sitemap with `Accept: text/markdown`. Heuristic coverage is sparse; for topics without a heuristic row, skim the sitemap by section path and prefer setup/troubleshooting/API-reference pages over overviews.
-   - Fetch **one page** for narrow questions; fetch **multiple pages** when the task spans setup + troubleshooting, or method-selection + language guide. Keep the set small.
-4. **Handle truncated fetches before answering.** When `signoz_fetch_doc` returns `truncation_reason: "size"`, treat `content` as an incomplete prefix. Select the most relevant entry from `available_headings` and refetch the same search-result URL with that `heading`. If no heading covers the question, or the narrowed response is still truncated before the needed material, disclose that the fetched documentation is incomplete and do not infer that omitted content or a setting does not exist.
-5. **Answer from the fetched docs** and cite canonical `https://signoz.io/docs/...` URLs.
-6. **Handle ambiguity deliberately**: if multiple pages are plausible, prefer the one that completes the task most directly; mention alternates only when they materially change the answer.
-
-## Final answer
-
-Cite the canonical URL of the primary page as a link. Use message actions
-only when the host defines them and allows them for this answer. Follow
-the host's format for each supported action.
-
-- When the host supports `open_docs`, include it on the final message with
-  the same URL.
-- When the host supports `follow_up`, include one or two useful next steps
-  as prompts. Otherwise suggest a next step in plain text. For example,
-  offer to walk the user through the first command in a setup guide.
-
-Omit unsupported actions and their markup. Never emit `apply_filter` for a
-docs answer. It would replace the user's current Explorer query.
-
-## Domain Heuristics
-
-Read the matching heuristic file **before** fetching docs. Each file contains decision logic to route the user to the right guide.
-
-| Topic | Trigger keywords | Heuristic file |
-|---|---|---|
-| Sending Logs | logs, log collection, logging, send logs | [sending-logs.md](./heuristics/sending-logs.md) |
+Use a message action only when the host defines it and allows it here:
+`open_docs` with the URL of the main page, and `follow_up` with one or two next
+steps. Otherwise suggest a next step in plain text and write no action markup.
+Never emit `apply_filter` for a docs answer: it replaces the user's current
+Explorer query.
