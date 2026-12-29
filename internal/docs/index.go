@@ -967,9 +967,9 @@ func truncateContent(s string, maxBytes int) (string, string) {
 }
 
 var (
-	snippetURL        = regexp.MustCompile(`(?i)(?:\]\(|(?:<mark>)?https?(?:</mark>)?://)[^\s)]*`)
+	snippetURL        = regexp.MustCompile(`(?i)\]\([^\s)]*|(?:<mark>)?https?(?:</mark>)?://[^\s)\]]*`)
 	snippetURLText    = strings.NewReplacer("<mark>", "", "</mark>", "", "&amp;", "&")
-	clippedSnippetURL = regexp.MustCompile(`(?i)(?:(\])\(|https?://)[^\s)]*(?:…|\.\.\.)$`)
+	clippedSnippetURL = regexp.MustCompile(`(?i)(?:(\])\([^\s)]*|https?://[^\s)\]]*)(?:…|\.\.\.)$`)
 	clippedHighlight  = regexp.MustCompile(`<mark>([^<]*)(?:<[^>]*)?$|<[^>]*$`)
 )
 

@@ -16,8 +16,12 @@ var componentLine = regexp.MustCompile(`^Component: [A-Za-z][A-Za-z0-9_]*$`)
 func (o docOutline) contentIssue(markdown string, section int) string {
 	if section >= 0 {
 		_, body, _ := strings.Cut(markdown, "\n")
-		if strings.TrimSpace(body) == "" {
+		body = strings.TrimSpace(strings.TrimSuffix(body, "More docs: /docs/sitemap.md"))
+		if body == "" {
 			return EmptySection
+		}
+		if componentLine.MatchString(body) {
+			return ComponentPlaceholder
 		}
 	}
 	if strings.Contains(markdown, "Component: ") {

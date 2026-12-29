@@ -41,7 +41,7 @@ func (o docOutline) websiteIndex(body, fragment string) int {
 	for i, h := range o.headings {
 		// The exporter sometimes inserts an empty tab label immediately
 		// before a real heading with the same name, as in the AWS guides.
-		if h.Level == 3 && i+1 < len(o.headings) && o.headings[i+1].Text == h.Text && o.headings[i+1].Level < h.Level {
+		if h.Level == 3 && i+1 < len(o.headings) && o.headings[i+1].Text == h.Text && o.headings[i+1].Level <= h.Level {
 			_, content, _ := strings.Cut(body[o.offsets[i]:o.offsets[i+1]], "\n")
 			if strings.TrimSpace(content) == "" {
 				continue

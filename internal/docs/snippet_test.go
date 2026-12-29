@@ -32,3 +32,15 @@ func TestSearchSnippetPreservesLinksAndHighlights(t *testing.T) {
 		})
 	}
 }
+
+func TestSearchSnippetPreservesURLAsLinkLabel(t *testing.T) {
+	label := "https://example.com/" + strings.Repeat("x", 103)
+	snapshot := EmptyCorpus()
+	snapshot.Pages = []PageRecord{{URL: "https://signoz.io/docs/metrics-management/docker-container-metrics/", BodyMarkdown: "Download [" + label + "](" + label + ")"}}
+	reg := newTestRegistry(t, snapshot)
+	res, err := reg.Search(t.Context(), "Download", "", 1)
+	require.NoError(t, err)
+	require.Len(t, res.Results, 1)
+	require.Contains(t, res.Results[0].Snippet, "["+label+"]")
+	require.NotContains(t, res.Results[0].Snippet, "](")
+}

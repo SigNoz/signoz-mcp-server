@@ -196,6 +196,7 @@ func TestDocsHandlers(t *testing.T) {
 		for _, tc := range []struct{ heading, issue, guidance string }{
 			{"install-the-mcp-server", "empty_section", "full page"},
 			{"install-dependencies", "section_lead_in", "full page"},
+			{"for-chrome", "component_placeholder", "https://signoz.io/docs/setup/"},
 			{"prerequisites", "component_placeholder", "https://signoz.io/docs/setup/"},
 			{"", "component_placeholder", "https://signoz.io/docs/setup/"},
 		} {
@@ -275,6 +276,10 @@ Component: Sample
 ~~~
 
 Component: GetHelp
+
+## For Chrome
+
+Component: YouTube
 
 ## Prerequisites
 

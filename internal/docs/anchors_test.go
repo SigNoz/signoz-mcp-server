@@ -31,7 +31,13 @@ Fourth.
 
 ## One-Click Integration
 
-Connect your AWS account.`
+Connect your AWS account.
+## Migration
+### Language SDKs
+### Language SDKs
+Cloud to self-hosted.
+### Language SDKs
+Self-hosted to cloud.`
 	snapshot := EmptyCorpus()
 	snapshot.Pages = []PageRecord{{URL: "https://signoz.io/docs/setup.md", BodyMarkdown: body}}
 	reg := newTestRegistry(t, snapshot)
@@ -42,6 +48,8 @@ Connect your AWS account.`
 		{"http%5Furl", "http-url", "## http_url\nURL of the request."},
 		{"part-3", "part-3", "## Part\nFourth.\n### One-Click Integration"},
 		{"one-click-integration", "one-click-integration-2", "## One-Click Integration\n\nConnect your AWS account."},
+		{"language-sdks", "language-sdks-2", "### Language SDKs\nCloud to self-hosted."},
+		{"language-sdks-1", "language-sdks-3", "### Language SDKs\nSelf-hosted to cloud."},
 	} {
 		t.Run(tc.fragment, func(t *testing.T) {
 			doc, code, err := reg.FetchDoc(t.Context(), "/docs/setup/?client=desktop#"+tc.fragment, "")
