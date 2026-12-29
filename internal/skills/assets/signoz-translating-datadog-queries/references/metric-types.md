@@ -22,7 +22,7 @@ query operation in Step 4 of [the query skill](../SKILL.md#step-4-translate).
 | `sum`, `isMonotonic: true` | Counter | cumulative or delta | `rate`, `increase`, `latest` on a cumulative counter for the running total | `sum`, `avg`, `min`, `max`, `count` |
 | `sum`, `isMonotonic: false` | UpDownCounter | cumulative or delta | `avg`, `sum`, `min`, `max`, `count`, `count_distinct` | `sum`, `avg`, `min`, `max`, `count` |
 | `histogram` | Explicit-bucket histogram, stored as `X.bucket` + `X.count` + `X.sum` | cumulative or delta | leave empty | `p50`, `p75`, `p90`, `p95`, `p99` |
-| `exponential_histogram` | | delta only | | dropped unless the ingester sets `enable_exp_hist`; when kept, only `X.count`, `X.sum`, `X.min`, `X.max` exist. No percentiles |
+| `exponential_histogram` | Retained exponential histogram | delta only | leave empty | per-step percentile from `signoz://metrics-aggregation-guide` |
 | `summary` | Prometheus summary, `X.quantile` + `X.count` + `X.sum` | | set both explicitly | set both explicitly |
 
 Notes that matter during translation:
@@ -109,6 +109,7 @@ and RATE.
 | `diff(…)`, `monotonic_diff(…)` on a running total | sum, monotonic, cumulative | `increase` | as in Datadog | approximate if signed drops, resets or rollup order differ |
 | `sum:c{…}.as_count()` | gauge (arrived via a path that lost the type) | no valid `increase` | | approximate: use `sum` time aggregation and say the type differs, or ask the user to fix collection |
 | `p95:d{…}` on a DISTRIBUTION | histogram `d.bucket` | empty | `p95` | approximate (sketch vs buckets) |
+| `p95:d{…}` on a DISTRIBUTION | retained delta `exponential_histogram` under its discovered name | empty | `p95` | approximate per step |
 | `avg:d{…}` on a DISTRIBUTION | counters `d.sum`, `d.count` | `increase` on both | `sum` on both, formula `A / B` | exact |
 | `count:d{…}` | counter `d.count` | `increase` | `sum` | exact |
 | `sum:d{…}` | counter `d.sum` | `increase` | `sum` | exact |
@@ -118,7 +119,12 @@ and RATE.
 | `avg:h.avg{…}` | counters `h.sum`, `h.count` | `increase` | `sum`, formula `A / B` | approximate (average of averages vs weighted) |
 | `sum:h.count{…}.as_count()` | counter `h.count` | `increase` | `sum` | exact |
 | `max:h.max{…}` | gauge `h.max` if stored | `max` | `max` | exact if stored |
-| percentile on an exponential histogram | exponential_histogram | | | unsupported (avg = `X.sum / X.count` still works) |
+
+Check the source statistic, grouping, unit and rollup against the applied
+steps in the same window. A mean of step p95s cannot recover a window p95.
+For an exponential histogram, reject cumulative temporality and hold an
+unknown temporality until discovery confirms delta. If only count, sum,
+min and max remain, report the missing percentile as unsupported.
 
 If the same-name Datadog metric is stored in SigNoz (Datadog receiver path),
 its SigNoz type follows the Datadog in-app type: the five HISTOGRAM series

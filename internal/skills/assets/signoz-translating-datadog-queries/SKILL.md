@@ -10,7 +10,12 @@ metadata:
 Translate one Datadog query and resolve its names against the workspace.
 For a dashboard or monitor migration, load this skill once and apply it to
 each query. The caller owns the dry run of the final panel or alert query.
-Run Step 6 here for standalone translations. All SigNoz calls are read-only.
+Run Step 6 here for standalone translations. Translation is read-only.
+Return findings to the caller for a nested query. Never submit feedback
+from a translation or a dry run. To finish checking a query already
+migrated on its own, hand the original and executed queries and replay
+evidence to `signoz-verifying-datadog-migration` for the final check.
+Preserve any read-only or no-feedback request.
 
 ## Prerequisites
 
@@ -20,25 +25,17 @@ This skill calls SigNoz MCP tools (`signoz_list_metrics`,
 `signoz_aggregate_traces`, `signoz_aggregate_logs`). Confirm the `signoz_*`
 tools are available. If the client defers tools, load the discovery and
 execution tools for the signals in this task in one tool search. Reuse
-tools the caller has loaded. Run `signoz-mcp-setup` if the tools are
-unavailable. Do not hand back an untested query as if it were verified.
+tools the caller has loaded. Offer `signoz-mcp-setup` if the tools are
+unavailable. Avoid setup changes during audits and previews. Mark
+untested queries unverified.
 
 A Datadog connection is optional. Use it for metric metadata when the
 source reading needs confirmation. Reuse each result for the same metric.
 
-## When to use
-
-- A Datadog metric, log, or span query needs a SigNoz equivalent.
-- A migration skill (`signoz-migrating-datadog-dashboards`,
-  `signoz-migrating-datadog-monitors`) hands over one query.
-- The user asks how a Datadog metric type, tag, or facet maps to SigNoz.
-
-Do NOT use when:
-
-- The user wants a whole dashboard moved → `signoz-migrating-datadog-dashboards`.
-- The user wants a SigNoz query with no Datadog source → `signoz-generating-queries`.
-- The telemetry is not in SigNoz yet and the question is how to send it →
-  `signoz-setting-up-observability`.
+For a whole dashboard use `signoz-migrating-datadog-dashboards`. For a
+native SigNoz query use `signoz-generating-queries`. If telemetry is
+missing, explain the gap first. Suggest `signoz-migrating-datadog-instrumentation`
+for collection changes. A translation request alone gives no permission to edit.
 
 ## The two rules that decide most translations
 
@@ -81,7 +78,7 @@ them as variables and record which tag key each one stands for.
 | Datadog source | SigNoz signal | Notes |
 |---|---|---|
 | Metric (not `trace.*`) | metrics | |
-| `trace.<op>.hits` / `.errors` / `.duration` / `trace.<op>` | **traces**, scoped to entry spans | Datadog trace metrics count service entry spans. Aggregate spans with `isEntryPoint = true OR isRoot = true`. Database and outbound client operations are the exception: see "APM trace metrics" in `references/datadog-query-syntax.md`. The span metrics `signoz_calls_total` / `signoz_latency.bucket` count every span, so use them only when the user accepts that difference or needs longer retention. |
+| `trace.<op>.hits` / `.errors` / `.duration` / `trace.<op>` | **traces**, scoped to entry spans | Datadog trace metrics count service entry spans. Aggregate spans with `(isEntryPoint = true OR isRoot = true)`. Add `AND kind_string = 'Server'` for incoming calls, which include gRPC. For HTTP, database, and outbound client operations, see "APM trace metrics" in `references/datadog-query-syntax.md`. The span metrics `signoz_calls_total` / `signoz_latency.bucket` count every span, so use them only when the user accepts that difference or needs longer retention. |
 | `trace.<op>.apdex` | none in Query Builder | `unsupported`; a ClickHouse SQL panel can compute it (`signoz-writing-clickhouse-queries`). |
 | Metric that Datadog generated from logs or spans (log-based or span-based custom metric) | **logs** or **traces** | Not stored in SigNoz. Read its definition from Datadog (filter, compute, group-by) and translate that query. See "Metrics Datadog generates from logs and spans" in `references/datadog-query-syntax.md`. |
 | Logs | logs | |
@@ -91,16 +88,17 @@ them as variables and record which tag key each one stands for.
 
 Resolve every metric name, tag key, and filter value.
 
-Check the working directory's `mapping/datadog-signoz-mapping.json` once
-per migration. Check that exact path alongside tool loading or other
-independent reads, and reuse the caller's result, including an absent
-file. Use applicable `confirmed` and `decided-by-user` entries without
-searching again. Search once more for a name marked `missing` at the start of
-each migration, because the data may have arrived since, and reuse that
-result for the rest of the run. Record new resolutions
-with evidence in the mapping when writes are in scope (see
-[`references/workspace-mapping.md`](references/workspace-mapping.md)).
-For preview-only requests, keep them in the report.
+Reuse evidence only within this run for the same source org, workspace,
+service, environment and collection route. In a coordinated migration,
+including nested dashboard and monitor calls, use the caller's fresh
+in-memory mapping. Skip all disk mapping reads and writes. Rediscover after
+a scope, version or route change. Confirm fresh scoped data before handover.
+
+For standalone calls treat saved entries, including `confirmed` and
+`decided-by-user`, as candidates. Recheck them and any missing names against
+live discovery once per scope. Flag stale decisions instead of replacing them.
+Follow [`references/workspace-mapping.md`](references/workspace-mapping.md)
+for workspace checks and persistence. An audit or preview writes nothing.
 
 Send independent reads as multiple tool calls in the same assistant
 message when the client supports it. Load the relevant guides while
@@ -111,18 +109,19 @@ results before sending any call whose arguments depend on them.
 
 Resolve each tag **per metric**: the same Datadog tag can be a resource
 attribute on one metric and a point attribute on another. DogStatsD and StatsD
-data keep `service` and `env` as point attributes, while OTLP data has resource
-`service.name`. An environment can sit under both `deployment.environment.name`
-and the older `deployment.environment`. When both hold the value, filter on
-both (`(a = 'prod' OR b = 'prod')`) or part of the data is silently lost.
+can have `service` and `env` as point attributes. OTLP often has resource
+`service.name`. An environment can sit under `deployment.environment.name`
+or the older `deployment.environment`. If the keys cover complementary parts
+of the same verified population, filter on both (`(a = 'prod' OR b = 'prod')`).
+Check overlapping records for conflicts first. Hold conflicting selections.
 For a negated filter, negate the whole group
 (`NOT (a = 'prod' OR b = 'prod')`). `a != 'prod' OR b != 'prod'` lets the
 excluded value back in through the key a series lacks.
 
 For each name try, in order:
 
-1. **Same name.** Data sent through the Datadog receiver, DogStatsD, or a
-   StatsD receiver keeps its Datadog name. Search for it first:
+1. **Same name.** A receiver, namespace or transform can rename a series.
+   Search for the original name first with
    `signoz_list_metrics(searchText: "<one distinctive word>")`.
 2. **Candidate from the mapping tables** in
    [`references/name-mapping.md`](references/name-mapping.md).
@@ -132,13 +131,27 @@ For each name try, in order:
 4. **Generated in Datadog?** Before blocking, check whether Datadog generated
    the metric from logs or spans (see Step 2). If so, translate its definition
    instead of looking for a stored metric.
-5. **Ask or block.** Several plausible matches → show them and ask. None →
-   the name is `blocked`; say what was searched.
+5. **Resolve or block.** Narrow candidates by source, unit and observed groups.
+   Return remaining conflicts together with the affected queries. If nothing
+   matches, mark the name `blocked` and say what was searched.
 
 One `signoz_list_metrics` substring search can cover several candidates
 with a shared distinctive substring. Reuse each returned exact match and
 its type, temporality, monotonicity and unit. Narrow or search again for
 unresolved candidates when the search or time range may have missed them.
+
+For a histogram suffix, search the base name before considering a rename.
+Check for the original series, `.bucket`, `.sum` and `.count`. If the average
+is absent, divide the increases of the matching sum and count with identical
+groups and steps. Explain how weighting can change the result. Without
+those series, describe the missing inputs and hold the query. Do not run
+an unrelated metric as a diagnostic. Equal units or values cannot prove a
+rename. For a percentile, look for an explicit bucket series, a retained
+delta exponential histogram or a matching stored quantile. Min, max, sum
+and count alone cannot recover a percentile. Offer a verified mean
+or maximum only as a labeled alternative. If the entire family is absent,
+ask how it was collected and whether the destination kept its histogram.
+See [metric types](references/metric-types.md).
 
 For tag keys, scope discovery to the signal and metric you are querying:
 `signoz_get_field_keys(signal: "metrics", metricName: "<resolved metric>")`.
@@ -154,20 +167,40 @@ from that scoped lookup also confirms the key. Use key discovery if you
 still need its descriptor or must distinguish candidates. Reuse a value
 result for the same signal, metric, context, key and covered literals or
 variable samples. Narrow a cut list before concluding a value is missing.
+Workspace-wide values may belong to another service. For a renamed span
+attribute such as `db.system` and `db.system.name`, check both keys even
+when the old key lists the requested value. Compare counts under the
+original service and filters in the same window. Keep the verified key
+or combine complementary populations as above. Never add an entry-span
+filter to an ordinary span search.
+
 For a field used only for grouping, use its discovered descriptor and
 report observed groups from the dry run. List values separately if needed
 for a filter, a template variable, or to decide a mapping.
 
-Datadog lowercases tag values. If the literal is absent and there is no
-confirmed mapping, look for a near match among the returned values. With one
-near match, dry-run the query with it, report it as an unconfirmed candidate,
-and ask the user to confirm it. A dry run on a candidate shows the query
-works; it does not show the two names mean the same thing, so the grade stays
-`blocked` until the user confirms. With several near matches or none, show
-the returned values and ask before any dry run.
+Use [standard tag mappings](references/name-mapping.md#resource-tags) and
+the effective deployment or Collector configuration before asking about an
+alias. For example, map `env:prod` to `deployment.environment.name=production`
+automatically when the deployment explicitly links those values and a fresh
+scoped query selects the intended group and excludes its neighbor. Record the
+evidence and reuse it within this scope. An equivalent spelling in another
+metric, service or environment needs its own evidence.
+
+Datadog lowercases values. A single near match or successful query alone
+cannot establish equivalence. With one unresolved candidate, a diagnostic
+dry run may show its effect. Mark it unconfirmed and keep the grade `blocked`.
+With several candidates or none, skip that dry run. Return unresolved choices
+to the calling skill for one combined review. In standalone use ask once
+about remaining conflicts and report missing data separately.
 
 Record each resolution as
 `<datadog name> → <signoz name> (<how it was confirmed>)`.
+
+For coordinated runs, test the complete selector against an included
+group, an excluded neighbor and records without the field. Preserve the
+source's missing-tag behavior, especially for negative matches. A rare
+event with no recent matches needs a known occurrence or an approved
+replay. Never remove a predicate to make a query return data.
 
 ### Step 4: Translate
 
@@ -214,14 +247,22 @@ Compare the source reading and unit with the discovered SigNoz type,
 temporality and unit. If the target already stores the desired values, use
 its own rollup. See the applicable aggregation and unit sections in
 [`references/metric-types.md`](references/metric-types.md) for other types
-or receiver paths. Map the remaining query parts:
+or receiver paths.
+
+Verify what a single source series measures before copying its space
+aggregation. Inspect target dimensions for a split into disjoint parts.
+Rebuild an additive total by summing the parts per source entity after
+computing each counter's rate or increase. Then apply the requested
+aggregation across those entities. Avoid summing replicas or combining
+parent totals with their children. If the second aggregation is needed
+and unavailable, flag the difference. Map the remaining query parts below.
 
 | Datadog part | SigNoz part |
 |---|---|
-| Space aggregator prefix (`avg:`, `sum:`, `max:`, `min:`) | `spaceAggregation` |
+| Space aggregator prefix (`avg:`, `sum:`, `max:`, `min:`) | `spaceAggregation` over equivalent contributors |
 | Rollup method (explicit `.rollup(method, s)` or the type default) | Preserve the counter operation above and check any additional rollup. For other metrics choose `timeAggregation` for the **SigNoz** type. |
 | Rollup interval | `stepInterval` (metrics minimum is 60 s) |
-| Percentile aggregator (`p95:`) on a distribution | `spaceAggregation: p95` on the `<name>.bucket` histogram, empty `timeAggregation` |
+| Percentile aggregator (`p95:`) on a distribution | Use the discovered histogram and the [percentile checks](references/metric-types.md#aggregation-mapping) for the source rollup. |
 | `{a:x,b:y}` | `filter.expression`: `a = 'x' AND b = 'y'` with resolved keys |
 | `by {tag}` | `groupBy` with the field descriptor returned by discovery |
 | Formula `query1 / query2` | `builder_formula` over named builder queries (`A / B`) |
@@ -293,19 +334,20 @@ Always `approximate`, never `exact`:
 
 ### Step 6: Dry-run
 
-For a monitor, hand the resolved builder query to the monitor skill's
-Step 7. Leave `limit` and `order` unset unless the source is top-N. That
-step tests the final alert query and window.
+For a monitor, hand the query to the monitor skill's Step 7 without
+display limits or ordering. If the alert itself ranks groups, also pass
+the ranking statistic, direction, group count and window for replay.
 
 For a dashboard, hand the resolved builder query to the dashboard skill's
 Step 6. That step tests the finished panel using its final request type,
 limits, order and variable wiring.
 
-For a standalone translation, call `signoz_execute_builder_query` once
-with absolute Unix-ms `start` and `end` over the last 30–60 minutes. Use
-an available recent timestamp or run `date +%s` once alongside discovery.
-Multiply the returned seconds by 1000 and subtract the window in
-milliseconds when filling the arguments. Use the request type the result
+For a standalone translation, dry-run the final query over the requested
+window or the last hour with the matching signal tool or
+`signoz_execute_builder_query`. To convert a relative window for the
+builder, copy Unix-ms `start` and `end` from the `window queried` note of
+an earlier call with the matching `timeRange`. If needed, run a scoped
+signal query with that `timeRange` first. Use the request type the result
 needs, such as `time_series` or `scalar` with `reduceTo`. For ClickHouse SQL,
 keep the unquoted placeholders and bind discovered values in `query.variables`.
 For builder queries, replace each `$variable` with one discovered value in
@@ -319,9 +361,13 @@ the signal guide's row ordering. Leave bounds unset on inputs referenced
 by a formula so they do not drop groups before it runs.
 
 - Server or validation error → fix and retry; never return a query that errors.
-- Empty result → widen the window once to suit the signal's cadence. Still
-  empty → grade `blocked` (no data) and report both windows.
-- Data returned → record `returns data` with the window.
+- Empty result → check for renamed fields in the same scope, then widen
+  the window once to suit the signal's cadence. If still empty, grade
+  `blocked` and report both windows. Keep every source filter.
+- Data returned → record `returns data` with the window. For metrics check
+  `data.meta.stepIntervals` and warnings for each input, including hidden
+  ones. Compare like buckets. If SigNoz raised a required rollup and you
+  cannot align it, report the difference and withhold an exact grade.
 
 With Datadog connected, run the Datadog query and the SigNoz query over the
 same window and compare the values. Scope the Datadog query to the same hosts
@@ -341,13 +387,15 @@ Grade:     approximate: answered from spans, so it follows span sampling.
 Dry run:   returns data, last 30 minutes.
 Datadog:   sum:trace.http.request.errors{env:prod,service:checkout}.as_count()
            / sum:trace.http.request.hits{env:prod,service:checkout}.as_count()
-Signal:    traces (entry spans)
+Signal:    traces (HTTP server entries)
 SigNoz:    A = count() where has_error = true AND <scope>
            B = count() where <scope>
            F = A / B
            <scope> = service.name = 'checkout' AND deployment.environment = 'prod'
                      AND (isEntryPoint = true OR isRoot = true)
+                     AND kind_string = 'Server' AND http_method != ''
 Names:     trace.http.request.* → spans (metric not stored in the workspace)
+           http_method → set on checkout's HTTP requests only, in the checked window
            service → service.name (resource, traces)
            env → deployment.environment (resource, traces; value 'prod' present)
 Query:     <the exact query object passed to signoz_execute_builder_query>
@@ -366,11 +414,7 @@ each fact once next to the executed query object.
   translated, say so and lower the grade.
 - **Never return an untested query as verified.** If the dry run could not
   run, say that instead.
-- **Never prescribe configuration you have not verified.** When data is
-  missing or lacks percentiles, say what is missing and why (for example,
-  "stored as an exponential histogram, so SigNoz keeps only count, sum, min
-  and max"). Name a fix only at the level you can back up ("send explicit
-  bucket histograms"). Do not invent collector or agent settings.
+- Explain any missing data and recommend only verified collection changes.
 - **Read-only.** This skill creates nothing. Saving a panel or alert belongs
   to the dashboard and monitor skills.
 - **One query per invocation.** A formula counts as one query; a dashboard

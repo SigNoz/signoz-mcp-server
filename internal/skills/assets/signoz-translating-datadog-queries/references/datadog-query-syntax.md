@@ -83,7 +83,7 @@ are the canonical wire values (SigNoz also accepts them in lower case and stores
 | `cutoff_min(q, v)`, `cutoff_max(q, v)` | `cutoffmin`, `cutoffmax` with `v` | none |
 | `default_zero()` | `fillzero` for gaps in returned time series | approximate. Datadog can interpolate gauges before filling. SigNoz does not create a missing series |
 | `exclude_null()` | filter `<group key> EXISTS` | none |
-| `top(q, N, 'mean'\|'max'\|…, 'desc')` | `order` by the aggregation + `limit: N` | approximate: SigNoz ranks by the query's own aggregation over the whole window, not by a separate ranking statistic |
+| `top(q, N, 'mean'\|'max'\|…, 'desc')` | For display, `order` by the aggregation + `limit: N`. For monitors pass the ranking to the alert replay. | approximate if the window or ranking statistic differs |
 | `round()`, `ceil()`, `floor()`, `pow()` | none (`ceil` and `floor` are not formula functions) | drop if only cosmetic and say so, else unsupported |
 | `integral()`, `dt()`, `throughput()` | none | unsupported |
 | `autosmooth()`, `weighted()`, `moving_rollup()` | none | drop smoothing, approximate |
@@ -224,7 +224,7 @@ Legacy widgets use `apm_query`. The search grammar is the log grammar.
 | `service:web` | `service.name = 'web'` | resource |
 | `env:prod` | discovered environment key | `deployment.environment` or `deployment.environment.name` |
 | `resource_name:"GET /cart"` | `name = 'GET /cart'` | Candidate only. The Datadog resource is close to the OTel span name; confirm with `signoz_get_field_values(name)`. |
-| `operation_name:http.request` | none direct | Datadog's operation name is the instrumentation's span type. Approximate with `kind_string` plus the entry-span scope, and say so. |
+| `operation_name:http.request` | none direct | Datadog's operation name is the instrumentation's span type. For incoming HTTP requests, use `kind_string = 'Server'` with an HTTP filter checked as under "APM trace metrics", and say that it is an approximation. Do not add the entry-span scope: a span search also returns server spans nested inside another. |
 | `status:error` | `has_error = true` | |
 | `status:ok` | `has_error = false` | |
 | `@http.status_code:500` | `http.response.status_code = 500` | or `http.status_code` on older instrumentation; discover |
@@ -267,6 +267,12 @@ SigNoz field. Narrow by `service.name` and the entry-span scope; add
 `kind_string` when the operation implies one (`*.request` on the serving side
 → `Server`; database and outbound client operations → `Client`, and then drop
 the entry-span scope because client spans are not entry spans).
+
+Server entries include gRPC. For an HTTP operation, inspect the server spans of
+the same service and window. Add `AND http_method != ''` if it separates HTTP
+from RPC, and keep the same filter on errors and hits. If methods are missing or
+overlap, use another HTTP filter that you checked, or grade the translation
+`blocked` and say which evidence is missing.
 
 The alternative is the span metrics `signoz_calls_total`,
 `signoz_latency.bucket`, `signoz_db_latency_*`,

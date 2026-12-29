@@ -1,117 +1,48 @@
 # Functions and window comparison
 
-Read this when the user compares a window with an earlier one (week over
-week, day over day, before and after a deploy), or asks for a series that is
-smoothed, has no gaps, has spikes capped, shows the change per step, or shows
-a running total.
-
-## Contents
-
-- Where functions go
-- Compare a window with an earlier one
-- Compare windows in ClickHouse SQL
-- Other functions
-
-## Where functions go
-
-`functions` is a list of `{name, args}` objects; each arg is
-`{"value": <number>}`. SigNoz applies them in order, after the aggregation and
-before any formula. Three tools take the list as their `functions` parameter:
-`signoz_query_metrics` (it applies to query A), `signoz_aggregate_logs`, and
-`signoz_aggregate_traces`. `formulaQueries` items on `signoz_query_metrics`
-take no functions. In `signoz_execute_builder_query`, `functions` goes on the
-`spec` of each `builder_query`.
-
-On a scalar request (`requestType: "scalar"`):
-
-- `signoz_aggregate_logs` and `signoz_aggregate_traces`: only `timeshift` has
-  an effect. SigNoz skips the other functions; set
-  `requestType: "time_series"` to use them.
-- `signoz_query_metrics`: the functions run on each series before `reduceTo`.
+SigNoz applies the `functions` list in order, after the aggregation and before
+any formula. The `functions` parameter of `signoz_query_metrics`,
+`signoz_aggregate_logs`, and `signoz_aggregate_traces` describes each name; on
+`signoz_query_metrics` the list applies to query A, not to `formulaQueries`. In
+`signoz_execute_builder_query`, it goes on the `spec` of a `builder_query`.
 
 ## Compare a window with an earlier one
 
-`timeshift` reads the window that many seconds earlier and returns its points
-on the current window's timestamps. The number is positive: `3600` is one hour
-back, `86400` one day, `604800` one week.
+`timeshift` takes a positive number of seconds to look back: `3600` for an hour,
+`86400` for a day, `604800` for a week. Choose the shape from the question:
 
-Pick the shape from the question:
-
-- **Two numbers or two series to read side by side:** call the same tool
-  twice with the same arguments, once without `timeshift` and once with
-  `functions: [{"name": "timeshift", "args": [{"value": 604800}]}]`. Both
-  results have the same timestamps, so compare them point by point. On a
-  scalar request the second call returns last week's value for the same
-  window.
-- **The difference or the ratio in one result:** use
-  `signoz_execute_builder_query` with two builder queries that differ only in
-  `functions`, and a `builder_formula`. Use `A - B` for the change and
-  `(A - B) / B * 100` for the change in percent.
-
-Error logs in the last hour against the same hour last week, as the change per
-15-minute step (tool arguments for `signoz_execute_builder_query`):
+- **Two values or two series side by side:** call the same tool twice with the
+  same arguments, the second time with
+  `functions: [{"name": "timeshift", "args": [{"value": 604800}]}]`. Both results
+  carry the current window's timestamps.
+- **The difference or ratio in one result:** use `signoz_execute_builder_query`
+  with two builder queries and a `builder_formula`: `A - B` for the change, or
+  `(A - B) / B * 100` for the change in percent. Give A and B the same filter,
+  `groupBy`, and `stepInterval`, no `limit`, and shift only B. The example
+  `function_timeshift_week_over_week` in `signoz://query-builder/examples` is
+  the full payload. If the client cannot read it, send
+  `requestType: "time_series"` with three queries in `compositeQuery.queries`: A,
+  which is B without `functions`, and these two:
 
 ```json
-{
-  "query": {
-    "schemaVersion": "v1",
-    "start": 1794285480000,
-    "end": 1794289080000,
-    "requestType": "time_series",
-    "compositeQuery": {
-      "queries": [
-        {
-          "type": "builder_query",
-          "spec": {
-            "name": "A",
-            "signal": "logs",
-            "stepInterval": 900,
-            "aggregations": [{ "expression": "count()" }],
-            "filter": { "expression": "severity_text = 'ERROR'" }
-          }
-        },
-        {
-          "type": "builder_query",
-          "spec": {
-            "name": "B",
-            "signal": "logs",
-            "stepInterval": 900,
-            "aggregations": [{ "expression": "count()" }],
-            "filter": { "expression": "severity_text = 'ERROR'" },
-            "functions": [{ "name": "timeshift", "args": [{ "value": 604800 }] }]
-          }
-        },
-        {
-          "type": "builder_formula",
-          "spec": {
-            "name": "F1",
-            "expression": "A - B",
-            "limit": 100,
-            "order": [{ "key": { "name": "__result" }, "direction": "desc" }]
-          }
-        }
-      ]
-    },
-    "formatOptions": { "formatTableResultForUI": false, "fillGaps": false },
-    "variables": {}
-  }
-}
+{"type": "builder_query", "spec": {"name": "B", "signal": "logs", "stepInterval": 900,
+  "aggregations": [{"expression": "count()"}],
+  "filter": {"expression": "severity_text = 'ERROR'"},
+  "functions": [{"name": "timeshift", "args": [{"value": 604800}]}]}},
+{"type": "builder_formula", "spec": {"name": "F1", "expression": "A - B", "limit": 100,
+  "order": [{"key": {"name": "__result"}, "direction": "desc"}]}}
 ```
 
-- Leave `limit` unset on A and B, because SigNoz applies an input's limit
-  before the formula runs.
-- Give A and B the same filter, `groupBy`, and `stepInterval`, so the formula
-  pairs matching series at matching timestamps.
-- The first and last steps of a window are often partial (`"partial": true`),
-  in both queries. Compare full steps, or say that the edges are partial.
-- Report both windows in absolute UTC, for example "10:00 to 11:00 UTC on
-  2026-11-10 against the same hour on 2026-11-03".
+The first and last steps of a window are often partial (`"partial": true`) in
+both queries. Compare full steps, or say that the edges are partial. Report both
+windows in absolute UTC, for example "10:00 to 11:00 UTC on 2026-11-10 against
+the same hour on 2026-11-03".
 
 ## Compare windows in ClickHouse SQL
 
-Use this only when the question already needs ClickHouse SQL for a join or a
-log-body extraction (`SKILL.md`, **ClickHouse SQL**). Otherwise use
-`timeshift` as above. A wrong window bound gives a wrong count with no error.
+Use this only when the question already needs SQL for a join or a log-body
+extraction (`SKILL.md`, **ClickHouse SQL**). Otherwise use `timeshift`. A wrong
+bound gives a wrong count with no error.
 
 1. Set the request's `start` and `end` to span both windows, on whole
    seconds. `$start_datetime` and `$end_datetime` drop fractions of a second.
@@ -133,20 +64,20 @@ log-body extraction (`SKILL.md`, **ClickHouse SQL**). Otherwise use
    window as well as on the keys.
 7. Report both windows in absolute UTC.
 
-## Other functions
+## Shape a series
 
-| Function | Args | What it does | Use it for |
-|---|---|---|---|
-| `cutoffmin`, `cutoffmax` | threshold | Removes the points below or above the threshold. | Hiding idle hosts from a chart. |
-| `clampmin`, `clampmax` | threshold | Sets the points below or above the threshold to the threshold. | Capping spikes without hiding them. |
-| `runningdiff` | none | Replaces each point with the change from the point before, and drops the first point. | A gauge as change per step, such as disk usage as bytes written per step. Add `clampmin` with `0` after it to remove the negative step that a reset gives. |
-| `cumulativesum` | none | Replaces each point with the sum of all points up to it. The total starts again with each window. | A running total of errors in the window. |
-| `ewma3`, `ewma5`, `ewma7` | optional alpha | Exponentially weighted average; the default alpha is 0.5, 0.333, or 0.25. A higher alpha follows the raw series more closely. | Smoothing a noisy trend. |
-| `median3`, `median5`, `median7` | none | Median of the 3, 5, or 7 points around each point. A spike that lasts one step disappears. | Removing one-step spikes from a trend. |
-| `fillzero` | none needed; optional start, end, and step in milliseconds | Adds a zero at each step with no data, over the request window at the query's step unless the arguments say otherwise. | Counts of sparse events, such as failed requests. |
-| `absolute`, `log2`, `log10` | none | Transform each value. Zero and negative values have no logarithm. | Series with very different sizes on one chart. |
+These need `requestType: "time_series"` on the log and trace tools. What the
+parameter description leaves out:
 
-`anomaly` takes named arguments (`seasonality`, `z_score_threshold`) and
-returns predicted, bound, and score series. Read its example in
-`signoz://query-builder/examples` before using it in a query; for an anomaly
-alert rule, use `signoz-creating-alerts`.
+- `runningdiff` drops the first point, and a reset gives a negative step. Put
+  `clampmin` with `0` after it to remove that step.
+- `cumulativesum` starts again with each window.
+- `median3`, `median5`, and `median7` remove a spike that lasts one step. `ewma3`,
+  `ewma5`, and `ewma7` only soften it; their optional argument is a weight from
+  0 to 1, and a higher one follows the raw series more closely.
+- `fillzero` needs no arguments: it fills the window at the query's step. Use it
+  for counts of sparse events.
+- `log2` and `log10` have no result for zero and negative values.
+- `anomaly` takes named arguments. Read its example in
+  `signoz://query-builder/examples` before you use it. For an anomaly alert rule,
+  load the `signoz-creating-alerts` skill instead.

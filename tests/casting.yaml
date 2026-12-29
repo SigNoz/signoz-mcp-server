@@ -12,8 +12,8 @@ spec:
     spec:
       # Foundry defaults to latest. Pre-release runs make e2e-update to pin
       # the stable release and its multi-platform image together.
-      image: signoz/signoz@sha256:512cdff80b135beddf601d2a2af2c2b094351a10e6493d096d401919848122ef
-      version: v0.157.0
+      image: signoz/signoz@sha256:1becf39fe9d8103765ded9cb5ef8d75de314d04339a18c740e6b7b43e57f76e0
+      version: v0.158.0
       # Keep the bootstrap account in sync with fixtures/signoz.py to skip interactive registration.
       env:
         SIGNOZ_USER_ROOT_ENABLED: "true"

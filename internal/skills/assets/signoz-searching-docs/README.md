@@ -13,7 +13,7 @@ This skill ships inside the official `signoz` Claude plugin and the shared `skil
 
 ```
 plugins/signoz/skills/signoz-searching-docs/
-├── SKILL.md              # Entry point: goal, docs-fetch method, workflow, heuristic routing table
+├── SKILL.md              # Entry point: search, fetch, and answer steps, with the HTTP fallback
 ├── README.md
 └── heuristics/
     └── sending-logs.md   # Log collection method decision tree
@@ -22,12 +22,8 @@ plugins/signoz/skills/signoz-searching-docs/
 ## Adding a heuristic
 
 1. Create a new file in `heuristics/` (e.g., `sending-traces.md`)
-2. Follow the pattern: questions → decision table → gotchas → reference link
-3. Add a row to the routing table in `SKILL.md`:
-
-```markdown
-| Sending Traces | traces, instrumentation, APM, distributed tracing | [sending-traces.md](./heuristics/sending-traces.md) |
-```
+2. Follow the pattern: what decides the choice → decision table → gotchas
+3. Name the file in the first step of `SKILL.md`, with the kind of question that needs it
 
 ## Planned heuristics
 

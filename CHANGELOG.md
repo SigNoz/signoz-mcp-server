@@ -34,6 +34,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 
+
+## [1.4.0] - 2026-12-29
+
+### Breaking changes
+- honor query time bounds and warn callers about aliases ([#580](https://github.com/SigNoz/signoz-mcp-server/pull/580))
+- limit dynamic client registration requests ([#577](https://github.com/SigNoz/signoz-mcp-server/pull/577))
+
+### Added
+- sign in with SigNoz, including SSO ([#568](https://github.com/SigNoz/signoz-mcp-server/pull/568))
+- guide users through MCP setup and workspace authorization ([#555](https://github.com/SigNoz/signoz-mcp-server/pull/555))
+
+### Fixed
+- preserve section boundaries and links in MCP results ([#584](https://github.com/SigNoz/signoz-mcp-server/pull/584))
+- stop disconnected reads and skip 504 retries for range queries ([#583](https://github.com/SigNoz/signoz-mcp-server/pull/583))
+- preserve MCP filters, refresh SQL schemas and bound HTTP span names ([#578](https://github.com/SigNoz/signoz-mcp-server/pull/578))
+- challenge clients when SigNoz rejects their session ([#581](https://github.com/SigNoz/signoz-mcp-server/pull/581))
+- keep unverified workspace URLs out of metric labels ([#576](https://github.com/SigNoz/signoz-mcp-server/pull/576))
+- redact secrets in search context ([#579](https://github.com/SigNoz/signoz-mcp-server/pull/579))
+- explain how to recover when a SigNoz endpoint returns HTML ([#557](https://github.com/SigNoz/signoz-mcp-server/pull/557))
+- clarify request scope and find metrics-only services ([#556](https://github.com/SigNoz/signoz-mcp-server/pull/556))
+
+### Documentation
+- keep public guidance focused on safe setup and design decisions ([#582](https://github.com/SigNoz/signoz-mcp-server/pull/582))
+
+### CI
+- remove the fmt / go check, which cannot catch bad formatting ([#552](https://github.com/SigNoz/signoz-mcp-server/pull/552))
+
+### Other
+- add PR privacy checks and synthetic docs search tests ([#573](https://github.com/SigNoz/signoz-mcp-server/pull/573))
+- prune redundant comments and catch them in CI ([#572](https://github.com/SigNoz/signoz-mcp-server/pull/572))
+- delete plans ([#570](https://github.com/SigNoz/signoz-mcp-server/pull/570))
+- perf: cut wasted compute in CI, large tool results, and local test runs ([#567](https://github.com/SigNoz/signoz-mcp-server/pull/567))
+- post-release v1.3.0 ([#554](https://github.com/SigNoz/signoz-mcp-server/pull/554))
+
 ## [1.3.0] - 2026-12-23
 
 ### Added
@@ -722,3 +756,4 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 [1.1.1]: https://github.com/SigNoz/signoz-mcp-server/compare/v1.1.0...v1.1.1
 [1.2.0]: https://github.com/SigNoz/signoz-mcp-server/compare/v1.1.1...v1.2.0
 [1.3.0]: https://github.com/SigNoz/signoz-mcp-server/compare/v1.2.0...v1.3.0
+[1.4.0]: https://github.com/SigNoz/signoz-mcp-server/compare/v1.3.0...v1.4.0
