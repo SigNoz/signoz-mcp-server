@@ -43,7 +43,7 @@ func (s *SigNoz) ListAIAttributeMappers(ctx context.Context, groupID string) (js
 // SigNoz only simulates the mapping, so this POST is safe to retry.
 func (s *SigNoz) TestAIAttributeMappings(ctx context.Context, body []byte) (json.RawMessage, error) {
 	s.logger.DebugContext(s.ensureTenantContext(ctx), "Testing AI attribute mappings", slog.Int("request.body.size_bytes", len(body)))
-	return s.callAPI(withReplaySafe(ctx, true), DefaultQueryTimeout, func(ctx context.Context, api *apiclient.Client) (*http.Response, error) {
+	return s.callAPI(withRetryPolicy(ctx, standardRetries), DefaultQueryTimeout, func(ctx context.Context, api *apiclient.Client) (*http.Response, error) {
 		return api.TestSpanMappersWithBody(ctx, jsonContentType, bytes.NewReader(body))
 	})
 }

@@ -15,7 +15,7 @@ var (
 // Creates need the returned record. Updates and deletes verify a known ID
 // with a separate GET, even when the successful response body is unreadable.
 func (s *SigNoz) callManagementWrite(ctx context.Context, create bool, call apiCall) (json.RawMessage, error) {
-	body, err := s.callAPI(withReplaySafe(ctx, false), 30*time.Second, call)
+	body, err := s.callAPI(withRetryPolicy(ctx, noRetries), 30*time.Second, call)
 	if err == nil {
 		return body, nil
 	}

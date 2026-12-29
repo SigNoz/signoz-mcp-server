@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,7 +14,66 @@ import (
 	"github.com/SigNoz/signoz-mcp-server/internal/handler/tools"
 	logpkg "github.com/SigNoz/signoz-mcp-server/pkg/log"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/attribute"
 )
+
+func TestLegacyHTTPDisconnectStopsUpstreamQuery(t *testing.T) {
+	ctx, disconnect := context.WithCancel(t.Context())
+	defer disconnect()
+	stopped := make(chan struct{})
+	release := make(chan struct{})
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v5/query_range" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = io.Copy(io.Discard, r.Body)
+		disconnect()
+		select {
+		case <-r.Context().Done():
+			close(stopped)
+		case <-release:
+			w.WriteHeader(http.StatusBadRequest)
+		}
+	}))
+	t.Cleanup(upstream.Close)
+
+	m, _, exporter := testServerWithTelemetry(t, logpkg.New("error"))
+	m.config.URL, m.config.APIKey = upstream.URL, "test-key"
+	server := m.newSDKServer()
+	m.handler.RegisterLogsHandlers(server)
+	endpoint := httptest.NewServer(m.buildHTTP(server).Handler)
+	t.Cleanup(endpoint.Close)
+	defer close(release)
+
+	body := protocolRequestJSON(t, 1, "tools/call", map[string]any{
+		"name": "signoz_aggregate_logs", "arguments": map[string]any{"aggregations": "count()"},
+	})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint.URL+"/mcp", strings.NewReader(body))
+	require.NoError(t, err)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	req.Header.Set("Mcp-Protocol-Version", "2025-11-25")
+	resp, err := endpoint.Client().Do(req)
+	if resp != nil {
+		_ = resp.Body.Close()
+	}
+	require.ErrorIs(t, err, context.Canceled)
+	select {
+	case <-stopped:
+	case <-time.After(3 * time.Second):
+		t.Fatal("upstream query kept running after the MCP client disconnected")
+	}
+	endpoint.Close()
+	span := aggregateLogsSpan(t, exporter)
+	require.Subset(t, span.Attributes, []attribute.KeyValue{
+		attribute.Bool("mcp.http.disconnected", true),
+		attribute.String("mcp.tool.outcome", "canceled"),
+		attribute.Int("mcp.upstream.retry_count", 0),
+		attribute.Int("mcp.upstream.attempts_after_disconnect", 0),
+	})
+}
 
 func TestProductionHTTPModernRequestCancellationReachesHandler(t *testing.T) {
 	logger := logpkg.New("error")
