@@ -77,6 +77,24 @@ test("setup without scripts keeps client instructions reachable and hides inacti
 	);
 });
 
+test("workspace focus highlights only the input, leaving the label and help text unboxed", async (t) => {
+	const page = await browser.newPage({ javaScriptEnabled: false, reducedMotion: "reduce" });
+	t.after(() => page.close());
+	const authorization = "https://mcp.us2.signoz.cloud/oauth/authorize";
+	await serve(page, { [authorization]: "web-signin" });
+	await page.goto(authorization);
+
+	const input = page.getByTestId("workspace-url").first();
+	const border = () => input.evaluate((el) => getComputedStyle(el).borderColor);
+	const idle = await border();
+	await page.getByLabel("Workspace URL").first().focus();
+	const boxed = await page.locator("form :focus-within:has(label)").evaluateAll((groups) =>
+		groups.some((group) => getComputedStyle(group).outlineStyle !== "none"),
+	);
+	assert.equal(boxed, false, "the focus outline must not surround the whole field");
+	assert.notEqual(await border(), idle, "the input border should show keyboard focus");
+});
+
 test("the bad workspace page keeps the submitted address visible and requires a new key", async (t) => {
 	const page = await browser.newPage({ javaScriptEnabled: false });
 	t.after(() => page.close());
