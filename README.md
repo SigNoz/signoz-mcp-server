@@ -1064,6 +1064,9 @@ Search official SigNoz documentation and return ranked pages with URLs and snipp
   - `section_slug` (optional) - Exact top-level docs section filter, such as `setup`, `logs-management`, `apm-distributed-tracing`, `metrics`, `alerts`, `dashboards`, `signoz-apis`, `querying`, or `collection-agents`. Reuse the `section_slug` from an earlier result when narrowing; an unknown slug returns zero results
   - `searchContext` - User's question with personal data and secrets replaced by `[REDACTED]`
 
+Use the result's `url` to fetch a page. Search highlights apply to snippet text.
+When a link destination does not fit, the snippet omits it.
+
 Docs search telemetry counts executed searches in `signoz_docs_searches_total` with
 `outcome=ok|error`. Only successful searches have `result_count_bucket` (`0`, `1-4`,
 `5-9`, or `10+`). `signoz_docs_search_top_score` records the top hit's raw Bleve score
@@ -1085,9 +1088,27 @@ URI the server does not serve is recorded as `unknown`. The URI is not a metric 
 Fetch one known official SigNoz docs page's full Markdown or a requested heading. Use `signoz_search_docs` to discover a page first; accepted inputs are `https://signoz.io/docs/...` URLs or `/docs/...` paths.
 
 - **Parameters**:
-  - `url` (required) - Docs page URL or path. A `signoz://` resource URI is rejected with a hint to read it with `resources/read` instead
-  - `heading` (optional) - Heading anchor ID or heading text
+  - `url` (required) - Docs page URL or path. To use a website anchor, keep the fragment in the URL, for example `/docs/ai/signoz-mcp-server/#configure-2`, and omit `heading`. A `signoz://` resource URI is rejected with a hint to read it with `resources/read` instead
+  - `heading` (optional) - Heading text or an ID from `available_headings`. This overrides a URL fragment.
   - `searchContext` - User's question with personal data and secrets replaced by `[REDACTED]`
+
+The website numbers repeated headings from `-1`. IDs in `available_headings` start
+duplicates at `-2`. If the same ID would select different sections, a note identifies
+the website alternative. Reuse the returned `url` and `heading` together to read the
+same section again. Remove both the fragment and `heading` to fetch the full page.
+Fetch reads the local index and accepts both the Markdown and HTML forms of
+an indexed page URL. If an old link returns `DOC_NOT_FOUND`, use
+`signoz_search_docs` to find the current URL.
+
+If `truncation_reason` is `size`, request a narrower heading. A separate
+`content_issue` flags a title without text (`empty_section`), a section ending in
+a colon before a peer heading (`section_lead_in`), or a component placeholder
+(`component_placeholder`). Follow `notes` to check the surrounding Markdown or
+the rendered website before relying on the instructions.
+
+Successful fetches record `section`, `truncation_reason` and `content_issue` on
+`signoz_docs_fetches_total` and the corresponding `mcp.docs.*` span attributes.
+The section flag is a boolean. These attributes omit URLs, headings and page text.
 
 #### `signoz_create_view`
 

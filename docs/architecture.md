@@ -79,6 +79,17 @@ A value a user is allowed to see in a tool result may persist in conversation hi
 That permission does not extend to logs, traces or feedback reports. Treat error text
 and URLs with the same care as tool arguments.
 
+## Docs index
+
+The website owns page URLs and publishes the Markdown. A second redirect list
+can become stale when the website moves pages. Fetches read only the local index
+and point the client back to search when a path is missing.
+
+Website fragments and MCP heading IDs number repeated headings differently.
+Resolve them separately so a client can open a section link and reuse the returned
+ID without switching sections. Keep the original Markdown intact when it lacks
+content so the client can distinguish the published text from recovery guidance.
+
 ## Docs index refresh
 
 While the index is loading, ask the client to retry. An empty response would make

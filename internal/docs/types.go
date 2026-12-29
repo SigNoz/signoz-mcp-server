@@ -73,15 +73,17 @@ type SearchResponse struct {
 }
 
 type FetchResult struct {
-	URL               string    `json:"url"`
-	Title             string    `json:"title"`
-	SectionSlug       string    `json:"section_slug"`
-	SectionBreadcrumb string    `json:"section_breadcrumb"`
-	Content           string    `json:"content"`
-	Heading           string    `json:"heading,omitempty"`
-	AvailableHeadings []Heading `json:"available_headings"`
-	TruncationReason  string    `json:"truncation_reason"`
-	LastFetchedAt     string    `json:"last_fetched_at"`
+	WebsiteAlternative string    `json:"-"`
+	URL                string    `json:"url"`
+	Title              string    `json:"title"`
+	SectionSlug        string    `json:"section_slug"`
+	SectionBreadcrumb  string    `json:"section_breadcrumb"`
+	Content            string    `json:"content"`
+	Heading            string    `json:"heading,omitempty"`
+	AvailableHeadings  []Heading `json:"available_headings"`
+	TruncationReason   string    `json:"truncation_reason"`
+	ContentIssue       string    `json:"content_issue,omitempty"`
+	LastFetchedAt      string    `json:"last_fetched_at"`
 }
 
 type Manifest struct {
