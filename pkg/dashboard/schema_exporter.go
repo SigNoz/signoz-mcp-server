@@ -3,6 +3,7 @@ package dashboard
 import (
 	"bytes"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -13,10 +14,12 @@ const SchemaReadingInstructions = `
 ## Provenance and compatibility
 
 This reference is generated from the SigNoz OpenTelemetry Collector migrations
-bundled with this MCP server. A tenant may run a different SigNoz version or
-have schema changes not represented here. Use the reference to compose queries,
-but treat table/column/type errors returned by the target tenant as authoritative
-and revise the query rather than insisting that this bundled snapshot is exact.
+bundled with this MCP server. The migration ID below identifies this snapshot.
+A self-hosted installation may have older or different tables and columns.
+Trust the instance's errors. Check spelling and aliases first. If a column is
+unavailable, use signoz_get_field_keys for logical fields and a dedicated
+query tool when it can preserve the filters, time range and measurement.
+If it cannot, report the missing field. Never drop a filter to make SQL run.
 
 ## Instructions for using this ClickHouse schema
 
@@ -100,13 +103,14 @@ func GetClickHouseSchema(signal string) string {
 	switch signal {
 	case "logs":
 		buf.WriteString("\n=== LOGS SCHEMA ===\n")
-		exportSchema(&buf, "signoz_logs", getLogsMigrations())
+		// Fresh installations use the collector's custom retention baseline for logs.
+		exportSchema(&buf, "signoz_logs", schemamigrator.CustomRetentionLogsMigrations, schemamigrator.LogsMigrations)
 	case "metrics":
 		buf.WriteString("\n=== METRICS SCHEMA ===\n")
-		exportSchema(&buf, "signoz_metrics", getMetricsMigrations())
+		exportSchema(&buf, "signoz_metrics", schemamigrator.SquashedMetricsMigrations, schemamigrator.MetricsMigrations)
 	case "traces":
 		buf.WriteString("\n=== TRACES SCHEMA ===\n")
-		exportSchema(&buf, "signoz_traces", getTracesMigrations())
+		exportSchema(&buf, "signoz_traces", schemamigrator.SquashedTracesMigrations, schemamigrator.TracesMigrations)
 	default:
 		fmt.Fprintf(&buf, "Error: unknown signal type '%s'. Use 'logs', 'metrics', or 'traces'\n", signal)
 	}
@@ -114,39 +118,18 @@ func GetClickHouseSchema(signal string) string {
 	return buf.String()
 }
 
-func getLogsMigrations() []schemamigrator.SchemaMigrationRecord {
-	allMigrations := append(schemamigrator.SquashedLogsMigrations, schemamigrator.LogsMigrations...)
-	sort.Slice(allMigrations, func(i, j int) bool {
-		return allMigrations[i].MigrationID < allMigrations[j].MigrationID
-	})
-	return allMigrations
-}
-
-func getMetricsMigrations() []schemamigrator.SchemaMigrationRecord {
-	allMigrations := append(schemamigrator.SquashedMetricsMigrations, schemamigrator.MetricsMigrations...)
-	sort.Slice(allMigrations, func(i, j int) bool {
-		return allMigrations[i].MigrationID < allMigrations[j].MigrationID
-	})
-	return allMigrations
-}
-
-func getTracesMigrations() []schemamigrator.SchemaMigrationRecord {
-	allMigrations := append(schemamigrator.SquashedTracesMigrations, schemamigrator.TracesMigrations...)
-	sort.Slice(allMigrations, func(i, j int) bool {
-		return allMigrations[i].MigrationID < allMigrations[j].MigrationID
-	})
-	return allMigrations
-}
-
-func exportSchema(buf *bytes.Buffer, database string, migrations []schemamigrator.SchemaMigrationRecord) {
+func exportSchema(buf *bytes.Buffer, database string, baseline, migrations []schemamigrator.SchemaMigrationRecord) {
 	tables := make(map[string]*TableSchema)
 
-	for _, migration := range migrations {
+	var latestID uint64
+	for _, migration := range slices.Concat(baseline, migrations) {
+		latestID = max(latestID, migration.MigrationID)
 		for _, op := range migration.UpItems {
 			applyOperation(tables, op)
 		}
 	}
 
+	fmt.Fprintf(buf, "Highest bundled migration ID for %s: %d\n", database, latestID)
 	filteredTables := filterEssentialTables(database, tables)
 
 	outputSummary(buf, database, filteredTables)
@@ -157,27 +140,49 @@ func applyOperation(tables map[string]*TableSchema, op schemamigrator.Operation)
 	case schemamigrator.CreateTableOperation:
 		tables[operation.Table] = &TableSchema{
 			Name:    operation.Table,
-			Columns: operation.Columns,
-			Indexes: operation.Indexes,
+			Columns: slices.Clone(operation.Columns),
+			Indexes: slices.Clone(operation.Indexes),
 			Engine:  operation.Engine,
 		}
 	case schemamigrator.DropTableOperation:
 		delete(tables, operation.Table)
 	case schemamigrator.AlterTableAddColumn:
-		if table, exists := tables[operation.Table]; exists {
-			table.Columns = append(table.Columns, operation.Column)
-		}
-	case schemamigrator.AlterTableDropColumn:
-		if table, exists := tables[operation.Table]; exists {
-			newColumns := []schemamigrator.Column{}
-			for _, col := range table.Columns {
-				if col.Name != operation.Column.Name {
-					newColumns = append(newColumns, col)
+		if table := tables[operation.Table]; table != nil {
+			pos := len(table.Columns)
+			if operation.After != nil {
+				if i := table.columnIndex(operation.After.Name); i >= 0 {
+					pos = i + 1
 				}
 			}
-			table.Columns = newColumns
+			table.Columns = slices.Insert(table.Columns, pos, operation.Column)
+		}
+	case schemamigrator.AlterTableModifyColumn:
+		if table := tables[operation.Table]; table != nil {
+			if i := table.columnIndex(operation.Column.Name); i >= 0 {
+				table.Columns[i] = operation.Column
+			}
+		}
+	case schemamigrator.AlterTableDropColumn:
+		if table := tables[operation.Table]; table != nil {
+			table.Columns = slices.DeleteFunc(table.Columns, func(col schemamigrator.Column) bool {
+				return col.Name == operation.Column.Name
+			})
+		}
+	case schemamigrator.AlterTableAddIndex:
+		if table := tables[operation.Table]; table != nil {
+			table.Indexes = append(table.Indexes, operation.Index)
+		}
+	case schemamigrator.AlterTableDropIndex:
+		if table := tables[operation.Table]; table != nil {
+			table.Indexes = slices.DeleteFunc(table.Indexes, func(idx schemamigrator.Index) bool {
+				return idx.Name == operation.Index.Name
+			})
 		}
 	}
+}
+
+func (table *TableSchema) columnIndex(name string) int {
+	return slices.IndexFunc(table.Columns, func(col schemamigrator.Column) bool { return col.Name == name })
 }
 
 func filterEssentialTables(database string, tables map[string]*TableSchema) map[string]*TableSchema {
@@ -240,7 +245,6 @@ func outputTableDetails(buf *bytes.Buffer, table *TableSchema) {
 	if len(table.Columns) > 0 {
 		buf.WriteString("Columns:\n")
 		for _, col := range table.Columns {
-			colType := formatColumnType(col.Type)
 			details := []string{}
 
 			if col.Default != "" {
@@ -256,7 +260,7 @@ func outputTableDetails(buf *bytes.Buffer, table *TableSchema) {
 				details = append(details, fmt.Sprintf("Materialized: %s", col.Materialized))
 			}
 
-			line := fmt.Sprintf("- %s: %s", col.Name, colType)
+			line := fmt.Sprintf("- %s: %s", col.Name, col.Type.String())
 			if len(details) > 0 {
 				line += fmt.Sprintf(" - %s", strings.Join(details, ", "))
 			}
@@ -274,55 +278,6 @@ func outputTableDetails(buf *bytes.Buffer, table *TableSchema) {
 	}
 
 	buf.WriteString("---\n\n")
-}
-
-func formatColumnType(colType any) string {
-	switch t := colType.(type) {
-	case schemamigrator.LowCardinalityColumnType:
-		return fmt.Sprintf("LowCardinality(%s)", formatColumnType(t.ElementType))
-	case schemamigrator.MapColumnType:
-		return fmt.Sprintf("Map(%s, %s)", formatColumnType(t.KeyType), formatColumnType(t.ValueType))
-	case schemamigrator.ArrayColumnType:
-		return fmt.Sprintf("Array(%s)", formatColumnType(t.ElementType))
-	case schemamigrator.NullableColumnType:
-		return fmt.Sprintf("Nullable(%s)", formatColumnType(t.ElementType))
-	case schemamigrator.FixedStringColumnType:
-		return fmt.Sprintf("FixedString(%d)", t.Length)
-	case schemamigrator.DateTime64ColumnType:
-		if t.Timezone != "" {
-			return fmt.Sprintf("DateTime64(%d, '%s')", t.Precision, t.Timezone)
-		}
-		return fmt.Sprintf("DateTime64(%d)", t.Precision)
-	case schemamigrator.DateTimeColumnType:
-		if t.Timezone != "" {
-			return fmt.Sprintf("DateTime('%s')", t.Timezone)
-		}
-		return "DateTime"
-	case schemamigrator.SimpleAggregateFunction:
-		args := make([]string, len(t.Arguments))
-		for i, arg := range t.Arguments {
-			args[i] = formatColumnType(arg)
-		}
-		return fmt.Sprintf("SimpleAggregateFunction(%s, %s)", t.FunctionName, strings.Join(args, ", "))
-	case schemamigrator.AggregateFunction:
-		args := make([]string, len(t.Arguments))
-		for i, arg := range t.Arguments {
-			args[i] = formatColumnType(arg)
-		}
-		return fmt.Sprintf("AggregateFunction(%s, %s)", t.FunctionName, strings.Join(args, ", "))
-	case schemamigrator.JSONColumnType:
-		return fmt.Sprintf("JSON(max_dynamic_paths=%d)", t.MaxDynamicPaths)
-	case schemamigrator.TupleColumnType:
-		elements := make([]string, len(t.ElementTypes))
-		for i, et := range t.ElementTypes {
-			elements[i] = formatColumnType(et)
-		}
-		return fmt.Sprintf("Tuple(%s)", strings.Join(elements, ", "))
-	case schemamigrator.EnumerationColumnType:
-		return fmt.Sprintf("Enum%d(%s)", t.Size, strings.Join(t.Values, ", "))
-	default:
-		return fmt.Sprintf("%v", t)
-	}
 }
 
 func getEngineType(engine any) string {

@@ -28,11 +28,12 @@ func (h *Handler) RegisterMetricsHandlers(s *mcp.Server) {
 
 	h.addTool(s, listMetricsTool, h.handleListMetrics)
 
+	nullableString := mcp.FromSchema(mcp.SchemaFor[*string]())
 	queryMetricsTool := mcp.NewTool("signoz_query_metrics", "Query metrics",
 		withReadOnlyToolAnnotations(),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
 		mcp.WithDescription(
-			"Use this when the user wants metric values, trends, breakdowns, or formulas. It returns scalar or time-series results, applies metric-aware aggregation defaults, and reports the decisions used. If the exact metricName is known, call this directly: when metricType is omitted, type, temporality, and monotonicity are auto-fetched together. Use signoz_list_metrics only to discover names or inspect catalog metadata; use signoz_execute_builder_query for complex multi-query requests this tool cannot express. Standalone and formula results are capped at the top 100; formula inputs are not limited. Grouped time-series top-N is ranked over the whole window. For a service's request rate or latency, use signoz_list_services or signoz_aggregate_traces; the span metrics signoz_calls_total and signoz_latency count every span, not requests. signoz://metrics-aggregation-guide has the aggregation rules per metric type and examples."),
+			"Query a known metric for scalar values, time-series trends, breakdowns, or formulas. For A / B * 100, set metricName and groupBy for A at the top level. Put only B in formulaQueries with the same groupBy. Use formulaHaving=\"__result > 5\" for percentages above 5% or having=\"__result > 10\" to filter A before division. For the latest gauge value, set requestType=\"scalar\", timeAggregation=\"latest\" and reduceTo=\"last\". Omit metricType to fetch type, temporality and monotonicity together. Returns aggregation decisions. Use signoz_list_metrics for discovery or metadata and signoz_execute_builder_query for more complex queries. Standalone and formula results default to the top 100. Formula inputs have no top-N limit. Grouped time-series top-N ranks the whole window. For request rate or latency use signoz_list_services or signoz_aggregate_traces. The span metrics signoz_calls_total and signoz_latency count every span. See signoz://metrics-aggregation-guide for defaults and examples."),
 		mcp.WithString("metricName", mcp.Required(), mcp.Description(metricNameParamDescription)),
 		mcp.WithString("metricType", mcp.Description(metricTypeParamDescription)),
 		mcp.WithBoolean("isMonotonic", boolOrStringType(), mcp.Description(isMonotonicParamDescription)),
@@ -51,7 +52,8 @@ func (h *Handler) RegisterMetricsHandlers(s *mcp.Server) {
 		mcp.WithArray("formulaQueries", stringOrArrayType(), mcp.Items(formulaSubQuerySchema()), mcp.Description(formulaQueriesParamDescription)),
 		mcp.WithString("limit", mcp.DefaultString(strconv.Itoa(querybuilder.DefaultAggregateQueryLimit)), intOrStringType(), mcp.Description(metricsLimitParamDescription)),
 		mcp.WithString("orderBy", mcp.Description(metricsOrderByParamDescription)),
-		mcp.WithString("having", mcp.Description(metricsHavingParamDescription)),
+		mcp.WithString("having", nullableString, mcp.Description(metricsHavingParamDescription)),
+		mcp.WithString("formulaHaving", nullableString, mcp.Description(metricsFormulaHavingParamDescription)),
 		functionsProperty(metricsFunctionsParamDescription),
 		mcp.WithString("source", mcp.Description(metricsSourceParamDescription)),
 	)

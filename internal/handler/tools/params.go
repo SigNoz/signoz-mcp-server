@@ -84,6 +84,19 @@ func pageArgs(args any) (limit, offset int, clamped bool, errResult *mcp.CallToo
 	return limit, offset, clamped, nil
 }
 
+// A supplied filter of the wrong type must not turn into an unfiltered listing.
+func listFilterArg(args map[string]any, hint string) (string, *mcp.CallToolResult) {
+	raw, present := args["filter"]
+	if !present {
+		return "", nil
+	}
+	filter, ok := raw.(string)
+	if !ok {
+		return "", validationError("filter", "must be a string. "+hint)
+	}
+	return strings.TrimSpace(filter), nil
+}
+
 func nonNegativeIntegerReason(value any) string {
 	return "must be a non-negative integer, as a number or a numeric string; got " + describeArg(value)
 }

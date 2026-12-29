@@ -761,6 +761,7 @@ func (m *MCPServer) receivingMiddleware(isRegisteredTool, isRegisteredResource f
 					span.SetName("tools/call " + toolName)
 					span.SetAttributes(otelpkg.GenAIOperationNameKey.String("execute_tool"), otelpkg.GenAIToolNameKey.String(toolName))
 					result = m.completeToolObservation(ctx, request, result, err, start, toolName, aiQueryUsed)
+					recordSessionOutcome(ctx, result, err)
 				} else if shouldObserveMethod(method) {
 					m.completeMethodObservation(ctx, method, start, err, appsAttrs...)
 				} else if err != nil {
@@ -1164,6 +1165,7 @@ const (
 
 	authFailureExpiredOAuthToken   = "expired_oauth_token"
 	authFailureInvalidOAuthToken   = "invalid_oauth_token"
+	authFailureRejectedSession     = "rejected_session"
 	authFailureInvalidSignozURL    = "invalid_signoz_url"
 	authFailureMissingCredential   = "missing_credentials"
 	authFailureMissingSignozURL    = "missing_signoz_url"
@@ -1178,6 +1180,23 @@ func (m *MCPServer) enforceInstanceURLAllowlist(ctx context.Context, w http.Resp
 		"Tenant SigNoz URL is not permitted by the server allowlist", slog.String("mcp.tenant_url", signozURL))
 	http.Error(w, util.InstanceURLNotPermittedMessage(), http.StatusForbidden)
 	return false
+}
+
+func httpSpanName(_ string, r *http.Request) string {
+	method := r.Method
+	switch method {
+	case http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodPatch,
+		http.MethodDelete, http.MethodConnect, http.MethodOptions, http.MethodTrace:
+	default:
+		method = "_OTHER"
+	}
+
+	// otelhttp calls this again after ServeMux selects a pattern. Use only its
+	// path, since patterns can include a method (GET also matches HEAD).
+	if i := strings.IndexByte(r.Pattern, '/'); i >= 0 {
+		return "HTTP " + method + " " + r.Pattern[i:]
+	}
+	return "HTTP " + method
 }
 
 func httpRequestSpanAttrs(r *http.Request) []attribute.KeyValue {
@@ -1362,6 +1381,10 @@ func (m *MCPServer) authMiddleware(next http.Handler) http.Handler {
 			}
 			decorateAuthSpan(ctx, r, authMode)
 			r = r.WithContext(ctx)
+			if authMode == authModeOAuthUserSession {
+				m.serveUserSession(w, r, next)
+				return
+			}
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -1467,12 +1490,7 @@ func (m *MCPServer) buildHTTP(s *mcp.Server) *http.Server {
 		slog.String("addr", addr),
 		slog.String("mcp_endpoint", "/mcp"))
 
-	// The default span name groups all endpoints under one operation.
-	handler := otelhttp.NewHandler(mux, "signoz-mcp-server",
-		otelhttp.WithSpanNameFormatter(func(_ string, r *http.Request) string {
-			return "HTTP " + r.Method + " " + r.URL.Path
-		}),
-	)
+	handler := otelhttp.NewHandler(mux, "signoz-mcp-server", otelhttp.WithSpanNameFormatter(httpSpanName))
 
 	srv := &http.Server{
 		Addr:              addr,

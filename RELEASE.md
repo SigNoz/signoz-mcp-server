@@ -14,7 +14,7 @@
 2. Review the [SigNoz test target](#signoz-test-target), skills and docs changes. Select **Approve workflows to run** in the PR merge box when prompted. Wait for `e2e` to pass on the latest commit before merging.
 3. [Create the release](https://github.com/SigNoz/signoz-mcp-server/releases/new) in the GitHub UI: tag `v<version>` on the merge commit, title `v<version>`, generated release notes, and "Set as a pre-release" for a pre-release version. Publish it.
 4. The tag runs two workflows:
-   - [dockerbuildci](.github/workflows/dockerbuildci.yaml) pushes the image to Docker Hub and GCP, then publishes the committed `server.json` to the MCP Registry and runs [`scripts/chart.sh`](scripts/chart.sh), which opens a `chore(signoz-mcp-server): bump SigNoz MCP Server to v<version>` PR on SigNoz/charts. To redo either, re-run the workflow on the tag; both skip what is already done.
+   - [dockerbuildci](.github/workflows/dockerbuildci.yaml) publishes the release image and the committed `server.json` registry entry, then runs [`scripts/chart.sh`](scripts/chart.sh) to open the version bump PR on SigNoz/charts. Re-run the workflow on the tag to retry. It skips completed registry and chart updates.
    - [binarybuildci](.github/workflows/binarybuildci.yaml) builds the linux and darwin binaries with GoReleaser and attaches their `tar.gz` archives and a checksums file to the release.
 5. Review and merge the chart PR on SigNoz/charts.
 6. The [post-release](.github/workflows/post-release.yaml) workflow runs on the published release. If `manifest.json`, `server.json` or `CHANGELOG.md` on `main` do not match the tag, it opens a `chore: post-release v<version>` PR to fix them; otherwise it does nothing.
@@ -27,7 +27,7 @@ and pins that version and its Docker Hub image digest for Linux amd64 and
 arm64 in [the casting file](tests/casting.yaml). The PR lists both values.
 Ordinary test runs use the committed digest.
 
-The workflow opens or updates the PR with `GITHUB_TOKEN`. [GitHub holds
+When the workflow opens or updates the PR, [GitHub holds
 the PR checks for approval](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow)
 until someone with write access approves them. Check again after a refresh
 pushes a new commit.
@@ -37,10 +37,24 @@ opening a PR. Retry once both are published. If the new backend breaks a
 test, reproduce it with `make e2e-update` and `make test-e2e` and fix the
 incompatibility before releasing.
 
-The collector has its own version. Review it against SigNoz integration CI
-when a release changes ingestion or migrations. Changes to the generated
-API client need a separate review. To refresh it, set `SIGNOZ_SPEC_REF`
-in the Makefile to the SigNoz release commit and run `make gen`.
+The collector has its own release cycle. On every pre-release, `make e2e-update`
+checks the collector that runs ClickHouse migrations in the stable SigNoz tag's
+`.github/workflows/integrationci.yaml`. A stable SigNoz release can use a
+release candidate of the collector. The collector selected by `go list -m`
+for the bundled schemas and the collector version and multi-platform image
+digest in `tests/casting.yaml` must match that target. If the target is
+ambiguous or the pins differ, the command stops before writing the backend pin.
+
+On drift, review the migration changes. Set `github.com/SigNoz/signoz-otel-collector`
+in `go.mod` to the reported version, run `go mod tidy` and update the ingester
+version and digest in `tests/casting.yaml`. Check the exported schemas against
+the migrations and update the changed resource sizes and hashes in the wire
+catalog. Run `make e2e-update` and `make test-e2e` before retrying pre-release.
+An unchanged collector needs no refresh.
+
+Changes to the generated API client need a separate review. To refresh it,
+set `SIGNOZ_SPEC_REF` in the Makefile to the SigNoz release commit and run
+`make gen`.
 
 ## Skills
 

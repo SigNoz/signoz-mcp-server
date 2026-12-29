@@ -37,11 +37,12 @@ type metricsQueryRequest struct {
 	OrderKey            string
 	OrderDir            string
 	Having              string
+	FormulaHaving       string
 	Functions           []querybuilder.Function
 }
 
 type formulaSubQuery struct {
-	Name             string   `json:"name" jsonschema:"Query name the formula references, for example B."`
+	Name             string   `json:"name" jsonschema:"Unique query name, for example B. A is the top-level metric."`
 	MetricName       string   `json:"metricName" jsonschema:"Metric to query, for example http_requests_total."`
 	MetricType       string   `json:"metricType,omitempty" jsonschema:"gauge, sum, histogram, exponential_histogram, or summary. Omit to auto-fetch it with temporality and monotonicity."`
 	IsMonotonic      *bool    `json:"isMonotonic,omitempty" jsonschema:"Whether a sum metric only increases. Auto-fetched when omitted."`
@@ -149,6 +150,11 @@ func parseMetricsQueryArgs(args map[string]any) (*metricsQueryRequest, error) {
 			if err := json.Unmarshal(data, &req.FormulaQueries); err != nil {
 				return nil, fmt.Errorf(`%s "formulaQueries" has the wrong shape: %v; each item is {name, metricName, metricType, isMonotonic, temporality, timeAggregation, spaceAggregation, reduceTo, groupBy, filter}`, validationErrorPrefix, err)
 			}
+			for i, query := range req.FormulaQueries {
+				if query.Name == "A" {
+					return nil, fmt.Errorf("%s formulaQueries[%d] repeats query A. Set A once at the top level with metricName. Put only additional queries such as B in formulaQueries", validationErrorPrefix, i)
+				}
+			}
 		}
 	}
 
@@ -160,7 +166,15 @@ func parseMetricsQueryArgs(args map[string]any) (*metricsQueryRequest, error) {
 	if raw := strings.TrimSpace(stringArg(args, "orderBy")); raw != "" {
 		req.OrderKey, req.OrderDir = parseOrderBy(raw)
 	}
-	req.Having = strings.TrimSpace(stringArg(args, "having"))
+	if req.Having, err = metricCondition(args, "having"); err != nil {
+		return nil, err
+	}
+	if req.FormulaHaving, err = metricCondition(args, "formulaHaving"); err != nil {
+		return nil, err
+	}
+	if req.FormulaHaving != "" && strings.TrimSpace(req.Formula) == "" {
+		return nil, fmt.Errorf(`%s "formulaHaving" requires "formula". Use "having" to filter query A`, validationErrorPrefix)
+	}
 	if req.Functions, err = parseFunctionsArg(args["functions"]); err != nil {
 		return nil, err
 	}
@@ -210,6 +224,18 @@ func responseStepIntervals(ctx context.Context, logger *slog.Logger, toolName st
 		steps[name] = int64(step)
 	}
 	return steps
+}
+
+func metricCondition(args map[string]any, key string) (string, error) {
+	raw := args[key]
+	if raw == nil {
+		return "", nil
+	}
+	condition, ok := raw.(string)
+	if !ok {
+		return "", fmt.Errorf(`%s %q must be a condition string such as "__result > 0.5". Omit it to keep all values`, validationErrorPrefix, key)
+	}
+	return strings.TrimSpace(condition), nil
 }
 
 func stringArg(args map[string]any, key string) string {

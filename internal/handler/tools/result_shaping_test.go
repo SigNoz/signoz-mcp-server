@@ -5,15 +5,12 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/SigNoz/signoz-mcp-server/internal/config"
-	mcp "github.com/SigNoz/signoz-mcp-server/internal/mcpcontract"
+	signozclient "github.com/SigNoz/signoz-mcp-server/internal/client"
 	logpkg "github.com/SigNoz/signoz-mcp-server/pkg/log"
-	"github.com/SigNoz/signoz-mcp-server/pkg/util"
 )
 
 func upstreamSpecs(t *testing.T, tool string, args map[string]any) (string, map[string]map[string]any) {
@@ -39,31 +36,19 @@ func upstreamSpecs(t *testing.T, tool string, args map[string]any) (string, map[
 		_, _ = w.Write([]byte(`{"status":"success","data":{"type":"scalar","data":{"results":[{"queryName":"A","columns":[],"data":[]}]}}}`))
 	}))
 	t.Cleanup(backend.Close)
-	t.Setenv(config.SignozURL, strings.Replace(backend.URL, "127.0.0.1", "localhost", 1))
-	t.Setenv(config.SignozApiKey, "test-key")
-	cfg, err := config.LoadConfig()
+	h := newTestHandler(signozclient.NewClient(logpkg.New("error"), backend.URL, "test-key", "SIGNOZ-API-KEY", nil))
+	server := newMCPTestServer()
+	h.RegisterLogsHandlers(server)
+	h.RegisterMetricsHandlers(server)
+	raw, err := json.Marshal(args)
 	require.NoError(t, err)
-	h := NewHandler(logpkg.New("error"), cfg)
-	ctx := util.SetAPIKey(util.SetSigNozURL(testCtx(), cfg.URL), cfg.APIKey)
-
-	handle := map[string]mcp.ToolHandlerFunc{
-		"signoz_aggregate_logs": h.handleAggregateLogs,
-		"signoz_query_metrics":  h.handleQueryMetrics,
-	}[tool]
-	result, err := handle(ctx, makeToolRequest(tool, args))
-	require.NoError(t, err)
-	require.False(t, result.IsError, "%v", result.Content)
-	var text strings.Builder
-	for _, content := range result.Content {
-		if block, ok := mcp.AsTextContent(content); ok {
-			text.WriteString(block.Text + "\n")
-		}
-	}
+	result := callRegisteredTool(t, server, tool, string(raw))
+	require.False(t, result.IsError, allTextBlocks(result))
 	specs := map[string]map[string]any{}
 	for _, query := range body.CompositeQuery.Queries {
 		specs[query.Spec["name"].(string)] = query.Spec
 	}
-	return text.String(), specs
+	return allTextBlocks(result), specs
 }
 
 func requireSpecJSON(t *testing.T, want string, got any) {
@@ -131,16 +116,26 @@ func TestQueryTools_SendResultShapingUpstream(t *testing.T) {
 		require.Equal(t, []string{"service.name", "host.name"}, groupByNames(specs["B"]))
 	})
 
+	t.Run("query_metrics treats null conditions as omitted without warning", func(t *testing.T) {
+		args := map[string]any{"metricName": "cpu", "metricType": "gauge", "formula": "A * 2"}
+		_, omitted := upstreamSpecs(t, "signoz_query_metrics", args)
+		args["having"], args["formulaHaving"] = nil, nil
+		text, specs := upstreamSpecs(t, "signoz_query_metrics", args)
+		require.NotContains(t, text, inputValidationNoticePrefix)
+		require.Equal(t, omitted, specs)
+	})
+
 	t.Run("query_metrics bounds the formula result and reads typed formulaQueries", func(t *testing.T) {
 		text, specs := upstreamSpecs(t, "signoz_query_metrics", map[string]any{
-			"metricName":  "http_requests_total",
-			"metricType":  "gauge",
-			"limit":       "50000",
-			"orderBy":     "__result asc",
-			"having":      "__result > 1",
-			"formula":     "A / B",
-			"timeRange":   "1h",
-			"requestType": "time_series",
+			"metricName":    "http_requests_total",
+			"metricType":    "gauge",
+			"limit":         "50000",
+			"orderBy":       "__result asc",
+			"having":        "__result > 1",
+			"formulaHaving": " __result < 0.5 ",
+			"formula":       "A / B",
+			"timeRange":     "1h",
+			"requestType":   "time_series",
 			"formulaQueries": []any{map[string]any{
 				"name": "B", "metricName": "http_requests_total", "metricType": "gauge", "groupBy": "service.name, host.name",
 			}},
@@ -155,6 +150,7 @@ func TestQueryTools_SendResultShapingUpstream(t *testing.T) {
 		require.Equal(t, float64(MaxRawResultLimit), formula["limit"])
 		requireSpecJSON(t, `[{"key":{"name":"__result"},"direction":"asc"}]`, formula["order"])
 		requireSpecJSON(t, `{"expression":"__result > 1"}`, specs["A"]["having"])
+		requireSpecJSON(t, `{"expression":"__result < 0.5"}`, formula["having"])
 		require.Equal(t, []string{"service.name", "host.name"}, groupByNames(specs["B"]))
 		require.Contains(t, text, "limit clamped to")
 	})

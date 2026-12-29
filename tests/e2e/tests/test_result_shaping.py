@@ -331,12 +331,18 @@ def test_query_metrics_limit_order_having_and_typed_formula_queries(
     )
     assert "Input validation notice" not in "".join(text_blocks(ratio)), text_blocks(ratio)
 
-    # SigNoz ignores having on the formula itself, so the filter must apply to query A.
+    # The ratios are both 1. Only query A can clear 500.
     filtered_ratio = assert_tool_ok(query(formula="A / B", formulaQueries=formula_queries, having="__result > 500"))
     assert len(formula_rows(filtered_ratio)) == 1, (
         f"having on query A must leave one formula group: {formula_rows(filtered_ratio)}"
     )
     assert "having (on query A" in note_blocks(filtered_ratio), note_blocks(filtered_ratio)
+
+    # Neither input reaches 1500, but the sum does for the high service.
+    filtered_sum = assert_tool_ok(
+        query(formula="A + B", formulaQueries=formula_queries, formulaHaving="__result > 1500")
+    )
+    assert [row[0] for row in formula_rows(filtered_sum)] == [high], formula_rows(filtered_sum)
 
 
 def test_formula_input_limit_drops_series_and_says_so(mcp_client: MCPClient, test_id: str, telemetry: None) -> None:

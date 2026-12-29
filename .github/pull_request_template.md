@@ -1,7 +1,8 @@
 <!-- This PR body becomes the default squash message. Before posting, check the title,
 body, commits, comments, media and linked files for customer PII, workspace identifiers,
-credentials, internal service details and raw production data. Use synthetic or redacted
-examples. Remove unused headings and comments. -->
+credentials, internal service details and raw production data. Check docs and diagrams for
+authentication internals, sensitive security controls and private deployment details.
+Use synthetic or redacted examples. Remove unused headings and comments. -->
 
 #### Description
 

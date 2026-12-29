@@ -123,6 +123,10 @@ Query A: http_errors_total (counter) → rate / sum
 Query B: http_requests_total (counter) → rate / sum
 Formula C: A / B * 100
 
+In signoz_query_metrics, set formulaHaving to "__result > 5" to keep error rates above 5%.
+Use having to filter query A before calculating the percentage. You can set both conditions.
+In Query Builder JSON, place the percentage condition in spec.having.expression on the builder_formula.
+
 ## Result Bounds and Ordering
 
 Every standalone ` + "`builder_query`" + ` and every ` + "`builder_formula`" + ` must include a positive limit and

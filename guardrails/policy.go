@@ -136,6 +136,7 @@ var GrandfatheredWideSchemaProperties = map[string][]string{
 		"end",
 		"filter",
 		"formula",
+		"formulaHaving",
 		"formulaQueries",
 		"functions",
 		"groupBy",
@@ -259,6 +260,7 @@ var ParameterVocabulary = map[string]string{
 	"fieldDataType": "the one field data type to list",
 
 	"formula":          "an expression over named metric queries",
+	"formulaHaving":    "a condition on calculated metric formula values",
 	"formulaQueries":   "the extra named metric queries a formula references",
 	"metricType":       "the metric type, such as gauge or sum",
 	"temporality":      "the metric temporality: cumulative, delta, or unspecified",

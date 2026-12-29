@@ -16,6 +16,12 @@ and sensitive internal service details out of it. This includes names, email add
 URLs, internal service names, hosts, cluster IDs, deployment details and production usage figures.
 Never paste customer messages, real user prompts, production queries, logs or traces.
 
+**Public documentation.** Describe supported behavior and the steps users need to connect or
+self-host safely. Keep authentication internals, sensitive security controls, and private deployment
+details out of public docs. If a design decision depends on those details, state the guarantee
+and what a user would observe if it broke. Keep internal runbooks in private documentation.
+Apply the same check to diagrams, examples, screenshots and link targets.
+
 - **Before pushing**, review the branch name and each outgoing commit's message and patch.
   Check code comments, fixtures, examples, generated files and docs. A later deletion leaves
   the original in history.
