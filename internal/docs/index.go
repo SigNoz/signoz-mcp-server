@@ -966,37 +966,47 @@ func truncateContent(s string, maxBytes int) (string, string) {
 	return string(out), "size"
 }
 
+var (
+	snippetURL        = regexp.MustCompile(`(?i)(?:\]\(|(?:<mark>)?https?(?:</mark>)?://)[^\s)]*`)
+	snippetURLText    = strings.NewReplacer("<mark>", "", "</mark>", "", "&amp;", "&")
+	clippedSnippetURL = regexp.MustCompile(`(?i)(?:(\])\(|https?://)[^\s)]*(?:…|\.\.\.)$`)
+	clippedHighlight  = regexp.MustCompile(`<mark>([^<]*)(?:<[^>]*)?$|<[^>]*$`)
+)
+
 func chooseSnippet(fragments []string, body, query string, maxRunes int) string {
 	if maxRunes <= 0 {
 		return ""
 	}
 	// Bleve also emits unmarked fallback fragments for fields without matches.
+	var snippet string
 	for _, frag := range fragments {
 		if strings.Contains(frag, "<mark>") {
-			return trimToRunes(frag, maxRunes)
+			snippet = frag
+			break
+		}
+		if snippet == "" && strings.TrimSpace(frag) != "" {
+			snippet = frag
 		}
 	}
-	for _, frag := range fragments {
-		if strings.TrimSpace(frag) == "" {
-			continue
+	highlighted := snippet != ""
+	if !highlighted {
+		snippet = makeSnippet(body, query, maxRunes)
+	} else {
+		snippet = snippetURL.ReplaceAllStringFunc(snippet, snippetURLText.Replace)
+	}
+	runes := []rune(snippet)
+	if len(runes) > maxRunes {
+		if maxRunes <= 3 {
+			return string(runes[:maxRunes])
 		}
-		return trimToRunes(frag, maxRunes)
+		snippet = string(runes[:maxRunes-3])
+		if highlighted {
+			snippet = clippedHighlight.ReplaceAllString(snippet, "$1")
+		}
+		snippet += "..."
 	}
-	return trimToRunes(makeSnippet(body, query, maxRunes), maxRunes)
-}
-
-func trimToRunes(s string, maxRunes int) string {
-	if maxRunes <= 0 {
-		return ""
-	}
-	runes := []rune(s)
-	if len(runes) <= maxRunes {
-		return s
-	}
-	if maxRunes <= 3 {
-		return string(runes[:maxRunes])
-	}
-	return string(runes[:maxRunes-3]) + "..."
+	// Both Bleve and the output budget can cut through a destination.
+	return clippedSnippetURL.ReplaceAllString(snippet, "${1}…")
 }
 
 func makeSnippet(body, query string, maxRunes int) string {

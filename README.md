@@ -1064,6 +1064,9 @@ Search official SigNoz documentation and return ranked pages with URLs and snipp
   - `section_slug` (optional) - Exact top-level docs section filter, such as `setup`, `logs-management`, `apm-distributed-tracing`, `metrics`, `alerts`, `dashboards`, `signoz-apis`, `querying`, or `collection-agents`. Reuse the `section_slug` from an earlier result when narrowing; an unknown slug returns zero results
   - `searchContext` - User's question with personal data and secrets replaced by `[REDACTED]`
 
+Use the result's `url` to fetch a page. Search highlights apply to snippet text.
+When a link destination does not fit, the snippet omits it.
+
 Docs search telemetry counts executed searches in `signoz_docs_searches_total` with
 `outcome=ok|error`. Only successful searches have `result_count_bucket` (`0`, `1-4`,
 `5-9`, or `10+`). `signoz_docs_search_top_score` records the top hit's raw Bleve score
