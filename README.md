@@ -260,14 +260,15 @@ Docker images are available on [Docker Hub](https://hub.docker.com/r/signoz/sign
 docker pull signoz/signoz-mcp-server:latest
 ```
 
-Run in HTTP mode:
+To run locally, set `SIGNOZ_API_KEY` in your environment and replace the example
+workspace URL with your own. Publish the port on loopback.
 
 ```bash
-docker run -p 8000:8000 \
+docker run -p 127.0.0.1:8000:8000 \
   -e TRANSPORT_MODE=http \
   -e MCP_SERVER_PORT=8000 \
-  -e SIGNOZ_URL=https://your-signoz-instance.com \
-  -e SIGNOZ_API_KEY=your-api-key \
+  -e SIGNOZ_URL=https://signoz.example.com \
+  -e SIGNOZ_API_KEY \
   signoz/signoz-mcp-server:latest
 ```
 
@@ -278,6 +279,7 @@ Use a release tag (e.g. `v1.2.0`) instead of `latest` for pinned deployments. Im
 ```bash
 git clone https://github.com/SigNoz/signoz-mcp-server.git
 cd signoz-mcp-server
+make install-goimports  # Skip if goimports is already installed.
 make build
 ```
 
@@ -290,20 +292,21 @@ To check which build you have, run `./bin/signoz-mcp-server --version`.
 ### Prerequisites
 
 - A running [SigNoz](https://signoz.io) instance on the latest release. Each server release targets the latest SigNoz release and is not tested against older versions; see [CHANGELOG.md](CHANGELOG.md) for breaking changes.
-- A SigNoz API key (Settings → Service Accounts in the SigNoz UI)
+- A SigNoz API key from **Settings → Service Accounts**, unless you use [sign-in with SigNoz](#with-oauth-multi-tenant--cloud)
 - The `signoz-mcp-server` binary (see [Self-Hosted Installation](#self-hosted-installation))
 
 If a tool or the OAuth sign-in page reports HTML instead of JSON, check the SigNoz URL
-and whether a proxy is serving a login page. OAuth cannot verify an API key from a web
-page, so sign-in stops before the redirect. An older SigNoz release can serve its web app
-for a missing API endpoint even when other tools work. For example, trace search can
+and whether a proxy is serving a login page. An older SigNoz release can serve its
+web app for a missing API endpoint even when other tools work. For example, trace search can
 succeed while trace details fail. If the endpoint is missing,
 upgrade SigNoz or pin an [older signoz-mcp-server release](https://github.com/SigNoz/signoz-mcp-server/releases)
 that works with your SigNoz version.
 
 ### Stdio Mode (Claude Desktop / Grok Build / Any MCP Client)
 
-Add this to your MCP client config (`claude_desktop_config.json`, `.cursor/mcp.json`, etc.). Replace the `command` path with the absolute path to your `signoz-mcp-server` binary:
+Use your client's private configuration or secret storage for the API key. Keep it
+out of shared project files. Replace the sample workspace URL and set `command` to
+the absolute path of your `signoz-mcp-server` binary.
 
 ```json
 {
@@ -312,7 +315,7 @@ Add this to your MCP client config (`claude_desktop_config.json`, `.cursor/mcp.j
             "command": "/absolute/path/to/signoz-mcp-server",
             "args": [],
             "env": {
-                "SIGNOZ_URL": "https://your-signoz-instance.com",
+                "SIGNOZ_URL": "https://signoz.example.com",
                 "SIGNOZ_API_KEY": "your-api-key-here",
                 "LOG_LEVEL": "info"
             }
@@ -350,30 +353,32 @@ Recommendations for containerized HTTP deployments:
 
 #### With OAuth (Multi-Tenant / Cloud)
 
-Start the server:
+For a self-hosted setup, replace the example URLs with your SigNoz workspace and
+the public address of your MCP server. Supply `OAUTH_TOKEN_SECRET` through your
+secret manager. See [environment variables](#environment-variables) for the required settings.
 
 ```bash
 TRANSPORT_MODE=http \
 MCP_SERVER_PORT=8000 \
 OAUTH_ENABLED=true \
-OAUTH_TOKEN_SECRET=$(openssl rand -base64 32) \
-OAUTH_ISSUER_URL=https://your-public-mcp-url.com \
+SIGNOZ_URL=https://signoz.example.com \
+OAUTH_ISSUER_URL=https://mcp.example.com \
 ./signoz-mcp-server
 ```
 
-Client config needs just the URL, no keys:
+Set the MCP server URL in the client configuration.
 
 ```json
 {
     "mcpServers": {
         "signoz": {
-            "url": "https://your-public-mcp-url.com/mcp"
+            "url": "https://mcp.example.com/mcp"
         }
     }
 }
 ```
 
-The client discovers OAuth endpoints automatically, opens a browser for credentials, and handles token exchange.
+Your client opens a browser to finish connecting.
 
 By default the browser page asks for a SigNoz instance URL and a service account API key. To let
 people sign in to SigNoz instead, with a password or SSO, register this server as an auth client:
@@ -384,25 +389,25 @@ people sign in to SigNoz instead, with a password or SSO, register this server a
    the `authorization_code` and `refresh_token` grant types.
 3. Set `OAUTH_UPSTREAM_CLIENT_ID` on this server to that client's ID.
 
-The page then offers **Continue with SigNoz** first and keeps the API key as the second option.
-SigNoz handles the login and asks the user to approve access. Tools then run as that user, with
-everything their SigNoz role allows. The identity provider only needs the callback URL it already
-has for SigNoz. When SigNoz stops accepting a session, the next tool call returns HTTP 401. The
-MCP client then refreshes its token, or asks the user to sign in again if the session was revoked.
+Users can then choose **Continue with SigNoz** and approve the connection with
+their own permissions, or use a service account API key. When a session ends, the
+client may reconnect or ask the user to sign in again.
 
-SigNoz generates the client ID, so it is valid on that instance only. Set it when this server
-connects to a single instance. On any other instance, sign-in stops at an error page from SigNoz,
-and people need to go back and use an API key.
+The client ID works only for the SigNoz instance where you created it. Use this
+option for a single instance.
 
 #### Without OAuth (Simple Setup)
 
-The API key and SigNoz URL only need to be provided in **one** place: the server or the client.
+For local use, choose where to provide the API key. Replace the example workspace
+URL with your own. Keep real keys out of shared files and shell history.
 
-**Option A — Credentials on the server** (simpler client config). The server-held key is sent only to `SIGNOZ_URL`. A request that names another instance in `X-SigNoz-URL` must carry its own `SIGNOZ-API-KEY` or `Authorization` header, or it is refused with HTTP 401.
+**Option A — API key on the server.** Set `SIGNOZ_API_KEY` in the server environment.
+Only use this option when everyone who can reach the server should have that key's
+permissions.
 
 ```bash
-SIGNOZ_URL=https://your-signoz-instance.com \
-SIGNOZ_API_KEY=your-api-key \
+SIGNOZ_URL=https://signoz.example.com \
+MCP_SERVER_HOST=127.0.0.1 \
 TRANSPORT_MODE=http \
 MCP_SERVER_PORT=8000 \
 ./signoz-mcp-server
@@ -418,10 +423,15 @@ MCP_SERVER_PORT=8000 \
 }
 ```
 
-**Option B — API key on the client** (server holds the URL, client sends the key):
+**Option B — API key on the client.** Leave `SIGNOZ_API_KEY` unset on the server.
+Configure the key in each client's private settings. If the server has no default
+workspace or you need another allowed workspace, add `X-SigNoz-URL` to the client
+headers with that workspace's origin (for example, `https://signoz.example.com`).
+Use the API key for that workspace.
 
 ```bash
-SIGNOZ_URL=https://your-signoz-instance.com \
+SIGNOZ_URL=https://signoz.example.com \
+MCP_SERVER_HOST=127.0.0.1 \
 TRANSPORT_MODE=http \
 MCP_SERVER_PORT=8000 \
 ./signoz-mcp-server
@@ -458,11 +468,10 @@ name remains `SigNozMCP` and the version identifies the running build.
 The HTTP `/mcp` endpoint is stateless and sessionless. MCP messages use JSON
 `POST` requests and successful responses use `application/json`; the server does
 not issue or require `Mcp-Session-Id`. Authenticated MCP `GET` and `DELETE`
-requests return `405 Method Not Allowed`. No sticky routing or GET listener is needed.
+requests return `405 Method Not Allowed`.
 
-On SigNoz Cloud, an anonymous `GET /mcp` that explicitly accepts `text/html`
-shows the public setup page. MCP clients still receive the OAuth challenge
-when they connect without credentials, including requests with `Accept: */*`.
+On SigNoz Cloud, open the regional MCP URL in your browser for setup instructions.
+Use the same URL in your MCP client to connect.
 
 Stdio input has a 16 MiB frame limit. Split larger requests into smaller calls.
 `MCP_MAX_REQUEST_BYTES` controls request bodies on `/mcp` only.
@@ -516,7 +525,7 @@ and catalog requests still require authentication at `/mcp`.
 
 The server supports [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview) (extension `io.modelcontextprotocol/ui`). `signoz_render_chart` and `signoz_query_dashboard_panel` link a chart view, `ui://signoz/chart-v1.html`, `signoz_render_trace` links a trace waterfall view, `ui://signoz/trace-v1.html`, and `signoz_render_thread` links a conversation view of an AI agent trace, `ui://signoz/thread-v1.html`. A supporting host draws them in the conversation: Claude, Claude Desktop, ChatGPT, VS Code GitHub Copilot, Grok Build (formerly Cursor), Goose, and the others in the [extension support matrix](https://modelcontextprotocol.io/extensions/client-matrix).
 
-- Each view is one HTML page embedded in the server binary. Every view identifies `https://signoz.io` as its app domain for ChatGPT. Their content security policy allows no external connections or resources.
+- Each view is a self-contained HTML page that works without external resources.
 - A view draws the arguments and the result of the one tool call the host hands it. It makes no network request and calls no server tool, so it shows the same numbers the model received. In the chart view, dragging across a time chart zooms every chart of the view to that range within those numbers; it runs no query. The one thing the chart view asks of the host is to enter or leave full screen, and it offers that control only when the host lists the display mode it would switch to. The trace view asks the host for nothing. The thread view asks the host to open one link, the result's `webUrl` as the server sent it, and only when the reader presses its "Open thread in SigNoz" button, which it shows only when the host declares it can open links. No view loads the host's font CSS, which can fetch fonts; each uses the host's font family by name, with local fallbacks.
 - A view says in words what it could not draw, and leaves the rest usable: a chart this client gives no canvas (its data table still has the values), series or rows of a result the view cannot read (counted, never shown as "no data"), a result that has not arrived 20 seconds after the call (drawn when it does arrive), highlights of a partial trace that SigNoz could not give, and an error while drawing. These messages are for the reader; the model does not see them.
 - What a client sees depends on what its request declares in `capabilities.extensions["io.modelcontextprotocol/ui"]`, never on its name:
@@ -533,13 +542,13 @@ The views' sources are in [`mcp-apps/`](mcp-apps/README.md); `make apps` rebuild
 
 ### HTTP Probe Endpoints
 
-HTTP mode exposes unauthenticated probe endpoints. New Kubernetes deployments should use `/livez` for `livenessProbe` and `/readyz` for `readinessProbe`.
+For a self-hosted HTTP server on Kubernetes, use `/livez` for `livenessProbe` and `/readyz` for `readinessProbe`. Keep probe endpoints private.
 
 | Endpoint | Purpose |
 |----------|---------|
 | `/livez` | Shallow liveness probe. Returns `200 OK` when the server process can answer HTTP requests. It does not check dependencies. |
-| `/readyz` | Readiness probe. Returns `200 OK` only after the pod is ready to receive traffic; currently this requires the docs index to be ready. Otherwise returns `503`. |
-| `/healthz` | Legacy/generic health check kept for backward compatibility. It follows the same strict status as `/readyz`; use `/livez` for shallow liveness. |
+| `/readyz` | Readiness probe. Returns `200 OK` when the server is ready for traffic and `503` while the docs index loads. |
+| `/healthz` | Legacy/generic health check kept for backward compatibility. It follows the same status as `/readyz`. |
 
 ## Available Tools
 
@@ -656,7 +665,7 @@ For detailed usage and examples, see the [full documentation](https://signoz.io/
 
 Use `signoz_search_docs` for topical discovery when no exact documentation page is selected, then `signoz_fetch_doc` for the chosen page or heading. Use live data tools for tenant telemetry, alert state, dashboards, saved views, and notification channels.
 
-Docs tools use the same authentication path as other MCP tools.
+Connect to your workspace before using the docs tools.
 
 ### Available Resources
 
@@ -712,7 +721,7 @@ Get the current status and overall posture of the SigNoz deployment before drill
 - **Self-hosted SigNoz** can receive data even when the overview reports `unknown`. Check the Collector's enabled OTLP receivers (gRPC usually uses 4317, HTTP usually uses 4318). Confirm the [address reachable from the workload](https://signoz.io/docs/ingestion/self-hosted/overview/), TLS and authentication with the operator.
   - On a shared Docker network, use the Collector service name and receiver port. From outside that network, check `docker port <collector-container>` for the published port and use a reachable Docker host.
   - In Kubernetes, check `kubectl -n <namespace> get svc <collector-service>` for the Service port. Use the Service DNS name inside the cluster or the configured external endpoint from outside it.
-- To advertise that address to MCP, set `SIGNOZ_GLOBAL_INGESTION__URL` on the **SigNoz backend** or `global.ingestion_url` in its YAML configuration, then restart or redeploy the backend with the new setting. For example, use `http://collector.internal:4318` only if the workload can reach that plaintext OTLP/HTTP receiver. Global configuration is publicly readable. Use `http://` or `https://` even for OTLP/gRPC. Include only the host and optional port after the scheme, with no credentials, path, query or fragment. This setting does not start a receiver or configure an application's exporter.
+- To advertise that address to MCP, set `SIGNOZ_GLOBAL_INGESTION__URL` on the **SigNoz backend** or `global.ingestion_url` in its YAML configuration, then restart or redeploy the backend with the new setting. For example, use `http://collector.example.com:4318` only if the workload can reach that plaintext OTLP/HTTP receiver. Global configuration is publicly readable. Use `http://` or `https://` even for OTLP/gRPC. Include only the host and optional port after the scheme, with no credentials, path, query or fragment. This setting does not start a receiver or configure an application's exporter.
 - **Authoritative source**: `sourceStats` preserves every successfully decoded entry from the upstream `data` object under its original dotted key. Use the grouped fields for convenient interpretation and `sourceStats` when exact backend coverage or a newly introduced field matters. Counts are deployment aggregates; use `signoz_list_dashboards`, `signoz_list_alert_rules`, `signoz_list_notification_channels`, or `signoz_list_views` for exact inventories; `signoz_list_metrics` for metric names; `signoz_list_alerts` for current alert instances; and `signoz_search_logs`, `signoz_search_traces`, or `signoz_query_metrics` for time-windowed or per-service data.
 - **Missing fields**: a key absent from `sourceStats` was not reported by the upstream collector and must not be interpreted as zero. The endpoint can return a partial HTTP 200 when an individual collector fails. In typed projections, a missing group total produces `available: false`; a reported zero produces `available: true`. Expected missing or invalid projection fields set `metadata.projectionPartial` and add an `incompleteGroups` entry with affected output paths, reason, next action, and exact fallback tools where available. An invalid projection value is still retained unchanged in `sourceStats` and named in `invalidProjectionFields`.
 - **Cloud-integration completeness**: `cloudIntegrations.sourceAvailability` reports whether both current AWS/Azure provider counts were reported. Each provider has its own `dataAvailable`; an absent provider count is never converted to zero. If neither provider is reported, source availability is `unavailable` without setting overall `metadata.projectionPartial`; this can mean cloud integrations are unsupported/edition-gated **or** both provider queries failed, so do not interpret it as “no cloud integrations configured.” If exactly one is reported, source availability is `partial` and the missing provider receives non-recursive recovery guidance. `connectedAccounts` means a non-removed account with an account ID and at least one agent report, not a recent check-in or proof that an integration service is enabled.
@@ -904,7 +913,7 @@ Only `source: user` dashboards can be updated, patched, or deleted. `source` is
 not a server-side list-filter column; filter returned rows locally across pages
 when needed.
 
-The `filter` DSL is a boolean expression of `key operator value` terms and bare free-text words joined with `AND`/`OR`/`NOT` and parentheses (e.g. `name CONTAINS 'overview' AND locked = true`). Read [`signoz://dashboard/list-filter-guide`](#mcp-resources) for the full grammar, the filterable keys with their operators, value formats, and worked examples; the list response also echoes the authoritative reserved-key set in `reservedKeywords`.
+The `filter` DSL is a boolean expression of `key operator value` terms and bare free-text words joined with `AND`/`OR`/`NOT` and parentheses (e.g. `name CONTAINS 'overview' AND locked = true`). Read [`signoz://dashboard/list-filter-guide`](#available-resources) for the full grammar, the filterable keys with their operators, value formats, and worked examples; the list response also echoes the authoritative reserved-key set in `reservedKeywords`.
 
 #### `signoz_get_dashboard`
 
@@ -1630,10 +1639,13 @@ Use Query Builder v5 only when the dedicated tools cannot express the request, s
 
 ## Environment Variables
 
+These settings and defaults apply to the server you run yourself. Use a secret
+manager for keys and other sensitive values. Keep them out of version control.
+
 | Variable          | Description                                                                    | Required                            |
 | ----------------- | ------------------------------------------------------------------------------ | ----------------------------------- |
-| `SIGNOZ_URL`      | SigNoz instance URL                                                            | Yes (stdio); Optional (http with OAuth) |
-| `SIGNOZ_API_KEY`  | SigNoz API key (get from Settings → Service Accounts in the SigNoz UI) | Yes (stdio); Optional (http with OAuth) |
+| `SIGNOZ_URL` | SigNoz workspace URL | Required for stdio and for HTTP without `SIGNOZ_INSTANCE_URL_ALLOWLIST` |
+| `SIGNOZ_API_KEY` | Service account API key from Settings → Service Accounts | Required for stdio. For HTTP, see [connection options](#http-mode). |
 | `LOG_LEVEL`       | Logging level: `info`(default), `debug`, `warn`, `error`                       | No                                  |
 | `LOG_STACKTRACE`  | Error-level log lines include a stack trace by default. Set to `false` to leave it out. | No |
 | `TRANSPORT_MODE`  | MCP transport mode: `stdio`(default) or `http`                                 | No                                  |
@@ -1647,14 +1659,14 @@ Use Query Builder v5 only when the dedicated tools cannot express the request, s
 | `SIGNOZ_DOCS_REFRESH_INTERVAL` | Interval for the single docs refresh schedule (Go duration, default `6h`, jittered). Set both docs refresh intervals to `0` or `off` to disable scheduled refreshes. See [Memory footprint](#memory-footprint). | No |
 | `SIGNOZ_DOCS_FULL_REFRESH_INTERVAL` | Deprecated. Used only when `SIGNOZ_DOCS_REFRESH_INTERVAL` is off, preserving the legacy-only cadence (default `24h`). Set a positive `SIGNOZ_DOCS_REFRESH_INTERVAL` to choose the cadence for both manifest checks and sitemap fallback. | No |
 | `OAUTH_ENABLED`   | Enable OAuth 2.1 authentication flow (`true`/`false`)                          | No (default: `false`)               |
-| `OAUTH_TOKEN_SECRET` | Encryption key for OAuth tokens (min 32 bytes, e.g. `openssl rand -base64 32`) | Yes when `OAUTH_ENABLED=true`    |
+| `OAUTH_TOKEN_SECRET` | Generate at least 32 random bytes (e.g. `openssl rand -base64 32`). Use the same value across restarts and on every replica serving the same `OAUTH_ISSUER_URL`. Changing it requires users to sign in again. | Yes when `OAUTH_ENABLED=true` |
 | `OAUTH_ISSUER_URL` | Public URL of this MCP server for OAuth discovery. An HTTPS origin enables the [server card](#public-server-card). | Yes when `OAUTH_ENABLED=true`       |
 | `OAUTH_ACCESS_TOKEN_TTL_MINUTES` | Access token lifetime in minutes (default: 60)                  | No                                  |
 | `OAUTH_REFRESH_TOKEN_TTL_MINUTES` | Refresh token lifetime in minutes (default: 43200 / 30d)      | No                                  |
 | `OAUTH_AUTH_CODE_TTL_SECONDS` | Authorization code lifetime in seconds (default: 600 / 10min)      | No                                  |
 | `OAUTH_UPSTREAM_CLIENT_ID` | ID of the SigNoz auth client for this server. Adds [sign-in with SigNoz](#with-oauth-multi-tenant--cloud) to the authorization page. Unset: API key only. | No |
-| `SIGNOZ_CUSTOM_HEADERS` | Extra HTTP headers added to every API request, useful when SigNoz is behind a reverse proxy requiring auth (e.g. `CF-Access-Client-Id:id.access,CF-Access-Client-Secret:secret`). Format: `Key1:Value1,Key2:Value2` | No |
-| `SIGNOZ_INSTANCE_URL_ALLOWLIST` | Multi-tenant (http) only: comma-separated allowlist of SigNoz backend hosts the server will proxy to. Entries are exact hosts (`signoz.example.com`) or wildcards (`*.us.signoz.cloud`, which matches any subdomain ending in `.us.signoz.cloud`); a scheme/port/path accidentally included in an entry is tolerated and reduced to the bare host. When set, SigNoz instance URLs that do not match are refused at every ingress: the OAuth setup form and `X-SigNoz-URL` header return HTTP 403, the OAuth token endpoint (incl. existing refresh tokens) returns `invalid_grant`, and `/mcp` requests via an OAuth token return 403. All increment a `disallowed_signoz_url`-tagged failure metric for alerting (not logged per-request, to avoid noise from misconfigured/looping clients), and the rejection message points SigNoz Cloud users to their region's MCP URL (`mcp.<region>.signoz.cloud`) with a docs link. Empty/unset allows no host other than `SIGNOZ_URL`, so a server without `SIGNOZ_URL` must set it. The operator's own `SIGNOZ_URL` is always allowed. | No |
+| `SIGNOZ_CUSTOM_HEADERS` | Extra headers for the configured SigNoz instance, such as those required by a reverse proxy. Use the format `Key1:Value1,Key2:Value2`. | No |
+| `SIGNOZ_INSTANCE_URL_ALLOWLIST` | Additional SigNoz hosts permitted in HTTP mode. Use comma-separated hostnames such as `signoz.example.com` or `*.example.com`. By default only `SIGNOZ_URL` is allowed. | Required for HTTP without `SIGNOZ_URL` |
 | `ANALYTICS_ENABLED` | Enable product analytics (`true`/`false`; default: `false`) | No |
 | `SEGMENT_KEY` | Segment write key. Product analytics uses it only when `ANALYTICS_ENABLED` is `true`. [Agent feedback](#agent-feedback) goes to it whenever it is set. | No |
 | `FEEDBACK_ENABLED` | `false` turns off `signoz_submit_feedback`, so the server sends no agent feedback (default: `true`). See [Agent feedback](#agent-feedback). | No |
@@ -1702,7 +1714,7 @@ The tool then returns a coded `UNSUPPORTED` error and sends nothing.
 
 ### Browser links for self-hosted SigNoz
 
-> **Note:** Set `global.external_url` on the **SigNoz server** to the URL users open in their browser. The MCP server reads it from `GET /api/v1/global/config`, so the instance URL is configured in one place.
+Set `global.external_url` on the **SigNoz server** to the URL users open in their browser.
 
 For example, add this environment variable to the SigNoz deployment and restart SigNoz:
 
@@ -1717,9 +1729,11 @@ global:
   external_url: https://observe.example.com
 ```
 
-Keep `SIGNOZ_URL` on the MCP server pointed at its reachable API address, such as `http://signoz:8080`. If the deployment uses a path prefix, include it in the API address as required by SigNoz and your proxy routing. Configure a backend path in `SIGNOZ_URL`: per-request URLs supplied through OAuth or `X-SigNoz-URL` currently support origins only.
+Set `SIGNOZ_URL` to the SigNoz API address reachable from your MCP server, including
+any required path prefix. Use only the origin when entering a workspace URL in a client.
 
-Browser links use the discovered URL, including any configured base path, while API requests retain their destination and credentials. Each tenant client caches discovery for 15 minutes. An unset external URL uses the request's API URL; unavailable or invalid global configuration logs a warning and retries discovery after one minute. Authentication and permission errors are returned to the client.
+Browser links use the configured external URL, including its base path. If that URL
+is unavailable, links use the API address. Make sure users can open the resulting links.
 
 ## Claude Desktop Extension
 
@@ -1753,7 +1767,7 @@ Requires Docker, `foundryctl`, Go, and uv. See [tests/README.md](tests/README.md
 
 ## Architecture
 
-For a detailed overview of request flow, component interactions, and design decisions, see [docs/architecture.md](docs/architecture.md).
+See [the architecture guide](docs/architecture.md) for the request flow and the design decisions behind it.
 
 ## Contributing
 

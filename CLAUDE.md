@@ -154,6 +154,27 @@ probing with credentials. The subagent must delete every resource it creates and
 never print or persist credentials, report which fields round-tripped server-side, and prefer
 copying an existing resource's shape over hand-crafting one.
 
+## Public documentation
+
+Apply [Before you push or post](CONTRIBUTING.md#before-you-push-or-post) to every doc,
+including this file. Describe public guarantees and safe setup. Keep authentication
+internals, sensitive security controls and private deployment details out.
+
+### Architecture documentation
+
+`docs/architecture.md` explains decisions and constraints that are hard to infer from the code.
+
+- Check the affected text and diagrams against the implementation. Correct or remove stale
+  claims in the same PR, even when the change adds no new behavior.
+- Add a decision only if a future contributor could reasonably make a wrong change without it.
+  Explain why the constraint exists and what would break. A new tool, parameter, endpoint, or
+  test that follows an existing pattern needs no architecture entry.
+- Keep each decision in one place. Revise it there and link to the source of truth for details.
+  Remove what code, tests, or guardrails now make obvious. Keep the reason if it still prevents
+  mistakes. If the guide already covers the decision accurately and concisely, leave it alone.
+- Keep implementation walkthroughs, function and file inventories, configuration values,
+  exact limits, payload schemas, build instructions, and migration history out of the guide.
+
 ## Done Bar
 
 - Tests cover the happy path and the most important failure path, written to the Tests rules.
@@ -165,7 +186,9 @@ copying an existing resource's shape over hand-crafting one.
   (CMP-4 to CMP-6) and run `make check-protocol check-conformance`.
 - Docs search or ranking changes: `internal/docs/golden_test.go` still passes its per-style recall
   and precision gates against the baseline.
-- Architecture changes: update `docs/architecture.md`.
+- Check documentation changes against the [public documentation rules](#public-documentation).
+  For changes that affect a design decision or documented behavior, follow the
+  [architecture documentation rules](#architecture-documentation).
 - `make ci` passes.
 
 ## Code Style
