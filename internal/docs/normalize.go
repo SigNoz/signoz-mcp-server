@@ -4,7 +4,6 @@ import (
 	"net/url"
 	"path"
 	"regexp"
-	"strconv"
 	"strings"
 	"unicode"
 )
@@ -12,31 +11,37 @@ import (
 var nonSlugChars = regexp.MustCompile(`[^a-z0-9\-]+`)
 
 func CanonicalDocURL(raw string) (string, bool) {
+	canonical, _, ok := parseDocURL(raw)
+	return canonical, ok
+}
+
+func parseDocURL(raw string) (canonical, fragment string, ok bool) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
-		return "", false
+		return "", "", false
 	}
 	if strings.HasPrefix(raw, "/docs/") {
 		raw = "https://signoz.io" + raw
 	}
 	u, err := url.Parse(raw)
 	if err != nil || u.Scheme != "https" || !strings.EqualFold(u.Host, "signoz.io") {
-		return "", false
+		return "", "", false
 	}
 	cleanPath := path.Clean(u.Path)
 	if cleanPath == "." || cleanPath == "/" {
 		cleanPath = "/"
 	}
 	if !strings.HasPrefix(cleanPath, "/docs/") {
-		return "", false
+		return "", "", false
 	}
 	if !strings.HasSuffix(cleanPath, "/") && path.Ext(cleanPath) == "" {
 		cleanPath += "/"
 	}
 	u.Path = cleanPath
 	u.RawQuery = ""
+	fragment = u.Fragment
 	u.Fragment = ""
-	return u.String(), true
+	return u.String(), fragment, true
 }
 
 func IsDocURL(raw string) bool {
@@ -92,7 +97,7 @@ type docOutline struct {
 }
 
 func scanHeadings(markdown string, includeCodeComments bool) docOutline {
-	seen := map[string]int{}
+	seen := headingIDs{}
 	outline := docOutline{headings: []Heading{}}
 	var fence codeFence
 	offset := 0
@@ -112,12 +117,7 @@ func scanHeadings(markdown string, includeCodeComments bool) docOutline {
 		if base == "" {
 			continue
 		}
-		id := base
-		for seen[id] > 0 {
-			seen[base]++
-			id = base + "-" + strconv.Itoa(seen[base])
-		}
-		seen[id] = 1
+		id := seen.next(base, 2)
 		outline.headings = append(outline.headings, Heading{ID: id, Text: text, Level: level})
 		outline.offsets = append(outline.offsets, start)
 	}

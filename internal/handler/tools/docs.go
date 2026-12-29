@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	mcp "github.com/SigNoz/signoz-mcp-server/internal/mcpcontract"
@@ -37,8 +38,8 @@ func (h *Handler) RegisterDocsHandlers(s *mcp.Server) {
 		withReadOnlyToolAnnotations(),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
 		mcp.WithDescription("Use this after signoz_search_docs, or when an exact official SigNoz docs URL or /docs/... path is known, to return one page's full Markdown or a requested heading. Do not use it to discover pages or query live tenant data; use signoz_search_docs for topical discovery."),
-		mcp.WithString("url", mcp.Required(), mcp.Description("Full https://signoz.io/docs/... URL or /docs/... path.")),
-		mcp.WithString("heading", mcp.Description(`Optional heading anchor ID or heading text, for example "prerequisites" or "## Prerequisites".`)),
+		mcp.WithString("url", mcp.Required(), mcp.Description("Full https://signoz.io/docs/... URL or /docs/... path. Keep a website section link intact, including its #fragment, and omit heading.")),
+		mcp.WithString("heading", mcp.Description(`Heading text or an ID from available_headings, for example "prerequisites". Overrides any URL fragment. Website links can number repeated headings differently.`)),
 	)
 	h.addTool(s, fetchTool, h.handleFetchDoc)
 
@@ -143,28 +144,62 @@ func (h *Handler) handleFetchDoc(ctx context.Context, req mcp.CallToolRequest) (
 		slog.String("heading", heading))
 
 	result, code, err := h.docsIndex.FetchDoc(ctx, rawURL, heading)
-	if h.meters != nil && err == nil && code == "" {
-		attrs := []attribute.KeyValue{attribute.Bool("cached", true)}
-		attrs = otelpkg.AppendClientSource(ctx, attrs)
-		h.meters.DocsFetches.Add(ctx, 1, metric.WithAttributes(attrs...))
-	}
 	if err != nil {
 		return errorWithCause(err, CodeInternalError, err.Error()), nil
 	}
 	switch code {
 	case "":
-		return structuredToolResult(result)
+		return h.docsFetchResult(ctx, result)
 	case docsindex.CodeOutOfScopeURL:
 		return docsindex.OutOfScopeURLError(rawURL), nil
 	case docsindex.CodeDocNotFound:
 		return docsindex.DocNotFoundError(rawURL), nil
 	case docsindex.CodeHeadingMissing:
-		return docsindex.HeadingNotFoundError(heading, result.AvailableHeadings), nil
+		return docsindex.HeadingNotFoundError(result.Heading, result.AvailableHeadings), nil
 	case docsindex.CodeIndexNotReady:
 		return docsindex.IndexNotReadyError(), nil
 	default:
 		return InternalErrorResult(code), nil
 	}
+}
+
+func (h *Handler) docsFetchResult(ctx context.Context, result docsindex.FetchResult) (*mcp.CallToolResult, error) {
+	res, err := structuredToolResult(result)
+	if err != nil {
+		return nil, err
+	}
+	trace.SpanFromContext(ctx).SetAttributes(
+		otelpkg.MCPDocsSectionKey.Bool(result.Heading != ""),
+		otelpkg.MCPDocsTruncationReasonKey.String(result.TruncationReason),
+		otelpkg.MCPDocsContentIssueKey.String(result.ContentIssue),
+	)
+	if h.meters != nil {
+		attrs := []attribute.KeyValue{
+			attribute.Bool("cached", true),
+			attribute.Bool("section", result.Heading != ""),
+			attribute.String("truncation_reason", result.TruncationReason),
+			attribute.String("content_issue", result.ContentIssue),
+		}
+		h.meters.DocsFetches.Add(ctx, 1, metric.WithAttributes(otelpkg.AppendClientSource(ctx, attrs)...))
+	}
+	var notes []string
+	switch result.ContentIssue {
+	case docsindex.EmptySection:
+		notes = append(notes, "The Markdown contains only the section title. Fetch the full page without heading or a URL fragment to see the following sections.")
+	case docsindex.SectionLeadIn:
+		notes = append(notes, "The section ends with a colon before another heading. Fetch the full page without heading or a URL fragment to check for additional steps.")
+	case docsindex.ComponentPlaceholder:
+		page := strings.TrimSuffix(result.URL, ".md")
+		notes = append(notes, "The Markdown contains a component placeholder. Check the rendered page for missing instructions at "+strings.TrimSuffix(page, "/")+"/")
+	}
+	if result.TruncationReason == "size" {
+		notes = append(notes, "The content reached the size limit. Retry with a narrower heading from available_headings.")
+	}
+	if result.WebsiteAlternative != "" {
+		notes = append(notes, fmt.Sprintf("The heading argument selected the ID from available_headings. The website fragment #%s selects a different section. To read that section, use heading %q.", result.Heading, result.WebsiteAlternative))
+	}
+	appendNotes(ctx, h.logger, res, notes...)
+	return res, nil
 }
 
 func (h *Handler) handleDocsSitemap(ctx context.Context, req mcp.ReadResourceRequest) ([]mcp.ResourceContents, error) {

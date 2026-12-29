@@ -37,11 +37,11 @@ func OutOfScopeURLError(url string) *mcp.CallToolResult {
 }
 
 func DocNotFoundError(url string) *mcp.CallToolResult {
-	return ToolError(CodeDocNotFound, "Document is valid but not present in the docs index: "+url, nil)
+	return ToolError(CodeDocNotFound, "Document is missing from the docs index. Use signoz_search_docs to find its current URL. Requested URL: "+url, nil)
 }
 
 func HeadingNotFoundError(heading string, headings []Heading) *mcp.CallToolResult {
-	return ToolError(CodeHeadingMissing, "Heading not found in document: "+heading, map[string]any{
+	return ToolError(CodeHeadingMissing, "Heading not found. Retry with an ID from available_headings in heading, or remove heading and the URL fragment to fetch the full page. Requested heading: "+heading, map[string]any{
 		"available_headings": headings,
 	})
 }

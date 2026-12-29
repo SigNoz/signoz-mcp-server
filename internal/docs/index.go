@@ -2,6 +2,7 @@ package docs
 
 import (
 	"bytes"
+	"cmp"
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
@@ -471,7 +472,7 @@ func minimumMatchClauses(raw string, titleBoost, bodyBoost float64) []bleveQuery
 }
 
 func (r *IndexRegistry) FetchDoc(ctx context.Context, rawURL, heading string) (FetchResult, string, error) {
-	canonical, ok := CanonicalDocURL(rawURL)
+	canonical, fragment, ok := parseDocURL(rawURL)
 	if !ok {
 		return FetchResult{}, CodeOutOfScopeURL, nil
 	}
@@ -484,44 +485,51 @@ func (r *IndexRegistry) FetchDoc(ctx context.Context, rawURL, heading string) (F
 	term.SetField("url")
 	req := bleve.NewSearchRequestOptions(term, 1, 0, false)
 	req.Fields = []string{"title", "url", "section_slug", "section_breadcrumb", "body_markdown", "last_fetched_at"}
-	res, err := entry.idx.SearchInContext(ctx, req)
-	if err != nil {
-		return FetchResult{}, "", err
-	}
-	if alias := alternateDocURL(canonical); len(res.Hits) == 0 && alias != "" {
-		term.Term = alias
-		res, err = entry.idx.SearchInContext(ctx, req)
+	redirect := redirectedDocURL(canonical)
+	var fields map[string]any
+	for _, candidate := range []string{canonical, alternateDocURL(canonical), redirect, alternateDocURL(redirect)} {
+		if candidate == "" {
+			continue
+		}
+		term.Term = candidate
+		res, err := entry.idx.SearchInContext(ctx, req)
 		if err != nil {
 			return FetchResult{}, "", err
 		}
+		if len(res.Hits) > 0 {
+			fields = res.Hits[0].Fields
+			break
+		}
 	}
-	if len(res.Hits) == 0 {
+	if fields == nil {
 		return FetchResult{}, CodeDocNotFound, nil
 	}
-	fields := res.Hits[0].Fields
 	body := stringField(fields, "body_markdown")
 	outline := scanHeadings(body, false)
-	selectedHeading := ""
-	if heading != "" {
-		selected, id, found := outline.section(body, heading)
-		if !found {
-			return FetchResult{AvailableHeadings: outline.headings}, CodeHeadingMissing, nil
+	var selectedHeading, alternative string
+	section := -1
+	if heading != "" || fragment != "" {
+		section, alternative = outline.resolve(body, heading, fragment)
+		if section < 0 {
+			return FetchResult{Heading: cmp.Or(heading, fragment), AvailableHeadings: outline.headings}, CodeHeadingMissing, nil
 		}
-		body = selected
-		selectedHeading = id
+		selectedHeading = outline.headings[section].ID
+		body = outline.section(body, section)
 	}
 	content, truncation := truncateContent(body, fetchContentByteLimit)
 	lastFetchedAt := newestFetchedAt(stringField(fields, "last_fetched_at"), entry.fetchedAt[stringField(fields, "url")])
 	return FetchResult{
-		URL:               stringField(fields, "url"),
-		Title:             stringField(fields, "title"),
-		SectionSlug:       stringField(fields, "section_slug"),
-		SectionBreadcrumb: stringField(fields, "section_breadcrumb"),
-		Content:           content,
-		Heading:           selectedHeading,
-		AvailableHeadings: outline.headings,
-		TruncationReason:  truncation,
-		LastFetchedAt:     lastFetchedAt,
+		URL:                stringField(fields, "url"),
+		Title:              stringField(fields, "title"),
+		SectionSlug:        stringField(fields, "section_slug"),
+		SectionBreadcrumb:  stringField(fields, "section_breadcrumb"),
+		Content:            content,
+		Heading:            selectedHeading,
+		AvailableHeadings:  outline.headings,
+		TruncationReason:   truncation,
+		ContentIssue:       outline.contentIssue(body, section),
+		WebsiteAlternative: alternative,
+		LastFetchedAt:      lastFetchedAt,
 	}, "", nil
 }
 
@@ -1036,20 +1044,13 @@ func caseInsensitiveByteIndex(s, term string) int {
 	return loc[0]
 }
 
-func (o docOutline) section(body, requested string) (section, id string, found bool) {
-	target := NormalizeHeadingID(requested)
-	for i, h := range o.headings {
-		if h.ID != requested && h.ID != target {
-			continue
+func (o docOutline) section(body string, i int) string {
+	end := len(body)
+	for j := i + 1; j < len(o.headings); j++ {
+		if o.headings[j].Level <= o.headings[i].Level {
+			end = o.offsets[j]
+			break
 		}
-		end := len(body)
-		for j := i + 1; j < len(o.headings); j++ {
-			if o.headings[j].Level <= h.Level {
-				end = o.offsets[j]
-				break
-			}
-		}
-		return strings.TrimSpace(body[o.offsets[i]:end]), h.ID, true
 	}
-	return "", "", false
+	return strings.TrimSpace(body[o.offsets[i]:end])
 }

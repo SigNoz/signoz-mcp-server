@@ -79,7 +79,16 @@ A value a user is allowed to see in a tool result may persist in conversation hi
 That permission does not extend to logs, traces or feedback reports. Treat error text
 and URLs with the same care as tool arguments.
 
-## Docs index refresh
+## Docs index
+
+The same link can name different sections on the website and in the MCP outline.
+Resolve URL fragments with the site's heading rules. Keep IDs returned by
+`available_headings` stable for clients that pass them back in `heading`.
+A fetch reads only the local index. Refresh the [permanent redirect list](../internal/docs/assets/redirects.json)
+with `go generate ./internal/docs` after rebuilding the embedded corpus.
+Only redirects to indexed docs can supply a missing page.
+
+### Refresh
 
 While the index is loading, ask the client to retry. An empty response would make
 a temporary delay look like a search with no matches.

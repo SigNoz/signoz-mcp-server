@@ -6395,7 +6395,7 @@
           "inputSchema": {
             "properties": {
               "heading": {
-                "description": "Optional heading anchor ID or heading text, for example \"prerequisites\" or \"## Prerequisites\".",
+                "description": "Heading text or an ID from available_headings, for example \"prerequisites\". Overrides any URL fragment. Website links can number repeated headings differently.",
                 "type": "string"
               },
               "searchContext": {
@@ -6403,7 +6403,7 @@
                 "type": "string"
               },
               "url": {
-                "description": "Full https://signoz.io/docs/... URL or /docs/... path.",
+                "description": "Full https://signoz.io/docs/... URL or /docs/... path. Keep a website section link intact, including its #fragment, and omit heading.",
                 "type": "string"
               }
             },
@@ -6443,6 +6443,9 @@
                 ]
               },
               "content": {
+                "type": "string"
+              },
+              "content_issue": {
                 "type": "string"
               },
               "heading": {

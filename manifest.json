@@ -196,7 +196,7 @@
     },
     {
       "name": "signoz_fetch_doc",
-      "description": "Fetch one known official SigNoz documentation page's full Markdown or a requested heading"
+      "description": "Read an official SigNoz documentation page or a section selected by a website link or heading"
     },
     {
       "name": "signoz_create_view",
