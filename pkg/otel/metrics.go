@@ -5,6 +5,8 @@ import (
 )
 
 type Meters struct {
+	QueryCalls                         metric.Int64Counter
+	UpstreamAttempts                   metric.Int64Counter
 	ToolCalls                          metric.Int64Counter
 	ToolCallDuration                   metric.Float64Histogram
 	MethodCalls                        metric.Int64Counter
@@ -32,6 +34,17 @@ type Meters struct {
 
 func NewMeters(mp metric.MeterProvider) (*Meters, error) {
 	meter := mp.Meter("github.com/SigNoz/signoz-mcp-server")
+
+	queryCalls, err := meter.Int64Counter("mcp.query.calls",
+		metric.WithDescription("Tool calls that issued a range query, by query shape and final tool outcome"))
+	if err != nil {
+		return nil, err
+	}
+	upstreamAttempts, err := meter.Int64Counter("mcp.upstream.attempts",
+		metric.WithDescription("Upstream HTTP attempts by tool, retry reason and disconnect state at start"))
+	if err != nil {
+		return nil, err
+	}
 
 	toolCalls, err := meter.Int64Counter(
 		"mcp.tool.calls",
@@ -189,6 +202,8 @@ func NewMeters(mp metric.MeterProvider) (*Meters, error) {
 		return nil, err
 	}
 	return &Meters{
+		QueryCalls:                         queryCalls,
+		UpstreamAttempts:                   upstreamAttempts,
 		ToolCalls:                          toolCalls,
 		ToolCallDuration:                   toolCallDuration,
 		MethodCalls:                        methodCalls,

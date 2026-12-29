@@ -27,8 +27,8 @@ func (s *SigNoz) apiServer() string {
 	return strings.TrimRight(s.baseURL, "/") + "/"
 }
 
-// Use withReplaySafe(ctx, true) for read-only POSTs and withReplaySafe(ctx, false)
-// for mutations on methods the transport normally retries.
+// Use withRetryPolicy for read-only POSTs and mutations on methods the
+// transport normally retries.
 func (s *SigNoz) callAPI(ctx context.Context, timeout time.Duration, call apiCall) (json.RawMessage, error) {
 	ctx = s.ensureTenantContext(ctx)
 	ctx, cancel := context.WithTimeout(ctx, timeout)

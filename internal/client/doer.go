@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"strconv"
 	"time"
 
 	logpkg "github.com/SigNoz/signoz-mcp-server/pkg/log"
@@ -29,19 +30,27 @@ func diagnosticURL(req *http.Request) string {
 	return req.URL.String()
 }
 
-// The generated client cannot tell which POSTs are reads, so callers mark
-// those on the context.
-type replaySafeKey struct{}
+// The generated client cannot tell which POSTs are reads or how expensive
+// they are to repeat, so callers can override the method's retry policy.
+type retryPolicy uint8
 
-func withReplaySafe(ctx context.Context, replaySafe bool) context.Context {
-	return context.WithValue(ctx, replaySafeKey{}, replaySafe)
+const (
+	noRetries retryPolicy = iota
+	standardRetries
+	rangeQueryRetries
+)
+
+type retryPolicyKey struct{}
+
+func withRetryPolicy(ctx context.Context, policy retryPolicy) context.Context {
+	return context.WithValue(ctx, retryPolicyKey{}, policy)
 }
 
-func replaySafeFor(req *http.Request) bool {
-	if replaySafe, ok := req.Context().Value(replaySafeKey{}).(bool); ok {
-		return replaySafe
+func retryPolicyFor(req *http.Request) retryPolicy {
+	if policy, ok := req.Context().Value(retryPolicyKey{}).(retryPolicy); ok {
+		return policy
 	}
-	return isReplaySafeMethod(req.Method)
+	return defaultRetryPolicy(req.Method)
 }
 
 // A successful status can precede a truncated body. Preserve it so
@@ -79,14 +88,17 @@ func (d doer) Do(req *http.Request) (*http.Response, error) {
 	s.setRequestHeaders(ctx, req, true)
 
 	maxAttempts := 1
+	policy := retryPolicyFor(req)
 	canResend := req.Body == nil || req.Body == http.NoBody || req.GetBody != nil
-	if replaySafeFor(req) && canResend {
+	if policy != noRetries && canResend {
 		maxAttempts = maxRetries
 	}
 
 	var lastErr error
 	errorEnvelopeDriftWarned := false
 	wait := retryBaseWait
+	call := observedTool(ctx)
+	reason := "initial"
 
 	for attempt := range maxAttempts {
 		attemptReq := req
@@ -101,6 +113,9 @@ func (d doer) Do(req *http.Request) (*http.Response, error) {
 			}
 		}
 
+		if call != nil && ctx.Err() == nil {
+			call.attempt(ctx, reason)
+		}
 		resp, err := s.httpClient.Do(attemptReq)
 		if err != nil {
 			if failure, ok := err.(*url.Error); ok && hasPrivateQuery(req) {
@@ -111,6 +126,7 @@ func (d doer) Do(req *http.Request) (*http.Response, error) {
 			}
 			lastErr = fmt.Errorf("failed to do request: %w", err)
 			if attempt < maxAttempts-1 {
+				reason = "transport"
 				s.logger.DebugContext(ctx, "Request failed, will retry",
 					slog.String("url", reqURL),
 					slog.Int("attempt", attempt+1),
@@ -179,7 +195,9 @@ func (d doer) Do(req *http.Request) (*http.Response, error) {
 			}
 		}
 
-		if isRetryableStatus(resp.StatusCode) && attempt < maxAttempts-1 {
+		retryable := maxAttempts > 1 && policy.retryableStatus(resp.StatusCode)
+		if retryable && attempt < maxAttempts-1 {
+			reason = strconv.Itoa(resp.StatusCode)
 			lastErr = newHTTPStatusError(resp.StatusCode, respBody)
 			s.logger.DebugContext(ctx, "Retryable status, will retry",
 				slog.String("url", reqURL),
@@ -193,7 +211,6 @@ func (d doer) Do(req *http.Request) (*http.Response, error) {
 			continue
 		}
 
-		retryable := maxAttempts > 1 && isRetryableStatus(resp.StatusCode)
 		attrs := []any{
 			slog.String("url", reqURL),
 			slog.Int("status", resp.StatusCode),
