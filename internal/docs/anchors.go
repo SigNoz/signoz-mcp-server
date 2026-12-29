@@ -39,13 +39,10 @@ func (o docOutline) resolve(body, heading, fragment string) (index int, alternat
 func (o docOutline) websiteIndex(body, fragment string) int {
 	seen := headingIDs{}
 	for i, h := range o.headings {
-		// The exporter sometimes inserts an empty tab label immediately
-		// before a real heading with the same name, as in the AWS guides.
-		if h.Level == 3 && i+1 < len(o.headings) && o.headings[i+1].Text == h.Text && o.headings[i+1].Level <= h.Level {
-			_, content, _ := strings.Cut(body[o.offsets[i]:o.offsets[i+1]], "\n")
-			if strings.TrimSpace(content) == "" {
-				continue
-			}
+		// Consecutive identical titles with no intervening content share a
+		// fragment target. Both remain independently fetchable by MCP ID.
+		if i+1 < len(o.headings) && o.headings[i+1].Text == h.Text && !strings.Contains(o.section(body, i), "\n") {
+			continue
 		}
 		if seen.next(websiteSlug(h.Text), 1) == fragment {
 			return i

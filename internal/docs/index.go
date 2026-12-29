@@ -485,25 +485,21 @@ func (r *IndexRegistry) FetchDoc(ctx context.Context, rawURL, heading string) (F
 	term.SetField("url")
 	req := bleve.NewSearchRequestOptions(term, 1, 0, false)
 	req.Fields = []string{"title", "url", "section_slug", "section_breadcrumb", "body_markdown", "last_fetched_at"}
-	redirect := redirectedDocURL(canonical)
-	var fields map[string]any
-	for _, candidate := range []string{canonical, alternateDocURL(canonical), redirect, alternateDocURL(redirect)} {
-		if candidate == "" {
-			continue
-		}
-		term.Term = candidate
-		res, err := entry.idx.SearchInContext(ctx, req)
+	res, err := entry.idx.SearchInContext(ctx, req)
+	if err != nil {
+		return FetchResult{}, "", err
+	}
+	if alias := alternateDocURL(canonical); len(res.Hits) == 0 && alias != "" {
+		term.Term = alias
+		res, err = entry.idx.SearchInContext(ctx, req)
 		if err != nil {
 			return FetchResult{}, "", err
 		}
-		if len(res.Hits) > 0 {
-			fields = res.Hits[0].Fields
-			break
-		}
 	}
-	if fields == nil {
+	if len(res.Hits) == 0 {
 		return FetchResult{}, CodeDocNotFound, nil
 	}
+	fields := res.Hits[0].Fields
 	body := stringField(fields, "body_markdown")
 	outline := scanHeadings(body, false)
 	var selectedHeading, alternative string

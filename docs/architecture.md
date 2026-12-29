@@ -81,14 +81,16 @@ and URLs with the same care as tool arguments.
 
 ## Docs index
 
-The same link can name different sections on the website and in the MCP outline.
-Resolve URL fragments with the site's heading rules. Keep IDs returned by
-`available_headings` stable for clients that pass them back in `heading`.
-A fetch reads only the local index. Refresh the [permanent redirect list](../internal/docs/assets/redirects.json)
-with `go generate ./internal/docs` after rebuilding the embedded corpus.
-Only redirects to indexed docs can supply a missing page.
+The website owns page URLs and publishes the Markdown. A second redirect list
+can become stale when the website moves pages. Fetches read only the local index
+and point the client back to search when a path is missing.
 
-### Refresh
+Website fragments and MCP heading IDs number repeated headings differently.
+Resolve them separately so a client can open a section link and reuse the returned
+ID without switching sections. Keep the original Markdown intact when it lacks
+content so the client can distinguish the published text from recovery guidance.
+
+## Docs index refresh
 
 While the index is loading, ask the client to retry. An empty response would make
 a temporary delay look like a search with no matches.

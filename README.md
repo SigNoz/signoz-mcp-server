@@ -1096,7 +1096,9 @@ The website numbers repeated headings from `-1`. IDs in `available_headings` sta
 duplicates at `-2`. If the same ID would select different sections, a note identifies
 the website alternative. Reuse the returned `url` and `heading` together to read the
 same section again. Remove both the fragment and `heading` to fetch the full page.
-The index recognizes known permanent redirects after checking the original URL.
+Fetch reads the local index and accepts both the Markdown and HTML forms of
+an indexed page URL. If an old link returns `DOC_NOT_FOUND`, use
+`signoz_search_docs` to find the current URL.
 
 If `truncation_reason` is `size`, request a narrower heading. A separate
 `content_issue` flags a title without text (`empty_section`), a section ending in

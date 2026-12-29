@@ -113,9 +113,11 @@ func TestDocsHandlers(t *testing.T) {
 		require.Equal(t, docsindex.CodeOutOfScopeURL, result.StructuredContent.(map[string]any)["code"])
 		require.Contains(t, result.Content[0].(*mcp.TextContent).Text, "signoz:// URIs are MCP resources: read them with resources/read, not signoz_fetch_doc.")
 
-		result, err = h.handleFetchDoc(ctx, makeToolRequest("signoz_fetch_doc", map[string]any{"url": "https://signoz.io/docs/missing/"}))
+		result, err = h.handleFetchDoc(ctx, makeToolRequest("signoz_fetch_doc", map[string]any{"url": "/docs/instrumentation/opentelemetry-nodejs/"}))
 		require.NoError(t, err)
-		require.Equal(t, docsindex.CodeDocNotFound, result.StructuredContent.(map[string]any)["code"])
+		require.True(t, result.IsError, "an unlisted URL must not silently select a different indexed path")
+		require.Equal(t, docsindex.CodeDocNotFound, resultCode(t, result))
+		require.Contains(t, textContent(t, result), "signoz_search_docs")
 
 		result, err = h.handleFetchDoc(ctx, makeToolRequest("signoz_fetch_doc", map[string]any{"url": "/docs/install/docker/", "heading": "start-the-service"}))
 		require.NoError(t, err)
@@ -286,6 +288,7 @@ Component: YouTube
 Component: PrereqsInstrument
 `
 	pages := []docsindex.PageRecord{
+		docsHandlerPage("https://signoz.io/docs/instrumentation/javascript/opentelemetry-nodejs.md", "Node.js", "test", "Instrumentation", "# Node.js", now),
 		docsHandlerPage("https://signoz.io/docs/setup.md", "Setup", "test", "Setup", setup, now),
 		docsHandlerPage("https://signoz.io/docs/logs-management/send-logs-to-signoz/", "Send logs to SigNoz", "logs-management", "Logs Management > Send logs", logs, now),
 		docsHandlerPage("https://signoz.io/docs/install/docker/", "Install SigNoz Using Docker", "install", "Install > Docker", docker, now),
