@@ -30,7 +30,7 @@ a { color: var(--typography-link); text-underline-offset: 3px; }
 a:hover { text-decoration-thickness: 2px; }
 a svg { vertical-align: text-bottom; }
 a:focus-visible, summary:focus-visible, input:focus-visible + label,
-.copy:focus-within, .action:focus-within, .credential:has(input:focus-visible) {
+.copy:focus-within, .action:focus-within {
 	outline: 2px solid var(--typography-primary);
 	outline-offset: 2px;
 }
@@ -159,7 +159,11 @@ form strong { white-space: nowrap; }
 .authorize form p { font-size: 13px; margin-top: -8px; }
 .authorize details { margin: 0; border-top: 1px solid var(--l2-border); }
 .authorize summary { margin: 14px var(--space); }
-.credential, .action, .copy { border-radius: 4px; }
+.credential:has(input:focus-visible) {
+	--input-border-color: var(--l2-foreground);
+	--input-hover-border-color: var(--input-border-color);
+}
+.action, .copy { border-radius: 4px; }
 .help { text-align: center; font-size: 13px; padding-top: 18px; }
 
 @media (max-width: 750px) {
@@ -191,4 +195,5 @@ form strong { white-space: nowrap; }
 }
 @media (forced-colors: active) {
 	nav [aria-current], .clients :checked + label { border: 2px solid Highlight; text-decoration: underline; }
+	.credential [data-slot=input]:focus-within { outline: 2px solid Highlight; }
 }
