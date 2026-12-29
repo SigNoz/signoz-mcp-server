@@ -30,7 +30,7 @@ func TestQueryTelemetryLinksGatewayAndCountsRetriedQueryOnce(t *testing.T) {
 			return
 		}
 		if attempts.Add(1) == 1 {
-			http.Error(w, "gateway timeout", http.StatusGatewayTimeout)
+			http.Error(w, "service unavailable", http.StatusServiceUnavailable)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -74,7 +74,7 @@ func TestQueryTelemetryLinksGatewayAndCountsRetriedQueryOnce(t *testing.T) {
 		reason, _ := point.Attributes.Value("mcp.retry.reason")
 		counts[reason.AsString()] += point.Value
 	}
-	require.Equal(t, map[string]int64{"initial": 1, "504": 1}, counts)
+	require.Equal(t, map[string]int64{"initial": 1, "503": 1}, counts)
 	span := aggregateLogsSpan(t, exporter)
 	require.Equal(t, traceID, span.SpanContext.TraceID().String())
 	require.Subset(t, span.Attributes, []attribute.KeyValue{

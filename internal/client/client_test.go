@@ -513,7 +513,7 @@ func TestGetServiceMapPostsWindowAndRetries(t *testing.T) {
 		require.NoError(t, err)
 		assert.JSONEq(t, `{"start":"1640995200000000000","end":"1641081600000000000","tags":[]}`, string(body))
 		if attempts.Add(1) == 1 {
-			w.WriteHeader(http.StatusServiceUnavailable)
+			w.WriteHeader(http.StatusGatewayTimeout)
 			return
 		}
 		_, _ = w.Write([]byte(`[{"parent":"frontend","child":"orders","callCount":3}]`))
@@ -524,7 +524,7 @@ func TestGetServiceMapPostsWindowAndRetries(t *testing.T) {
 	got, err := client.GetServiceMap(context.Background(), "1640995200000000000", "1641081600000000000", nil)
 	require.NoError(t, err)
 	assert.JSONEq(t, `[{"parent":"frontend","child":"orders","callCount":3}]`, string(got))
-	assert.Equal(t, int32(2), attempts.Load(), "a 503 on the read-only dependency graph POST should be retried once")
+	assert.Equal(t, int32(2), attempts.Load(), "a 504 on the read-only dependency graph POST should be retried once")
 }
 
 func TestGetAlertHistory(t *testing.T) {
@@ -628,6 +628,22 @@ func TestGetFieldValues(t *testing.T) {
 
 	_, err := client.GetFieldValues(context.Background(), "metrics", "host.name", "container.cpu.usage", "prod", "resource", "otel", 0)
 	require.NoError(t, err)
+}
+
+func TestQueryBuilderV5DoesNotRetryGatewayTimeout(t *testing.T) {
+	var attempts atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attempts.Add(1)
+		http.Error(w, "gateway timeout", http.StatusGatewayTimeout)
+	}))
+	defer server.Close()
+	c := NewClient(logpkg.New("error"), server.URL, "test-key", "SIGNOZ-API-KEY", nil)
+
+	_, err := c.QueryBuilderV5(t.Context(), []byte(`{"schemaVersion":"v1"}`))
+	var statusErr *HTTPStatusError
+	require.ErrorAs(t, err, &statusErr)
+	assert.Equal(t, http.StatusGatewayTimeout, statusErr.StatusCode)
+	assert.Equal(t, int32(1), attempts.Load(), "the original query may still be running")
 }
 
 func TestDoRequest_RetryOn503ThenSuccess(t *testing.T) {

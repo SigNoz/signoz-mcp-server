@@ -53,6 +53,9 @@ A write can succeed even if the client never receives its result. Repeating a wh
 batch after one call fails could duplicate a successful write. Preserve completed
 results and tell the caller when the outcome of a write is uncertain.
 
+A gateway timeout can leave a range query running upstream. Return the timeout
+to the caller because repeating the query could start a second expensive scan.
+
 Check that the response contains the expected API data. A web page can return HTTP
 200 even when the requested endpoint is unavailable.
 

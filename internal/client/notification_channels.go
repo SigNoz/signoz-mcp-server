@@ -16,7 +16,7 @@ import (
 // Disable retries even for PUT and DELETE. A lost response can follow a commit,
 // and channel writes have no idempotency key.
 func (s *SigNoz) notificationChannelWrite(ctx context.Context, call apiCall) (json.RawMessage, error) {
-	return s.callAPI(withReplaySafe(ctx, false), ChannelWriteTimeout, call)
+	return s.callAPI(withRetryPolicy(ctx, noRetries), ChannelWriteTimeout, call)
 }
 
 type notificationChannelResponse struct {

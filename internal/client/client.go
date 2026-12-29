@@ -377,15 +377,15 @@ const maxResponseBytes int64 = 64 << 20
 // Reserve doRequest for endpoints missing from the SigNoz spec. A mutating
 // POST can commit before a transport failure and SigNoz has no idempotency keys.
 func (s *SigNoz) doRequest(ctx context.Context, method, reqURL string, body []byte, timeout time.Duration) (json.RawMessage, error) {
-	return s.doRequestWithReplayPolicy(ctx, method, reqURL, body, timeout, isReplaySafeMethod(method))
+	return s.doRequestWithReplayPolicy(ctx, method, reqURL, body, timeout, defaultRetryPolicy(method))
 }
 
 func (s *SigNoz) doReplaySafePost(ctx context.Context, reqURL string, body []byte, timeout time.Duration) (json.RawMessage, error) {
-	return s.doRequestWithReplayPolicy(ctx, http.MethodPost, reqURL, body, timeout, true)
+	return s.doRequestWithReplayPolicy(ctx, http.MethodPost, reqURL, body, timeout, standardRetries)
 }
 
-func (s *SigNoz) doRequestWithReplayPolicy(ctx context.Context, method, reqURL string, body []byte, timeout time.Duration, replaySafe bool) (json.RawMessage, error) {
-	return s.callAPI(withReplaySafe(ctx, replaySafe), timeout, func(ctx context.Context, api *apiclient.Client) (*http.Response, error) {
+func (s *SigNoz) doRequestWithReplayPolicy(ctx context.Context, method, reqURL string, body []byte, timeout time.Duration, policy retryPolicy) (json.RawMessage, error) {
+	return s.callAPI(withRetryPolicy(ctx, policy), timeout, func(ctx context.Context, api *apiclient.Client) (*http.Response, error) {
 		var reqBody io.Reader
 		if body != nil {
 			reqBody = bytes.NewReader(body)
@@ -423,16 +423,19 @@ func newHTTPStatusError(statusCode int, respBody []byte) *HTTPStatusError {
 	}
 }
 
-func isRetryableStatus(code int) bool {
-	return code == 429 || code == 502 || code == 503 || code == 504
+func (p retryPolicy) retryableStatus(code int) bool {
+	if code == http.StatusGatewayTimeout {
+		return p == standardRetries
+	}
+	return code == http.StatusTooManyRequests || code == http.StatusBadGateway || code == http.StatusServiceUnavailable
 }
 
-func isReplaySafeMethod(method string) bool {
+func defaultRetryPolicy(method string) retryPolicy {
 	switch method {
 	case http.MethodGet, http.MethodPut, http.MethodDelete:
-		return true
+		return standardRetries
 	default:
-		return false
+		return noRetries
 	}
 }
 
@@ -557,7 +560,7 @@ func (s *SigNoz) QueryBuilderV5(ctx context.Context, body []byte) (json.RawMessa
 	if span := trace.SpanFromContext(ctx); span.IsRecording() {
 		span.SetAttributes(otelpkg.MCPQueryPayloadKey.String(string(body)))
 	}
-	return s.callAPI(withReplaySafe(ctx, true), DefaultQueryTimeout, func(ctx context.Context, api *apiclient.Client) (*http.Response, error) {
+	return s.callAPI(withRetryPolicy(ctx, rangeQueryRetries), DefaultQueryTimeout, func(ctx context.Context, api *apiclient.Client) (*http.Response, error) {
 		return api.QueryRangeV5WithBody(ctx, jsonContentType, bytes.NewReader(body))
 	})
 }
@@ -771,7 +774,7 @@ func (s *SigNoz) GetTopMetrics(ctx context.Context, start, end int64, limit int)
 	}
 	s.logger.DebugContext(s.ensureTenantContext(ctx), "Fetching metrics treemap",
 		slog.Int("limit", limit))
-	return s.callAPI(withReplaySafe(ctx, true), DefaultQueryTimeout, func(ctx context.Context, api *apiclient.Client) (*http.Response, error) {
+	return s.callAPI(withRetryPolicy(ctx, standardRetries), DefaultQueryTimeout, func(ctx context.Context, api *apiclient.Client) (*http.Response, error) {
 		return api.GetMetricsTreemapWithBody(ctx, jsonContentType, bytes.NewReader(body))
 	})
 }
