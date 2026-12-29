@@ -500,12 +500,12 @@ func (r *IndexRegistry) FetchDoc(ctx context.Context, rawURL, heading string) (F
 	}
 	fields := res.Hits[0].Fields
 	body := stringField(fields, "body_markdown")
-	headings := ExtractHeadings(body)
+	outline := scanHeadings(body, false)
 	selectedHeading := ""
 	if heading != "" {
-		selected, id, found := extractHeadingSection(body, heading)
+		selected, id, found := outline.section(body, heading)
 		if !found {
-			return FetchResult{AvailableHeadings: headings}, CodeHeadingMissing, nil
+			return FetchResult{AvailableHeadings: outline.headings}, CodeHeadingMissing, nil
 		}
 		body = selected
 		selectedHeading = id
@@ -519,7 +519,7 @@ func (r *IndexRegistry) FetchDoc(ctx context.Context, rawURL, heading string) (F
 		SectionBreadcrumb: stringField(fields, "section_breadcrumb"),
 		Content:           content,
 		Heading:           selectedHeading,
-		AvailableHeadings: headings,
+		AvailableHeadings: outline.headings,
 		TruncationReason:  truncation,
 		LastFetchedAt:     lastFetchedAt,
 	}, "", nil
@@ -642,7 +642,7 @@ func indexDocument(page PageRecord) (string, map[string]any, bool) {
 	body := page.BodyMarkdown
 	headingsJSON := page.HeadingsJSON
 	if headingsJSON == "" {
-		headingsJSON = mustJSON(ExtractHeadings(body))
+		headingsJSON = HeadingSearchJSON(body)
 	}
 	return canonical, map[string]any{
 		"title":                   page.Title,
@@ -1036,22 +1036,20 @@ func caseInsensitiveByteIndex(s, term string) int {
 	return loc[0]
 }
 
-func extractHeadingSection(body, requested string) (section, id string, found bool) {
+func (o docOutline) section(body, requested string) (section, id string, found bool) {
 	target := NormalizeHeadingID(requested)
-	lines := strings.Split(body, "\n")
-	headings := scanHeadings(lines)
-	for i, h := range headings {
-		if h.ID != requested && h.ID != target && NormalizeHeadingID(h.Text) != target {
+	for i, h := range o.headings {
+		if h.ID != requested && h.ID != target {
 			continue
 		}
-		end := len(lines)
-		for _, next := range headings[i+1:] {
-			if next.Level <= h.Level {
-				end = next.line
+		end := len(body)
+		for j := i + 1; j < len(o.headings); j++ {
+			if o.headings[j].Level <= h.Level {
+				end = o.offsets[j]
 				break
 			}
 		}
-		return strings.TrimSpace(strings.Join(lines[h.line:end], "\n")), h.ID, true
+		return strings.TrimSpace(body[o.offsets[i]:end]), h.ID, true
 	}
 	return "", "", false
 }

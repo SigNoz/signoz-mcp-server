@@ -523,14 +523,13 @@ func (r *Refresher) buildSnapshot(ctx context.Context, sitemapRaw, sitemapHash s
 		switch result.Status {
 		case FetchStatusOK:
 			body := result.Body
-			headings := ExtractHeadings(body)
 			title := FirstHeadingTitle(body, entry.Title)
 			pages = append(pages, PageRecord{
 				URL:               entry.URL,
 				Title:             title,
 				SectionSlug:       entry.SectionSlug,
 				SectionBreadcrumb: entry.SectionBreadcrumb,
-				HeadingsJSON:      mustJSON(headings),
+				HeadingsJSON:      HeadingSearchJSON(body),
 				BodyMarkdown:      body,
 				FetchedAt:         result.FetchedAt,
 				SourceETag:        result.ETag,

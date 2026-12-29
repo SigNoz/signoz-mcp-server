@@ -2,7 +2,6 @@ package tools
 
 import (
 	"context"
-	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -118,10 +117,11 @@ func TestDocsHandlers(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, docsindex.CodeDocNotFound, result.StructuredContent.(map[string]any)["code"])
 
-		result, err = h.handleFetchDoc(ctx, makeToolRequest("signoz_fetch_doc", map[string]any{"url": "/docs/logs-management/send-logs-to-signoz/", "heading": "missing-heading"}))
+		result, err = h.handleFetchDoc(ctx, makeToolRequest("signoz_fetch_doc", map[string]any{"url": "/docs/install/docker/", "heading": "start-the-service"}))
 		require.NoError(t, err)
-		require.Equal(t, docsindex.CodeHeadingMissing, result.StructuredContent.(map[string]any)["code"])
-		require.NotEmpty(t, result.StructuredContent.(map[string]any)["available_headings"])
+		require.True(t, result.IsError, "a code comment cannot be fetched as a section")
+		require.Equal(t, docsindex.CodeHeadingMissing, resultCode(t, result))
+		require.Contains(t, result.StructuredContent.(map[string]any)["available_headings"], docsindex.Heading{ID: "start", Text: "Start", Level: 2})
 	})
 
 	t.Run("fetch truncation and duplicate heading disambiguation", func(t *testing.T) {
@@ -134,10 +134,24 @@ func TestDocsHandlers(t *testing.T) {
 
 		result, err = h.handleFetchDoc(ctx, makeToolRequest("signoz_fetch_doc", map[string]any{"url": "/docs/duplicate-headings/", "heading": "setup-2"}))
 		require.NoError(t, err)
+		require.False(t, result.IsError, "a repeated heading at a different level must remain fetchable")
 		fetched = result.StructuredContent.(docsindex.FetchResult)
 		require.Equal(t, "setup-2", fetched.Heading)
-		require.Contains(t, fetched.Content, "second setup")
-		require.NotContains(t, fetched.Content, "first setup")
+		require.Equal(t, "### Setup\n\nsecond setup", fetched.Content)
+	})
+
+	t.Run("fetch keeps code comments inside the section", func(t *testing.T) {
+		result, err := h.handleFetchDoc(ctx, makeToolRequest("signoz_fetch_doc", map[string]any{"url": "/docs/install/docker/", "heading": "## Start"}))
+		require.NoError(t, err)
+		require.False(t, result.IsError)
+		fetched := result.StructuredContent.(docsindex.FetchResult)
+		require.Equal(t, "## Start\n\n```bash\n# Start the service\ndocker compose up\n```\n\nCheck the logs.", fetched.Content)
+		require.Equal(t, "none", fetched.TruncationReason)
+		require.Equal(t, []docsindex.Heading{
+			{ID: "install-signoz-using-docker", Text: "Install SigNoz Using Docker", Level: 1},
+			{ID: "start", Text: "Start", Level: 2},
+			{ID: "verify", Text: "Verify", Level: 2},
+		}, fetched.AvailableHeadings)
 	})
 
 	t.Run("sitemap resource", func(t *testing.T) {
@@ -148,44 +162,6 @@ func TestDocsHandlers(t *testing.T) {
 		require.Equal(t, docsindex.DocsSitemapURI, text.URI)
 		require.Contains(t, text.Text, "Send logs to SigNoz")
 	})
-}
-
-func TestFetchDocSectionIncludesWholeCodeBlock(t *testing.T) {
-	body := "# Install\n\n## Linux\n\n```bash\n# Download the binary\ncurl -LO https://example.com/signoz\n```\n\nStart the service.\n\n## Verify\n\nOpen the UI.\n"
-
-	fetched := fetchDocSection(t, body, "linux")
-
-	require.Equal(t, "## Linux\n\n```bash\n# Download the binary\ncurl -LO https://example.com/signoz\n```\n\nStart the service.", fetched.Content)
-	require.Equal(t, []docsindex.Heading{
-		{ID: "install", Text: "Install", Level: 1},
-		{ID: "linux", Text: "Linux", Level: 2},
-		{ID: "verify", Text: "Verify", Level: 2},
-	}, fetched.AvailableHeadings, "a shell comment is not a heading")
-}
-
-func TestFetchDocReturnsRepeatedHeadingAtAnotherLevel(t *testing.T) {
-	body := "# Guide\n\n## Prerequisites\n\nFor the agent.\n\n## Kubernetes\n\n### Prerequisites\n\nFor the cluster.\n"
-
-	fetched := fetchDocSection(t, body, "prerequisites-2")
-
-	require.Equal(t, "### Prerequisites\n\nFor the cluster.", fetched.Content)
-}
-
-func fetchDocSection(t *testing.T, body, heading string) docsindex.FetchResult {
-	t.Helper()
-	reg, err := docsindex.NewIndexRegistry(testCtx(), docsindex.CorpusSnapshot{
-		SchemaVersion: docsindex.CorpusSchemaVersion,
-		Pages:         []docsindex.PageRecord{docsHandlerPage("https://signoz.io/docs/page/", "Page", "test", "Test > Page", body, time.Now())},
-	})
-	require.NoError(t, err)
-	t.Cleanup(func() { reg.Close(context.Background()) })
-	h := newTestHandler(nil)
-	h.SetDocsIndex(reg)
-
-	result, err := h.handleFetchDoc(testCtx(), makeToolRequest("signoz_fetch_doc", map[string]any{"url": "/docs/page/", "heading": heading}))
-	require.NoError(t, err)
-	require.False(t, result.IsError, "listed heading %q was not found: %v", heading, result.StructuredContent)
-	return result.StructuredContent.(docsindex.FetchResult)
 }
 
 func newDocsTestHandler(t *testing.T) (*Handler, func()) {
@@ -205,10 +181,11 @@ func docsHandlerSnapshot() docsindex.CorpusSnapshot {
 	now := time.Now().UTC()
 	logs := "# Send logs to SigNoz\n\n## Docker collector\n\nCollect Docker logs with the OpenTelemetry Collector and send them to SigNoz.\n"
 	large := "# Large Doc\n\n" + strings.Repeat("large content line\n", 20000)
-	duplicate := "# Duplicate Headings\n\n## Setup\n\nfirst setup\n\n## Setup\n\nsecond setup\n\n## Done\n\nfinished\n"
+	docker := "# Install SigNoz Using Docker\n\n## Start\n\n```bash\n# Start the service\ndocker compose up\n```\n\nCheck the logs.\n\n## Verify\n\nOpen the UI.\n"
+	duplicate := "# Duplicate Headings\n\n## Setup\n\nfirst setup\n\n### Setup\n\nsecond setup\n\n## Done\n\nfinished\n"
 	pages := []docsindex.PageRecord{
 		docsHandlerPage("https://signoz.io/docs/logs-management/send-logs-to-signoz/", "Send logs to SigNoz", "logs-management", "Logs Management > Send logs", logs, now),
-		docsHandlerPage("https://signoz.io/docs/install/docker/", "Install SigNoz Using Docker", "install", "Install > Docker", "# Install SigNoz Using Docker\n\n## Start\n\nRun docker compose up.\n", now),
+		docsHandlerPage("https://signoz.io/docs/install/docker/", "Install SigNoz Using Docker", "install", "Install > Docker", docker, now),
 		docsHandlerPage("https://signoz.io/docs/large/", "Large Doc", "test", "Test > Large", large, now),
 		docsHandlerPage("https://signoz.io/docs/duplicate-headings/", "Duplicate Headings", "test", "Test > Duplicate", duplicate, now),
 	}
@@ -228,16 +205,8 @@ func docsHandlerPage(url, title, section, breadcrumb, body string, fetchedAt tim
 		Title:             title,
 		SectionSlug:       section,
 		SectionBreadcrumb: breadcrumb,
-		HeadingsJSON:      mustJSONForDocsTest(docsindex.ExtractHeadings(body)),
+		HeadingsJSON:      docsindex.HeadingSearchJSON(body),
 		BodyMarkdown:      body,
 		FetchedAt:         fetchedAt,
 	}
-}
-
-func mustJSONForDocsTest(v any) string {
-	b, err := json.Marshal(v)
-	if err != nil {
-		panic(err)
-	}
-	return string(b)
 }

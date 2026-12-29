@@ -171,7 +171,7 @@ func pageFromFetch(entry docs.SitemapEntry, result docs.PageFetch) docs.PageReco
 		Title:             docs.FirstHeadingTitle(body, entry.Title),
 		SectionSlug:       entry.SectionSlug,
 		SectionBreadcrumb: entry.SectionBreadcrumb,
-		HeadingsJSON:      jsonString(docs.ExtractHeadings(body)),
+		HeadingsJSON:      docs.HeadingSearchJSON(body),
 		BodyMarkdown:      body,
 		FetchedAt:         result.FetchedAt,
 		SourceETag:        result.ETag,
@@ -199,7 +199,7 @@ func writeFallbackCorpus() error {
 		},
 	}
 	for i := range pages {
-		pages[i].HeadingsJSON = jsonString(docs.ExtractHeadings(pages[i].BodyMarkdown))
+		pages[i].HeadingsJSON = docs.HeadingSearchJSON(pages[i].BodyMarkdown)
 	}
 	pages = docs.NormalizePages(pages)
 	sitemapRaw := "- [Logs Management Overview](https://signoz.io/docs/logs-management/overview/)\n- [Install SigNoz Using Docker](https://signoz.io/docs/install/docker/)\n"
@@ -233,9 +233,4 @@ func writeCorpusAndManifest(corpusFile, manifestFile string, snapshot docs.Corpu
 	}
 	manifest = append(manifest, '\n')
 	return os.WriteFile(manifestFile, manifest, 0o644)
-}
-
-func jsonString(v any) string {
-	b, _ := json.Marshal(v)
-	return string(b)
 }

@@ -77,56 +77,78 @@ func SlugifyHeading(text string) string {
 }
 
 func ExtractHeadings(markdown string) []Heading {
-	found := scanHeadings(strings.Split(markdown, "\n"))
-	// The fetch result schema requires an array even when a page has no headings.
-	headings := make([]Heading, 0, len(found))
-	for _, h := range found {
-		headings = append(headings, h.Heading)
-	}
-	return headings
+	return scanHeadings(markdown, false).headings
 }
 
-type headingLine struct {
-	Heading
-	line int
+// Search gives extra weight to # comments in configuration examples.
+// These labels are never used for navigation.
+func HeadingSearchJSON(markdown string) string {
+	return mustJSON(scanHeadings(markdown, true).headings)
 }
 
-// scanHeadings is the only heading parser, so every ID that ExtractHeadings
-// lists can be fetched. It skips ``` blocks, where "# text" is a code comment.
-func scanHeadings(lines []string) []headingLine {
+type docOutline struct {
+	headings []Heading
+	offsets  []int
+}
+
+func scanHeadings(markdown string, includeCodeComments bool) docOutline {
 	seen := map[string]int{}
-	var found []headingLine
-	inFence := false
-	for i, line := range lines {
+	outline := docOutline{headings: []Heading{}}
+	var fence codeFence
+	offset := 0
+	for line := range strings.Lines(markdown) {
+		start := offset
+		offset += len(line)
 		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "```") {
-			inFence = !inFence
-		}
-		if inFence || !strings.HasPrefix(trimmed, "#") || strings.HasPrefix(trimmed, "#######") {
+		if !includeCodeComments && fence.consume(trimmed) {
 			continue
 		}
-		level := 0
-		for _, r := range trimmed {
-			if r != '#' {
-				break
-			}
-			level++
-		}
+		level := len(trimmed) - len(strings.TrimLeft(trimmed, "#"))
 		if level == 0 || level > 6 || len(trimmed) <= level || trimmed[level] != ' ' {
 			continue
 		}
 		text := strings.TrimSpace(trimmed[level:])
-		id := SlugifyHeading(text)
-		if id == "" {
+		base := SlugifyHeading(text)
+		if base == "" {
 			continue
 		}
-		seen[id]++
-		if seen[id] > 1 {
-			id = id + "-" + strconv.Itoa(seen[id])
+		id := base
+		for seen[id] > 0 {
+			seen[base]++
+			id = base + "-" + strconv.Itoa(seen[base])
 		}
-		found = append(found, headingLine{Heading: Heading{ID: id, Text: text, Level: level}, line: i})
+		seen[id] = 1
+		outline.headings = append(outline.headings, Heading{ID: id, Text: text, Level: level})
+		outline.offsets = append(outline.offsets, start)
 	}
-	return found
+	return outline
+}
+
+// The docs exporter can wrap multiline code in a table cell, with a pipe after the closing fence.
+var fenceStart = regexp.MustCompile("^(?:(?:[-+*]|[0-9]{1,9}[.)])\\s+|\\|(?:.*\\|)?\\s*)?(`{3,}|~{3,})(.*)$")
+
+type codeFence struct {
+	marker  string
+	inTable bool
+}
+
+func (f *codeFence) consume(line string) bool {
+	if f.marker != "" {
+		if strings.HasPrefix(line, f.marker) {
+			rest := strings.TrimSpace(strings.TrimLeft(line, f.marker[:1]))
+			if rest == "" || (f.inTable && strings.HasPrefix(rest, "|")) {
+				*f = codeFence{}
+			}
+		}
+		return true
+	}
+	match := fenceStart.FindStringSubmatch(line)
+	if match == nil || (match[1][0] == '`' && strings.Contains(match[2], "`")) {
+		return false
+	}
+	f.marker = match[1]
+	f.inTable = strings.HasPrefix(line, "|")
+	return true
 }
 
 func NormalizeHeadingID(input string) string {
