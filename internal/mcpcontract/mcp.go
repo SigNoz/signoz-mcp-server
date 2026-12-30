@@ -161,31 +161,29 @@ func WithMeta(meta map[string]any) ToolOption {
 	return func(t *Tool) { t.Meta = official.Meta(meta) }
 }
 
-// Hidden aliases remain on the Go input type for callers that still marshal them.
-func WithInputSchema[T any](hiddenAliases ...string) ToolOption {
-	return func(t *Tool) {
-		schema, err := jsonschema.For[T](&jsonschema.ForOptions{
-			IgnoreInvalidTypes: true,
-			TypeSchemas:        unionTypeSchemas(reflect.TypeFor[T]()),
-		})
-		if err != nil {
-			panic(fmt.Errorf("infer input schema for tool %q from Go type %s: %w", t.Name, reflect.TypeFor[T](), err))
-		}
-		for _, alias := range hiddenAliases {
-			delete(schema.Properties, alias)
-		}
-		t.InputSchema = schema
-	}
+func WithInputSchema[T any](options ...func(*jsonschema.Schema)) ToolOption {
+	return func(t *Tool) { t.InputSchema = inputSchemaFor[T](options...) }
 }
 
-func WithOutputSchema[T any]() ToolOption {
+// Hidden aliases remain on the Go input type for callers that still marshal them.
+func HideAlias(name string) func(*jsonschema.Schema) {
+	return func(s *jsonschema.Schema) { delete(s.Properties, name) }
+}
+
+func WithOutputSchema[T any](options ...func(*jsonschema.Schema)) ToolOption {
 	return func(t *Tool) {
+		types := unionTypeSchemas(reflect.TypeFor[T]())
+		// RawMessage embeds a JSON value on the wire, regardless of its Go byte representation.
+		types[rawMessageType] = &jsonschema.Schema{}
 		schema, err := jsonschema.For[T](&jsonschema.ForOptions{
 			IgnoreInvalidTypes: true,
-			TypeSchemas:        unionTypeSchemas(reflect.TypeFor[T]()),
+			TypeSchemas:        types,
 		})
 		if err != nil {
 			panic(fmt.Errorf("infer output schema for tool %q from Go type %s: %w", t.Name, reflect.TypeFor[T](), err))
+		}
+		for _, option := range options {
+			option(schema)
 		}
 		wire := mustSchemaMap(schema, t.Name, "output")
 		if wire["type"] == "object" {
@@ -261,7 +259,13 @@ func FromSchema(source map[string]any) PropertyOption {
 
 // SchemaFor renders T the way WithInputSchema does, with generated unions
 // listed by their variant types, for use as a nested property or item schema.
-func SchemaFor[T any]() map[string]any {
+func SchemaFor[T any](options ...func(*jsonschema.Schema)) map[string]any {
+	wire := mustSchemaMap(inputSchemaFor[T](options...), reflect.TypeFor[T]().String(), "property")
+	delete(wire, "$schema")
+	return wire
+}
+
+func inputSchemaFor[T any](options ...func(*jsonschema.Schema)) *jsonschema.Schema {
 	schema, err := jsonschema.For[T](&jsonschema.ForOptions{
 		IgnoreInvalidTypes: true,
 		TypeSchemas:        unionTypeSchemas(reflect.TypeFor[T]()),
@@ -269,9 +273,10 @@ func SchemaFor[T any]() map[string]any {
 	if err != nil {
 		panic(fmt.Errorf("infer schema for Go type %s: %w", reflect.TypeFor[T](), err))
 	}
-	wire := mustSchemaMap(schema, reflect.TypeFor[T]().String(), "property")
-	delete(wire, "$schema")
-	return wire
+	for _, option := range options {
+		option(schema)
+	}
+	return schema
 }
 
 func WithString(name string, opts ...PropertyOption) ToolOption {

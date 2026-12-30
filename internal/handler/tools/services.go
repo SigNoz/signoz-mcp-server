@@ -23,6 +23,7 @@ func (h *Handler) RegisterServiceHandlers(s *mcp.Server) {
 	h.logger.Debug("Registering service handlers")
 
 	listTool := mcp.NewTool("signoz_list_services", "List services",
+		mcp.WithOutputSchema[windowedPageOutput](),
 		withReadOnlyToolAnnotations(),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
 		mcp.WithDescription("Use this when the user wants a traced service's request rate, error rate, or latency, or the services with trace entry/root spans in a time window. It counts requests at each service's entry spans, so numCalls is the request count and callRate is requests per second (numCalls divided by the whole window). Records are sorted by name and paginated; p99 and avgDuration are nanoseconds, and errorRate and fourXXRate are percentages (0.5 means 0.5%). Absence means no matching traced service entries in that window, not that a service sends no metrics or logs: to check metrics-only or log-only traffic over the same window, call signoz_list_metrics and group a request metric by service.name with signoz_query_metrics, or group logs by service.name with signoz_aggregate_logs. Follow pagination.nextOffset until hasMore=false before concluding a traced service is absent; use signoz_get_service_top_operations for one service's operations."),
@@ -50,6 +51,7 @@ func (h *Handler) RegisterServiceHandlers(s *mcp.Server) {
 	h.addTool(s, getOpsTool, h.handleGetServiceTopOperations)
 
 	serviceMapTool := mcp.NewTool("signoz_get_service_map", "Get the service map",
+		mcp.WithOutputSchema[windowedPageOutput](),
 		withReadOnlyToolAnnotations(),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
 		mcp.WithDescription("Use this when the user asks which services call a service, what a service depends on, or which dependency is slow or failing. It returns SigNoz's Service Map graph for a time window: one edge per caller (parent) and callee (child) with callCount, callRate (calls per second), errorRate (percent of calls that failed), and p50 to p99 latency in nanoseconds, from the callee's spans between services. Set service and direction to keep one service's edges, and environment, cluster, or namespace to narrow the graph. Databases and message systems are callees named by their system, such as redis or kafka, measured on the caller's spans; a message system is the child of both its producers and its consumers. Edges come from per-minute rollups of traced calls, so a window shorter than a minute can return nothing, and an uninstrumented caller leaves no edge. Use signoz_list_services for per-service totals, signoz_get_service_top_operations for one service's operations, and signoz_aggregate_traces for span statistics."),
@@ -408,11 +410,13 @@ func serviceWindow(ctx context.Context, h *Handler, args map[string]any) (timeut
 	return w, nil
 }
 
+type windowedPageOutput struct {
+	paginate.Response
+	Window resultWindow `json:"window"`
+}
+
 func windowedPage(page []any, total, offset, limit int, w timeutil.Window) ([]byte, error) {
-	return json.Marshal(struct {
-		paginate.Response
-		Window resultWindow `json:"window"`
-	}{
+	return json.Marshal(windowedPageOutput{
 		Response: paginate.Response{Data: page, Pagination: paginate.NewMetadata(total, offset, limit)},
 		Window:   newResultWindow(w.StartMs(), w.EndMs()),
 	})

@@ -3,8 +3,10 @@ package tools
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"testing"
 
+	signozclient "github.com/SigNoz/signoz-mcp-server/internal/client"
 	"github.com/SigNoz/signoz-mcp-server/pkg/querybuilder"
 )
 
@@ -16,12 +18,19 @@ func registeredTestTools(t *testing.T) map[string]*registeredTool {
 	return listTestTools(t, s)
 }
 
-func TestRegisteredToolSchemasCompileAndKeepInputObjectsOpen(t *testing.T) {
+func TestGuardrail_RegisteredToolSchemas(t *testing.T) {
 	registered := registeredTestTools(t)
 	if len(registered) == 0 {
 		t.Fatal("no tools registered")
 	}
 
+	codedErrors := map[string]any{
+		"validation": validationResult("A query is required.").StructuredContent,
+		"upstream": upstreamError(&signozclient.HTTPStatusError{
+			StatusCode: http.StatusForbidden,
+			Body:       `{"status":"error","error":{"code":"forbidden","message":"Access denied","errors":[{"message":"Missing permission"}]}}`,
+		}).StructuredContent,
+	}
 	for name, entry := range registered {
 		inputRaw := inputSchemaJSON(entry.Tool)
 		if len(inputRaw) == 0 {
@@ -40,34 +49,47 @@ func TestRegisteredToolSchemasCompileAndKeepInputObjectsOpen(t *testing.T) {
 		if err := json.Unmarshal(inputRaw, &schema); err != nil {
 			t.Errorf("decode %s input schema: %v", name, err)
 		} else if !canonicalChannelSchema(name) {
-			assertNoClosedInputObjects(t, name, schema, "<root>")
+			assertOpenObjects(t, name, schema, "inputSchema")
 		}
 
 		outputRaw := outputSchemaJSON(entry.Tool)
-		if len(outputRaw) > 0 {
-			compiled, err := compileToolSchema(name, "output", outputRaw)
-			if err != nil {
-				t.Errorf("compile %s output schema: %v", name, err)
-			} else if compiled == nil {
-				t.Errorf("compile %s output schema returned nil", name)
+		if len(outputRaw) == 0 {
+			continue
+		}
+		output, err := compileToolSchema(name, "output", outputRaw)
+		if err != nil || output == nil {
+			t.Errorf("compile %s output schema: %v", name, err)
+			continue
+		}
+		for kind, payload := range codedErrors {
+			if err := output.validator.Validate(payload); err != nil {
+				t.Errorf("%s output schema hides the %s error from validating clients: %v", name, kind, err)
 			}
 		}
+		var published map[string]any
+		if err := json.Unmarshal(outputRaw, &published); err != nil {
+			t.Fatalf("decode %s output schema: %v", name, err)
+		}
+		if _, ok := published["required"]; ok {
+			t.Errorf("%s output schema must leave top-level fields optional", name)
+		}
+		assertOpenObjects(t, name, published, "outputSchema")
 	}
 }
 
-func assertNoClosedInputObjects(t *testing.T, toolName string, value any, path string) {
+func assertOpenObjects(t *testing.T, toolName string, value any, path string) {
 	t.Helper()
 	switch typed := value.(type) {
 	case map[string]any:
 		if closed, ok := typed["additionalProperties"].(bool); ok && !closed {
-			t.Errorf("%s input schema advertises closed object at %s", toolName, path)
+			t.Errorf("%s advertises a closed object at %s", toolName, path)
 		}
 		for key, child := range typed {
-			assertNoClosedInputObjects(t, toolName, child, fmt.Sprintf("%s/%s", path, key))
+			assertOpenObjects(t, toolName, child, fmt.Sprintf("%s/%s", path, key))
 		}
 	case []any:
 		for i, child := range typed {
-			assertNoClosedInputObjects(t, toolName, child, fmt.Sprintf("%s/%d", path, i))
+			assertOpenObjects(t, toolName, child, fmt.Sprintf("%s/%d", path, i))
 		}
 	}
 }

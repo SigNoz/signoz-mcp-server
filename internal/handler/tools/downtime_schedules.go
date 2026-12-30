@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/google/jsonschema-go/jsonschema"
+
 	"github.com/SigNoz/signoz-mcp-server/internal/apiclient"
 	"github.com/SigNoz/signoz-mcp-server/internal/apiclient/apitypes"
 	"github.com/SigNoz/signoz-mcp-server/internal/client"
@@ -14,10 +16,16 @@ import (
 	"github.com/SigNoz/signoz-mcp-server/pkg/paginate"
 )
 
+type downtimeSchedulesOutput struct {
+	Data       []client.DowntimeSchedule `json:"data"`
+	Pagination paginate.Metadata         `json:"pagination"`
+}
+
 func (h *Handler) RegisterDowntimeScheduleHandlers(s *mcp.Server) {
 	search := mcp.WithString("searchContext", mcp.Description(searchContextParamDescription))
 	id := mcp.WithString("id", mcp.Required(), mcp.Description("Downtime schedule UUID from signoz_list_downtime_schedules."))
 	h.addTool(s, mcp.NewTool("signoz_list_downtime_schedules", "List planned downtime",
+		mcp.WithOutputSchema[downtimeSchedulesOutput](),
 		withReadOnlyToolAnnotations(), search,
 		mcp.WithDescription("Find planned maintenance windows that can mute alert notifications. Returns IDs, rule selection, label scope, timing, recurrence, kind and status. Empty alertIds means all rules. An active window alone does not prove a notification was suppressed. Use signoz_list_alerts for current alert instances."),
 		mcp.WithBoolean("active", boolOrStringType(), mcp.Description("True for windows active now, false for upcoming or expired windows. Omit for all statuses.")),
@@ -26,20 +34,24 @@ func (h *Handler) RegisterDowntimeScheduleHandlers(s *mcp.Server) {
 		mcp.WithString("offset", intOrStringType(), mcp.Description("Start at 0. Pass pagination.nextOffset with the same filters while pagination.hasMore is true.")),
 	), h.handleListDowntimeSchedules)
 	h.addTool(s, mcp.NewTool("signoz_get_downtime_schedule", "Get a downtime schedule",
+		mcp.WithOutputSchema[client.DowntimeSchedule](),
 		withReadOnlyToolAnnotations(), search, id,
 		mcp.WithDescription("Read one planned maintenance window by ID before editing it. Use signoz_list_downtime_schedules to find IDs. Empty alertIds covers every rule subject to scope. Use signoz_get_alert for an alert rule's definition."),
 	), h.handleGetDowntimeSchedule)
 	h.addTool(s, mcp.NewTool("signoz_create_downtime_schedule", "Schedule planned downtime",
+		mcp.WithOutputSchema[client.DowntimeSchedule](),
 		withDestructiveNonIdempotentToolAnnotations(), downtimeFields(false), search,
 		mcp.WithDescription(`Mute alert notifications during a new maintenance window and read back the schedule. Rules keep evaluating. Confirm the time and affected rules first. Use signoz_list_alert_rules for IDs and signoz_list_downtime_schedules to check for overlaps. To extend a window use signoz_update_downtime_schedule. Example for all rules matching a label
 {"name":"Checkout deploy","alertIds":[],"scope":"service.name == \"checkout\"","schedule":{"timezone":"UTC","startTime":"2030-01-07T02:00:00Z","endTime":"2030-01-07T03:00:00Z"}}`),
 	), h.handleCreateDowntimeSchedule)
 	h.addTool(s, mcp.NewTool("signoz_update_downtime_schedule", "Update a downtime schedule",
+		mcp.WithOutputSchema[client.DowntimeSchedule](),
 		withUpdateToolAnnotations(), downtimeFields(true), search, id,
 		mcp.WithDescription(`Change an existing maintenance window and read it back. Start from signoz_get_downtime_schedule. Send the ID and changed fields. Omitted top-level fields stay unchanged. A supplied schedule replaces the entire time window. To extend a repeating window, keep its recurrence. To switch to one-time downtime, set recurrence to null and include endTime. Confirm any wider mute first. Use signoz_list_alert_rules for rule IDs. Example
 {"id":"019947a7-f200-7000-8000-000000000001","name":"Checkout release"}`),
 	), h.handleUpdateDowntimeSchedule)
 	h.addTool(s, mcp.NewTool("signoz_delete_downtime_schedule", "Delete a downtime schedule",
+		mcp.WithOutputSchema[deletionResult](),
 		withDeleteToolAnnotations(), search, id,
 		mcp.WithDescription(`Permanently delete one confirmed maintenance window from signoz_list_downtime_schedules and verify removal. Notifications may resume. If rules are attached, first use signoz_update_downtime_schedule with both alertIds: [] and scope: "false" in the same call. This stops the mute without extending it to all rules. Verify both fields before deleting. Leave the alert rules in place.`),
 	), h.handleDeleteDowntimeSchedule)
@@ -51,13 +63,24 @@ func downtimeFields(update bool) mcp.ToolOption {
 		mcp.WithString("description", mcp.Description("Reason for the downtime. Send an empty string to clear it."))(t)
 		mcp.WithArray("alertIds", mcp.WithStringItems(), mcp.Description("Rule UUIDs from signoz_list_alert_rules. Send [] only to include every rule, subject to scope."))(t)
 		mcp.WithString("scope", mcp.Description(`Further restrict the selected rules with a boolean alert-label expression such as service.name == "checkout" && severity == "critical". An empty string clears this restriction.`))(t)
-		mcp.WithObject("schedule", mcp.FromSchema(mcp.SchemaFor[apitypes.AlertmanagertypesSchedule]()),
-			mcp.Description(`Use an IANA timezone and RFC 3339 startTime and endTime with offsets. One-time downtime requires endTime. Set recurrence to null when switching from repeating to one-time. Repeating windows without an endTime repeat indefinitely. When editing a repeating window with an end date, include endTime or explicitly set it to null to remove the date. Set recurrence.repeatType to daily, weekly or monthly with a positive duration such as 30m or 2h. Weekly needs repeatOn with lowercase weekdays. Example
+		mcp.WithObject("schedule", mcp.FromSchema(mcp.SchemaFor[apitypes.AlertmanagertypesSchedule](describeDowntimeWindow)),
+			mcp.Description(`Complete maintenance window. One-time downtime requires endTime. A repeating window without an end date repeats indefinitely. Example
 {"timezone":"America/New_York","startTime":"2030-01-07T02:00:00-05:00","recurrence":{"repeatType":"weekly","repeatOn":["monday"],"duration":"1h"}}`))(t)
 		if !update {
 			t.InputSchema.(map[string]any)["required"] = []string{"name", "alertIds", "schedule"}
 		}
 	}
+}
+
+func describeDowntimeWindow(s *jsonschema.Schema) {
+	s.Properties["timezone"].Description = "IANA time zone for the schedule, for example America/New_York or UTC."
+	s.Properties["startTime"].Description = "Start of the first window in RFC 3339 with an offset, for example 2030-01-07T02:00:00-05:00."
+	s.Properties["endTime"].Description = "End of one-time downtime or cutoff for repeats, in RFC 3339 with an offset. When editing a repeating schedule with a cutoff, include it or send null to remove it."
+	recurrence := s.Properties["recurrence"]
+	recurrence.Description = "How often downtime repeats. Set to null and include endTime to switch to one-time downtime."
+	recurrence.Properties["duration"].Description = "Positive length of each window, for example 30m or 2h."
+	recurrence.Properties["repeatType"].Description = "How often to start a window. Use daily, weekly or monthly."
+	recurrence.Properties["repeatOn"].Description = "Required for weekly schedules. Use lowercase weekday names, for example [\"monday\", \"friday\"]."
 }
 
 func (h *Handler) handleListDowntimeSchedules(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -95,9 +118,9 @@ func (h *Handler) handleListDowntimeSchedules(ctx context.Context, req mcp.CallT
 	})
 	total := len(schedules)
 	start := min(offset, total)
-	return listResult(ctx, h.logger, encodeJSON(map[string]any{
-		"data":       schedules[start:min(start+limit, total)],
-		"pagination": paginate.NewMetadata(total, offset, limit),
+	return listResult(ctx, h.logger, encodeJSON(downtimeSchedulesOutput{
+		Data:       schedules[start:min(start+limit, total)],
+		Pagination: paginate.NewMetadata(total, offset, limit),
 	}), clamped), nil
 }
 
@@ -220,7 +243,7 @@ func (h *Handler) handleDeleteDowntimeSchedule(ctx context.Context, req mcp.Call
 	}
 	_, err := upstream.GetDowntimeSchedule(ctx, current.Id)
 	if status, ok := errors.AsType[*client.HTTPStatusError](err); ok && status.StatusCode == http.StatusNotFound {
-		return managementResult(map[string]any{"id": current.Id, "deleted": true}), nil
+		return managementResult(deletionResult{ID: current.Id, Deleted: true}), nil
 	}
 	if err == nil {
 		err = errors.New("the downtime schedule still exists")

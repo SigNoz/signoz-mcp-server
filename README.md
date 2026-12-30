@@ -526,6 +526,7 @@ and catalog requests still require authentication at `/mcp`.
 The server supports [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview) (extension `io.modelcontextprotocol/ui`). `signoz_render_chart` and `signoz_query_dashboard_panel` link a chart view, `ui://signoz/chart-v1.html`, `signoz_render_trace` links a trace waterfall view, `ui://signoz/trace-v1.html`, and `signoz_render_thread` links a conversation view of an AI agent trace, `ui://signoz/thread-v1.html`. A supporting host draws them in the conversation: Claude, Claude Desktop, ChatGPT, VS Code GitHub Copilot, Grok Build (formerly Cursor), Goose, and the others in the [extension support matrix](https://modelcontextprotocol.io/extensions/client-matrix).
 
 - Each view is a self-contained HTML page that works without external resources.
+- Each tool with a view supplies ChatGPT with status text for the start and end of the call. A completed call does not guarantee the host displayed the view.
 - A view draws the arguments and the result of the one tool call the host hands it. It makes no network request and calls no server tool, so it shows the same numbers the model received. In the chart view, dragging across a time chart zooms every chart of the view to that range within those numbers; it runs no query. The one thing the chart view asks of the host is to enter or leave full screen, and it offers that control only when the host lists the display mode it would switch to. The trace view asks the host for nothing. The thread view asks the host to open one link, the result's `webUrl` as the server sent it, and only when the reader presses its "Open thread in SigNoz" button, which it shows only when the host declares it can open links. No view loads the host's font CSS, which can fetch fonts; each uses the host's font family by name, with local fallbacks.
 - A view says in words what it could not draw, and leaves the rest usable: a chart this client gives no canvas (its data table still has the values), series or rows of a result the view cannot read (counted, never shown as "no data"), a result that has not arrived 20 seconds after the call (drawn when it does arrive), highlights of a partial trace that SigNoz could not give, and an error while drawing. These messages are for the reader; the model does not see them.
 - What a client sees depends on what its request declares in `capabilities.extensions["io.modelcontextprotocol/ui"]`, never on its name:
@@ -572,9 +573,11 @@ For IDs, filters and docs searches, a nonempty primary value wins. An unused ali
 
 **Other undeclared arguments.** Successful calls list ignored keys in an `Input validation notice:`. Only short identifier-like names appear. Other names are counted. Fields forwarded in alert, dashboard or view bodies and read-only fields stripped from a fetched dashboard do not trigger that notice. `signoz_update_dashboard` reports `locked: true` because it cannot lock a dashboard. Some tools reject unknown fields, including notification-channel tools. Undeclared keys, including aliases, contribute to the same mismatch metric under path `<undeclared>` and constraint `undeclared_argument`. The server logs their names at WARN with rate limiting.
 
-> **Result notes:** a note on a result, such as a clamped limit or an input validation notice, follows the JSON as its own text block. A tool that returns `structuredContent` also lists every note in its `notes` array of strings, and text block 0 carries the same JSON, because some clients show the model only `structuredContent`. `notes` is omitted when there are none, and every tool output schema declares it.
+> **Result notes.** A note, such as a clamped limit or an input validation notice, follows the JSON as its own text block. Successful structured results also include these strings in a `notes` array when there are notes to show. The first text block carries the same JSON. If the result already uses `notes` for its own data, the tool preserves that data and sends the advisory only as text.
 
-> **Error results:** a failed call returns `isError: true` with the error text in its text blocks. `structuredContent` carries a stable `code`, such as `VALIDATION_FAILED` or `UPSTREAM_ERROR`, and the same text as `message`, because some clients show the model only `structuredContent`.
+> **Output schemas.** Tools that return structured data on success publish an `outputSchema` in `tools/list`. It covers structured errors too, as required by the released MCP specifications. Check `isError` before interpreting the fields. We leave top-level success fields optional and objects open to new fields so clients with cached schemas can read newer results. The server checks successes more strictly. Tools that return only text on success omit the schema, even when the text contains JSON.
+
+> **Error results:** a failed call returns `isError: true` with the error text in its text blocks. `structuredContent` carries a stable `code`, such as `VALIDATION_FAILED` or `UPSTREAM_ERROR`, and the same text as `message`, because some clients show the model only `structuredContent`. An upstream HTTP error can include an integer `status` even when the tool returns a string `status` on success.
 
 > **Upstream errors:** upstream SigNoz 401 and 403 tool failures carry a stable structured `code` (`UNAUTHORIZED` or `PERMISSION_DENIED`) and numeric `status`. Recognized SigNoz error envelopes may also include bounded `upstreamURL`, `upstreamSuggestions`, `upstreamDetails` (`[{message, suggestions}]`), and `upstreamRetry` (`{delay}` in nanoseconds); the same recovery guidance appears in agent-readable text. Unrecognized bodies use the local status-derived coded fallback instead of raw passthrough, and authorization failures still name the failed tool and immediate recovery action. A 403 on a log, trace, metric, or Query Builder query also says which filter a role limited to some services or environments accepts: a top-level `=` or `IN` condition on `resource.service.name` or `resource.deployment.environment.name`. This error-only addition does not change tool names, schemas or descriptions, success payloads, resources or templates, or prompts.
 
@@ -848,6 +851,8 @@ Return top 100 metrics ranked by ingested sample volume with pre-computed percen
 #### `signoz_check_metric_usage`
 
 Given a list of metric names, return which dashboards and alerts reference each one. Wraps `/api/v3/metrics/dashboards?metricName=...` and `/api/v2/metrics/alerts?metricName=...` per metric.
+
+On success, each metric name is a key in the result. Even metrics named `code`, `message` or `notes` return usage records. When `isError` is true, `code` and `message` are strings describing the failed call.
 
 - **Parameters**:
   - `metricNames` (required) - Array of metric name strings to check (max 50 per call). Example: `["system.disk.io", "k8s.node.condition"]`. For larger lists, split into batches of 50 and merge results.
@@ -1392,14 +1397,15 @@ Run sample spans through the mapping groups in a sandbox and return each span as
 
 - **Parameters**:
   - `spans` (required) - 1 to 100 sample spans, each `{attributes, resource}` with key-value maps. Example: `[{"attributes":{"llm.model_name":"gpt-4o","llm.token_count.prompt":120,"llm.token_count.completion":45}}]`
-  - `groups` (optional) - Mapping groups to test instead of the saved ones, in the shape SigNoz accepts (`name`, `condition`, `enabled`, `mappers`). Omit to test the saved groups; an empty list tests none. A group without `mappers` uses the saved mappers of the group with the same name. SigNoz skips disabled groups, mappers, and condition keys, so set `enabled: true` on each
+  - `groups` (optional) - Mapping groups to test in place of the saved ones. Omit to test saved groups or send `[]` to test none. A group without `mappers` uses the saved mappers of the same name. Set `enabled: true` on each group, condition key, mapper and source you want to test.
+    For a draft that copies `llm.model_name` to `gen_ai.request.model` on the same span, use `attribute` for both the source `context` and the mapper's `fieldContext`. Use `resource` for a key on the resource. Higher source priorities run first.
 - **Response**: `groupSource` (`saved` or `provided`), `testedGroups` (names of the enabled groups sent), `spans` (the mapped spans, in input order), and `collectorLogs`. `spans` and `groups` reach SigNoz exactly as sent, so large integers keep their precision; a response without one mapped span per sample is a coded upstream error
 
 
 
 #### `signoz_create_alert`
 
-Create a new alert rule in SigNoz via `POST /api/v2/rules`.
+Create a new alert rule in SigNoz via `POST /api/v2/rules`. Both create and update require at least one query in `condition.compositeQuery.queries`. SigNoz rejects `null` and `[]`.
 
 - **Units and data**: when a threshold sets `targetUnit`, set `condition.compositeQuery.unit` to the series unit; without it SigNoz compares the target unconverted, so a 1 s target meets a nanosecond series as 1. SigNoz saves a rule whose query returns no data, such as one on a metric the workspace lacks, so dry-run its queries through `signoz_execute_builder_query` first, as a `query_range` request whose `compositeQuery` holds only `queries`. `signoz_update_alert` carries the same unit rule.
 

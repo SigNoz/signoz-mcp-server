@@ -7,6 +7,8 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/google/jsonschema-go/jsonschema"
+
 	mcp "github.com/SigNoz/signoz-mcp-server/internal/mcpcontract"
 
 	signozclient "github.com/SigNoz/signoz-mcp-server/internal/client"
@@ -15,7 +17,7 @@ import (
 )
 
 type aiAttributeMappingsOutput struct {
-	Data         []map[string]json.RawMessage `json:"data"`
+	Data         []map[string]json.RawMessage `json:"data" jsonschema:"Mapping groups with their conditions and the mapper rules SigNoz returned."`
 	Incomplete   bool                         `json:"incomplete"`
 	FailedGroups []aiMappingGroupFailure      `json:"failedGroups,omitempty"`
 	NextAction   string                       `json:"nextAction,omitempty"`
@@ -39,8 +41,8 @@ type mappingGroupSummary struct {
 type aiAttributeMappingTestOutput struct {
 	GroupSource   string            `json:"groupSource"`
 	TestedGroups  []string          `json:"testedGroups"`
-	Spans         []json.RawMessage `json:"spans"`
-	CollectorLogs json.RawMessage   `json:"collectorLogs"`
+	Spans         []json.RawMessage `json:"spans" jsonschema:"Sample spans after applying the tested groups, in input order."`
+	CollectorLogs json.RawMessage   `json:"collectorLogs" jsonschema:"Diagnostics from the mapping simulation."`
 }
 
 const (
@@ -52,6 +54,7 @@ func (h *Handler) RegisterAIAttributeMappingHandlers(s *mcp.Server) {
 	h.logger.Debug("Registering AI attribute mapping handlers")
 
 	listTool := mcp.NewTool("signoz_list_ai_attribute_mappings", "List AI attribute mappings",
+		mcp.WithOutputSchema[aiAttributeMappingsOutput](),
 		withReadOnlyToolAnnotations(),
 		mcp.WithDescription("Use this when the user asks why AI spans show no model, tokens, or cost, or which vendor attributes SigNoz maps to gen_ai.* keys. At ingest, a mapping group runs on spans whose attribute keys contain one of its condition substrings, and each mapper fills one gen_ai.* key from the first source key present, by priority. Mappings apply only to spans ingested afterwards and are changed on the Attribute Mapping tab of AI Observability in SigNoz. To see how a sample span maps, use signoz_test_ai_attribute_mapping; for spans with a model but no cost, use signoz_get_ai_pricing. If incomplete is true, failedGroups names the groups whose mappers could not be read."),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
@@ -59,12 +62,50 @@ func (h *Handler) RegisterAIAttributeMappingHandlers(s *mcp.Server) {
 	h.addTool(s, listTool, h.handleListAIAttributeMappings)
 
 	testTool := mcp.NewTool("signoz_test_ai_attribute_mapping", "Test an AI attribute mapping",
+		mcp.WithOutputSchema[aiAttributeMappingTestOutput](),
 		withReadOnlyToolAnnotations(),
 		mcp.WithDescription("Use this when the user wants to know whether SigNoz will treat a framework's spans as model, tool, or agent calls, or wants to try a mapping before adding it. It runs sample spans through the mapping groups (the saved ones by default) and returns each span as SigNoz would store it; nothing is saved. A span that gains gen_ai.request.model counts as a model call. To read the saved mappings, use signoz_list_ai_attribute_mappings."),
-		mcp.WithInputSchema[types.TestAIAttributeMappingInput](),
+		mcp.WithInputSchema[types.TestAIAttributeMappingInput](describeMappingTest),
 	)
 	h.addTool(s, testTool, h.handleTestAIAttributeMapping)
 
+}
+
+func describeMappingTest(s *jsonschema.Schema) {
+	span := s.Properties["spans"].Items.Properties
+	span["attributes"].Description = "Keys and values on the sample span, for example {\"llm.model_name\":\"gpt-4o\"}."
+	span["resource"].Description = "Resource attributes shared by spans from the same source, for example {\"service.name\":\"chat-api\"}."
+
+	group := s.Properties["groups"].Items.Properties
+	group["name"].Description = "Group name. Use the exact saved name to test its existing mappers."
+	group["enabled"].Description = "Set to true to run this group on matching spans."
+	group["mappers"].Description = "Rules to test. Omit to use the saved rules for this group or send [] to run none."
+	condition := group["condition"]
+	condition.Description = "Run the group when any span or resource attribute key contains an enabled substring."
+	condition.Properties["attributes"].Description = "Substrings to match against span attribute keys. Use [] to check only resource keys."
+	condition.Properties["resource"].Description = "Substrings to match against resource keys. Use [] to check only span attribute keys."
+	const origin = "Keep the saved origin (system or user) when testing an existing entry. Omit for a new entry."
+	for _, field := range []string{"attributes", "resource"} {
+		key := condition.Properties[field].Items.Properties
+		key["enabled"].Description = "Set to true to include this substring in the match."
+		key["value"].Description = "Literal substring of a key, for example llm. Wildcards have no special meaning."
+		key["origin"].Description = origin
+	}
+
+	mapper := group["mappers"].Items.Properties
+	mapper["enabled"].Description = "Set to true to test this rule."
+	mapper["name"].Description = "Destination key, for example gen_ai.request.model."
+	mapper["fieldContext"].Description = "Where to write the destination key. Use attribute for the span or resource for its resource."
+	mapper["config"].Description = "How to choose the value to write to the destination key."
+	sources := mapper["config"].Properties["sources"]
+	sources.Description = "Try enabled sources in priority order and use the first key present."
+	source := sources.Items.Properties
+	source["key"].Description = "Exact source key to read, for example llm.model_name."
+	source["context"].Description = "Where to read the source key. Use attribute for the span or resource for its resource."
+	source["enabled"].Description = "Set to true to try this source."
+	source["operation"].Description = "Use copy to keep the source key or move to remove it after writing the destination."
+	source["origin"].Description = origin
+	source["priority"].Description = "Higher numbers take precedence. Give each source a distinct priority."
 }
 
 func (h *Handler) handleListAIAttributeMappings(ctx context.Context, _ mcp.CallToolRequest) (*mcp.CallToolResult, error) {

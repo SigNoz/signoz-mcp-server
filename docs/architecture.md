@@ -53,6 +53,10 @@ A write can succeed even if the client never receives its result. Repeating a wh
 batch after one call fails could duplicate a successful write. Preserve completed
 results and tell the caller when the outcome of a write is uncertain.
 
+A client can reject a successful write if its cached schema rejects a new field.
+Keep [published output schemas](mcp-best-practices.md#7-results-pagination-and-partial-success)
+open while checking the full success contract on the server.
+
 A gateway timeout can leave a range query running upstream. Return the timeout
 to the caller because repeating the query could start a second expensive scan.
 

@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/SigNoz/signoz-mcp-server/guardrails"
 	"github.com/SigNoz/signoz-mcp-server/pkg/dashboard"
@@ -71,6 +72,21 @@ func TestGuardrail_WireContractBudgets(t *testing.T) {
 		}
 	})
 
+	t.Run("view invocation labels", func(t *testing.T) {
+		for _, tool := range listedTools {
+			ui, _ := tool.Meta["ui"].(map[string]any)
+			if _, hasView := ui["resourceUri"]; !hasView {
+				continue
+			}
+			for _, key := range []string{"openai/toolInvocation/invoking", "openai/toolInvocation/invoked"} {
+				label, _ := tool.Meta[key].(string)
+				if strings.TrimSpace(label) == "" || utf8.RuneCountInString(label) > guardrails.MaxInvocationLabelRunes {
+					t.Errorf("%s needs a status label of 1 to %d characters in _meta[%q]", tool.Name, guardrails.MaxInvocationLabelRunes, key)
+				}
+			}
+		}
+	})
+
 	t.Run("tool and parameter descriptions", func(t *testing.T) {
 		toolsByName := make(map[string]*mcp.Tool, len(listedTools))
 		maxToolName, maxToolBytes := "", 0
@@ -84,7 +100,9 @@ func TestGuardrail_WireContractBudgets(t *testing.T) {
 				t.Errorf("%s description = %d bytes, limit %d", tool.Name, got, maxToolDescriptionBytes)
 			}
 
-			walkSchemaDescriptions(inputSchema(t, tool), "inputSchema", func(path, description string) {
+			schema := inputSchema(t, tool)
+			checkInlineInputDescriptions(t, tool.Name, schema)
+			walkSchemaDescriptions(schema, "inputSchema", func(path, description string) {
 				if len(description) > maxParameterBytes {
 					maxParameterPath, maxParameterBytes = tool.Name+" "+path, len(description)
 				}
@@ -385,6 +403,32 @@ func advertisedResourceURIs(text string) []string {
 	return matches
 }
 
+// Check the input fields clients fill. Generated definitions and conditional
+// constraints can mention the same fields without repeating their guidance.
+func checkInlineInputDescriptions(t *testing.T, path string, schema map[string]any) {
+	properties, _ := schema["properties"].(map[string]any)
+	for name, value := range properties {
+		field, _ := value.(map[string]any)
+		description, _ := field["description"].(string)
+		if strings.TrimSpace(description) == "" {
+			t.Errorf("%s.%s needs a description explaining how to supply the field", path, name)
+		}
+		checkInlineInputDescriptions(t, path+"."+name, field)
+	}
+	for _, key := range []string{"items", "additionalProperties"} {
+		if child, ok := schema[key].(map[string]any); ok {
+			checkInlineInputDescriptions(t, path+"[]", child)
+		}
+	}
+	for _, keyword := range []string{"anyOf", "oneOf", "allOf"} {
+		branches, _ := schema[keyword].([]any)
+		for _, branch := range branches {
+			child, _ := branch.(map[string]any)
+			checkInlineInputDescriptions(t, path, child)
+		}
+	}
+}
+
 func walkSchemaDescriptions(node any, path string, visit func(path, description string)) {
 	switch value := node.(type) {
 	case map[string]any:
@@ -392,9 +436,7 @@ func walkSchemaDescriptions(node any, path string, visit func(path, description 
 			visit(path, description)
 		}
 		for key, child := range value {
-			if key != "description" {
-				walkSchemaDescriptions(child, path+"."+key, visit)
-			}
+			walkSchemaDescriptions(child, path+"."+key, visit)
 		}
 	case []any:
 		for _, child := range value {

@@ -122,7 +122,7 @@ func TestValidationFollowsTheSchemaTheServerRegistered(t *testing.T) {
 	require.Contains(t, allTextBlocks(call("integer")), `Input validation notice: parameter "limit" did not fully match its advertised schema.`)
 }
 
-func TestNormalizeRawSchemaReplacesSchemaTrueWithEmptyObject(t *testing.T) {
+func TestOutputSchemaReplacesSchemaTrueWithEmptyObject(t *testing.T) {
 	raw := json.RawMessage(`{
 		"type": "object",
 		"properties": {
@@ -142,10 +142,11 @@ func TestNormalizeRawSchemaReplacesSchemaTrueWithEmptyObject(t *testing.T) {
 		}
 	}`)
 
-	var got map[string]any
-	if err := json.Unmarshal(normalizeRawSchema(raw), &got); err != nil {
-		t.Fatalf("normalized schema should remain JSON: %v", err)
-	}
+	server := newMCPTestServer()
+	tool := mcp.NewTool("output_probe", "Output probe")
+	tool.OutputSchema = raw
+	newTestHandler(nil).addTool(server, tool, nil)
+	got := listTestTools(t, server)[tool.Name].Tool.OutputSchema.(map[string]any)
 
 	properties := got["properties"].(map[string]any)
 	if len(properties["anything"].(map[string]any)) != 0 {

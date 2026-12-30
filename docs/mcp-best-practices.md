@@ -105,6 +105,11 @@ evolution.
   - A rule that prevents a wrong answer or a failed call goes on the parameter
     or tool it applies to, after it is verified against SigNoz. A resource
     pointer MAY remain as further reading, not as the rule.
+- **[SUR-12] Status labels for views.** Every tool that links an MCP Apps view
+  MUST supply both [ChatGPT invocation labels](https://developers.openai.com/plugins/reference#_meta-fields-on-tool-descriptor)
+  through `mcpapps.ToolMeta`, including tools visible only to Apps clients.
+  Name the work in progress and what the tool prepared. Only the host knows
+  whether it displayed the view.
 
 ## 4. Input schemas and parameter behavior
 
@@ -130,9 +135,11 @@ evolution.
   MUST NOT be silently replaced with a default — silent substitution answers a
   question the agent didn't ask.
 - **[SCH-3] Parity.** Schema, handler validation, defaults, examples, and the
-  `required` list MUST agree with each other and with runtime behavior. Shared
-  definitions and parity tests are the preferred mechanism; do not introduce
-  code generation solely for documentation.
+  `required` list MUST agree with runtime behavior. A required key can still
+  accept null or an empty list. Check those cases separately against SigNoz.
+  Derive the schema from shared types. If the inferred schema admits a value
+  SigNoz rejects, correct the affected field at registration and exercise both
+  the invalid value and a valid neighbour. Keep generated files untouched.
 - **[SCH-4] Enums.** Use a schema enum only for values this server owns and
   keeps stable (e.g. `signal`, `requestType`). Workspace- or backend-evolving
   vocabularies (field keys, metric names, channel types that track the backend)
@@ -182,9 +189,12 @@ evolution.
   pre-call caveats that commonly break first calls (default time window,
   workspace-specific fields), and give exact discovery pointers
   (tool name or `signoz://` URI), as the existing tool descriptions do.
-- **[DSC-3]** Field-local detail — format, units, constraints, dependencies,
-  defaults, short examples — belongs on the parameter/schema surface, not in
-  the tool description.
+- **[DSC-3] Field guidance.** Every inline input property MUST explain how
+  to fill it, including fields inside array items and alternative shapes.
+  Put units, defaults and examples where the client shows the field. Use the
+  parent description for rules spanning several fields, such as which
+  thresholds a signal accepts. **Partly checked** by the wire budgets.
+  Review shared definitions and the accuracy of generated guidance separately.
 - **[DSC-4] Examples.** Every non-trivial tool or workflow MUST have at least
   one realistic, executable example somewhere the agent can reach it
   (tool/parameter description or a linked `signoz://` resource);
@@ -304,6 +314,34 @@ evolution.
     one in `mcp.tool.result.measurement_notes` by tool and rule.
   - A trap the server cannot detect from the request gets description or
     instruction text only, with the reason in the PR.
+
+- **[OUT-8] Structured results.** Tools that return `structuredContent` on
+  success MUST publish an `outputSchema` that accepts every structured result,
+  including errors with `code`, `message` and any upstream HTTP `status`
+  (ERR-1). Tools with only text successes MUST omit it.
+  - The [2025-11-25](https://modelcontextprotocol.io/specification/2025-11-25/server/tools#output-schema)
+    and [2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/server/tools#output-schema)
+    MCP releases require conformance and recommend client validation without
+    exempting errors. The [draft](https://modelcontextprotocol.io/specification/draft/server/tools#output-schema)
+    exempts `isError: true`. The [TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk/issues/2748)
+    validates error results in v1.x and skips them in v2. A rejected error
+    can hide the recovery message.
+  - For compatibility, we keep published objects open at every depth. Omit
+    root `required` and alternatives that force errors to include success
+    fields. A cached schema that rejects a new field can make a completed
+    write look like a failure.
+    Preserve descriptions, nested requirements and typed map values. If a
+    field has different types on success and error, publish both. For example,
+    a tool with a string `status` on success can return an integer HTTP
+    `status` on error. These choices are local policy.
+  - Derive both schemas from the same Go type. Keep the full success
+    constraints for server diagnostics and handler tests. For upstream JSON,
+    describe the stable fields. Exercise empty pages, partial successes and
+    optional fields where applicable.
+  - For a typed map, use a root `anyOf` with the map in one branch and an
+    open object requiring string `code` and `message` in the other. This lets
+    `signoz_check_metric_usage` return records for metrics named `code` and
+    `message` while allowing extra error fields such as HTTP `status`.
 
 ## 8. Errors and recovery
 
@@ -494,16 +532,17 @@ For any PR touching a client-visible MCP surface, review the applicable items:
 - [ ] First-call-critical guidance inline, not resource-only; no optional-doc gating (SUR-1, SUR-9, SUR-10)
 - [ ] Routing in the instructions preamble; descriptions lead with users' words; each rule on the parameter or tool it applies to, verified against SigNoz (SUR-11)
 - [ ] Annotations match end-to-end behavior; mutations are atomic and disclose/report all side effects (SUR-7, SUR-8)
+- [ ] Both status labels describe work the view tool can verify (SUR-12)
 
 **Schemas**
 - [ ] Accepted representations honestly advertised; invalid values rejected with recovery, never silently defaulted; inputs are task-shaped, not backend-mirrored (SCH-1, SCH-2, SCH-6)
-- [ ] Schema, validation, defaults, examples, required-list agree (SCH-3)
+- [ ] Required keys, null and empty values agree with validation, defaults and examples (SCH-3)
 - [ ] Enums only for server-owned stable values; evolving vocab → discovery (SCH-4)
 - [ ] Top-level `searchContext` uses the shared redaction guidance, stays out of `required`, and is never described as optional (SCH-5)
 - [ ] Each parameter reuses the name other tools give its meaning; a new name carries a new meaning and is added to the vocabulary (SCH-7)
 
 **Descriptions & examples**
-- [ ] Description leads with intent/result; caveats and discovery pointers present; field detail on params (DSC-2, DSC-3)
+- [ ] Descriptions lead with intent and result. Input guidance reaches nested fields and array items (DSC-2, DSC-3)
 - [ ] Realistic executable example for non-trivial tools and syntax-heavy params; examples still valid (DSC-4)
 - [ ] No routes, history, volatile catalogs, or unenforced guarantees (DSC-5)
 
@@ -517,6 +556,8 @@ For any PR touching a client-visible MCP surface, review the applicable items:
 - [ ] Partial success only for independent items (OUT-4)
 - [ ] Notes on a structured result also appear in `structuredContent.notes`, added through `appendNotes` (OUT-6)
 - [ ] A silent wrong-answer shape gets a narrow, counted measurement note that stays true for the legitimate question, with any fix verified against SigNoz (OUT-7)
+- [ ] Published output schemas keep objects open, omit root `required` and accept ERR-1 errors with and without HTTP status. Typed maps keep their entry types on success. Text-only successes omit the schema (OUT-8)
+- [ ] Successes, including partial pages and notes, match both the published schema and the strict server validator (OUT-8)
 
 **Errors**
 - [ ] Stable tool-error `code` and `message`; validation text names field, problem, accepted forms, next action (ERR-1, ERR-2)

@@ -18,6 +18,7 @@ func (h *Handler) RegisterViewHandlers(s *mcp.Server) {
 	h.logger.Debug("Registering view handlers")
 
 	listTool := mcp.NewTool("signoz_list_views", "List saved views",
+		mcp.WithOutputSchema[paginate.Response](),
 		withReadOnlyToolAnnotations(),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
 		mcp.WithDescription("Use this when the user wants to discover saved views or find a view UUID for the Logs, Traces, Metrics, Audit, or Cost Meter explorer pages. A view stores one query spec; it is not a multi-widget dashboard. Apply name filters before pagination, and follow pagination.nextOffset while pagination.hasMore is true before concluding a view is absent. Use signoz_get_view for one full definition."),
@@ -29,6 +30,7 @@ func (h *Handler) RegisterViewHandlers(s *mcp.Server) {
 	h.addTool(s, listTool, h.handleListViews)
 
 	getTool := mcp.NewTool("signoz_get_view", "Get a saved view",
+		viewOutput(),
 		withReadOnlyToolAnnotations(),
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
 		mcp.WithDescription("Use this when the user wants the complete definition of one known saved view. Use signoz_list_views first when its UUID is unknown. The returned data object is the required base for signoz_update_view because updates fully replace a view. Do not use this for multi-widget dashboards; use signoz_get_dashboard."),

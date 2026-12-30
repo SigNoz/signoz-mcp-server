@@ -10,9 +10,10 @@ the items/total envelope the completeness note parses.
 
 import time
 from contextlib import ExitStack
+from copy import deepcopy
 
 from fixtures.mcpclient import MCPClient, assert_tool_ok
-from fixtures.results import first_block_json, first_text_block, note_blocks
+from fixtures.results import first_block_json, first_text_block, note_blocks, result_code
 from fixtures.telemetry import seed_metrics, wait_for
 
 SERVER_POPULATED_FIELDS = ("id", "state", "createdAt", "updatedAt", "createdBy", "updatedBy", "webUrl")
@@ -109,10 +110,21 @@ def test_alert_crud_round_trip(mcp_client: MCPClient, test_id: str) -> None:
         )
         assert_tool_ok(result)
 
+        invalid = deepcopy(updated)
+        for queries in (None, []):
+            invalid["condition"]["compositeQuery"]["queries"] = queries
+            rejected = mcp_client.call_tool(
+                "signoz_update_alert", {"searchContext": "replace the query list", "id": rule_id, **invalid}
+            )
+            assert rejected.get("isError"), "SigNoz saved an alert without a query"
+            assert result_code(rejected) == "VALIDATION_FAILED", first_text_block(rejected)[:300]
+
         refetched = assert_tool_ok(
             mcp_client.call_tool("signoz_get_alert", {"searchContext": f"re-get rule {name}", "id": rule_id})
         )
-        assert first_block_json(refetched)["data"].get("description") == "updated by e2e"
+        saved = first_block_json(refetched)["data"]
+        assert saved.get("description") == "updated by e2e"
+        assert saved["condition"]["compositeQuery"]["queries"] == updated["condition"]["compositeQuery"]["queries"]
     finally:
         delete_rule(mcp_client, rule_id)
     assert name not in listed_rule_names(mcp_client), f"deleted rule {name} still listed"

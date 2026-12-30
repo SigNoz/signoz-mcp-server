@@ -190,10 +190,10 @@ func notificationListSchema() map[string]any {
 	return notificationRoot(map[string]any{
 		"query":  map[string]any{"type": "string", "maxLength": types.NotificationChannelMaxQueryRunes, "description": "Case-insensitive display-name search."},
 		"kind":   map[string]any{"type": "string", "description": "Return only this provider kind, for example \"slack\", \"email\", \"webhook\", or \"pagerduty\". SigNoz validates the value."},
-		"sort":   map[string]any{"type": "string", "enum": []string{"updated_at", "created_at", "name"}, "default": "updated_at"},
-		"order":  map[string]any{"type": "string", "enum": []string{"asc", "desc"}, "default": "desc"},
+		"sort":   map[string]any{"type": "string", "enum": []string{"updated_at", "created_at", "name"}, "default": "updated_at", "description": "Sort channels by last update (default), creation time or display name."},
+		"order":  map[string]any{"type": "string", "enum": []string{"asc", "desc"}, "default": "desc", "description": "Direction for the selected sort field. Defaults to descending, newest first for dates."},
 		"limit":  map[string]any{"type": []string{"integer", "string"}, "minimum": 0, "default": types.NotificationChannelDefaultListLimit, "description": fmt.Sprintf("Page size. 0 or omitted uses %d; values above %d are clamped to %d, and pagination.limit reports the size used.", types.NotificationChannelDefaultListLimit, types.NotificationChannelMaxListLimit, types.NotificationChannelMaxListLimit)},
-		"offset": map[string]any{"type": []string{"integer", "string"}, "minimum": 0, "default": 0},
+		"offset": map[string]any{"type": []string{"integer", "string"}, "minimum": 0, "default": 0, "description": "Start at 0. Pass pagination.nextOffset with the same filters and sort order while pagination.hasMore is true."},
 	})
 }
 
