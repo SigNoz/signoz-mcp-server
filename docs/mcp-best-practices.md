@@ -326,9 +326,10 @@ evolution.
     exempts `isError: true`. The [TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk/issues/2748)
     validates error results in v1.x and skips them in v2. A rejected error
     can hide the recovery message.
-  - For compatibility, we keep published objects open at every depth and
-    omit top-level `required` and success-only alternatives. A cached schema
-    that rejects a new field can make a completed write look like a failure.
+  - For compatibility, we keep published objects open at every depth. Omit
+    root `required` and alternatives that force errors to include success
+    fields. A cached schema that rejects a new field can make a completed
+    write look like a failure.
     Preserve descriptions, nested requirements and typed map values. If a
     field has different types on success and error, publish both. For example,
     a tool with a string `status` on success can return an integer HTTP
@@ -337,10 +338,10 @@ evolution.
     constraints for server diagnostics and handler tests. For upstream JSON,
     describe the stable fields. Exercise empty pages, partial successes and
     optional fields where applicable.
-  - Errors from `signoz_check_metric_usage` are a known deviation from the
-    released specifications. Its map uses metric names as keys, so the schema
-    treats `code` and `message` as metric entries and rejects error strings.
-    The draft permits this.
+  - For a typed map, use a root `anyOf` with the map in one branch and an
+    open object requiring string `code` and `message` in the other. This lets
+    `signoz_check_metric_usage` return records for metrics named `code` and
+    `message` while allowing extra error fields such as HTTP `status`.
 
 ## 8. Errors and recovery
 
@@ -555,7 +556,7 @@ For any PR touching a client-visible MCP surface, review the applicable items:
 - [ ] Partial success only for independent items (OUT-4)
 - [ ] Notes on a structured result also appear in `structuredContent.notes`, added through `appendNotes` (OUT-6)
 - [ ] A silent wrong-answer shape gets a narrow, counted measurement note that stays true for the legitimate question, with any fix verified against SigNoz (OUT-7)
-- [ ] Published output schemas keep objects open, omit top-level requirements and accept ERR-1 errors with and without HTTP status. Text-only successes omit the schema (OUT-8)
+- [ ] Published output schemas keep objects open, omit root `required` and accept ERR-1 errors with and without HTTP status. Typed maps keep their entry types on success. Text-only successes omit the schema (OUT-8)
 - [ ] Successes, including partial pages and notes, match both the published schema and the strict server validator (OUT-8)
 
 **Errors**

@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/SigNoz/signoz-mcp-server/guardrails"
 	signozclient "github.com/SigNoz/signoz-mcp-server/internal/client"
 	"github.com/SigNoz/signoz-mcp-server/pkg/querybuilder"
 )
@@ -27,7 +26,10 @@ func TestGuardrail_RegisteredToolSchemas(t *testing.T) {
 
 	codedErrors := map[string]any{
 		"validation": validationResult("A query is required.").StructuredContent,
-		"upstream":   upstreamError(&signozclient.HTTPStatusError{StatusCode: http.StatusNotFound}).StructuredContent,
+		"upstream": upstreamError(&signozclient.HTTPStatusError{
+			StatusCode: http.StatusForbidden,
+			Body:       `{"status":"error","error":{"code":"forbidden","message":"Access denied","errors":[{"message":"Missing permission"}]}}`,
+		}).StructuredContent,
 	}
 	for name, entry := range registered {
 		inputRaw := inputSchemaJSON(entry.Tool)
@@ -59,11 +61,9 @@ func TestGuardrail_RegisteredToolSchemas(t *testing.T) {
 			t.Errorf("compile %s output schema: %v", name, err)
 			continue
 		}
-		if name != guardrails.CodedErrorSchemaException {
-			for kind, payload := range codedErrors {
-				if err := output.validator.Validate(payload); err != nil {
-					t.Errorf("%s output schema hides the %s error from validating clients: %v", name, kind, err)
-				}
+		for kind, payload := range codedErrors {
+			if err := output.validator.Validate(payload); err != nil {
+				t.Errorf("%s output schema hides the %s error from validating clients: %v", name, kind, err)
 			}
 		}
 		var published map[string]any

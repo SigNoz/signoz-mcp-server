@@ -432,79 +432,99 @@
           },
           "name": "signoz_check_metric_usage",
           "outputSchema": {
-            "additionalProperties": {
-              "properties": {
-                "alerts": {
-                  "items": {
-                    "type": "string"
-                  },
-                  "type": [
-                    "null",
-                    "array"
-                  ]
-                },
-                "dashboards": {
-                  "items": {
-                    "type": "string"
-                  },
-                  "type": [
-                    "null",
-                    "array"
-                  ]
-                },
-                "error": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "dashboards",
-                "alerts"
-              ],
-              "type": "object"
-            },
-            "properties": {
-              "notes": {
-                "anyOf": [
-                  {
-                    "properties": {
-                      "alerts": {
-                        "items": {
-                          "type": "string"
-                        },
-                        "type": [
-                          "null",
-                          "array"
-                        ]
-                      },
-                      "dashboards": {
-                        "items": {
-                          "type": "string"
-                        },
-                        "type": [
-                          "null",
-                          "array"
-                        ]
-                      },
-                      "error": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "properties": {
+                    "alerts": {
+                      "items": {
                         "type": "string"
-                      }
+                      },
+                      "type": [
+                        "null",
+                        "array"
+                      ]
                     },
-                    "required": [
-                      "dashboards",
-                      "alerts"
-                    ],
-                    "type": "object"
-                  },
-                  {
-                    "description": "Advisory notes about this result, such as a clamped limit or an argument the tool ignored. Omitted when there are none.",
-                    "items": {
+                    "dashboards": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": [
+                        "null",
+                        "array"
+                      ]
+                    },
+                    "error": {
                       "type": "string"
-                    },
-                    "type": "array"
+                    }
+                  },
+                  "required": [
+                    "dashboards",
+                    "alerts"
+                  ],
+                  "type": "object"
+                },
+                "properties": {
+                  "notes": {
+                    "anyOf": [
+                      {
+                        "properties": {
+                          "alerts": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": [
+                              "null",
+                              "array"
+                            ]
+                          },
+                          "dashboards": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": [
+                              "null",
+                              "array"
+                            ]
+                          },
+                          "error": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "dashboards",
+                          "alerts"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "description": "Advisory notes about this result, such as a clamped limit or an argument the tool ignored. Omitted when there are none.",
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      }
+                    ]
                   }
-                ]
+                },
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "message": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message"
+                ],
+                "type": "object"
               }
-            },
+            ],
             "type": "object"
           },
           "title": "Find dashboards and alerts that use a metric"

@@ -52,11 +52,11 @@ func TestMetricUsageResultWithNotesMatchesItsOutputSchema(t *testing.T) {
 		require.Equal(t, notes, trailingTextBlocks(result), "clients that read content keep the notice as its own block")
 	})
 
-	t.Run("metric named notes", func(t *testing.T) {
-		result := callRegisteredTool(t, server, "signoz_check_metric_usage", `{"metricNames":["notes"]}`)
+	t.Run("metrics named after error and note fields", func(t *testing.T) {
+		result := callRegisteredTool(t, server, "signoz_check_metric_usage", `{"metricNames":["code","message","notes"]}`)
 
 		require.False(t, result.IsError, allTextBlocks(result))
-		require.Equal(t, map[string]any{"notes": usageEntry}, result.StructuredContent)
+		require.Equal(t, map[string]any{"code": usageEntry, "message": usageEntry, "notes": usageEntry}, result.StructuredContent)
 		require.Len(t, result.Content, 1)
 	})
 

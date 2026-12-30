@@ -642,6 +642,18 @@ func prepareOutputSchema(tool *mcp.Tool) json.RawMessage {
 		delete(object, "anyOf")
 	}
 	openSchemaObjects(object)
+	// A typed map would otherwise validate every error field as a map entry.
+	if entry, ok := object["additionalProperties"].(map[string]any); ok && len(entry) > 0 {
+		codedError := map[string]any{
+			"type":     "object",
+			"required": []string{"code", errorMessageKey},
+			"properties": map[string]any{
+				"code":          map[string]any{"type": "string"},
+				errorMessageKey: map[string]any{"type": "string"},
+			},
+		}
+		object = map[string]any{"type": "object", "anyOf": []any{object, codedError}}
+	}
 	tool.OutputSchema = object
 	return success
 }

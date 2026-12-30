@@ -573,11 +573,9 @@ For IDs, filters and docs searches, a nonempty primary value wins. An unused ali
 
 **Other undeclared arguments.** Successful calls list ignored keys in an `Input validation notice:`. Only short identifier-like names appear. Other names are counted. Fields forwarded in alert, dashboard or view bodies and read-only fields stripped from a fetched dashboard do not trigger that notice. `signoz_update_dashboard` reports `locked: true` because it cannot lock a dashboard. Some tools reject unknown fields, including notification-channel tools. Undeclared keys, including aliases, contribute to the same mismatch metric under path `<undeclared>` and constraint `undeclared_argument`. The server logs their names at WARN with rate limiting.
 
-> **Result notes:** a note on a result, such as a clamped limit or an input validation notice, follows the JSON as its own text block. A tool that returns `structuredContent` also lists every note in its `notes` array of strings, and text block 0 carries the same JSON, because some clients show the model only `structuredContent`. `notes` is omitted when there are none, and every tool output schema declares it.
+> **Result notes.** A note, such as a clamped limit or an input validation notice, follows the JSON as its own text block. Successful structured results also include these strings in a `notes` array when there are notes to show. The first text block carries the same JSON. If the result already uses `notes` for its own data, the tool preserves that data and sends the advisory only as text.
 
-> **Output schemas.** Tools that return structured data on success publish an `outputSchema` in `tools/list`. It covers structured errors too, as required by the released MCP specifications. Check `isError` before interpreting the fields. We leave top-level fields optional and objects open to new fields so clients with cached schemas can read newer results. The server checks successes more strictly. Tools that return only text on success omit the schema, even when the text contains JSON.
->
-> **Known exception.** `signoz_check_metric_usage` uses metric names as keys. Its schema expects metric records even for keys named `code` and `message`, so its errors fall outside the released contract. The TypeScript SDK v1.x can reject them before you see the recovery text. The draft MCP specification exempts errors and the v2 client skips this check. See [OUT-8](docs/mcp-best-practices.md#7-results-pagination-and-partial-success).
+> **Output schemas.** Tools that return structured data on success publish an `outputSchema` in `tools/list`. It covers structured errors too, as required by the released MCP specifications. Check `isError` before interpreting the fields. We leave top-level success fields optional and objects open to new fields so clients with cached schemas can read newer results. The server checks successes more strictly. Tools that return only text on success omit the schema, even when the text contains JSON.
 
 > **Error results:** a failed call returns `isError: true` with the error text in its text blocks. `structuredContent` carries a stable `code`, such as `VALIDATION_FAILED` or `UPSTREAM_ERROR`, and the same text as `message`, because some clients show the model only `structuredContent`. An upstream HTTP error can include an integer `status` even when the tool returns a string `status` on success.
 
@@ -853,6 +851,8 @@ Return top 100 metrics ranked by ingested sample volume with pre-computed percen
 #### `signoz_check_metric_usage`
 
 Given a list of metric names, return which dashboards and alerts reference each one. Wraps `/api/v3/metrics/dashboards?metricName=...` and `/api/v2/metrics/alerts?metricName=...` per metric.
+
+On success, each metric name is a key in the result. Even metrics named `code`, `message` or `notes` return usage records. When `isError` is true, `code` and `message` are strings describing the failed call.
 
 - **Parameters**:
   - `metricNames` (required) - Array of metric name strings to check (max 50 per call). Example: `["system.disk.io", "k8s.node.condition"]`. For larger lists, split into batches of 50 and merge results.

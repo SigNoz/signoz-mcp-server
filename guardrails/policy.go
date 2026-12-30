@@ -2,9 +2,6 @@
 // repository's package-local TestGuardrail_* tests.
 package guardrails
 
-// This tool uses metric names as keys, so "code" and "message" must be metric records.
-const CodedErrorSchemaException = "signoz_check_metric_usage"
-
 // MaxServerInstructionsBytes matches the 4,096 characters Claude Code and Noz
 // keep of server instructions; MaxServerPreambleBytes is the self-contained
 // opening Codex's guidance asks for, which carries the tool routing.
