@@ -32,7 +32,7 @@ type Handler struct {
 	registrationMu sync.RWMutex
 	registrations  map[registrationKey]struct{}
 	// Nested tool calls must still validate their arguments. Guarded by registrationMu.
-	validatedTools map[registrationKey]mcp.ToolHandlerFunc
+	validatedTools map[registrationKey]validatedTool
 
 	// Tests bypass the tenant cache with a mock client.
 	clientOverride signozclient.Client

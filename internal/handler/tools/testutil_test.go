@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+	"sync"
 	"testing"
 
 	mcp "github.com/SigNoz/signoz-mcp-server/internal/mcpcontract"
@@ -77,6 +78,18 @@ func callTestToolFromJSONRPC(ctx context.Context, t *testing.T, server *mcp.Serv
 	return result
 }
 
+// tools/list intentionally omits success-only constraints. Read the full
+// validators from the same registrations that enforce them on the server.
+var successSchemas = sync.OnceValue(func() map[string]*compiledToolSchema {
+	h := newTestHandler(nil)
+	h.RegisterAllToolHandlers(newMCPTestServer())
+	schemas := make(map[string]*compiledToolSchema)
+	for key, tool := range h.validatedTools {
+		schemas[key.name] = tool.output
+	}
+	return schemas
+})
+
 func checkSuccessSchema(t *testing.T, session *official.ClientSession, name string, content any) {
 	t.Helper()
 	for tool, err := range session.Tools(t.Context(), nil) {
@@ -96,6 +109,11 @@ func checkSuccessSchema(t *testing.T, session *official.ClientSession, name stri
 		case output != nil && content == nil:
 			t.Errorf("%s advertised an output schema but returned no structuredContent", name)
 		case output != nil:
+			if success := successSchemas()[name]; success == nil {
+				t.Errorf("%s has no compiled success schema", name)
+			} else if err := success.validator.Validate(content); err != nil {
+				t.Errorf("%s returned structuredContent outside its success schema: %v", name, err)
+			}
 			if err := output.validator.Validate(content); err != nil {
 				t.Errorf("%s returned structuredContent a validating client would reject: %v", name, err)
 			}

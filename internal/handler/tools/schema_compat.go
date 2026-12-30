@@ -84,13 +84,15 @@ var schemaArrayFields = map[string]struct{}{
 
 func (h *Handler) addTool(s *mcp.Server, tool mcp.Tool, handler mcp.ToolHandlerFunc) {
 	tool = cloneTool(tool)
-	normalizeToolSchemas(&tool)
-
+	if tool.InputSchema != nil {
+		tool.InputSchema = normalizeRawInputSchema(inputSchemaJSON(tool), !canonicalChannelSchema(tool.Name))
+	}
 	input, inputErr := compileToolSchema(tool.Name, "input", inputSchemaJSON(tool))
 	if inputErr != nil {
 		h.recordSchemaCompileFailure(context.Background(), tool.Name, "input", inputErr)
 	}
-	output, outputErr := compileToolSchema(tool.Name, "output", outputSchemaJSON(tool))
+	successSchema := prepareOutputSchema(&tool)
+	output, outputErr := compileToolSchema(tool.Name, "output", successSchema)
 	if outputErr != nil {
 		h.recordSchemaCompileFailure(context.Background(), tool.Name, "output", outputErr)
 	}
@@ -98,7 +100,7 @@ func (h *Handler) addTool(s *mcp.Server, tool mcp.Tool, handler mcp.ToolHandlerF
 	if input != nil || output != nil {
 		handler = h.validationDecorator(tool, input, output, handler)
 	}
-	h.rememberValidatedTool(s, tool.Name, handler)
+	h.rememberValidatedTool(s, tool.Name, validatedTool{handler: handler, output: output})
 	handler = h.errorCodeDecorator(tool.Name, handler)
 	handler = h.toolInvocationDecorator(tool.Name, handler)
 	h.registerTool(s, tool, handler)
@@ -612,34 +614,46 @@ func (h *Handler) shouldLogValidationRequest(toolName, direction, path, constrai
 	}
 }
 
-func normalizeToolSchemas(tool *mcp.Tool) {
-	if tool.InputSchema != nil {
-		tool.InputSchema = normalizeRawInputSchema(inputSchemaJSON(*tool), !canonicalChannelSchema(tool.Name))
+// Keep the success contract for server validation. Clients can validate errors
+// against the published schema or cache it across server upgrades (OUT-8).
+func prepareOutputSchema(tool *mcp.Tool) json.RawMessage {
+	if tool.OutputSchema == nil {
+		return nil
 	}
-	if tool.OutputSchema != nil {
-		tool.OutputSchema = declareResultNotes(normalizeRawSchema(outputSchemaJSON(*tool)))
+	raw := outputSchemaJSON(*tool)
+	var object map[string]any
+	if err := json.Unmarshal(raw, &object); err != nil || object["type"] != "object" {
+		return raw
 	}
+	normalizeJSONSchema(object)
+	declareResultNotes(object)
+	success, err := json.Marshal(object)
+	if err != nil {
+		return raw
+	}
+	delete(object, "required")
+	// Upstream errors use the HTTP status code where successes return text.
+	properties, _ := object["properties"].(map[string]any)
+	if status, ok := properties["status"].(map[string]any); ok && status["type"] == "string" {
+		status["type"] = []string{"string", "integer"}
+	}
+	if tool.Name == traceDetailsToolName {
+		// traceDetailVariants requires at least one success field.
+		delete(object, "anyOf")
+	}
+	openSchemaObjects(object)
+	tool.OutputSchema = object
+	return success
 }
 
 // appendNotes can add notes to any structured result.
-func declareResultNotes(schema any) any {
-	if schema == nil {
-		return nil
-	}
-	raw, err := json.Marshal(schema)
-	if err != nil {
-		return schema
-	}
-	var object map[string]any
-	if err := json.Unmarshal(raw, &object); err != nil || object["type"] != "object" {
-		return schema
-	}
+func declareResultNotes(object map[string]any) {
 	properties, _ := object["properties"].(map[string]any)
 	if properties == nil {
 		properties = map[string]any{}
 	}
 	if _, declared := properties[resultNotesKey]; declared {
-		return schema
+		return
 	}
 	notes := map[string]any{
 		"type":        "array",
@@ -652,11 +666,6 @@ func declareResultNotes(schema any) any {
 	}
 	properties[resultNotesKey] = notes
 	object["properties"] = properties
-	b, err := json.Marshal(object)
-	if err != nil {
-		return schema
-	}
-	return json.RawMessage(b)
 }
 
 // Channel v2 inputs retain upstream's closed config objects instead of the
@@ -685,7 +694,7 @@ func normalizeRawInputSchema(raw json.RawMessage, openObjects bool) json.RawMess
 	}
 	normalized := normalizeJSONSchema(schema)
 	if openObjects {
-		normalized = openInputObjects(normalized)
+		openSchemaObjects(normalized)
 	}
 	b, err := json.Marshal(normalized)
 	if err != nil {
@@ -694,34 +703,20 @@ func normalizeRawInputSchema(raw json.RawMessage, openObjects bool) json.RawMess
 	return b
 }
 
-func normalizeRawSchema(raw json.RawMessage) json.RawMessage {
-	var schema any
-	if err := json.Unmarshal(raw, &schema); err != nil {
-		return raw
-	}
-	normalized := normalizeJSONSchema(schema)
-	b, err := json.Marshal(normalized)
-	if err != nil {
-		return raw
-	}
-	return b
-}
-
-func openInputObjects(schema any) any {
+func openSchemaObjects(schema any) {
 	switch typed := schema.(type) {
 	case map[string]any:
 		if closed, ok := typed["additionalProperties"].(bool); ok && !closed {
 			delete(typed, "additionalProperties")
 		}
-		for key, value := range typed {
-			typed[key] = openInputObjects(value)
+		for _, value := range typed {
+			openSchemaObjects(value)
 		}
 	case []any:
-		for i, value := range typed {
-			typed[i] = openInputObjects(value)
+		for _, value := range typed {
+			openSchemaObjects(value)
 		}
 	}
-	return schema
 }
 
 func normalizeJSONSchema(schema any) any {

@@ -433,7 +433,6 @@
           "name": "signoz_check_metric_usage",
           "outputSchema": {
             "additionalProperties": {
-              "additionalProperties": false,
               "properties": {
                 "alerts": {
                   "items": {
@@ -467,7 +466,6 @@
               "notes": {
                 "anyOf": [
                   {
-                    "additionalProperties": false,
                     "properties": {
                       "alerts": {
                         "items": {
@@ -507,7 +505,6 @@
                 ]
               }
             },
-            "required": [],
             "type": "object"
           },
           "title": "Find dashboards and alerts that use a metric"
@@ -5596,7 +5593,10 @@
                 "type": "array"
               },
               "status": {
-                "type": "string"
+                "type": [
+                  "string",
+                  "integer"
+                ]
               }
             },
             "type": "object"
@@ -5702,7 +5702,6 @@
           },
           "name": "signoz_create_downtime_schedule",
           "outputSchema": {
-            "additionalProperties": false,
             "properties": {
               "alertIds": {
                 "items": {
@@ -5748,7 +5747,6 @@
                 "type": "array"
               },
               "schedule": {
-                "additionalProperties": false,
                 "properties": {
                   "endTime": {
                     "type": [
@@ -5757,7 +5755,6 @@
                     ]
                   },
                   "recurrence": {
-                    "additionalProperties": false,
                     "properties": {
                       "duration": {
                         "type": "string"
@@ -5804,7 +5801,10 @@
                 ]
               },
               "status": {
-                "type": "string"
+                "type": [
+                  "string",
+                  "integer"
+                ]
               },
               "updatedAt": {
                 "type": [
@@ -5819,13 +5819,6 @@
                 ]
               }
             },
-            "required": [
-              "id",
-              "kind",
-              "name",
-              "schedule",
-              "status"
-            ],
             "type": "object"
           },
           "title": "Schedule planned downtime"
@@ -5868,7 +5861,6 @@
           },
           "name": "signoz_create_ingestion_key",
           "outputSchema": {
-            "additionalProperties": false,
             "properties": {
               "id": {
                 "type": "string"
@@ -5884,10 +5876,6 @@
                 "type": "string"
               }
             },
-            "required": [
-              "id",
-              "value"
-            ],
             "type": "object"
           },
           "title": "Create an ingestion key"
@@ -5982,16 +5970,12 @@
           },
           "name": "signoz_create_ingestion_limit",
           "outputSchema": {
-            "additionalProperties": false,
             "properties": {
               "limit": {
-                "additionalProperties": false,
                 "properties": {
                   "config": {
-                    "additionalProperties": false,
                     "properties": {
                       "day": {
-                        "additionalProperties": false,
                         "properties": {
                           "count": {
                             "type": [
@@ -6012,7 +5996,6 @@
                         ]
                       },
                       "second": {
-                        "additionalProperties": false,
                         "properties": {
                           "count": {
                             "type": [
@@ -6057,10 +6040,8 @@
                     ]
                   },
                   "metric": {
-                    "additionalProperties": false,
                     "properties": {
                       "day": {
-                        "additionalProperties": false,
                         "properties": {
                           "count": {
                             "type": [
@@ -6081,7 +6062,6 @@
                         ]
                       },
                       "second": {
-                        "additionalProperties": false,
                         "properties": {
                           "count": {
                             "type": [
@@ -6142,10 +6122,6 @@
                 "type": "string"
               }
             },
-            "required": [
-              "limit",
-              "units"
-            ],
             "type": "object"
           },
           "title": "Create an ingestion limit"
@@ -6206,7 +6182,6 @@
           },
           "name": "signoz_create_notification_channel",
           "outputSchema": {
-            "additionalProperties": false,
             "properties": {
               "channel": {
                 "properties": {
@@ -6237,7 +6212,6 @@
                 "type": "array"
               },
               "testNotification": {
-                "additionalProperties": false,
                 "properties": {
                   "reason": {
                     "type": "string"
@@ -6263,10 +6237,6 @@
                 "type": "object"
               }
             },
-            "required": [
-              "channel",
-              "testNotification"
-            ],
             "type": "object"
           },
           "title": "Create a notification channel"
@@ -6321,7 +6291,6 @@
           },
           "name": "signoz_create_notification_policy",
           "outputSchema": {
-            "additionalProperties": false,
             "properties": {
               "channels": {
                 "items": {
@@ -6388,14 +6357,6 @@
                 ]
               }
             },
-            "required": [
-              "channels",
-              "createdAt",
-              "expression",
-              "id",
-              "name",
-              "updatedAt"
-            ],
             "type": "object"
           },
           "title": "Create a notification policy"
@@ -6595,7 +6556,6 @@
           },
           "name": "signoz_delete_alert",
           "outputSchema": {
-            "additionalProperties": false,
             "properties": {
               "notes": {
                 "description": "Advisory notes about this result, such as a clamped limit or an argument the tool ignored. Omitted when there are none.",
@@ -6608,13 +6568,12 @@
                 "type": "string"
               },
               "status": {
-                "type": "string"
+                "type": [
+                  "string",
+                  "integer"
+                ]
               }
             },
-            "required": [
-              "status",
-              "ruleId"
-            ],
             "type": "object"
           },
           "title": "Delete an alert rule"
@@ -6672,7 +6631,6 @@
           },
           "name": "signoz_delete_downtime_schedule",
           "outputSchema": {
-            "additionalProperties": false,
             "properties": {
               "deleted": {
                 "type": "boolean"
@@ -6688,10 +6646,6 @@
                 "type": "array"
               }
             },
-            "required": [
-              "deleted",
-              "id"
-            ],
             "type": "object"
           },
           "title": "Delete a downtime schedule"
@@ -6722,7 +6676,6 @@
           },
           "name": "signoz_delete_ingestion_limit",
           "outputSchema": {
-            "additionalProperties": false,
             "properties": {
               "deleted": {
                 "type": "boolean"
@@ -6738,10 +6691,6 @@
                 "type": "array"
               }
             },
-            "required": [
-              "deleted",
-              "id"
-            ],
             "type": "object"
           },
           "title": "Delete an ingestion limit"
@@ -6774,7 +6723,6 @@
           },
           "name": "signoz_delete_notification_channel",
           "outputSchema": {
-            "additionalProperties": false,
             "properties": {
               "id": {
                 "type": "string"
@@ -6787,13 +6735,12 @@
                 "type": "array"
               },
               "status": {
-                "type": "string"
+                "type": [
+                  "string",
+                  "integer"
+                ]
               }
             },
-            "required": [
-              "id",
-              "status"
-            ],
             "type": "object"
           },
           "title": "Delete a notification channel"
@@ -6824,7 +6771,6 @@
           },
           "name": "signoz_delete_notification_policy",
           "outputSchema": {
-            "additionalProperties": false,
             "properties": {
               "deleted": {
                 "type": "boolean"
@@ -6840,10 +6786,6 @@
                 "type": "array"
               }
             },
-            "required": [
-              "deleted",
-              "id"
-            ],
             "type": "object"
           },
           "title": "Delete a notification policy"
@@ -7038,11 +6980,9 @@
           },
           "name": "signoz_fetch_doc",
           "outputSchema": {
-            "additionalProperties": false,
             "properties": {
               "available_headings": {
                 "items": {
-                  "additionalProperties": false,
                   "properties": {
                     "id": {
                       "type": "string"
@@ -7101,16 +7041,6 @@
                 "type": "string"
               }
             },
-            "required": [
-              "url",
-              "title",
-              "section_slug",
-              "section_breadcrumb",
-              "content",
-              "available_headings",
-              "truncation_reason",
-              "last_fetched_at"
-            ],
             "type": "object"
           },
           "title": "Read a SigNoz documentation page"
@@ -7164,7 +7094,6 @@
           },
           "name": "signoz_get_ai_pricing",
           "outputSchema": {
-            "additionalProperties": false,
             "properties": {
               "data": {
                 "description": "Pricing rules or models without prices, according to view.",
@@ -7182,7 +7111,6 @@
                 "type": "array"
               },
               "pagination": {
-                "additionalProperties": false,
                 "properties": {
                   "hasMore": {
                     "type": "boolean"
@@ -7213,11 +7141,6 @@
                 "type": "string"
               }
             },
-            "required": [
-              "view",
-              "data",
-              "pagination"
-            ],
             "type": "object"
           },
           "title": "Get AI model pricing"
@@ -7273,7 +7196,10 @@
                 "type": "array"
               },
               "status": {
-                "type": "string"
+                "type": [
+                  "string",
+                  "integer"
+                ]
               }
             },
             "type": "object"
@@ -7436,7 +7362,10 @@
                 "type": "array"
               },
               "status": {
-                "type": "string"
+                "type": [
+                  "string",
+                  "integer"
+                ]
               }
             },
             "type": "object"
@@ -7469,7 +7398,6 @@
           },
           "name": "signoz_get_downtime_schedule",
           "outputSchema": {
-            "additionalProperties": false,
             "properties": {
               "alertIds": {
                 "items": {
@@ -7515,7 +7443,6 @@
                 "type": "array"
               },
               "schedule": {
-                "additionalProperties": false,
                 "properties": {
                   "endTime": {
                     "type": [
@@ -7524,7 +7451,6 @@
                     ]
                   },
                   "recurrence": {
-                    "additionalProperties": false,
                     "properties": {
                       "duration": {
                         "type": "string"
@@ -7571,7 +7497,10 @@
                 ]
               },
               "status": {
-                "type": "string"
+                "type": [
+                  "string",
+                  "integer"
+                ]
               },
               "updatedAt": {
                 "type": [
@@ -7586,13 +7515,6 @@
                 ]
               }
             },
-            "required": [
-              "id",
-              "kind",
-              "name",
-              "schedule",
-              "status"
-            ],
             "type": "object"
           },
           "title": "Get a downtime schedule"
@@ -7770,7 +7692,6 @@
           },
           "name": "signoz_get_ingestion_key",
           "outputSchema": {
-            "additionalProperties": false,
             "properties": {
               "createdAt": {
                 "type": [
@@ -7813,12 +7734,6 @@
                 "type": "string"
               }
             },
-            "required": [
-              "id",
-              "name",
-              "value",
-              "expiresAt"
-            ],
             "type": "object"
           },
           "title": "Get an ingestion key"
@@ -7849,16 +7764,12 @@
           },
           "name": "signoz_get_ingestion_limit",
           "outputSchema": {
-            "additionalProperties": false,
             "properties": {
               "limit": {
-                "additionalProperties": false,
                 "properties": {
                   "config": {
-                    "additionalProperties": false,
                     "properties": {
                       "day": {
-                        "additionalProperties": false,
                         "properties": {
                           "count": {
                             "type": [
@@ -7879,7 +7790,6 @@
                         ]
                       },
                       "second": {
-                        "additionalProperties": false,
                         "properties": {
                           "count": {
                             "type": [
@@ -7924,10 +7834,8 @@
                     ]
                   },
                   "metric": {
-                    "additionalProperties": false,
                     "properties": {
                       "day": {
-                        "additionalProperties": false,
                         "properties": {
                           "count": {
                             "type": [
@@ -7948,7 +7856,6 @@
                         ]
                       },
                       "second": {
-                        "additionalProperties": false,
                         "properties": {
                           "count": {
                             "type": [
@@ -8009,10 +7916,6 @@
                 "type": "string"
               }
             },
-            "required": [
-              "limit",
-              "units"
-            ],
             "type": "object"
           },
           "title": "Get an ingestion limit"
@@ -8067,9 +7970,6 @@
                 "type": "array"
               }
             },
-            "required": [
-              "id"
-            ],
             "type": "object"
           },
           "title": "Get a notification channel"
@@ -8100,7 +8000,6 @@
           },
           "name": "signoz_get_notification_policy",
           "outputSchema": {
-            "additionalProperties": false,
             "properties": {
               "channels": {
                 "items": {
@@ -8167,14 +8066,6 @@
                 ]
               }
             },
-            "required": [
-              "channels",
-              "createdAt",
-              "expression",
-              "id",
-              "name",
-              "updatedAt"
-            ],
             "type": "object"
           },
           "title": "Get a notification policy"
@@ -8199,16 +8090,12 @@
           },
           "name": "signoz_get_org_overview",
           "outputSchema": {
-            "additionalProperties": false,
             "properties": {
               "data": {
-                "additionalProperties": false,
                 "properties": {
                   "alerts": {
-                    "additionalProperties": false,
                     "properties": {
                       "notificationChannels": {
-                        "additionalProperties": false,
                         "properties": {
                           "available": {
                             "description": "Whether the upstream collector reported the notification-channel total count.",
@@ -8236,7 +8123,6 @@
                         "type": "object"
                       },
                       "rules": {
-                        "additionalProperties": false,
                         "properties": {
                           "available": {
                             "description": "Whether the upstream collector reported the configured alert-rule total count.",
@@ -8272,7 +8158,6 @@
                         "type": "object"
                       },
                       "runtime": {
-                        "additionalProperties": false,
                         "properties": {
                           "available": {
                             "description": "Whether the firing-rule count was reported. Optional last-fired timestamps can be absent when no rule has fired.",
@@ -8314,10 +8199,8 @@
                     "type": "object"
                   },
                   "authentication": {
-                    "additionalProperties": false,
                     "properties": {
                       "domains": {
-                        "additionalProperties": false,
                         "properties": {
                           "available": {
                             "description": "Whether the authentication-domain total was reported.",
@@ -8346,7 +8229,6 @@
                         "type": "object"
                       },
                       "tokens": {
-                        "additionalProperties": false,
                         "properties": {
                           "available": {
                             "description": "Whether an authentication-token count was reported. JWT normally omits the count; for the opaque tokenizer, false means unknown due to collector failure and is reported in metadata.incompleteGroups.",
@@ -8387,10 +8269,8 @@
                     "type": "object"
                   },
                   "authorization": {
-                    "additionalProperties": false,
                     "properties": {
                       "roles": {
-                        "additionalProperties": false,
                         "properties": {
                           "available": {
                             "description": "Whether the role total was reported.",
@@ -8425,11 +8305,9 @@
                     "type": "object"
                   },
                   "cloudIntegrations": {
-                    "additionalProperties": false,
                     "properties": {
                       "providers": {
                         "additionalProperties": {
-                          "additionalProperties": false,
                           "properties": {
                             "connectedAccounts": {
                               "description": "Accounts not removed that have an account ID and at least one agent report; this does not assert a recent check-in or enabled integration service.",
@@ -8464,7 +8342,6 @@
                     "type": "object"
                   },
                   "configuration": {
-                    "additionalProperties": false,
                     "properties": {
                       "cacheProvider": {
                         "type": [
@@ -8488,7 +8365,6 @@
                     "type": "object"
                   },
                   "dashboards": {
-                    "additionalProperties": false,
                     "properties": {
                       "available": {
                         "description": "Whether the upstream collector reported the dashboard total count.",
@@ -8502,7 +8378,6 @@
                         ]
                       },
                       "panels": {
-                        "additionalProperties": false,
                         "properties": {
                           "count": {
                             "minimum": 0,
@@ -8550,7 +8425,6 @@
                     "type": "object"
                   },
                   "featureFlags": {
-                    "additionalProperties": false,
                     "description": "Feature flags as SigNoz resolves them for this org. Some change how data is stored or queried, such as use_json_body for JSON log bodies.",
                     "properties": {
                       "available": {
@@ -8560,7 +8434,6 @@
                       "flags": {
                         "description": "Every flag SigNoz reported, sorted by name.",
                         "items": {
-                          "additionalProperties": false,
                           "properties": {
                             "description": {
                               "type": "string"
@@ -8599,7 +8472,6 @@
                     "type": "object"
                   },
                   "ingestion": {
-                    "additionalProperties": false,
                     "properties": {
                       "authentication": {
                         "description": "ingestionKey or unknown.",
@@ -8647,7 +8519,6 @@
                     "type": "object"
                   },
                   "license": {
-                    "additionalProperties": false,
                     "properties": {
                       "freeUntil": {
                         "description": "License free-until timestamp as reported by SigNoz.",
@@ -8678,7 +8549,6 @@
                     "type": "object"
                   },
                   "logPipelines": {
-                    "additionalProperties": false,
                     "properties": {
                       "available": {
                         "description": "Whether the upstream collector reported the log-pipeline total count. enabledCount can still be unavailable independently.",
@@ -8705,12 +8575,10 @@
                     "type": "object"
                   },
                   "metadata": {
-                    "additionalProperties": false,
                     "properties": {
                       "incompleteGroups": {
                         "description": "Machine-readable recovery guidance for expected typed projection fields that could not be populated.",
                         "items": {
-                          "additionalProperties": false,
                           "properties": {
                             "fields": {
                               "description": "Owned output field paths that could not be populated.",
@@ -8790,7 +8658,6 @@
                     "type": "object"
                   },
                   "serviceAccounts": {
-                    "additionalProperties": false,
                     "properties": {
                       "available": {
                         "description": "Whether the service-account total was reported.",
@@ -8817,10 +8684,8 @@
                     "type": "object"
                   },
                   "signals": {
-                    "additionalProperties": false,
                     "properties": {
                       "logs": {
-                        "additionalProperties": false,
                         "properties": {
                           "available": {
                             "description": "Whether the signal count was reported. A missing optional last-observed timestamp does not make the count unavailable.",
@@ -8855,7 +8720,6 @@
                         "type": "object"
                       },
                       "metrics": {
-                        "additionalProperties": false,
                         "properties": {
                           "available": {
                             "description": "Whether the metric-sample count was reported. A missing optional last-observed timestamp does not make the count unavailable.",
@@ -8870,7 +8734,6 @@
                             ]
                           },
                           "infrastructure": {
-                            "additionalProperties": false,
                             "properties": {
                               "k8sExists": {
                                 "description": "Whether Kubernetes metrics exist. Both infrastructure flags are reported together on collector success; absence means unknown due to collector failure, not that Kubernetes metrics do not exist, and is reported in metadata.incompleteGroups.",
@@ -8911,7 +8774,6 @@
                         "type": "object"
                       },
                       "traces": {
-                        "additionalProperties": false,
                         "properties": {
                           "available": {
                             "description": "Whether the signal count was reported. A missing optional last-observed timestamp does not make the count unavailable.",
@@ -8959,7 +8821,6 @@
                     "type": "object"
                   },
                   "users": {
-                    "additionalProperties": false,
                     "properties": {
                       "activeCount": {
                         "minimum": 0,
@@ -9001,7 +8862,6 @@
                     "type": "object"
                   },
                   "views": {
-                    "additionalProperties": false,
                     "properties": {
                       "available": {
                         "description": "Whether the upstream collector reported the saved-view total count.",
@@ -9057,13 +8917,12 @@
                 "type": "array"
               },
               "status": {
-                "type": "string"
+                "type": [
+                  "string",
+                  "integer"
+                ]
               }
             },
-            "required": [
-              "status",
-              "data"
-            ],
             "type": "object"
           },
           "title": "Get an organization overview"
@@ -9149,7 +9008,6 @@
           },
           "name": "signoz_get_service_map",
           "outputSchema": {
-            "additionalProperties": false,
             "properties": {
               "data": {
                 "items": {},
@@ -9166,7 +9024,6 @@
                 "type": "array"
               },
               "pagination": {
-                "additionalProperties": false,
                 "properties": {
                   "hasMore": {
                     "type": "boolean"
@@ -9194,7 +9051,6 @@
                 "type": "object"
               },
               "window": {
-                "additionalProperties": false,
                 "properties": {
                   "end": {
                     "type": "string"
@@ -9218,11 +9074,6 @@
                 "type": "object"
               }
             },
-            "required": [
-              "data",
-              "pagination",
-              "window"
-            ],
             "type": "object"
           },
           "title": "Get the service map"
@@ -9407,33 +9258,6 @@
           },
           "name": "signoz_get_trace_details",
           "outputSchema": {
-            "anyOf": [
-              {
-                "required": [
-                  "summary"
-                ]
-              },
-              {
-                "required": [
-                  "span"
-                ]
-              },
-              {
-                "required": [
-                  "items"
-                ]
-              },
-              {
-                "required": [
-                  "spans"
-                ]
-              },
-              {
-                "required": [
-                  "window"
-                ]
-              }
-            ],
             "properties": {
               "firstSpanShortened": {
                 "type": "boolean"
@@ -9457,7 +9281,6 @@
                 "type": "boolean"
               },
               "pagination": {
-                "additionalProperties": false,
                 "properties": {
                   "hasMore": {
                     "type": "boolean"
@@ -9515,7 +9338,6 @@
               },
               "truncatedFields": {
                 "items": {
-                  "additionalProperties": false,
                   "properties": {
                     "path": {
                       "type": "string"
@@ -9539,7 +9361,6 @@
                 "type": "string"
               },
               "window": {
-                "additionalProperties": false,
                 "properties": {
                   "hasMore": {
                     "type": "boolean"
@@ -9563,7 +9384,6 @@
                 ]
               }
             },
-            "required": [],
             "type": "object"
           },
           "title": "Get trace details"
@@ -9616,7 +9436,10 @@
                 "type": "array"
               },
               "status": {
-                "type": "string"
+                "type": [
+                  "string",
+                  "integer"
+                ]
               }
             },
             "type": "object"
@@ -9682,7 +9505,10 @@
                 "type": "array"
               },
               "status": {
-                "type": "string"
+                "type": [
+                  "string",
+                  "integer"
+                ]
               }
             },
             "type": "object"
@@ -9709,7 +9535,6 @@
           },
           "name": "signoz_list_ai_attribute_mappings",
           "outputSchema": {
-            "additionalProperties": false,
             "properties": {
               "data": {
                 "description": "Mapping groups with their conditions and the mapper rules SigNoz returned.",
@@ -9724,7 +9549,6 @@
               },
               "failedGroups": {
                 "items": {
-                  "additionalProperties": false,
                   "properties": {
                     "code": {
                       "type": "string"
@@ -9769,10 +9593,6 @@
                 "type": "array"
               }
             },
-            "required": [
-              "data",
-              "incomplete"
-            ],
             "type": "object"
           },
           "title": "List AI attribute mappings"
@@ -9839,11 +9659,9 @@
           },
           "name": "signoz_list_alert_rules",
           "outputSchema": {
-            "additionalProperties": false,
             "properties": {
               "data": {
                 "items": {
-                  "additionalProperties": false,
                   "properties": {
                     "alert": {
                       "type": "string"
@@ -9908,7 +9726,6 @@
                 "type": "array"
               },
               "pagination": {
-                "additionalProperties": false,
                 "properties": {
                   "hasMore": {
                     "type": "boolean"
@@ -9936,10 +9753,6 @@
                 "type": "object"
               }
             },
-            "required": [
-              "data",
-              "pagination"
-            ],
             "type": "object"
           },
           "title": "List alert rules"
@@ -10009,11 +9822,9 @@
           },
           "name": "signoz_list_alerts",
           "outputSchema": {
-            "additionalProperties": false,
             "properties": {
               "data": {
                 "items": {
-                  "additionalProperties": false,
                   "properties": {
                     "alertname": {
                       "type": "string"
@@ -10060,7 +9871,6 @@
                 "type": "array"
               },
               "pagination": {
-                "additionalProperties": false,
                 "properties": {
                   "hasMore": {
                     "type": "boolean"
@@ -10088,10 +9898,6 @@
                 "type": "object"
               }
             },
-            "required": [
-              "data",
-              "pagination"
-            ],
             "type": "object"
           },
           "title": "List current alerts"
@@ -10120,7 +9926,6 @@
           },
           "name": "signoz_list_dashboard_templates",
           "outputSchema": {
-            "additionalProperties": false,
             "properties": {
               "notes": {
                 "description": "Advisory notes about this result, such as a clamped limit or an argument the tool ignored. Omitted when there are none.",
@@ -10131,7 +9936,6 @@
               },
               "templates": {
                 "items": {
-                  "additionalProperties": false,
                   "properties": {
                     "category": {
                       "type": "string"
@@ -10177,10 +9981,6 @@
                 "type": "integer"
               }
             },
-            "required": [
-              "templates",
-              "total"
-            ],
             "type": "object"
           },
           "title": "List dashboard templates"
@@ -10270,7 +10070,10 @@
                 "type": "array"
               },
               "status": {
-                "type": "string"
+                "type": [
+                  "string",
+                  "integer"
+                ]
               }
             },
             "type": "object"
@@ -10325,11 +10128,9 @@
           },
           "name": "signoz_list_downtime_schedules",
           "outputSchema": {
-            "additionalProperties": false,
             "properties": {
               "data": {
                 "items": {
-                  "additionalProperties": false,
                   "properties": {
                     "alertIds": {
                       "items": {
@@ -10368,7 +10169,6 @@
                       "type": "string"
                     },
                     "schedule": {
-                      "additionalProperties": false,
                       "properties": {
                         "endTime": {
                           "type": [
@@ -10377,7 +10177,6 @@
                           ]
                         },
                         "recurrence": {
-                          "additionalProperties": false,
                           "properties": {
                             "duration": {
                               "type": "string"
@@ -10461,7 +10260,6 @@
                 "type": "array"
               },
               "pagination": {
-                "additionalProperties": false,
                 "properties": {
                   "hasMore": {
                     "type": "boolean"
@@ -10489,10 +10287,6 @@
                 "type": "object"
               }
             },
-            "required": [
-              "data",
-              "pagination"
-            ],
             "type": "object"
           },
           "title": "List planned downtime"
@@ -10532,11 +10326,9 @@
           },
           "name": "signoz_list_ingestion_keys",
           "outputSchema": {
-            "additionalProperties": false,
             "properties": {
               "keys": {
                 "items": {
-                  "additionalProperties": false,
                   "properties": {
                     "createdAt": {
                       "type": [
@@ -10593,7 +10385,6 @@
                 "type": "array"
               },
               "pagination": {
-                "additionalProperties": false,
                 "properties": {
                   "hasMore": {
                     "type": "boolean"
@@ -10617,10 +10408,6 @@
                 "type": "object"
               }
             },
-            "required": [
-              "keys",
-              "pagination"
-            ],
             "type": "object"
           },
           "title": "List ingestion keys"
@@ -10651,20 +10438,16 @@
           },
           "name": "signoz_list_ingestion_limits",
           "outputSchema": {
-            "additionalProperties": false,
             "properties": {
               "keyId": {
                 "type": "string"
               },
               "limits": {
                 "items": {
-                  "additionalProperties": false,
                   "properties": {
                     "config": {
-                      "additionalProperties": false,
                       "properties": {
                         "day": {
-                          "additionalProperties": false,
                           "properties": {
                             "count": {
                               "type": [
@@ -10685,7 +10468,6 @@
                           ]
                         },
                         "second": {
-                          "additionalProperties": false,
                           "properties": {
                             "count": {
                               "type": [
@@ -10730,10 +10512,8 @@
                       ]
                     },
                     "metric": {
-                      "additionalProperties": false,
                       "properties": {
                         "day": {
-                          "additionalProperties": false,
                           "properties": {
                             "count": {
                               "type": [
@@ -10754,7 +10534,6 @@
                           ]
                         },
                         "second": {
-                          "additionalProperties": false,
                           "properties": {
                             "count": {
                               "type": [
@@ -10820,11 +10599,6 @@
                 "type": "string"
               }
             },
-            "required": [
-              "keyId",
-              "limits",
-              "units"
-            ],
             "type": "object"
           },
           "title": "List ingestion limits"
@@ -10951,11 +10725,9 @@
           },
           "name": "signoz_list_notification_channels",
           "outputSchema": {
-            "additionalProperties": false,
             "properties": {
               "channels": {
                 "items": {
-                  "additionalProperties": false,
                   "properties": {
                     "createdAt": {
                       "type": "string"
@@ -10999,7 +10771,6 @@
                 "type": "array"
               },
               "pagination": {
-                "additionalProperties": false,
                 "properties": {
                   "count": {
                     "type": "integer"
@@ -11034,11 +10805,6 @@
                 "type": "integer"
               }
             },
-            "required": [
-              "channels",
-              "pagination",
-              "total"
-            ],
             "type": "object"
           },
           "title": "List notification channels"
@@ -11063,7 +10829,6 @@
           },
           "name": "signoz_list_notification_policies",
           "outputSchema": {
-            "additionalProperties": false,
             "properties": {
               "notes": {
                 "description": "Advisory notes about this result, such as a clamped limit or an argument the tool ignored. Omitted when there are none.",
@@ -11074,7 +10839,6 @@
               },
               "policies": {
                 "items": {
-                  "additionalProperties": false,
                   "properties": {
                     "channels": {
                       "items": {
@@ -11150,9 +10914,6 @@
                 ]
               }
             },
-            "required": [
-              "policies"
-            ],
             "type": "object"
           },
           "title": "List notification policies"
@@ -11212,7 +10973,6 @@
           },
           "name": "signoz_list_services",
           "outputSchema": {
-            "additionalProperties": false,
             "properties": {
               "data": {
                 "items": {},
@@ -11229,7 +10989,6 @@
                 "type": "array"
               },
               "pagination": {
-                "additionalProperties": false,
                 "properties": {
                   "hasMore": {
                     "type": "boolean"
@@ -11257,7 +11016,6 @@
                 "type": "object"
               },
               "window": {
-                "additionalProperties": false,
                 "properties": {
                   "end": {
                     "type": "string"
@@ -11281,11 +11039,6 @@
                 "type": "object"
               }
             },
-            "required": [
-              "data",
-              "pagination",
-              "window"
-            ],
             "type": "object"
           },
           "title": "List services"
@@ -11334,7 +11087,6 @@
           },
           "name": "signoz_list_views",
           "outputSchema": {
-            "additionalProperties": false,
             "properties": {
               "data": {
                 "items": {},
@@ -11351,7 +11103,6 @@
                 "type": "array"
               },
               "pagination": {
-                "additionalProperties": false,
                 "properties": {
                   "hasMore": {
                     "type": "boolean"
@@ -11379,10 +11130,6 @@
                 "type": "object"
               }
             },
-            "required": [
-              "data",
-              "pagination"
-            ],
             "type": "object"
           },
           "title": "List saved views"
@@ -11498,7 +11245,10 @@
                 "type": "array"
               },
               "status": {
-                "type": "string"
+                "type": [
+                  "string",
+                  "integer"
+                ]
               }
             },
             "type": "object"
@@ -11592,10 +11342,8 @@
           },
           "name": "signoz_query_dashboard_panel",
           "outputSchema": {
-            "additionalProperties": false,
             "properties": {
               "dashboard": {
-                "additionalProperties": false,
                 "properties": {
                   "id": {
                     "type": "string"
@@ -11623,7 +11371,6 @@
                 "type": "array"
               },
               "pagination": {
-                "additionalProperties": false,
                 "properties": {
                   "firstRowOmittedFields": {
                     "type": "integer"
@@ -11656,7 +11403,6 @@
                 ]
               },
               "panel": {
-                "additionalProperties": false,
                 "properties": {
                   "description": {
                     "type": "string"
@@ -11692,7 +11438,6 @@
               },
               "truncatedFields": {
                 "items": {
-                  "additionalProperties": false,
                   "properties": {
                     "path": {
                       "type": "string"
@@ -11713,12 +11458,6 @@
                 ]
               }
             },
-            "required": [
-              "dashboard",
-              "panel",
-              "query",
-              "result"
-            ],
             "type": "object"
           },
           "title": "Query a dashboard panel"
@@ -12056,7 +11795,6 @@
           },
           "name": "signoz_render_thread",
           "outputSchema": {
-            "additionalProperties": false,
             "properties": {
               "notes": {
                 "description": "Advisory notes about this result, such as a clamped limit or an argument the tool ignored. Omitted when there are none.",
@@ -12070,7 +11808,6 @@
                 "type": "object"
               },
               "pagination": {
-                "additionalProperties": false,
                 "properties": {
                   "hasMore": {
                     "type": "boolean"
@@ -12079,7 +11816,6 @@
                     "type": "boolean"
                   },
                   "nextCall": {
-                    "additionalProperties": false,
                     "description": "Call this tool with these arguments to read the rest.",
                     "properties": {
                       "arguments": {
@@ -12125,7 +11861,6 @@
               },
               "truncatedFields": {
                 "items": {
-                  "additionalProperties": false,
                   "properties": {
                     "path": {
                       "type": "string"
@@ -12149,12 +11884,6 @@
                 "type": "string"
               }
             },
-            "required": [
-              "traceId",
-              "summary",
-              "pagination",
-              "spans"
-            ],
             "type": "object"
           },
           "title": "Show an AI agent conversation"
@@ -12197,13 +11926,11 @@
           },
           "name": "signoz_render_trace",
           "outputSchema": {
-            "additionalProperties": false,
             "properties": {
               "ancestorCount": {
                 "type": "integer"
               },
               "ancestorPagination": {
-                "additionalProperties": false,
                 "properties": {
                   "hasMore": {
                     "type": "boolean"
@@ -12212,7 +11939,6 @@
                     "type": "boolean"
                   },
                   "nextCall": {
-                    "additionalProperties": false,
                     "description": "Call this tool with these arguments to read the rest.",
                     "properties": {
                       "arguments": {
@@ -12271,7 +11997,6 @@
                 "type": "array"
               },
               "pagination": {
-                "additionalProperties": false,
                 "properties": {
                   "hasMore": {
                     "type": "boolean"
@@ -12280,7 +12005,6 @@
                     "type": "boolean"
                   },
                   "nextCall": {
-                    "additionalProperties": false,
                     "description": "Call this tool with these arguments to read the rest.",
                     "properties": {
                       "arguments": {
@@ -12314,7 +12038,6 @@
                 "type": "string"
               },
               "spanPagination": {
-                "additionalProperties": false,
                 "properties": {
                   "cutValues": {
                     "type": "integer"
@@ -12326,7 +12049,6 @@
                     "type": "boolean"
                   },
                   "nextCall": {
-                    "additionalProperties": false,
                     "description": "Call this tool with these arguments to read the rest.",
                     "properties": {
                       "arguments": {
@@ -12374,7 +12096,6 @@
               },
               "truncatedFields": {
                 "items": {
-                  "additionalProperties": false,
                   "properties": {
                     "path": {
                       "type": "string"
@@ -12398,12 +12119,6 @@
                 "type": "string"
               }
             },
-            "required": [
-              "traceId",
-              "summary",
-              "pagination",
-              "items"
-            ],
             "type": "object"
           },
           "title": "Show a trace waterfall"
@@ -12444,7 +12159,6 @@
           },
           "name": "signoz_search_docs",
           "outputSchema": {
-            "additionalProperties": false,
             "properties": {
               "notes": {
                 "description": "Advisory notes about this result, such as a clamped limit or an argument the tool ignored. Omitted when there are none.",
@@ -12458,7 +12172,6 @@
               },
               "results": {
                 "items": {
-                  "additionalProperties": false,
                   "properties": {
                     "score": {
                       "type": "number"
@@ -12499,11 +12212,6 @@
                 "type": "integer"
               }
             },
-            "required": [
-              "results",
-              "query",
-              "total_matches"
-            ],
             "type": "object"
           },
           "title": "Search SigNoz documentation"
@@ -13027,7 +12735,6 @@
           },
           "name": "signoz_test_ai_attribute_mapping",
           "outputSchema": {
-            "additionalProperties": false,
             "properties": {
               "collectorLogs": {
                 "description": "Diagnostics from the mapping simulation."
@@ -13060,12 +12767,6 @@
                 ]
               }
             },
-            "required": [
-              "groupSource",
-              "testedGroups",
-              "spans",
-              "collectorLogs"
-            ],
             "type": "object"
           },
           "title": "Test an AI attribute mapping"
@@ -13307,7 +13008,6 @@
           },
           "name": "signoz_update_alert",
           "outputSchema": {
-            "additionalProperties": false,
             "properties": {
               "notes": {
                 "description": "Advisory notes about this result, such as a clamped limit or an argument the tool ignored. Omitted when there are none.",
@@ -13320,13 +13020,12 @@
                 "type": "string"
               },
               "status": {
-                "type": "string"
+                "type": [
+                  "string",
+                  "integer"
+                ]
               }
             },
-            "required": [
-              "status",
-              "ruleId"
-            ],
             "type": "object"
           },
           "title": "Replace an alert rule"
@@ -18182,7 +17881,10 @@
                 "type": "array"
               },
               "status": {
-                "type": "string"
+                "type": [
+                  "string",
+                  "integer"
+                ]
               }
             },
             "type": "object"
@@ -18290,7 +17992,6 @@
           },
           "name": "signoz_update_downtime_schedule",
           "outputSchema": {
-            "additionalProperties": false,
             "properties": {
               "alertIds": {
                 "items": {
@@ -18336,7 +18037,6 @@
                 "type": "array"
               },
               "schedule": {
-                "additionalProperties": false,
                 "properties": {
                   "endTime": {
                     "type": [
@@ -18345,7 +18045,6 @@
                     ]
                   },
                   "recurrence": {
-                    "additionalProperties": false,
                     "properties": {
                       "duration": {
                         "type": "string"
@@ -18392,7 +18091,10 @@
                 ]
               },
               "status": {
-                "type": "string"
+                "type": [
+                  "string",
+                  "integer"
+                ]
               },
               "updatedAt": {
                 "type": [
@@ -18407,13 +18109,6 @@
                 ]
               }
             },
-            "required": [
-              "id",
-              "kind",
-              "name",
-              "schedule",
-              "status"
-            ],
             "type": "object"
           },
           "title": "Update a downtime schedule"
@@ -18512,16 +18207,12 @@
           },
           "name": "signoz_update_ingestion_limit",
           "outputSchema": {
-            "additionalProperties": false,
             "properties": {
               "limit": {
-                "additionalProperties": false,
                 "properties": {
                   "config": {
-                    "additionalProperties": false,
                     "properties": {
                       "day": {
-                        "additionalProperties": false,
                         "properties": {
                           "count": {
                             "type": [
@@ -18542,7 +18233,6 @@
                         ]
                       },
                       "second": {
-                        "additionalProperties": false,
                         "properties": {
                           "count": {
                             "type": [
@@ -18587,10 +18277,8 @@
                     ]
                   },
                   "metric": {
-                    "additionalProperties": false,
                     "properties": {
                       "day": {
-                        "additionalProperties": false,
                         "properties": {
                           "count": {
                             "type": [
@@ -18611,7 +18299,6 @@
                         ]
                       },
                       "second": {
-                        "additionalProperties": false,
                         "properties": {
                           "count": {
                             "type": [
@@ -18672,10 +18359,6 @@
                 "type": "string"
               }
             },
-            "required": [
-              "limit",
-              "units"
-            ],
             "type": "object"
           },
           "title": "Update an ingestion limit"
@@ -18720,7 +18403,6 @@
           },
           "name": "signoz_update_notification_channel",
           "outputSchema": {
-            "additionalProperties": false,
             "properties": {
               "channel": {
                 "properties": {
@@ -18757,7 +18439,6 @@
                 "type": "array"
               },
               "testNotification": {
-                "additionalProperties": false,
                 "properties": {
                   "reason": {
                     "type": "string"
@@ -18783,11 +18464,6 @@
                 "type": "object"
               }
             },
-            "required": [
-              "id",
-              "mutationCommitted",
-              "testNotification"
-            ],
             "type": "object"
           },
           "title": "Replace a notification channel configuration"
@@ -18847,7 +18523,6 @@
           },
           "name": "signoz_update_notification_policy",
           "outputSchema": {
-            "additionalProperties": false,
             "properties": {
               "channels": {
                 "items": {
@@ -18914,14 +18589,6 @@
                 ]
               }
             },
-            "required": [
-              "channels",
-              "createdAt",
-              "expression",
-              "id",
-              "name",
-              "updatedAt"
-            ],
             "type": "object"
           },
           "title": "Update a notification policy"

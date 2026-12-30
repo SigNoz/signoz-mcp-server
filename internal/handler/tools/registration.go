@@ -61,21 +61,26 @@ func (h *Handler) hasRegistration(s *mcp.Server, kind registrationKind, key stri
 	return ok
 }
 
+type validatedTool struct {
+	handler mcp.ToolHandlerFunc
+	output  *compiledToolSchema
+}
+
 // Nested queries need the inner tool's schema validation. The outer call owns
 // error codes, panic recovery, authorization hints, and the tool name in telemetry.
-func (h *Handler) rememberValidatedTool(s *mcp.Server, name string, handler mcp.ToolHandlerFunc) {
+func (h *Handler) rememberValidatedTool(s *mcp.Server, name string, tool validatedTool) {
 	h.registrationMu.Lock()
 	defer h.registrationMu.Unlock()
 	if h.validatedTools == nil {
-		h.validatedTools = make(map[registrationKey]mcp.ToolHandlerFunc)
+		h.validatedTools = make(map[registrationKey]validatedTool)
 	}
-	h.validatedTools[registrationKey{server: s, kind: registrationTool, name: name}] = handler
+	h.validatedTools[registrationKey{server: s, kind: registrationTool, name: name}] = tool
 }
 
 func (h *Handler) validatedTool(s *mcp.Server, name string) mcp.ToolHandlerFunc {
 	h.registrationMu.RLock()
 	defer h.registrationMu.RUnlock()
-	return h.validatedTools[registrationKey{server: s, kind: registrationTool, name: name}]
+	return h.validatedTools[registrationKey{server: s, kind: registrationTool, name: name}].handler
 }
 
 func (h *Handler) registerTool(s *mcp.Server, tool mcp.Tool, handler mcp.ToolHandlerFunc) {

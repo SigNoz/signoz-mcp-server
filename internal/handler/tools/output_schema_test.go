@@ -102,13 +102,18 @@ func TestOutputMismatchPassesOriginalResultThrough(t *testing.T) {
 		Count int `json:"count"`
 	}]())
 	h.addTool(s, tool, func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		return mcp.NewToolResultStructured(map[string]any{"count": "wrong"}, `{"count":"wrong"}`), nil
+		return mcp.NewToolResultStructured(map[string]any{"extra": true}, `{"extra":true}`), nil
 	})
 
 	response := callTestToolFromJSONRPC(context.Background(), t, s, json.RawMessage(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"output_probe","arguments":{}}}`))
 	b, _ := json.Marshal(response)
-	if !strings.Contains(string(b), `"count":"wrong"`) || strings.Contains(string(b), `"isError":true`) {
+	if !strings.Contains(string(b), `"extra":true`) || strings.Contains(string(b), `"isError":true`) {
 		t.Fatalf("output mismatch did not pass the original result through: %s", b)
+	}
+	for _, field := range []string{`"level":"WARN"`, `"validation.direction":"output"`, `"validation.path":"count"`, `"validation.constraint":"required"`} {
+		if !strings.Contains(logs.String(), field) {
+			t.Errorf("missing %s in output validation warning: %s", field, logs.String())
+		}
 	}
 }
 

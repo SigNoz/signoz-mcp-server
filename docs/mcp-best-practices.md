@@ -315,14 +315,32 @@ evolution.
   - A trap the server cannot detect from the request gets description or
     instruction text only, with the reason in the PR.
 
-- **[OUT-8] Structured successes.** A tool that returns `structuredContent`
-  on success MUST advertise an [`outputSchema`](https://modelcontextprotocol.io/specification/2025-11-25/server/tools#output-schema)
-  that accepts every successful result. Validating clients can reject the
-  whole call on a mismatch. Derive it from the type the handler serializes.
-  For upstream JSON, describe the stable fields and leave room for additional
-  ones. Exercise the registered tool with empty pages, partial successes and
-  optional fields where applicable. A tool with only text successes MUST omit
-  `outputSchema`, even when its errors carry structured recovery information.
+- **[OUT-8] Structured results.** Tools that return `structuredContent` on
+  success MUST publish an `outputSchema` that accepts every structured result,
+  including errors with `code`, `message` and any upstream HTTP `status`
+  (ERR-1). Tools with only text successes MUST omit it.
+  - The [2025-11-25](https://modelcontextprotocol.io/specification/2025-11-25/server/tools#output-schema)
+    and [2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/server/tools#output-schema)
+    MCP releases require conformance and recommend client validation without
+    exempting errors. The [draft](https://modelcontextprotocol.io/specification/draft/server/tools#output-schema)
+    exempts `isError: true`. The [TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk/issues/2748)
+    validates error results in v1.x and skips them in v2. A rejected error
+    can hide the recovery message.
+  - For compatibility, we keep published objects open at every depth and
+    omit top-level `required` and success-only alternatives. A cached schema
+    that rejects a new field can make a completed write look like a failure.
+    Preserve descriptions, nested requirements and typed map values. If a
+    field has different types on success and error, publish both. For example,
+    a tool with a string `status` on success can return an integer HTTP
+    `status` on error. These choices are local policy.
+  - Derive both schemas from the same Go type. Keep the full success
+    constraints for server diagnostics and handler tests. For upstream JSON,
+    describe the stable fields. Exercise empty pages, partial successes and
+    optional fields where applicable.
+  - Errors from `signoz_check_metric_usage` are a known deviation from the
+    released specifications. Its map uses metric names as keys, so the schema
+    treats `code` and `message` as metric entries and rejects error strings.
+    The draft permits this.
 
 ## 8. Errors and recovery
 
@@ -537,7 +555,8 @@ For any PR touching a client-visible MCP surface, review the applicable items:
 - [ ] Partial success only for independent items (OUT-4)
 - [ ] Notes on a structured result also appear in `structuredContent.notes`, added through `appendNotes` (OUT-6)
 - [ ] A silent wrong-answer shape gets a narrow, counted measurement note that stays true for the legitimate question, with any fix verified against SigNoz (OUT-7)
-- [ ] Successful structured results match the advertised output schema, including partial pages and notes. Text-only successes omit it (OUT-8)
+- [ ] Published output schemas keep objects open, omit top-level requirements and accept ERR-1 errors with and without HTTP status. Text-only successes omit the schema (OUT-8)
+- [ ] Successes, including partial pages and notes, match both the published schema and the strict server validator (OUT-8)
 
 **Errors**
 - [ ] Stable tool-error `code` and `message`; validation text names field, problem, accepted forms, next action (ERR-1, ERR-2)
